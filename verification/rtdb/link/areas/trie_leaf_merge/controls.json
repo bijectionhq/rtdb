@@ -12,5 +12,12 @@
     "find": "(left_iid == right_iid && right_row <= left_row)",
     "replace": "(left_iid == right_iid && left_row <= right_row)",
     "theorem": "link_leaf_le"
+  },
+  {
+    "name": "same_iid_hides_a_different_row",
+    "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
+    "find": "left_iid == right_iid && left_row == right_row",
+    "replace": "left_iid == right_iid",
+    "theorem": "link_leaf_tie"
   }
 ]

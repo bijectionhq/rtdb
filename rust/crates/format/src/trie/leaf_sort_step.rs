@@ -5,10 +5,10 @@ use std::cmp::Ordering;
 use super::leaf_merge_step::compare_row_keys;
 
 #[cfg(verus_keep_ghost)]
-use super::laws::{ordered_by, row_rank};
+use super::laws::{iid_number, ordered_by, row_rank};
 #[cfg(verus_keep_ghost)]
 use super::leaf_merge_step::{
-    declined_row, iid_rank, iid_rank_exposes_the_row_key, ordered, reads_iid, record_iid_error, widen_iid_error,
+    declined_row, iid_rank, iid_rank_exposes_the_row_key, leaf_le, leaf_tie, ordered, reads_iid, record_iid_error, widen_iid_error,
     IidAt,
 };
 #[cfg(verus_keep_ghost)]
@@ -21,21 +21,39 @@ use vstd::std_specs::cmp::{OrdSpec, OrdSpecImpl, PartialOrdSpecImpl, PartialEqSp
 #[derive(Clone, Copy)]
 pub struct KeyedRow(pub [u8; 16], pub u32);
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialEq for KeyedRow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == (key_rank(*self) == key_rank(*other)),
+            out == leaf_tie(iid_number(self.0@), self.1 as nat, iid_number(other.0@), other.1 as nat),
+    ))]
     fn eq(&self, other: &Self) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            super::laws::rank_is_unsigned_iid_then_descending_index(other.0@, self.0@, other.1, self.1);
+        }
         matches!(compare_keyed_rows(self, other), Ordering::Equal)
     }
 }
 
 impl Eq for KeyedRow {}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PartialOrd for KeyedRow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(rank_cmp(*self, *other))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ord for KeyedRow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == rank_cmp(*self, *other),
+            (out != Ordering::Greater) == leaf_le(iid_number(self.0@), self.1 as nat, iid_number(other.0@), other.1 as nat),
+    ))]
     fn cmp(&self, other: &Self) -> Ordering {
         compare_keyed_rows(self, other)
     }
@@ -210,8 +228,8 @@ ensures
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures
-        (result == Ordering::Less) == (key_rank(*left) < key_rank(*right)),
-        (result == Ordering::Equal) == (key_rank(*left) == key_rank(*right)),
+        result == rank_cmp(*left, *right),
+        (result != Ordering::Greater) == leaf_le(iid_number(left.0@), left.1 as nat, iid_number(right.0@), right.1 as nat),
 ))]
 fn compare_keyed_rows(left: &KeyedRow, right: &KeyedRow) -> Ordering {
     #[cfg(verus_keep_ghost)]

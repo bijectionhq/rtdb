@@ -36,7 +36,16 @@ theorem link_leaf_le (leftIid leftRow rightIid rightRow : Nat) :
   simp only [leaf_le, OrderedRead.leafOrder, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] <;>
     omega
 
+/-- The pending sort treats two keys as equal exactly when the merge can take either one first. -/
+theorem link_leaf_tie (leftIid leftRow rightIid rightRow : Nat) :
+    leaf_tie leftIid leftRow rightIid rightRow ↔
+      OrderedRead.leafOrder.le (leftIid, leftRow) (rightIid, rightRow) = true ∧
+      OrderedRead.leafOrder.le (rightIid, rightRow) (leftIid, leftRow) = true := by
+  simp only [leaf_tie, OrderedRead.leafOrder, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] <;>
+    omega
+
 #print axioms link_ordered
 #print axioms link_leaf_le
+#print axioms link_leaf_tie
 
 end RTDB.Link.trie_leaf_merge

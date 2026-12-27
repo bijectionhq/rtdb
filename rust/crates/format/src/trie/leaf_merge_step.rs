@@ -138,8 +138,13 @@ pub(crate) open spec fn ordered(rows: Seq<u32>, rank: spec_fn(u32) -> int) -> bo
 
 /// The leaf order over an IID, read as a number, and an input index: IID ascending, then the later input first.
 // lean-link: trie_leaf_merge = RTDB.Repr.Layout.OrderedRead.leafOrder
-pub(crate) open spec fn leaf_le(left_iid: nat, left_row: nat, right_iid: nat, right_row: nat) -> bool {
+pub open spec fn leaf_le(left_iid: nat, left_row: nat, right_iid: nat, right_row: nat) -> bool {
     left_iid < right_iid || (left_iid == right_iid && right_row <= left_row)
+}
+
+// lean-link: trie_leaf_merge = RTDB.Repr.Layout.OrderedRead.leafOrder
+pub open spec fn leaf_tie(left_iid: nat, left_row: nat, right_iid: nat, right_row: nat) -> bool {
+    left_iid == right_iid && left_row == right_row
 }
 
 spec fn before(prefix: Seq<u32>, suffix: Seq<u32>, rank: RowRank) -> bool {

@@ -44605,6 +44605,9 @@
         "rtdb_format::trie::leaf_find_step::rows_of_iid": "rust/crates/format/src/trie/leaf_find_step.rs",
         "rtdb_format::trie::leaf_merge_step::compare_row_keys": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "rtdb_format::trie::leaf_merge_step::merge_sorted_rows": "rust/crates/format/src/trie/leaf_merge_step.rs",
+        "rtdb_format::trie::leaf_sort_step::KeyedRow::cmp": "rust/crates/format/src/trie/leaf_sort_step.rs",
+        "rtdb_format::trie::leaf_sort_step::KeyedRow::eq": "rust/crates/format/src/trie/leaf_sort_step.rs",
+        "rtdb_format::trie::leaf_sort_step::KeyedRow::partial_cmp": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "rtdb_format::trie::leaf_sort_step::compare_keyed_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "rtdb_format::trie::leaf_sort_step::merge_overflow_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "rtdb_format::trie::leaf_sort_step::merge_pending_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
@@ -44828,6 +44831,24 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "    let taken = deltas.take_through(floor);\n",
           "replace": "    let taken = deltas.take_through(floor);\n    if taken.len() == 1 { return base; }\n"
+        },
+        "a_leaf_key_compares_backwards": {
+          "function": "rtdb_format::trie::leaf_sort_step::KeyedRow::cmp",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "        compare_keyed_rows(self, other)\n",
+          "replace": "        compare_keyed_rows(other, self)\n"
+        },
+        "a_leaf_key_has_no_partial_order": {
+          "function": "rtdb_format::trie::leaf_sort_step::KeyedRow::partial_cmp",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None"
+        },
+        "a_leaf_key_ties_with_a_later_key": {
+          "function": "rtdb_format::trie::leaf_sort_step::KeyedRow::eq",
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "matches!(compare_keyed_rows(self, other), Ordering::Equal)",
+          "replace": "matches!(compare_keyed_rows(self, other), Ordering::Less | Ordering::Equal)"
         },
         "a_path_writes_the_next_number": {
           "function": "rtdb_format::iid_bounds::path_of",
