@@ -685,7 +685,7 @@
         "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
-        "The writer binds the same custody used to return followed answers": "pub\\(crate\\) fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_held_answer_witness\\([\\s\\S]*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), GuardToken::open\\(token\\)\\?\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;"
+        "The writer binds the same custody used to return followed answers": "pub fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_held_answer_witness\\([\\s\\S]*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), GuardToken::open\\(token\\)\\?\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;"
       }
     },
     {
