@@ -89,7 +89,8 @@
     "proof::text_step::read_header": "rust/crates/text/src/text_step.rs",
     "proof::text_step::write_header": "rust/crates/text/src/text_step.rs",
     "proof::laws::declaration_round_trip": "verification/verus/w14_c06_steps/laws.rs",
-    "proof::recovery_step::wake_evidence": "rust/crates/writer/src/recovery/recovery_step.rs"
+    "proof::recovery_step::wake_evidence": "rust/crates/writer/src/recovery/recovery_step.rs",
+    "proof::recovery_step::is_kept": "rust/crates/writer/src/recovery/recovery_step.rs"
   },
   "controls": {
     "declaration_changes_version": {
@@ -1247,6 +1248,23 @@
         {
           "file": "rust/crates/writer/src/recovery/recovery_step.rs",
           "function": "wake_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_a_segment_below_the_floor": {
+      "defect": "Recovery retains an end below the released prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "find": "{ end > given_up }",
+          "replace": "{ end != given_up }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_step.rs",
+          "function": "is_kept",
           "category": "postcondition not satisfied"
         }
       ]

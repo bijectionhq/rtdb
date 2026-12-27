@@ -83,7 +83,8 @@
     "proof::laws::a_size_that_fits_is_not_capped": "verification/verus/w17_c07_steps/laws.rs",
     "proof::laws::a_joined_number_has_its_words": "verification/verus/w17_c07_steps/laws.rs",
     "proof::laws::a_window_holds_its_positions": "verification/verus/w17_c07_steps/laws.rs",
-    "proof::laws::a_window_reaches_past_its_position": "verification/verus/w17_c07_steps/laws.rs"
+    "proof::laws::a_window_reaches_past_its_position": "verification/verus/w17_c07_steps/laws.rs",
+    "proof::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs"
   },
   "controls": {
     "w17_c07_floors_statement_items": {
@@ -1085,6 +1086,23 @@
         {
           "file": "rust/crates/maintenance/src/merge/input_io/input_step.rs",
           "function": "retained_primary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_after_the_base_is_dropped": {
+      "defect": "Only the opening position keeps its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+          "find": "Some(base) if base <= at => Hold::OpenSegment,",
+          "replace": "Some(base) if base == at => Hold::OpenSegment,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+          "function": "kept_segment",
           "category": "postcondition not satisfied"
         }
       ]

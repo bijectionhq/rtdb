@@ -9,7 +9,9 @@
   "required_functions": {
     "proof::drop_scope::drop_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
     "proof::drop_scope::drop_through": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
-    "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs"
+    "proof::laws::the_tail_drop_ends_at_a_protected_root": "verification/verus/drop_scope/laws.rs",
+    "proof::drop_scope::owes_retirement": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::rests_on": "rust/crates/writer/src/pipeline/flush/drop_scope.rs"
   },
   "controls": {
     "the_floor_moves_to_an_unprotected_boundary": {
@@ -42,6 +44,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
           "function": "drop_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_previous_retirement_debt": {
+      "defect": "Retirement loses an earlier unfinished pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "owed || match end { Some(end) => end > given_up, None => false }",
+          "replace": "match end { Some(end) => end > given_up, None => false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "owes_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_the_seal_without_a_root": {
+      "defect": "A sealed scope without a published root loses its recovery basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "(None, Some(true)) => Rest::Seal,",
+          "replace": "(None, Some(true)) => Rest::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "rests_on",
           "category": "postcondition not satisfied"
         }
       ]

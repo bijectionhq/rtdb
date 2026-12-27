@@ -80,7 +80,8 @@
     "proof::laws::changing_constraint_kind_does_not_remove_the_name": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::removing_both_index_kinds_is_the_only_way_to_lose_a_name": "verification/verus/w24_c17_steps/laws.rs",
     "proof::laws::the_bit_cutoff_cannot_discard_a_larger_coefficient": "verification/verus/w24_c17_steps/laws.rs",
-    "proof::laws::overflow_and_underflow_preserve_the_same_sign": "verification/verus/w24_c17_steps/laws.rs"
+    "proof::laws::overflow_and_underflow_preserve_the_same_sign": "verification/verus/w24_c17_steps/laws.rs",
+    "proof::history_floor_step::prune_log": "rust/crates/gc/src/history_floor_step.rs"
   },
   "controls": {
     "w24_c17_receipt_same_width": {
@@ -968,6 +969,23 @@
         {
           "file": "rust/crates/gc/src/history_floor_step.rs",
           "function": "collection_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parked_log_ignores_accounting": {
+      "defect": "A named parked log bypasses archive accounting.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "find": "LogCheck::Parked { accounted, named } => !accounted || !named,",
+          "replace": "LogCheck::Parked { accounted, named } => !named,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/history_floor_step.rs",
+          "function": "prune_log",
           "category": "postcondition not satisfied"
         }
       ]

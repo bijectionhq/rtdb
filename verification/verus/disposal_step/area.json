@@ -386,6 +386,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "publish_the_old_deadline": {
+      "defect": "The old seal replaces a fresh receipt carrying a later lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if publishable(bound, record) { Some(record) }",
+          "replace": "if publishable(bound, record) { Some(bound) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "publication_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

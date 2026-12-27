@@ -85,7 +85,8 @@
     "proof::laws::a_byte_is_read_back_from_its_digits": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_larger_charge_is_not_held_either": "verification/verus/w16_c08_steps/laws.rs",
     "proof::laws::a_charge_follows_its_total": "verification/verus/w16_c08_steps/laws.rs",
-    "proof::laws::nanoseconds_keep_the_order_of_times": "verification/verus/w16_c08_steps/laws.rs"
+    "proof::laws::nanoseconds_keep_the_order_of_times": "verification/verus/w16_c08_steps/laws.rs",
+    "proof::unread_step::is_held": "rust/crates/log/src/unread/unread_step.rs"
   },
   "controls": {
     "w16_c08_unread_is_asked": {
@@ -1138,6 +1139,23 @@
         {
           "file": "rust/crates/gc/src/collection_step.rs",
           "function": "needs_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_omits_its_base": {
+      "defect": "A held segment loses its opening position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/unread_step.rs",
+          "find": "{ base <= at && at <= end }",
+          "replace": "{ base < at && at <= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/unread_step.rs",
+          "function": "is_held",
           "category": "postcondition not satisfied"
         }
       ]

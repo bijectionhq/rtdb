@@ -65,7 +65,8 @@
     "proof::laws::only_a_read_by_distance_takes_a_radius": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_radius_only_narrows_a_nearest_read": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_row_that_ends_takes_back_what_it_moved": "verification/verus/w22_c05_steps/laws.rs",
-    "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs"
+    "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs",
+    "proof::unrooted_step::asks_fence": "rust/crates/gc/src/unrooted_step.rs"
   },
   "controls": {
     "a_correlated_vector_uses_the_index_default": {
@@ -585,6 +586,23 @@
         {
           "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_birth_demands_a_fence": {
+      "defect": "Epoch zero demands a writer fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "find": "{ epoch != 0 && epoch >= registered }",
+          "replace": "{ epoch >= registered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/unrooted_step.rs",
+          "function": "asks_fence",
           "category": "postcondition not satisfied"
         }
       ]
