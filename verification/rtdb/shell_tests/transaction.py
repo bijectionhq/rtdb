@@ -2490,6 +2490,7 @@ class TransactionShellTests(ShellCase):
         self.check_forbidden_replacements(
             shell, "a record message that carries the receipt flag",
             "  optional bytes adapter_frame = 9;\n",
+            ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 23;\n",))
 
     def test_replay_bounds_rooted_versions_and_derives_row_cells(self):
         shell = "adopted-replay"
