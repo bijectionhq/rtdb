@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations, due ages and recovery buckets.",
+  "summary": "Pure decisions for lease renewal, maintenance dispatch, row addresses, second bucket observations and recovery buckets.",
   "caller_sources": [
     "rust/crates/keys/src/keyrings/leases.rs",
     "rust/crates/maintenance/src/jobs/dispatch.rs",
@@ -903,61 +903,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "w19_c18_watch_ask_again": {
-      "defect": "Skips the first clock request.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_advances": {
-      "defect": "Resets elapsed time at an unchanged bound.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_still_standing": {
-      "defect": "Keeps an expired observation.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_waiting": {
-      "defect": "Forgets a previous wait while a fire is running.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_age_at": {
-      "defect": "Loses the lower saturation bound.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_heard_until": {
-      "defect": "Ends the hearing window early at overflow.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_last_log": {
-      "defect": "Forgets an earlier log on a quiet fire.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_rediscovered": {
-      "defect": "Treats an unchanged deadline as retimed.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_oldest": {
-      "defect": "Reports the youngest observation.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_record": {
-      "defect": "Attributes a waiting due to ordinary work.",
-      "mutate": [],
-      "expect": []
-    },
-    "w19_c18_watch_minutes": {
-      "defect": "Reports seconds as minutes.",
-      "mutate": [],
-      "expect": []
     },
     "maintenance_remote_failure": {
       "defect": "Reports a failed build even after a newer erase ledger superseded it.",

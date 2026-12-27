@@ -138085,9 +138085,6 @@
       }
     },
     "rust/crates/cell-custody": {
-      "areas_only": [
-        "rust/crates/cell-custody/src/recovery_key_bucket/write_step.rs"
-      ],
       "required": {
         "rtdb_cell_custody::due_signing::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",

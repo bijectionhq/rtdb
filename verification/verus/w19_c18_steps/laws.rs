@@ -1,7 +1,7 @@
-//! Composition and boundary laws for the six production callers.
+//! Composition and boundary laws for the production callers.
 
 use crate::{
-    addresses_step, bucket_ledger_step, buckets_step, dispatch_step, leases_step, pass_step, second_key_bucket_step, watch_step,
+    addresses_step, bucket_ledger_step, buckets_step, dispatch_step, leases_step, pass_step, second_key_bucket_step,
 };
 use vstd::prelude::*;
 
@@ -46,15 +46,6 @@ proof fn a_lost_condition_does_not_count_as_silence()
         second_key_bucket_step::failures(second_key_bucket_step::answered(None)) == 0,
         second_key_bucket_step::failures(second_key_bucket_step::answered(Some(false))) == 1,
         second_key_bucket_step::wait_seconds(true) < second_key_bucket_step::wait_seconds(false),
-{
-}
-
-/// Saturation and aggregation preserve the ordering of deadlines.
-proof fn oldest_deadline_dominates(confirmed: i64, early: i64, late: i64)
-    requires early <= late,
-    ensures
-        watch_step::older(watch_step::bounded(confirmed - early), watch_step::bounded(confirmed - late))
-            == watch_step::bounded(confirmed - early),
 {
 }
 
