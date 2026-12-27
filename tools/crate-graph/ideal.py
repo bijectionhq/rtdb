@@ -111,11 +111,11 @@ USES = {
     'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
-    'unit-store': 'blob dr-recovery keys read-tiers reclaim scratch store',
+    'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
-    'lineage': 'blob keys reclaim store unit-store',
-    'reclaim-ledger': 'blob keys lineage log reclaim store unit-store',
+    'lineage': '',
+    'reclaim-ledger': 'blob keys log reclaim store unit-store',
     'azure': 'blob outbound',
     'gcs': 'blob outbound',
     's3': 'blob identity outbound',

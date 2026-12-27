@@ -152,8 +152,13 @@ class Architecture(unittest.TestCase):
             for dst in ideal.BANDS['Artifacts'].split():
                 self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
 
+    def test_the_parent_snapshot_does_not_depend_on_unit_retention(self):
+        self.assertTrue(ideal.permits('rtdb-unit-store', 'rtdb-lineage', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-lineage', 'rtdb-unit-store', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-lineage', 'rtdb-reclaim', 'normal'))
+
     def test_reclaim_sits_below_what_acts_on_its_verdicts(self):
-        for name in ('keys', 'lineage', 'reclaim-ledger'):
+        for name in ('keys', 'unit-store', 'reclaim-ledger'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-reclaim', 'normal'), name)
             self.assertFalse(ideal.permits('rtdb-reclaim', f'rtdb-{name}', 'normal'), name)
 
@@ -524,8 +529,11 @@ class Architecture(unittest.TestCase):
                 found = ideal.inversions(packages) | ideal.forbidden_edges(packages)
                 edge = (kind or 'normal', src, dst)
                 self.assertEqual(ideal.forbidden_edges(packages), {edge})
+                reason = ideal.FORBIDDEN[(src, dst)]
+                if kind != 'dev' and (src, dst) == ('rtdb-query', 'logkeeper-net'):
+                    reason = ideal.QUARANTINE_REASON
                 self.assertEqual(ideal.check(packages, found, {}), [
-                    f'forbidden {kind or "normal"} {src} -> {dst}: {ideal.FORBIDDEN[(src, dst)]}',
+                    f'forbidden {kind or "normal"} {src} -> {dst}: {reason}',
                 ])
         self.assertTrue(ideal.permits('rtdb-sql-indexes', 'rtdb-store', 'normal'),
                         'the plug-in rule alone admits the store port; the forbidden edge is what refuses it')
