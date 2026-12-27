@@ -255,6 +255,7 @@ It proves nobody and opens no connection.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
 - `rtdb-net -> logkeeper-net` only under `test-support`, without default features and with `sim-wire`, for the one deterministic pipe (`SimWire`).
+- `rtdb-trust -> rtdb-net` supplies the certificate cutoff and relay time witness.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
@@ -315,7 +316,7 @@ It gives the birth records to `rtdb_keys::family_secrets` through the port `Fami
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
-Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named only from Assembly up, including in tests.
+Filesystem and cloud providers are [Provider leaves](#14-provider-leaves), named only from Assembly up, including in tests.
 
 **Allowed dependencies.** Foundation plus these named edges.
 
@@ -343,7 +344,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-token-issuer -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for the key ring of a database and its wrapped token keys, which are objects of the unit store.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-recovery-proof`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
-- `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-store` for keeper destruction evidence.
+- `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-cell-evidence` for keeper destruction evidence.
+  It checks key lease margins against the plaintext hold limits in `rtdb-reclaim`.
 
 ## 5. Index
 
@@ -453,6 +455,7 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-query-scan` uses `rtdb-plan` for scan contracts, `rtdb-index` for the signed sections that its capture port hands to a plug-in, `rtdb-columnar` for batch access and `rtdb-domain` for the expiry rule.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
+- `rtdb-query` checks the maximum hold of unjudged plaintext against `rtdb-reclaim`.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 
 ## 8. Database serving
@@ -606,6 +609,7 @@ The servers use auth for admission and the relevant session, database serving or
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
+`rtdb-grpc` checks its egress hold against the plaintext limit in `rtdb-reclaim`.
 `rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 

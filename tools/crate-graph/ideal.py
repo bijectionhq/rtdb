@@ -94,10 +94,10 @@ USES = {
     'fold-persisted': 'catalog dues fold-core erase-ledger row-deadlines',
     'row-deadlines': 'fold-core',
     'identity': 'net store',
-    'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
+    'trust': 'identity net',  # Peer proofs, certificate cutoffs and relay witnesses.
     'identity-aws': 'blob identity net outbound',
     'cell-evidence': 'store',
-    'log': 'blob cell-evidence scratch store',  # In-process keepers write to a temporary directory.
+    'log': 'blob cell-evidence reclaim scratch store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -105,7 +105,7 @@ USES = {
     'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
-    'delivery': 'blob',
+    'delivery': 'blob net',
     'unit-store': 'blob dr-recovery keys read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
@@ -124,6 +124,7 @@ USES = {
     'xtql': 'lang plan',
     'plan': 'lang',
     'eval': 'lang plan',
+    'query': 'reclaim',  # Checks the maximum plaintext hold at compile time.
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
@@ -139,7 +140,7 @@ USES = {
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
-    'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
+    'grpc': 'net reclaim',  # Stream transport and the plaintext hold bound for egress.
     'native-api': 'grpc trust',
     'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
