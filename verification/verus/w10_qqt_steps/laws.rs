@@ -85,8 +85,7 @@ fn equijoin_step_invariants_hold(
     }
 }
 
-/// Bounds charging keeps erased untold rows charged when `!keeps_erased`, refuses
-/// unauthorized debt dispositions, and settles credit updates without losing transitions.
+/// Bounds charging keeps erased untold rows charged when `!keeps_erased`, and settles credit updates without losing transitions.
 fn bounds_step_invariants_hold(batch_pos: u64, prev_credit: u64, next_credit: u64) {
     let bad_id = bounds_step::block_row_identity_matches(true, false);
     let kept_erased = bounds_step::stays_charged_applies(true, true);
@@ -94,8 +93,7 @@ fn bounds_step_invariants_hold(batch_pos: u64, prev_credit: u64, next_credit: u6
     let empty_lacks = bounds_step::goes_uncounted_applicable(true, true, true);
     let erase_kept = bounds_step::write_affects_total(true, true);
     let same_batch_seed = bounds_step::seed_from_earlier_batch(true, batch_pos, batch_pos);
-    let unauth_owe = bounds_step::debit_authority_admitted(false, true);
-    assert(!bad_id && !kept_erased && untold_charged && !empty_lacks && !erase_kept && !same_batch_seed && !unauth_owe);
+    assert(!bad_id && !kept_erased && untold_charged && !empty_lacks && !erase_kept && !same_batch_seed);
     let closed_timed = bounds_step::close_precheck(true, false, true);
     let fresh_unclosable = bounds_step::close_precheck(false, false, true);
     let needs_read = bounds_step::close_precheck(false, false, false);

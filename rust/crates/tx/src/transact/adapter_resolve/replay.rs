@@ -220,15 +220,8 @@ pub(in crate::transact) fn check_record(
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
+        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, .. } => {
             let cut = receipt.timed_cut();
-            if let Some(fit) = adapter.fit() {
-                if !fit.admits_denials(fit_denials) {
-                    return Err(invalid_record());
-                }
-            } else if !fit_denials.is_empty() {
-                return Err(invalid_record());
-            }
             if manifest.is_some() && tx.staging_settlement().is_none() {
                 return Err(invalid_record());
             }
@@ -865,7 +858,7 @@ fn seed_advances(seed: &rtdb_typed::bound::SeedRow, page: &adapter::BoundSeedPag
 fn check_bound_crossing(
     ops: &[adapter::Mutation], adds: &[adapter::BoundedAdd], branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
 ) -> Result<()> {
-    use adapter::{BoundDisposition, Mutation, SubmitSite};
+    use adapter::{Mutation, SubmitSite};
     let group = adapter::BoundGroup {
         table: disclosure.table.clone(),
         index: disclosure.index.clone(),
@@ -885,9 +878,7 @@ fn check_bound_crossing(
         _ => return Err(invalid_record()),
     };
     if !contributes
-        || !debits.is_some_and(|debits| debits.entries().iter().any(|debit| {
-            debit.group == group && debit.disposition == BoundDisposition::Refuse
-        }))
+        || !debits.is_some_and(|debits| debits.groups().contains(&group))
         || !replay_w32_step::discloses(
             record_step::tells_room(disclosure.full, crossing.headroom),
             record_step::ordinals_fit(disclosure.contributors.mutations.last().copied(), ops.len()),
@@ -903,7 +894,7 @@ fn check_bound_crossing(
 mod tests {
     use super::*;
     use super::super::licence::Licence;
-    use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition,
+    use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebits,
         BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
 
     #[test]
@@ -1069,19 +1060,19 @@ mod tests {
         let group = adapter::BoundGroup {
             table: TableName::new("app", "stock").unwrap(), index: "item_count".into(), scope: Vec::new(),
         };
-        let add = |group: adapter::BoundGroup, disposition| BoundedAdd {
+        let add = |group: adapter::BoundGroup, debits: Vec<adapter::BoundGroup>| BoundedAdd {
             table: group.table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
             min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse,
             expires: None, units_on_create: BTreeSet::new(),
-            bound_debits: BoundDebits::new(vec![BoundDebit { group, disposition }]).unwrap(),
+            bound_debits: BoundDebits::new(debits).unwrap(),
             bindings: Vec::new(),
         };
         let submit = adapter::Submit {
             fence_lineage: None, blinding: None,
             database_id: [1; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
-            ops: vec![Mutation::Add(add(group.clone(), BoundDisposition::OweDebt))],
+            ops: vec![Mutation::Add(add(group.clone(), Vec::new()))],
             alternative: Some(Alternative {
-                condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), BoundDisposition::Refuse)]).unwrap()),
+                condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), vec![group.clone()])]).unwrap()),
                 on_false: Vec::new(),
             }),
             within: None,

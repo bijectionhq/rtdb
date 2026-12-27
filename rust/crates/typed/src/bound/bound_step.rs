@@ -1,8 +1,7 @@
 //! Pure verified decision steps for `bound.rs`.
 //!
-//! Covers fit-condition authority checks, parent-row mode decoding and disjointness,
-//! credit magnitude limits, ledger end-key layout validation, seed-row coverage and
-//! decoding, and fit-mutation preservation checks.
+//! Covers parent-row mode decoding and disjointness, credit magnitude limits, ledger
+//! end-key layout validation, and seed-row coverage and decoding.
 //!
 //! `verification/verus/w7_typed_mem_steps` mounts this file.
 

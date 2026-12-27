@@ -96,20 +96,9 @@ theorem link_option_layout {α : Type} (f : Code α) (item : Option α) :
   | none => exact tagged_bytes 0 []
   | some a => exact tagged_bytes 1 (f.enc a)
 
-/-- A record's field. -/
-theorem link_field_layout (name : List Byte) (first : Value) (rest : Fields) :
-    field_layout (lift name) (lift first.enc) ++ lift rest.enc = lift (Fields.cons name first rest).enc := by
-  rw [field_layout, link_framed_layout, ← lift_append, ← lift_append]
-  simp [Fields.enc, List.append_assoc]
-
 theorem link_address_layout (schema table key role : List Byte) :
     address_layout (lift schema) (lift table) (lift key) (lift role) = lift (address.enc (schema, table, key, role)) := by
   simp only [address_layout, link_framed_layout, address, Code.pair, lift_append, List.append_assoc]
-
-theorem link_group_layout (schema table index : List Byte) (scope : List Value) :
-    group_layout (lift schema) (lift table) (lift index) ((scope.map value.enc).map lift) =
-      lift (group.enc (schema, table, index, scope)) := by
-  simp only [group_layout, link_framed_layout, link_many_layout, group, Code.pair, lift_append, List.append_assoc]
 
 theorem link_deadline_layout (ordinal : List Byte) (place : List Byte × List Byte × List Byte × List Byte)
     (armedAt : Option (List Byte)) (minimum : Byte) :
@@ -125,13 +114,13 @@ theorem link_cancelled_layout (ordinal : List Byte) (place : List Byte × List B
   simp only [cancelled_layout, cancelled, Code.pair, lift_append, List.append_assoc]
   rfl
 
-theorem link_applied_layout (batch : List Byte) (adds conditions : List (List Byte)) (edits ends erasures denials fences)
+theorem link_applied_layout (batch : List Byte) (adds conditions : List (List Byte)) (edits ends erasures fences)
     (admission : Option (List Byte)) :
     applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift) ((conditions.map (fixed 12).enc).map lift)
       ((edits.map deadline.enc).map lift) ((ends.map cancelled.enc).map lift) ((erasures.map (fixed 16).enc).map lift)
-      ((denials.map group.enc).map lift) ((fences.map (fixed 80).enc).map lift)
+      ((fences.map (fixed 80).enc).map lift)
       (admission.map (fun a => lift (framed.enc a))) =
-      lift (1 :: applied.enc (batch, adds, conditions, edits, ends, erasures, denials, fences, choice admission)) := by
+      lift (1 :: applied.enc (batch, adds, conditions, edits, ends, erasures, fences, choice admission)) := by
   rw [applied_layout]
   simp only [link_many_layout, link_option_layout, ← lift_append]
   refine (tagged_bytes 1 _).trans (congrArg lift ?_)
@@ -146,80 +135,6 @@ theorem link_statement_layout (binding key : List Byte) (o) :
     statement_layout (lift binding) (lift key) (lift (outcome.enc o)) = lift (statement.enc (binding, key, o)) := by
   simp only [statement_layout, link_framed_layout, statement, Code.pair, lift_append, List.append_assoc]
   rfl
-
-/-! ## Values -/
-
-def leafKind : Leaf → ValueKind
-  | .null => .Null | .bool => .Bool | .int64 => .Int64 | .float64 => .Float64 | .utf8 => .Utf8 | .binary => .Binary
-  | .timestamp => .Timestamp | .id => .Id | .vector => .Vector | .point => .Point | .decimal => .Decimal
-  | .geometry => .Geometry
-
-theorem link_kind_layout (kind : Leaf) : kind_layout (leafKind kind) = byte kind.tag := by
-  cases kind <;> rfl
-
-def itemsOf : Values → List (List Byte)
-  | .nil => []
-  | .cons first rest => first.enc :: itemsOf rest
-
-def fieldsOf : Fields → List (List Byte)
-  | .nil => []
-  | .cons name first rest => (framed.enc name ++ first.enc) :: fieldsOf rest
-
-theorem items_enc : ∀ items : Values, items.enc = (itemsOf items).flatten ∧ items.size = (itemsOf items).length
-  | .nil => ⟨rfl, rfl⟩
-  | .cons first rest => by
-    obtain ⟨bytes, count⟩ := items_enc rest
-    simp only [Values.enc, Values.size, itemsOf, List.flatten_cons, List.length_cons, bytes, count, and_self]
-
-theorem fields_enc : ∀ fields : Fields, fields.enc = (fieldsOf fields).flatten ∧ fields.size = (fieldsOf fields).length
-  | .nil => ⟨rfl, rfl⟩
-  | .cons name first rest => by
-    obtain ⟨bytes, count⟩ := fields_enc rest
-    simp only [Fields.enc, Fields.size, fieldsOf, List.flatten_cons, List.length_cons, List.append_assoc, bytes, count,
-      and_self]
-
-theorem many_bytes (items : List (List Byte)) :
-    many_layout (items.map lift) = lift (bigEndian 8 items.length ++ items.flatten) := by
-  have h := link_many_layout (fixed 0) items
-  simpa [fixed, Code.many, body_flatten] using h
-
-/-- A list value is its kind and its items after their number. -/
-theorem list_value (items : Values) :
-    tagged_layout (kind_layout .List) (many_layout ((itemsOf items).map lift)) = lift (Value.list items).enc := by
-  change tagged_layout (byte 10) _ = _
-  rw [many_bytes, tagged_bytes, Value.enc, (items_enc items).1, (items_enc items).2]
-
-/-- A record is its kind and its fields after their number. -/
-theorem record_value (fields : Fields) :
-    tagged_layout (kind_layout .Struct) (many_layout ((fieldsOf fields).map lift)) = lift (Value.record fields).enc := by
-  change tagged_layout (byte 11) _ = _
-  rw [many_bytes, tagged_bytes, Value.enc, (fields_enc fields).1, (fields_enc fields).2]
-
-/-- Every other value is its kind and its bytes. -/
-theorem leaf_value (kind : Leaf) (bytes : List Byte) :
-    tagged_layout (kind_layout (leafKind kind)) (lift (kind.shape.enc bytes)) = lift (Value.leaf kind bytes).enc := by
-  rw [link_kind_layout, tagged_bytes, Value.enc]
-
-/-- A counted leaf of single bytes is a framed string. -/
-theorem counted_one (bytes : List Byte) : (Shape.counted 1).enc bytes = framed.enc bytes := by
-  simp [Shape.enc, framed]
-
-theorem flatten_four : ∀ parts : List (List Byte), (∀ part ∈ parts, part.length = 4) →
-    parts.flatten.length = 4 * parts.length
-  | [], _ => rfl
-  | part :: parts, each => by
-    have here := each part List.mem_cons_self
-    have rest := flatten_four parts (fun p m => each p (List.mem_cons_of_mem part m))
-    simp only [List.flatten_cons, List.length_append, List.length_cons, here, rest]
-    omega
-
-/-- A vector's four-byte items after their number are the grammar's counted leaf of width four. -/
-theorem counted_four (parts : List (List Byte)) (each : ∀ part ∈ parts, part.length = 4) :
-    many_layout (parts.map lift) = lift ((Shape.counted 4).enc parts.flatten) := by
-  have count : parts.flatten.length / 4 = parts.length := by
-    have := flatten_four parts each
-    omega
-  rw [many_bytes, Shape.enc, count]
 
 /-- Two decisions whose production layouts are the same bytes are one decision. -/
 theorem production_binds (binding binding' key key' : List Byte) (o o')
@@ -340,8 +255,6 @@ theorem link_salted_layout (salt hidden : List Byte) :
 
 #print axioms link_applied_layout
 #print axioms link_statement_layout
-#print axioms list_value
-#print axioms record_value
 #print axioms production_binds
 #print axioms link_receipt_layout
 #print axioms link_lead

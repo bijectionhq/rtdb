@@ -64,8 +64,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`birth-deadlines`](shells/birth-deadlines.json) | 25 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `keys`, `log`, `row-deadlines`, `writer` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
 | [`bound-attribution`](shells/bound-attribution.json) | 14 | 0 | - | `adapter-api`, `tx`, `typed` |
-| [`bound-fit-condition`](shells/bound-fit-condition.json) | 13 | 0 | - | `tx`, `typed` |
-| [`bound-judge`](shells/bound-judge.json) | 46 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-memory`, `typed` |
+| [`bound-judge`](shells/bound-judge.json) | 47 | 2 | - | `adapter-api`, `fold-persisted`, `tx`, `typed-memory`, `typed` |
 | [`bound-walk`](shells/bound-walk.json) | 5 | 0 | - | `writer` |
 | [`boundary-basis`](shells/boundary-basis.json) | 14 | 1 | - | `tx`, `writer` |
 | [`bounds-parents-placed-iid`](shells/bounds-parents-placed-iid.json) | 2 | 0 | - | `catalog`, `typed` |

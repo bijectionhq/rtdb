@@ -123,7 +123,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             row_deadlines,
             cancelled,
             erasures,
-            fit_denials,
             ..
         } => SubmitResult::Applied(proto::Applied {
             write_admission: None,
@@ -135,7 +134,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
-            fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             adds: adds.into_iter().map(add_result).collect(),
             condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
@@ -441,10 +439,6 @@ fn lower_condition(condition: &proto::alternative::Condition) -> Result<tx::Cond
             let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
             tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
         }
-        Condition::AdmittedBoundFit(condition) => {
-            let groups = condition.groups.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?;
-            tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(groups).ok_or_else(invalid)?)
-        }
         Condition::Adds(group) => {
             let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
             tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
@@ -493,20 +487,9 @@ fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, St
     })
 }
 
-fn lower_bound_debits(wire: &[proto::BoundDebit]) -> Result<tx::BoundDebits, Status> {
-    let invalid = || invalid_request_status("Each distinct bound debit needs a group and recognized disposition");
-    let entries = wire.iter().map(|debit| {
-        let group = typed_wire::bound_group(debit.group.as_ref().ok_or_else(invalid)?)?;
-        let disposition = match native_step::debit_policy(
-            debit.disposition, proto::BoundDisposition::Refuse as i32, proto::BoundDisposition::OweDebt as i32,
-        ) {
-            native_step::Debit::Refuse => tx::BoundDisposition::Refuse,
-            native_step::Debit::Owe => tx::BoundDisposition::OweDebt,
-            native_step::Debit::Invalid => return Err(invalid()),
-        };
-        Ok(tx::BoundDebit { group, disposition })
-    }).collect::<Result<_, Status>>()?;
-    tx::BoundDebits::new(entries).ok_or_else(invalid)
+fn lower_bound_debits(wire: &[proto::BoundGroup]) -> Result<tx::BoundDebits, Status> {
+    let groups = wire.iter().map(typed_wire::bound_group).collect::<Result<_, Status>>()?;
+    tx::BoundDebits::new(groups).ok_or_else(|| invalid_request_status("Each bound debit names a distinct group"))
 }
 
 fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
@@ -1002,11 +985,7 @@ mod tests {
             table: another.clone(), index: "by_data".into(), place: b"elsewhere".to_vec(), values: vec![Value::Int64(43)],
         });
         let unique_group = tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(unique_tuples).unwrap());
-        let fit_condition = tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(vec![
-            tx::BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])] },
-            tx::BoundGroup { table: another.clone(), index: "ceiling".into(), scope: Vec::new() },
-            ]).unwrap());
-        for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
+        for condition in [guard_condition, add_condition, unique_condition, unique_group] {
             let submit = tx::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
@@ -1132,7 +1111,7 @@ mod tests {
         ] {
             let recorded = tx::Recorded::Applied {
                 head, branch: tx::Branch::Primary, batch_digest: [0; 32],
-                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![],
+                adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![],
                 fences: Vec::new(),
                 row_deadlines: vec![tx::RowDeadlineEdited {
                     mutation_ordinal: 0,

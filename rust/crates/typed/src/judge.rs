@@ -111,7 +111,6 @@ pub enum BatchOutcome {
         /// How many of the copies in `retained_copies` stand already, in records ahead of this one ([`crate::submit::CopyPresence`]).
         /// The transaction record says so in an effect.
         copies_ahead: u64,
-        fit_denials: Vec<crate::submit::BoundGroup>,
     },
     Refused(Refusal),
 }
@@ -904,7 +903,7 @@ fn selected<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &Submit)
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len(), &written)?,
         Condition::Adds(group) => conditional_adds(view, group).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => Candidate::Primary(writes),
@@ -1633,7 +1632,7 @@ fn judge_arm<V: Predecessor>(
             _ => Err(Refusal::EvidenceUnavailable),
         };
         let defer_bindings = arm::binds_later(branch == Branch::Primary, submit.alternative.is_some(),
-            submit.fit_condition().is_some() || !submit.unique_conditions().is_empty(),
+            !submit.unique_conditions().is_empty(),
             ops.iter().any(|op| !op.binding_refs().is_empty()));
         let conditions = defer_bindings.then(|| initial.clone());
         let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
@@ -2479,15 +2478,7 @@ fn materialize<'v, V: Predecessor>(
         seed: submit.bound_seed(),
         removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| op.answers(Ask::Erase)),
     };
-    let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
-    let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
-        Ok(bounds::Spend::DoesNotFit(failed)) => {
-            let mut outcome = judge_arm(judged, submit, Candidate::Alternative, identity, reclaims)?;
-            if let BatchOutcome::Writes { fit_denials, .. } = &mut outcome {
-                *fit_denials = failed;
-            }
-            return Ok(Some(outcome));
-        }
+    let bounded = match bounds::spend(judged, &ordered, reclaims) {
         Ok(bounds::Spend::Writes(bounded)) => bounded,
         Ok(bounds::Spend::Refused(cause)) => return Ok(Some(BatchOutcome::Refused(cause.at(branch.into())))),
         Err(cause) => return Err(cause),
@@ -2502,7 +2493,7 @@ fn materialize<'v, V: Predecessor>(
     }
     Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
-        cancelled, erasures, retained_copies, rows_owed: left.map_or(0, |left| left.versions), copies_ahead, fit_denials: Vec::new(),
+        cancelled, erasures, retained_copies, rows_owed: left.map_or(0, |left| left.versions), copies_ahead,
     }))
 }
 
@@ -3056,7 +3047,6 @@ impl SubmitJudge {
                 decision_step::ProcedureGate::InvalidMutation => return Err(Refusal::InvalidMutation { mutation: 0 }),
             }
         }
-        crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
@@ -3098,16 +3088,15 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, generations, time: time.0 };
         let candidate = selected(&judged, head, submit)?;
-        crate::bound::require_admitted_fit(submit, view)?;
-        // Uniqueness and fit can discard the candidate. Only the settled arm
+        // Uniqueness can discard the candidate. Only the settled arm
         // contributes metadata. Registered denials always consume the retry key.
             let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let mut reclaims = bounds::Reclaims::default();
         let outcome = judge_arm(&judged, submit, candidate, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
-        if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
+        if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
             && submit.procedure_digest().is_none()
-            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
+            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
             && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))
         {
             return Ok(Resolution::Validated { head, branch: *branch });

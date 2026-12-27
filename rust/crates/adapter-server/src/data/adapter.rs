@@ -1117,7 +1117,7 @@ impl WriteCall {
             let fences = std::mem::take(&mut transaction.fences);
             let mut submit = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
-            let writes = visibility.bound_authority() == rtdb_value::scope::BoundAuthority::Write;
+            let writes = visibility.row_writes() == rtdb_value::scope::RowWrites::Given;
             if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())) {
                 return Err(Reason::Unauthorized(Default::default()));
             }

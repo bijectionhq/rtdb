@@ -18,7 +18,7 @@ use rtdb_typed::{
     },
     query::{FirstExpiry, Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
-        AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
+        Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebits, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
         CapacityDisclosure, DeadlineMinimumArm, EraseUnits, FieldDelta, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
@@ -57,7 +57,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
     vectors.extend(f.bound_prefixes());
-    vectors.extend(f.bound_fit());
     vectors.push(f.bound_exact_after_reclaim());
     vectors.push(f.held_interests());
     vectors.push(f.held_aggregate_witness());
@@ -117,10 +116,7 @@ impl Fixture {
             let insert = |id, amount| {
                 let mut row = row(HERE, id, "");
                 row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
-                row.bound_debits = BoundDebits::new(vec![BoundDebit {
-                    group: BoundGroup { table: def.table.clone(), index: "exposure".into(), scope: vec![] },
-                    disposition: BoundDisposition::Refuse,
-                }]).unwrap();
+                row.bound_debits = BoundDebits::new(vec![BoundGroup { table: def.table.clone(), index: "exposure".into(), scope: vec![] }]).unwrap();
                 put(&def, row)
             };
             let denied = self.batch(2, vec![insert(1, first), insert(2, debit), insert(2, fitting)]);
@@ -151,61 +147,6 @@ impl Fixture {
         [
             case("first_bound_crossing", &["typed.bound-first-crossing", "typed.bound-prefix-judgement"][..], 5, 4, 2, 1),
             case("zero_bound_maximum", &["typed.bound-zero-maximum"][..], 0, 0, 1, 0),
-        ]
-    }
-
-    fn bound_fit(&self) -> [Vector; 2] {
-        let case = |name, table, features, limits: &[(&str, u64)]| {
-            let mut def = self.def(table);
-            def.columns = vec![column("amount", ColumnType::Int64, false, None)];
-            def.indexes = limits.iter().map(|(index, maximum)| IndexDef {
-                name: (*index).into(),
-                kind: IndexKind::Total {
-                    group_by: vec![], sums: vec!["amount".into()], keeps_erased: false,
-                    overflow: Default::default(), on_expire: Default::default(),
-                    bound: Some(TotalBound::new("amount".into(), *maximum, vec![])),
-                },
-            }).collect();
-            let groups: Vec<_> = limits.iter().map(|(index, _)| BoundGroup {
-                table: def.table.clone(), index: (*index).into(), scope: vec![],
-            }).collect();
-            let insert = |id, amount| {
-                let mut row = row(HERE, id, "");
-                row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
-                row.bound_debits = BoundDebits::new(groups.iter().cloned().map(|group| BoundDebit {
-                    group, disposition: BoundDisposition::Refuse,
-                }).collect()).unwrap();
-                put(&def, row)
-            };
-            let condition = Condition::AdmittedBoundFit(AdmittedBoundFit::new(groups.clone()).unwrap());
-            let reserve = |retry, id, amount, fallback| Batch {
-                alternative: Some(Alternative { condition: condition.clone(), on_false: vec![insert(fallback, 0)] }),
-                ..self.batch(retry, vec![insert(id, amount)])
-            };
-            let full = i64::try_from(limits.last().unwrap().1).unwrap();
-            let partial_denial = reserve(3, 2, 1, 4);
-            let full_denial = reserve(4, 3, 6, 5);
-            let row_at = |id, amount| (HERE.to_vec(), vec![id], BTreeMap::from([("amount".into(), Value::Int64(amount))]));
-            Vector {
-                name,
-                features,
-                setup: vec![self.batch(1, vec![define(&def)])],
-                operation: vec![
-                    submit(reserve(2, 1, full, 6), Expected::SelectedArm {
-                        mark: "fits", branch: Branch::Primary, fit_denials: vec![],
-                    }),
-                    submit(partial_denial.clone(), Expected::SelectedArm {
-                        mark: "ceiling", branch: Branch::Alternative, fit_denials: vec![groups.last().unwrap().clone()],
-                    }),
-                    submit(full_denial, Expected::SelectedArm { mark: "all", branch: Branch::Alternative, fit_denials: groups }),
-                    submit(partial_denial, Expected::Replay("ceiling")),
-                    read(Some("all"), rows(&def), Expected::Rows { cells: vec![row_at(1, full), row_at(4, 0), row_at(5, 0)] }),
-                ],
-            }
-        };
-        [
-            case("a fit condition selects and replays its alternative", "bound_fit", &["typed.bound-fit-condition"][..], &[("capacity", 5)]),
-            case("a multi-bound fit distinguishes one denied group from both", "multi_bound_fit", &["typed.bound-multi-fit-condition"][..], &[("capacity", 5), ("ceiling", 2)]),
         ]
     }
 
@@ -323,10 +264,7 @@ impl Fixture {
         let insert = |id, amount| {
             let mut row = row(HERE, id, "");
             row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
-            row.bound_debits = BoundDebits::new(vec![BoundDebit {
-                group: BoundGroup { table: def.table.clone(), index: "total".into(), scope: vec![] },
-                disposition: BoundDisposition::Refuse,
-            }]).unwrap();
+            row.bound_debits = BoundDebits::new(vec![BoundGroup { table: def.table.clone(), index: "total".into(), scope: vec![] }]).unwrap();
             put(&def, row)
         };
         let denied = |headroom| Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
@@ -339,7 +277,7 @@ impl Fixture {
         })).at(SubmitSite::Primary));
         let summed = |count, sum| Expected::Read(ReadAnswer::Total { count, sums: vec![i128::from(sum)] });
         Vector {
-            name: "a cleared capacity denial leaves the bound exact until a credit reopens it",
+            name: "a capacity denial leaves the bound exact until a credit reopens it",
             features: &["typed.bound-exact-after-reclaim"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
@@ -377,11 +315,11 @@ impl Fixture {
             features: &["typed.arm-observations"],
             setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 2, "occupied"))])],
             operation: vec![
-                submit(conditional(2, 3, 2), Expected::SelectedArm { mark: "primary", branch: Branch::Primary, fit_denials: vec![] }),
+                submit(conditional(2, 3, 2), Expected::SelectedArm { mark: "primary", branch: Branch::Primary }),
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "condition"))]), "condition"),
                 submit(conditional(4, 3, 2), Expected::Refused(Refusal::AssertFailed { guard: 2, competitor: None })),
                 read(Some("condition"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(3))),
-                submit(fallback.clone(), Expected::SelectedArm { mark: "alternative", branch: Branch::Alternative, fit_denials: vec![] }),
+                submit(fallback.clone(), Expected::SelectedArm { mark: "alternative", branch: Branch::Alternative }),
                 submit(fallback, Expected::Replay("alternative")),
                 read(Some("alternative"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(4))),
             ],
@@ -2442,7 +2380,7 @@ impl Fixture {
             alternative: Some(Alternative { condition, on_false: vec![write(fallback, "kept")] }),
             ..self.batch(retry, vec![write(id, body)])
         };
-        let arm = |mark, branch| Expected::SelectedArm { mark, branch, fit_denials: vec![] };
+        let arm = |mark, branch| Expected::SelectedArm { mark, branch };
         let taken = either(7, Condition::RequireUnique(tuple("fox")), 3, "fox", 5);
         let either_taken = Condition::RequireUniqueAll(UniqueGroup::new(vec![tuple("owl"), tuple("fox")]).unwrap());
         let at = |id, body: &str| (HERE.to_vec(), vec![id], BTreeMap::from([("body".into(), Value::Utf8(body.into()))]));

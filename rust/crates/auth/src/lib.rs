@@ -1316,7 +1316,7 @@ mod tests {
 
     #[tokio::test]
     async fn decision_write_coverage_is_independent_of_protected_read_access() {
-        use rtdb_value::scope::{BoundAuthority, ProtectedRowUnreadable, RowAnswers};
+        use rtdb_value::scope::{ProtectedRowUnreadable, RowAnswers, RowWrites};
 
         let read = RightSet::only(Right::Read);
         let write = read.with(Right::Write);
@@ -1331,7 +1331,7 @@ mod tests {
 
         let whole = principal.decision_visibility("whole");
         assert_eq!(whole.read_scope(), &ScopeFilter::PublicOnly);
-        assert_eq!(whole.bound_authority(), BoundAuthority::Write);
+        assert_eq!(whole.row_writes(), RowWrites::Given);
         assert!(whole.admits_write_label(b"private"));
         assert_eq!(whole.require(true, Some(b"private")), Err(ProtectedRowUnreadable));
 
@@ -1343,7 +1343,7 @@ mod tests {
 
         let reader = principal.decision_visibility("reader");
         assert_eq!(reader.read_scope(), &ScopeFilter::Unrestricted);
-        assert_eq!(reader.bound_authority(), BoundAuthority::None);
+        assert_eq!(reader.row_writes(), RowWrites::Refused);
         assert!(reader.require(true, Some(b"team")).is_ok());
         assert!(!reader.admits_write_label(b"team"));
         assert_eq!(reader.row_answers(), RowAnswers::Given);

@@ -32113,7 +32113,7 @@ rust/crates/tx/src/adapter/frame.rs	present	shell	refuses a missing field
 rust/crates/tx/src/adapter/frame.rs	retained_receipt	shell	compares the applied head with that of the frame
 rust/crates/tx/src/adapter/frame.rs	set_time_assignment	shell	compares the assigned time with that of the order
 rust/crates/tx/src/adapter/frame.rs	states_order	shell	order_stands of the verified frame_step decides
-rust/crates/tx/src/adapter/frame.rs	strays	shell	compares neighbours; a primary branch reports no fit denial, and no add changes without a write
+rust/crates/tx/src/adapter/frame.rs	strays	shell	compares neighbours; no add changes without a write
 rust/crates/tx/src/adapter/frame.rs	take	shell	takes each field of the order out of the message; OrderFields::open decides
 rust/crates/tx/src/adapter/frame.rs	time_refusal_of	shell	maps each refusal by its own name
 rust/crates/tx/src/adapter/frame.rs	validated_publication	shell	may_publish of the verified frame_step decides; gives each field its value
@@ -32260,7 +32260,7 @@ rust/crates/tx/src/family/request/recorded.rs	arms_contradict	shell	recorded_ste
 rust/crates/tx/src/family/request/recorded.rs	body_of	shell	kept_arm::arm_of decides which operations are kept
 rust/crates/tx/src/family/request/recorded.rs	client_admission_digest	shell	splits the prefixes off
 rust/crates/tx/src/family/request/recorded.rs	commitments	shell	takes the commitment of the kept arm from the arm
-rust/crates/tx/src/family/request/recorded.rs	condition_agrees	shell	recorded_step::adds_stand and selection_stands decide
+rust/crates/tx/src/family/request/recorded.rs	condition_agrees	shell	recorded_step::adds_stand and denial_stands decide
 rust/crates/tx/src/family/request/recorded.rs	custody_edep	shell	splits the prefix off
 rust/crates/tx/src/family/request/recorded.rs	decode	shell	recorded_step::custody_stands decides; the record must encode to its own bytes
 rust/crates/tx/src/family/request/recorded.rs	encode	shell	puts each value in the field that names it

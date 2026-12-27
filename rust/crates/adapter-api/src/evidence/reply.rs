@@ -161,7 +161,7 @@ impl<'a> ReplyVerifier<'a> {
     /// one of another principal, are refused.
     ///
     /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,
-    /// the add results, the deadlines, the erasure ids, the fit denials, the fences and the write admission. Changing,
+    /// the add results, the deadlines, the erasure ids, the fences and the write admission. Changing,
     /// adding or dropping any of them is refused. A reply without an Exact seal, its frame or its decision opening is refused.
     /// So is one that claims to be original (`replayed` false) and is not shown committed.
     pub fn applied(

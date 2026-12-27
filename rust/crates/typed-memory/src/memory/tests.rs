@@ -1860,7 +1860,7 @@ fn a_write_settles_a_pending_ancestor_erase_before_it_judges_its_guards() {
 /// a row it inherited, which the erase masks rather than ends here.
 #[test]
 fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
-    use rtdb_typed::{model::{IndexDef, IndexKind, TotalBound}, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup}};
+    use rtdb_typed::{model::{IndexDef, IndexKind, TotalBound}, submit::{BoundDebits, BoundGroup}};
 
     let bounded = || {
         let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -1872,10 +1872,7 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     };
     let seat = |id, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "l", unit) else { panic!("a put") };
-        row.bound_debits = BoundDebits::new(vec![BoundDebit {
-            group: BoundGroup { table: table.clone(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] },
-            disposition: BoundDisposition::Refuse,
-        }]).unwrap();
+        row.bound_debits = BoundDebits::new(vec![BoundGroup { table: table.clone(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] }]).unwrap();
         Mutation::Put { table, row }
     };
     let take = |db: &mut MemoryDatabase, time: u8, id| {
@@ -1974,7 +1971,7 @@ fn a_closed_binding_wins_over_a_taken_scoped_tuple() {
 #[test]
 fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_typed::submit::{AdmittedBoundFit, Alternative, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Condition, UniqueCondition};
+    use rtdb_typed::submit::{Alternative, BoundDebits, BoundGroup, Condition, UniqueCondition};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     db.witness_time(Timestamp(0));
@@ -1995,7 +1992,7 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     let group = |scope: &str| BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] };
     let seat = |id, scope: &str, unit: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, scope, unit) else { panic!("a put") };
-        row.bound_debits = BoundDebits::new(vec![BoundDebit { group: group(scope), disposition: BoundDisposition::Refuse }]).unwrap();
+        row.bound_debits = BoundDebits::new(vec![group(scope)]).unwrap();
         Mutation::Put { table, row }
     };
     let bound = |id| {
@@ -2011,19 +2008,15 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     let order = |db: &mut MemoryDatabase, time: u8, condition| {
         db.submit(&planned(time, condition), [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
-    let conditions = [
-        Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group("alice")]).unwrap()),
-        Condition::RequireUnique(UniqueCondition {
-            table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("unused".into())],
-        }),
-    ];
+    let unused = Condition::RequireUnique(UniqueCondition {
+        table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("unused".into())],
+    });
 
     // While the unit is open the full bound answers.
     let mut open = db.fork_snapshot();
     let fill = seat(2, "alice", b"unit/other");
     apply(&mut open, 2, vec![fill.clone()]);
-    assert!(matches!(order(&mut open, 3, &conditions[0]), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
-    let full = order(&mut open, 4, &conditions[1]);
+    let full = order(&mut open, 3, &unused);
     assert!(matches!(&full, Ok(Evidence::Refused(cause)) if matches!(cause.site_and_cause().1, Refusal::CapacityExceeded(_))), "{full:?}");
 
     apply(&mut db, 2, vec![erase_unit(&unit.bytes())]);
@@ -2033,7 +2026,7 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     let taken = Condition::RequireUnique(UniqueCondition {
         table: table(), index: "by_body".into(), place: place.clone(), values: vec![Value::Utf8("alice".into())],
     });
-    for (time, condition) in (4..).zip(conditions.iter().chain([&taken])) {
+    for (time, condition) in (4..).zip([&unused, &taken]) {
         let refused = order(&mut db, time, condition).unwrap_err();
         assert!(matches!(refused.site_and_cause().1, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
         assert_eq!(db.head, head, "no frame names the closed unit's scope");
@@ -12409,7 +12402,7 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
 /// leaves the bounded table's receipts whole.
 #[test]
 fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
-    use rtdb_typed::{model::TotalBound, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup}};
+    use rtdb_typed::{model::TotalBound, submit::{BoundDebits, BoundGroup}};
 
     for (bounded, reached) in [(true, true), (false, true), (true, false)] {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -12426,10 +12419,7 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
         let seat = |id, text: &str, unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, text, unit) else { unreachable!() };
             if bounded {
-                row.bound_debits = BoundDebits::new(vec![BoundDebit {
-                    group: BoundGroup { table: table.clone(), index: "seats".into(), scope: Vec::new() },
-                    disposition: BoundDisposition::Refuse,
-                }]).unwrap();
+                row.bound_debits = BoundDebits::new(vec![BoundGroup { table: table.clone(), index: "seats".into(), scope: Vec::new() }]).unwrap();
             }
             Mutation::Put { table, row }
         };

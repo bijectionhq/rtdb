@@ -2552,7 +2552,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_p11_preserves_row_visibility_and_refuses_retired_scope_assertions(self):
         for law, original, mutants in (
-            ('bound disposition authority comes from the effective database write grant (P11)',
+            ('the right to write rows comes from the effective database write grant (P11)',
              'let write = rights.contains(Right::Write);', ('let write = true;',)),
             ('only the Read right lets a decision answer about stored rows',
              'if rights.contains(Right::Read) { RowAnswers::Given }', ('if true { RowAnswers::Given }',)),

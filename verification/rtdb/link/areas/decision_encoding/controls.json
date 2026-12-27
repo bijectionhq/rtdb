@@ -28,13 +28,6 @@
     "theorem": "link_refused_layout"
   },
   {
-    "name": "two_kinds_share_a_tag",
-    "file": "rust/crates/typed/src/submit/decision/layout.rs",
-    "find": "ValueKind::Decimal => 12u8",
-    "replace": "ValueKind::Decimal => 11u8",
-    "theorem": "link_kind_layout"
-  },
-  {
     "name": "receipt_unseparated",
     "file": "rust/crates/value/src/retry_identity/receipt.rs",
     "find": "principal + (seq![0u8] + key)",

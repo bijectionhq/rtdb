@@ -99,7 +99,6 @@
     "proof::native_step::unit_limit": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::distinct_entries": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::commit_target": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-    "proof::native_step::debit_policy": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::refusal_settled": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::receipt": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::definition": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -1060,23 +1059,6 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
           "function": "commit_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_native_debit_policy": {
-      "defect": "debit_policy returns `Debit::Refuse` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "find": "    if wire == refuse { Debit::Refuse }\n    else if wire == owe { Debit::Owe }\n    else { Debit::Invalid }\n}",
-          "replace": "    Debit::Refuse\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "function": "debit_policy",
           "category": "postcondition not satisfied"
         }
       ]

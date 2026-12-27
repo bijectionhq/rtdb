@@ -592,7 +592,7 @@ message AdapterRefusal {
     optional uint64 mutation = 3;
   }
   // SHARD-v2 R59, R45: the bound a capacity refusal names, as the refused write supplied it (its table, the bounded total's index,
-  // its scope columns' values in their declared order), and the one fit/full bit, present only for a writer cleared for the bound.
+  // its scope columns' values in their declared order), and the one fit/full bit.
   message CapacityExceeded {
     optional TypedTable table = 1;
     optional string index = 2;
@@ -646,8 +646,8 @@ message AdapterRefusal {
 // What a receipt says of an adapter submission beyond its cut: only a recorded outcome is stored.
 message AdapterEvidence {
   message Applied {
-    reserved 10;
-    reserved "escrow";
+    reserved 8, 10;
+    reserved "fit_denials", "escrow";
     optional Branch branch = 1;
     optional bytes batch_digest = 2;
     repeated AddResult adds = 3;
@@ -655,7 +655,6 @@ message AdapterEvidence {
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
-    repeated BoundGroup fit_denials = 8;
     repeated FenceState fences = 9;
   }
   oneof kind {
@@ -1237,7 +1236,7 @@ message BoundedAdd {
   // The row's absolute expiry in microseconds; absent for an add that sets none.
   optional sint64 expires = 9;
   repeated bytes units_on_create = 10;
-  repeated BoundDebit bound_debits = 11;
+  repeated BoundGroup bound_debits = 11;
   repeated Mutation.BindingRef bindings = 12;
 }
 
@@ -1557,28 +1556,13 @@ message Mutation {
     ReclaimBounds reclaim_bounds = 26;
     SeedBound seed_bound = 27;
   }
-  repeated BoundDebit bound_debits = 23;
+  repeated BoundGroup bound_debits = 23;
 }
 
 message BoundGroup {
   optional TypedTable table = 1;
   optional string index = 2;
   repeated TypedValue scope = 3;
-}
-
-message AdmittedBoundFit {
-  repeated BoundGroup groups = 1;
-}
-
-enum BoundDisposition {
-  BOUND_DISPOSITION_UNSPECIFIED = 0;
-  BOUND_DISPOSITION_REFUSE = 1;
-  BOUND_DISPOSITION_OWE_DEBT = 2;
-}
-
-message BoundDebit {
-  BoundGroup group = 1;
-  BoundDisposition disposition = 2;
 }
 
 message Alternative {
@@ -1590,13 +1574,12 @@ message Alternative {
     // Identity for receipt comparison only. Never executable after decoding.
     optional bytes procedure_digest = 2;
   }
-  reserved 5;
-  reserved "fits_bound";
+  reserved 5, 7;
+  reserved "fits_bound", "admitted_bound_fit";
   oneof condition {
     Guards guards = 1;
     Adds adds = 2;
     UniqueCondition require_unique = 4;
-    AdmittedBoundFit admitted_bound_fit = 7;
     UniqueGroup require_unique_all = 6;
     ScopedUnique scoped_unique = 8;
   }
@@ -1942,11 +1925,12 @@ message GuardedWrite {
 // ---- The recorded request.
 
 // One arm of a typed submission. A primary arm has the bounded adds of the condition that selects it. An alternative arm
-// has the groups whose fit selects it, and says whether it is the empty denial of a procedure.
+// says whether it is the empty denial of a procedure.
 message RequestArm {
   repeated Mutation ops = 1;
   repeated BoundedAdd condition_adds = 2;
-  repeated BoundGroup fit = 3;
+  reserved 3;
+  reserved "fit";
   optional bool denies_procedure = 4;
 }
 
@@ -2170,7 +2154,8 @@ message SubmitFrame {
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
-    repeated BoundGroup fit_denials = 8;
+    reserved 8;
+    reserved "fit_denials";
     enum EmptyOrder {
       EMPTY_ORDER_UNSPECIFIED = 0;
       EMPTY_ORDER_WAKEUP = 1;

@@ -22,7 +22,7 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Alternative, BoundGroup, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited},
+    submit::{Alternative, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited},
 };
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, key_id::GenerationUnit};
 
@@ -300,7 +300,6 @@ pub struct Receipt {
     pub time: Option<Timestamp>,
     pub deadlines: Vec<RowDeadlineEdited>,
     pub branch: Branch,
-    pub fit_denials: Vec<BoundGroup>,
 }
 
 #[derive(Clone, Debug)]
@@ -496,7 +495,7 @@ pub enum Expected {
         mark: Mark,
         adds: Vec<i64>,
     },
-    SelectedArm { mark: Mark, branch: Branch, fit_denials: Vec<BoundGroup> },
+    SelectedArm { mark: Mark, branch: Branch },
     Armed { mark: Mark, deadlines: Vec<ExpectedDeadline> },
     Replay(Mark),
     Validated,
@@ -669,10 +668,9 @@ impl Observations {
                 assert_eq!(&receipt.adds, adds);
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
-            (Decision::Applied(receipt), Expected::SelectedArm { mark, branch, fit_denials }) => {
+            (Decision::Applied(receipt), Expected::SelectedArm { mark, branch }) => {
                 assert_ne!(receipt.digest, [0; 32]);
                 assert_eq!(&receipt.branch, branch);
-                assert_eq!(&receipt.fit_denials, fit_denials);
                 assert!(self.receipts.insert(*mark, receipt).is_none());
             }
             (Decision::Applied(receipt), Expected::Armed { mark, deadlines }) => {

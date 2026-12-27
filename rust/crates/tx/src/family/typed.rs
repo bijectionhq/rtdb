@@ -22,7 +22,7 @@ use super::words::{self, column, compare, instant, on_expire, overflow, table, v
 pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
@@ -1258,29 +1258,13 @@ pub(crate) fn bound_group_of(group: proto::BoundGroup) -> Result<BoundGroup> {
     })
 }
 
-fn bound_debits(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundDebit> {
-    use rtdb_typed::submit::BoundDisposition;
-    debits.entries().iter().map(|debit| proto::BoundDebit {
-        group: Some(bound_group(&debit.group)),
-        disposition: match debit.disposition {
-            BoundDisposition::Refuse => proto::BoundDisposition::Refuse as i32,
-            BoundDisposition::OweDebt => proto::BoundDisposition::OweDebt as i32,
-        },
-    }).collect()
+fn bound_debits(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundGroup> {
+    debits.groups().iter().map(bound_group).collect()
 }
 
-fn bound_debits_of(raw: Vec<proto::BoundDebit>) -> Result<rtdb_typed::submit::BoundDebits> {
-    use rtdb_typed::submit::{BoundDebit, BoundDebits, BoundDisposition};
-    let entries = raw.into_iter().map(|debit| {
-        let group = bound_group_of(required(debit.group, "a debit's bound group")?)?;
-        let disposition = match proto::BoundDisposition::try_from(debit.disposition) {
-            Ok(proto::BoundDisposition::Refuse) => BoundDisposition::Refuse,
-            Ok(proto::BoundDisposition::OweDebt) => BoundDisposition::OweDebt,
-            _ => return Err(invalid("A bound debit needs a recognized disposition")),
-        };
-        Ok(BoundDebit { group, disposition })
-    }).collect::<Result<_>>()?;
-    BoundDebits::new(entries).ok_or_else(|| invalid("Bound debits must name distinct groups"))
+fn bound_debits_of(raw: Vec<proto::BoundGroup>) -> Result<rtdb_typed::submit::BoundDebits> {
+    rtdb_typed::submit::BoundDebits::new(raw.into_iter().map(bound_group_of).collect::<Result<_>>()?)
+        .ok_or_else(|| invalid("Bound debits must name distinct groups"))
 }
 
 pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition {
@@ -1296,9 +1280,6 @@ pub(crate) fn condition(condition: &Condition) -> proto::alternative::Condition 
             tuples: group.tuples().iter().map(unique).collect(),
         }),
         Condition::ScopedUnique(condition) => ProtoCondition::ScopedUnique(scoped_unique(condition)),
-        Condition::AdmittedBoundFit(condition) => ProtoCondition::AdmittedBoundFit(proto::AdmittedBoundFit {
-            groups: condition.groups().map(bound_group).collect(),
-        }),
     }
 }
 
@@ -1315,10 +1296,6 @@ pub(crate) fn condition_of(condition: proto::alternative::Condition) -> Result<C
                 .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
         ),
         ProtoCondition::ScopedUnique(condition) => Condition::ScopedUnique(scoped_unique_of(condition)?),
-        ProtoCondition::AdmittedBoundFit(condition) => Condition::AdmittedBoundFit(
-            AdmittedBoundFit::new(condition.groups.into_iter().map(bound_group_of).collect::<Result<_>>()?)
-                .ok_or_else(|| invalid("An admitted fit names a nonempty set of distinct bound groups"))?,
-        ),
         ProtoCondition::Adds(group) => {
             let adds = BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?;
@@ -1378,7 +1355,6 @@ pub(crate) fn primary_arm(submit: &Submit) -> proto::RequestArm {
 pub(crate) fn alternative_arm(submit: &Submit) -> Option<proto::RequestArm> {
     submit.alternative.as_ref().map(|alternative| proto::RequestArm {
         ops: alternative.on_false.iter().map(mutation).collect(),
-        fit: submit.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(bound_group).collect(),
         denies_procedure: submit.procedure_digest().map(|_| true),
         ..Default::default()
     })

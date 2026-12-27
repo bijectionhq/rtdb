@@ -140,18 +140,17 @@ pub fn fence_writes_admitted(has_adapter: bool, adapter_admits: bool) -> bool {
     !has_adapter || adapter_admits
 }
 
-/// Whether an adapter submission itself requires predecessor reads to decide unique/fit constraints.
+/// Whether an adapter submission itself requires predecessor reads to decide unique constraints.
 #[cfg_attr(verus_keep_ghost, verus_spec(reads =>
     ensures
-        reads == (has_unique_conditions || has_fit_condition || has_scoped_unique || has_require_unique_op),
+        reads == (has_unique_conditions || has_scoped_unique || has_require_unique_op),
 ))]
 pub fn adapter_reads_for_decision(
     has_unique_conditions: bool,
-    has_fit_condition: bool,
     has_scoped_unique: bool,
     has_require_unique_op: bool,
 ) -> bool {
-    has_unique_conditions || has_fit_condition || has_scoped_unique || has_require_unique_op
+    has_unique_conditions || has_scoped_unique || has_require_unique_op
 }
 
 /// Whether a guarded write requires predecessor reads before deciding its branch.

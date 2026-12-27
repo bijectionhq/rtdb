@@ -169,7 +169,6 @@ impl Adapter {
                         time,
                         deadlines: applied.row_deadlines.into_iter().map(deadline_edited).collect::<Result<_>>()?,
                         branch,
-                        fit_denials: applied.fit_denials.iter().map(typed::bound_group).collect::<std::result::Result<_, _>>()?,
                         adds: applied
                             .adds
                             .into_iter()

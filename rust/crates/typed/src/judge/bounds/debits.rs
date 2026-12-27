@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use super::prefix::{Crossing, Prefix};
-use crate::submit::BoundDisposition;
 #[cfg(verus_keep_ghost)]
 use super::prefix::{Step, balance, balance_prefix, bounded, crosses, first_at};
 #[cfg(verus_keep_ghost)]
@@ -24,14 +23,6 @@ pub(super) struct Debit {
     pub(super) delta: i128,
 }
 
-/// Why an operation's change has no disposition.
-pub(super) enum Unruled {
-    /// The change names no disposition, or owes debt on a group the fit condition tests.
-    Invalid,
-    /// Only a writer of the bound may add exposure without a declared debit.
-    Unauthorized,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
     /// One write's effect on one total: the share of the row it replaces and of the row it leaves.
@@ -42,7 +33,7 @@ verus! {
         pub edits: Seq<Edit>,
         /// A client mutation of a table, which declares each of its debits.
         pub client: bool,
-        pub supplied: spec_fn(int) -> Option<BoundDisposition>,
+        pub declared: spec_fn(int) -> bool,
         pub at: S,
     }
 
@@ -83,7 +74,7 @@ verus! {
     impl<S> Op<S> {
         /// A growing group refuses past its maximum exactly when its client declared that.
         pub(super) open spec fn refuses(self, group: int) -> bool {
-            net(self.edits, group) > 0 && self.client && (self.supplied)(group) == Some(BoundDisposition::Refuse)
+            net(self.edits, group) > 0 && self.client && (self.declared)(group)
         }
 
         pub(super) open spec fn step(self, group: int) -> Step<S> {
@@ -439,26 +430,15 @@ impl Changes {
     }
 }
 
-/// The disposition an operation's change is judged with: whether it refuses past the maximum.
+/// Whether an operation's change refuses past the maximum. `None` for a client's rise that it did not declare.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        match out {
-            Ok(refuses) => {
-                &&& refuses == (delta > 0 && client && supplied == Some(BoundDisposition::Refuse))
-                &&& delta > 0 ==> if client { supplied is Some && !(tested && supplied == Some(BoundDisposition::OweDebt)) } else { may_owe }
-            },
-            Err(Unruled::Invalid) => delta > 0 && client && (supplied is None || tested && supplied == Some(BoundDisposition::OweDebt)),
-            Err(Unruled::Unauthorized) => delta > 0 && !client && !may_owe,
-        },
+        out is None == (delta > 0 && client && !declared),
+        out matches Some(refuses) ==> refuses == (delta > 0 && client && declared),
 ))]
-pub(super) fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool) -> Result<bool, Unruled> {
-    if delta <= 0 { return Ok(false); }
-    if !client { return if may_owe { Ok(false) } else { Err(Unruled::Unauthorized) }; }
-    match supplied {
-        Some(BoundDisposition::Refuse) => Ok(true),
-        Some(BoundDisposition::OweDebt) if !tested => Ok(false),
-        Some(BoundDisposition::OweDebt) | None => Err(Unruled::Invalid),
-    }
+pub(super) fn rule(delta: i128, client: bool, declared: bool) -> Option<bool> {
+    if delta <= 0 || !client { return Some(false); }
+    if declared { Some(true) } else { None }
 }
 
 /// How an operation's change of a group is judged.
@@ -469,27 +449,20 @@ pub(super) struct Charge {
     pub(super) contributes: bool,
 }
 
-/// A bound that a stage is seeding refuses nothing. A group that the fit condition tests is answered there, so no refusal names
-/// what raised it.
+/// A bound that a stage is seeding refuses nothing, and no refusal names what raised it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        seeding ==> (out matches Ok(charge) && !charge.refuses && !charge.contributes),
-        !seeding ==> match out {
-            Ok(charge) => {
-                &&& charge.refuses == (delta > 0 && client && supplied == Some(BoundDisposition::Refuse))
-                &&& charge.contributes == (delta > 0 && !tested)
-                &&& delta > 0 ==> if client { supplied is Some && !(tested && supplied == Some(BoundDisposition::OweDebt)) } else { may_owe }
-            },
-            Err(Unruled::Invalid) => delta > 0 && client && (supplied is None || tested && supplied == Some(BoundDisposition::OweDebt)),
-            Err(Unruled::Unauthorized) => delta > 0 && !client && !may_owe,
-        },
+        seeding ==> (out matches Some(charge) && !charge.refuses && !charge.contributes),
+        !seeding ==> out is None == (delta > 0 && client && !declared),
+        !seeding ==> (out matches Some(charge) ==> charge.refuses == (delta > 0 && client && declared)
+            && charge.contributes == (delta > 0)),
 ))]
-pub(super) fn charge(
-    seeding: bool, delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool,
-) -> Result<Charge, Unruled> {
-    if seeding { return Ok(Charge { refuses: false, contributes: false }); }
-    let refuses = rule(delta, client, supplied, tested, may_owe)?;
-    Ok(Charge { refuses, contributes: delta > 0 && !tested })
+pub(super) fn charge(seeding: bool, delta: i128, client: bool, declared: bool) -> Option<Charge> {
+    if seeding { return Some(Charge { refuses: false, contributes: false }); }
+    match rule(delta, client, declared) {
+        Some(refuses) => Some(Charge { refuses, contributes: delta > 0 }),
+        None => None,
+    }
 }
 
 /// Every group's history, by group in opening order.
@@ -688,17 +661,15 @@ mod tests {
     }
 
     #[test]
-    fn a_seeding_bound_refuses_nothing_and_a_tested_group_names_nothing() {
-        let judged = |seeding, delta, client, supplied, tested, may_owe| {
-            charge(seeding, delta, client, supplied, tested, may_owe).ok().map(|charge| (charge.refuses, charge.contributes))
+    fn a_seeding_bound_refuses_nothing_and_any_other_rise_contributes() {
+        let judged = |seeding, delta, client, declared| {
+            charge(seeding, delta, client, declared).map(|charge| (charge.refuses, charge.contributes))
         };
-        assert_eq!(judged(true, 5, true, None, false, false), Some((false, false)));
-        assert_eq!(judged(false, 5, true, None, false, true), None);
-        assert_eq!(judged(false, 5, true, Some(BoundDisposition::Refuse), false, false), Some((true, true)));
-        assert_eq!(judged(false, 5, true, Some(BoundDisposition::Refuse), true, false), Some((true, false)));
-        assert_eq!(judged(false, 5, false, None, false, true), Some((false, true)));
-        assert_eq!(judged(false, 5, false, None, false, false), None);
-        assert_eq!(judged(false, -5, true, None, false, false), Some((false, false)));
+        assert_eq!(judged(true, 5, true, false), Some((false, false)));
+        assert_eq!(judged(false, 5, true, false), None);
+        assert_eq!(judged(false, 5, true, true), Some((true, true)));
+        assert_eq!(judged(false, 5, false, false), Some((false, true)));
+        assert_eq!(judged(false, -5, true, false), Some((false, false)));
     }
 
     #[test]
@@ -718,14 +689,10 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_ruled_by_its_declared_disposition_or_the_writers_authority() {
-        use BoundDisposition::{OweDebt, Refuse};
-        assert!(matches!(rule(-1, true, None, true, false), Ok(false)));
-        assert!(matches!(rule(1, true, Some(Refuse), true, false), Ok(true)));
-        assert!(matches!(rule(1, true, Some(OweDebt), false, true), Ok(false)));
-        assert!(matches!(rule(1, true, Some(OweDebt), true, true), Err(Unruled::Invalid)));
-        assert!(matches!(rule(1, true, None, false, true), Err(Unruled::Invalid)));
-        assert!(matches!(rule(1, false, None, false, true), Ok(false)));
-        assert!(matches!(rule(1, false, None, false, false), Err(Unruled::Unauthorized)));
+    fn a_client_declares_each_rise_and_an_engine_write_is_never_refused() {
+        assert_eq!(rule(-1, true, false), Some(false));
+        assert_eq!(rule(1, true, true), Some(true));
+        assert_eq!(rule(1, true, false), None);
+        assert_eq!(rule(1, false, false), Some(false));
     }
 }

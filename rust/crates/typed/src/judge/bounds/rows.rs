@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::model::Value;
 #[cfg(verus_keep_ghost)]
-use crate::submit::fit::holds;
+use crate::submit::distinct::holds;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]

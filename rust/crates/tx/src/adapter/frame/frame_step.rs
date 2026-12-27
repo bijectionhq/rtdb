@@ -147,10 +147,10 @@ pub(super) fn was_armed(nil_event: bool, valid_time: bool) -> bool {
 
 /// Whether the outcome of an applied batch holds nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (writes == 0 && adds == 0 && deadlines == 0 && erasures == 0 && denials == 0),
+    ensures out <==> (writes == 0 && adds == 0 && deadlines == 0 && erasures == 0),
 ))]
-pub(super) fn is_effectless(writes: usize, adds: usize, deadlines: usize, erasures: usize, denials: usize) -> bool {
-    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0 && denials == 0
+pub(super) fn is_effectless(writes: usize, adds: usize, deadlines: usize, erasures: usize) -> bool {
+    writes == 0 && adds == 0 && deadlines == 0 && erasures == 0
 }
 
 /// Whether a frame has to say why it is ordered: it applied nothing, and nothing beside the outcome is bound to it.

@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
         use rtdb_domain::{admission::PermitOrigin, tenant::TenantSelector};
-        use rtdb_value::scope::{BoundAuthority, ScopeGrant, ScopeFilter};
+        use rtdb_value::scope::{RowWrites, ScopeGrant, ScopeFilter};
 
         let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(provenance.position(), stream.position(1).unwrap());
         assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor: actor.actor_key(&cell()).unwrap(), member: capability.chain_digest() });
         assert_eq!(scope.read_scope(), &ScopeFilter::PublicOnly);
-        assert_eq!(scope.bound_authority(), BoundAuthority::Write);
+        assert_eq!(scope.row_writes(), RowWrites::Given);
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();

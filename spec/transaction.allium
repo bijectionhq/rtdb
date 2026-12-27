@@ -664,10 +664,10 @@ rule CommitTransaction {
 -- The staged part digest binds the projection, scope, tuples and held evidence to the publication.
 -- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
 -- A declared total's bound uses signed per-operation changes at the deciding predecessor.
--- Every actual positive client debit names its exact group and one explicit disposition.
--- The write grant authorizes OweDebt.
+-- Every actual positive client debit names its exact group, and a client that raises a group it did not name is refused as InvalidMutation.
+-- A named debit refuses past the maximum, whoever submits it, and no submission can choose to owe debt.
 -- A declared maximum is an integer from zero through Int64 maximum, inclusive.
--- At a zero maximum, a positive Refuse debit crosses, a representable OweDebt debit can increase debt, and a refund reduces exposure.
+-- At a zero maximum, a positive debit crosses and a refund reduces exposure.
 -- Signed credits and debits accumulate per declaration generation in actual operation order.
 -- A drop or replacement starts the next generation with independent stock and retains judgement of earlier candidate operations.
 -- Initial exposure is committed spent less outstanding signed credits in this exact table, index and scope.
@@ -693,14 +693,14 @@ rule CommitTransaction {
 -- Clock expiry alone retains the charge until removal, and an out-of-interval edit leaves the current contribution unchanged.
 -- The opening and last stored contributions determine settlement for the same owner after all ordered checks.
 -- Replacement subtracts the old contribution before adding the new one, and deleting a negative cell consumes credit.
--- A positive effect without an explicit debit, including removal of a negative cell, needs write authority to owe debt.
--- Every ordered exposure and each settled owner stock must fit Int64, even for an authorized overdraft.
--- Missing evidence, duplicate active ledger rows, a wrong group or owner, contradictory grants and unencodable cells cannot authorize a movement or yield a fit verdict.
+-- A positive effect of the engine itself, such as an expiry or an erase that removes a negative cell, is never refused and settles as debt where the maximum leaves no room.
+-- Every ordered exposure and each settled owner stock must fit Int64, even for an engine write past the maximum.
+-- Missing evidence, duplicate active ledger rows, a wrong group or owner, contradictory grants and unencodable cells cannot authorize a movement.
 -- A listed block absent on a completed read contradicts its parent.
 -- Only an unopened key can request a further predecessor read.
 -- A refusal may fold leases independently but leaves signed stock and application cells unchanged.
 -- Restoring the committed prefix and replaying the same intake preserves the first movement across intervening admissions.
--- The first Refuse debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
+-- The first named debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
 -- Each selected operation starts at the current write count, before any skip, and ends where the next operation or maintenance suffix starts.
 -- Successful condition adds own one initial write each, and an empty operation retains its ordinal.
 -- A touched group whose changes are all zero still requires a representable opening and contributes no debit.
@@ -713,23 +713,11 @@ rule CommitTransaction {
 -- When several groups cross, the earliest actual operation wins and canonical bound-key order resolves ties.
 -- The crossing identifies the condition, primary or alternative site and its zero-based ordinal.
 -- Attribution lists the positive contributing operations separately for the selected arm and the successful condition's adds.
--- Retained crossing evidence must name a submitted Refuse debit for the same group at the recorded site and ordinal.
--- AdmittedBoundFit tests a nonempty distinct set of groups at the ordered predecessor.
--- Fit authority requires a write grant.
--- Fit without that authority refuses before fresh guard or capacity reads.
--- A fresh permitted request judges common guards and validates each named group and its preserved declaration before judging the candidate effects.
--- Every positive primary debit to a named group uses Refuse.
--- Unread evidence for any named group delays the verdict, even when another named group already denies.
--- The primary's units and write labels, those of its bindings included, are judged before the alternative is chosen by a fit or by uniqueness (erasure.allium RecordKeepsWhatItsAnswerJudged). A conflicting binding does not delay the alternative, unless it names a unit that must exist.
--- A crossing of any named group selects the alternative from the original predecessor and discards the primary overlay and its bound movements.
--- The selected alternative's receipt records the nonempty set of failed targets in request order, atomically with the alternative's effects.
--- A requested group appears once exactly when at least one of its planned crossings fails, independent of crossing order.
--- A request that names one group twice is not admitted, and a crossing outside the request produces no receipt.
--- Replay checks a nonempty subsequence of the admitted groups by typed equality, consuming a distinct occurrence for each denial.
--- An effect-free denial arm still appends its audit receipt at the same cut.
--- When every named target fits, an unrelated group's crossing remains a refusal of the primary arm.
+-- Retained crossing evidence must name a submitted debit for the same group at the recorded site and ordinal.
+-- No condition tests whether a bound has room, so a crossing refuses the submission and never selects the alternative.
+-- The primary's units and write labels, those of its bindings included, are judged before the alternative is chosen by uniqueness (erasure.allium RecordKeepsWhatItsAnswerJudged). A conflicting binding does not delay the alternative, unless it names a unit that must exist.
 -- A selected alternative is judged against the ordinary bounds on its own writes.
--- The canonical retry request binds the fit groups and per-operation debit dispositions.
+-- The canonical retry request binds the groups that each operation declares.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (rtdb.bounds, rtdb.bound_blocks, rtdb.bound_times, rtdb.bound_ends, rtdb.bound_seeds) are written by the commit judge alone.
@@ -1958,7 +1946,7 @@ rule RecordDeadlinesCancelledByRowRemoval {
 
 -- Arm-scoped observations are predecessor guards carried in the primary or false operation list.
 -- Common guards and every read that determines the selected arm remain dependencies of the decision.
--- The judge checks the selected arm's observations at the same predecessor and assigned time, including when a uniqueness or fit condition selected that arm from an overlay.
+-- The judge checks the selected arm's observations at the same predecessor and assigned time, including when a uniqueness condition selected that arm from an overlay.
 -- The guarded request supplies both the principal and the submission for selection and for the selected arm.
 -- The predecessor marks that arm loaded only after materializing its observations.
 -- A shared current-row seek cannot discharge a change interval, whose original basis and before-images remain necessary even after a matching insertion disappears.
@@ -1968,7 +1956,7 @@ rule RecordDeadlinesCancelledByRowRemoval {
 -- Discarded candidate metadata never occupies a retry key.
 -- In direct Submit an ordinary arm with no effects or results validates with its selected branch at the predecessor and leaves the key free.
 -- Publish still records its settlement for a validated arm.
--- A registered denial or a nonempty fit denial records the alternative even without row writes.
+-- A registered denial records the alternative even without row writes.
 -- Only successful primary condition adds contribute condition deltas, in group order.
 -- Unreadable condition support refuses before either branch can reveal presence or absence.
 -- Stage preserves which arm supplied an observation, and Publish judges it only when the joined condition selects that arm.

@@ -3028,7 +3028,7 @@ class TransactionShellTests(ShellCase):
             ("the units of an arm a bound denied are those it writes and those it binds",
              "        units.extend(ops.iter().flat_map(Mutation::binding_refs).map(|binding| binding.intent.unit().bytes()));\n", ("",)),
             ("the units of an arm a bound denied are those it writes and those it binds",
-             "(!fit_denials.is_empty()).then_some(Branch::Primary),", ("None,",)),
+             "let Some((branch, _)) = cause.bound_denial() else { return BTreeSet::new() };", ("None,",)),
             ("every commitment of a request is taken under the blinding of its own part",
              "blinding(Part::Premises).as_ref(), &premises)", ("None, &premises)",)),
             ("a blinding value of another length is refused before it is ordered",
@@ -3058,9 +3058,9 @@ class TransactionShellTests(ShellCase):
             ("replay refuses a record that keeps another arm than its frame answered",
              "if adapter.answered != Answered::of(frame.outcome()) {", ("if false {",)),
             # The deferred pass of 55247c0be591, which asked a full bound with the arm's bindings unread, then the same pass with
-            # one of its four exits left out: a bound's refusal, a fit, a duplicate tuple and a scoped tuple.
+            # one of its exits left out: a bound's refusal, a duplicate tuple and a scoped tuple.
             ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }\n", ("", "    if defer_bindings && submit.fit_condition().is_some() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.fit_condition().is_none() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.scoped_unique().is_none() { require_open_bindings(judged, ops, &closing)?; }\n",)),
+             "    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }\n", ("", "    if defer_bindings && !submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.scoped_unique().is_none() { require_open_bindings(judged, ops, &closing)?; }\n",)),
             ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
              "                Opened::Closed => return Err(closed()),\n", ("                Opened::Closed => {}\n",)),
             # The pass of 843dc6de5e, which passed over the conflict of an existing unit whose closure is retired.
@@ -4430,11 +4430,10 @@ class TransactionShellTests(ShellCase):
              'Touch::Put { now: row.valid.contains(view.time) }', ('Touch::Put { now: true }',)),
             ('intermediate groups contribute judged steps independently of final net effects (P11)',
              'moves.flat.replace(max, lost, gained)', ('moves.flat.replace(max, gained, lost)',)),
-            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
+            ('retained crossing evidence binds its site and ordinal to a declared group (P11)',
              'site if site == SubmitSite::from(branch) => (', ('_ => (',)),
-            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
-             'debit.group == group && debit.disposition == BoundDisposition::Refuse',
-             ('debit.group == group', 'debit.disposition == BoundDisposition::Refuse')),
+            ('retained crossing evidence binds its site and ordinal to a declared group (P11)',
+             'debits.groups().contains(&group)', ('!debits.is_empty()',)),
             ('capacity denials round trip through the ordered submit frame',
              'Outcome::CapacityRefused(crate::family::refusal::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
@@ -4449,64 +4448,18 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("bound-attribution", law, original, mutants)
 
-    def test_fit_requires_authority_complete_named_evidence_and_selected_arm(self):
-        for law, original, mutants in (
-            ('fit admission requires a write grant and exact preserved groups (P11)',
-             'if authority != BoundAuthority::Write {', ('if false {',)),
-            ('fit admission requires a write grant and exact preserved groups (P11)',
-             'if !valid_group(def, group) { return Err(invalid()); }', ('',)),
-            ('fit admission requires a write grant and exact preserved groups (P11)',
-             'name == group.index && next_bound == bound', ('name == group.index',)),
-            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
-             'crate::bound::require_fit_authority(submit, visibility.bound_authority())?;', ('',)),
-            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
-             'crate::bound::require_admitted_fit(submit, view)?;', ('',)),
-            ('a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)',
-             'require_fit_authority(submit, request.visibility.bound_authority()).is_err()',
-             ('require_fit_authority(submit, request.visibility.bound_authority()).is_ok()',)),
-            ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
-             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);', ('let fit = submit.fit_condition();',)),
-            ('only named groups can select the false arm and any unread target delays its selection (P11)',
-             'plan.iter().filter(|group| named.contains_key(&group.key))', ('plan.iter()',)),
-            ('only named groups can select the false arm and any unread target delays its selection (P11)',
-             'let failed = gathered(plan.iter().filter(|group| named.contains_key(&group.key)).map(denied).collect()).map_err(refusal)?;',
-             ('let failed = gathered(plan.iter().filter(|group| named.contains_key(&group.key)).map(denied).collect()).unwrap_or_default();',)),
-            ('the plan binds each named group to its request position',
-             'Some(fit) => fit.positions().ok_or(Refusal::EvidenceUnavailable)?,', ('Some(_) => BTreeMap::new(),',)),
-            ('failed crossings select only the original requested groups',
-             'fit::denied(&self.0, positions, crossed)', ('fit::denied(&self.0, positions, &crossed[..1])',)),
-            ('admission and the plan index the same requested keys',
-             '&& fit.positions().is_some()', ('',)),
-            ('admission and the plan index the same requested keys',
-             'fit::index(self.0.iter().map(BoundGroup::bound_key).collect::<Option<_>>()?)',
-             ('fit::index(self.0.iter().rev().map(BoundGroup::bound_key).collect::<Option<_>>()?)',)),
-            ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
-             'value.0.to_bits())', ('value.0.to_bits() & !1)',)),
-            ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
-             'scope::bytes(values, ', ('scope::bytes(&values[..1], ',)),
-            ('only named groups can select the false arm and any unread target delays its selection (P11)',
-             'let denials = fit.denials(&named, &crossed).ok_or(Refusal::EvidenceUnavailable)?;', ('let denials = Vec::new();',)),
-            ('an effect-free fit denial still appends its audit receipt (R59)',
-             '&& fit_denials.is_empty()', ('',)),
-            ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
-             'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),', ('fit_denials: Vec::new(),',)),
-            ('replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)',
-             'if !fit.admits_denials(fit_denials)', ('if fit_denials.is_empty()', 'if false')),
-            ('replay compares each decoded denial with an occurrence in the admitted request',
-             'fit::admits_denials(&self.0, denials, |group, denied| group == denied)',
-             ('fit::admits_denials(denials, denials, |group, denied| group == denied)',
-              'fit::admits_denials(&self.0, denials, |_, _| true)')),
-        ):
-            self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
-
     def test_the_commit_judge_spends_a_bounded_total_and_refuses_capacity_only_after_a_reclaim(self):
         shell = "bound-judge"
         for law, original, mutants in (
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
-             "let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {",
+             "let bounded = match bounds::spend(judged, &ordered, reclaims) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
              "bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
+            ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
+             'value.0.to_bits())', ('value.0.to_bits() & !1)',)),
+            ("a group's key keeps its table, index and the verified bytes of its typed scope (P11)",
+             'scope::bytes(values, ', ('scope::bytes(&values[..1], ',)),
             ("a listed owner's absent block contradicts the parent (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
             ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
@@ -4536,23 +4489,22 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_bound_disposition_and_debt_settlement_preserve_exact_arithmetic(self):
+    def test_declared_debits_and_debt_settlement_preserve_exact_arithmetic(self):
         shell = "bound-judge"
-        disposition = "the exact positive operation debit carries its explicit disposition and only Write may owe debt (P11)"
+        declared = "the exact positive operation debit refuses past the maximum, and a client declares every group it raises (P11)"
         commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
-        no_bit = "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)"
+        disclosed = "a capacity refusal names the bound and carries the fit/full bit to every writer (SHARD-v2 R59, R45)"
         debt = "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)"
         lapse = "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)"
         owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
         bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
         for law, original, mutants in (
-            (disposition, "self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt)",
-             ("false",)),
-            (disposition, "seeding, delta, *client, supplied, tested,",
-             ("seeding, delta, *client, Some(BoundDisposition::OweDebt), tested,",
-              "seeding, delta, *client, supplied, false,", "true, delta, *client, supplied, tested,")),
+            (declared, "debits::charge(seeding, delta, *client, declared.contains(&group.key))",
+             ("debits::charge(seeding, delta, *client, true)", "debits::charge(true, delta, *client, declared.contains(&group.key))",
+              "debits::charge(seeding, delta, false, declared.contains(&group.key))")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
-            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
+            (disclosed, "disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),",
+             ("disclosure: None,",)),
             (debt, "if !parent.owe(owner, &mut block, add) {",
              ("if false {",)),
             (lapse, "others.values_mut().for_each(|other| other.lapse(i64::MIN));",
@@ -6342,9 +6294,9 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(
             shell, append,
-            "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
-            ("&& ! cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Wakeup(_)))",
-             "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
+            "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
+            ("&& ! cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Wakeup(_)))",
+             "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
         )
         self.check_rejected_replacements(
             shell, append,

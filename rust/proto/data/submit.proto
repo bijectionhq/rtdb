@@ -156,7 +156,8 @@ message BoundedAdd {
   optional sint64 expires_at_micros = 9;
   // Erasure units for a newly created counter. A live counter keeps its units.
   repeated bytes units_on_create = 10;
-  repeated BoundDebit bound_debits = 11;
+  // The bounded totals this add charges. Each one refuses the submission past its maximum.
+  repeated BoundGroup bound_debits = 11;
   // Ordered unit bindings, judged on every add as a PutBound's are. A counter
   // the add creates carries their units besides units_on_create. A live
   // counter must already carry exactly its units and these, or the add is
@@ -248,7 +249,8 @@ message Mutation {
     Delete delete_row = 28;
     InstantSeriesEdit instant_series = 29;
   }
-  repeated BoundDebit bound_debits = 26;
+  // The bounded totals a put charges. Each one refuses the submission past its maximum.
+  repeated BoundGroup bound_debits = 26;
 }
 
 message BoundedAddGroup {
@@ -270,35 +272,19 @@ message BoundGroup {
   repeated TypedValue scope = 3;
 }
 
-message AdmittedBoundFit {
-  repeated BoundGroup groups = 1;
-}
-
-enum BoundDisposition {
-  BOUND_DISPOSITION_UNSPECIFIED = 0;
-  BOUND_DISPOSITION_REFUSE = 1;
-  BOUND_DISPOSITION_OWE_DEBT = 2;
-}
-
-message BoundDebit {
-  BoundGroup group = 1;
-  BoundDisposition disposition = 2;
-}
-
 message Alternative {
   // Common guards must pass. If this condition evaluates false, the
   // alternative mutations run in place of the primary mutations, atomically.
   // A true add condition also applies its delta. Unavailable or retired
   // evidence is a refusal of the whole request.
-  reserved 5;
-  reserved "fits_bound";
+  reserved 5, 7;
+  reserved "fits_bound", "admitted_bound_fit";
   oneof condition {
     AssertionGroup guards = 1;
     BoundedAddGroup adds = 2;
     // Tests the proposed primary overlay for multiple holders of the complete index tuple.
     // A duplicate selects on_false.
     UniqueCondition require_unique = 4;
-    AdmittedBoundFit admitted_bound_fit = 7;
     // Checks every tuple against the proposed primary overlay. A duplicate selects on_false.
     UniqueGroup require_unique_all = 6;
     ScopedUnique scoped_unique = 8;
@@ -462,8 +448,8 @@ message Applied {
   // One result per add in the successful condition, by index in BoundedAddGroup.adds.
   // A fallback or a guard condition contributes no results here.
   repeated AddResult condition_adds = 10;
-  // Failed fit targets in request order, committed with the denial arm.
-  repeated BoundGroup fit_denials = 11;
+  reserved 11;
+  reserved "fit_denials";
   reserved 12;
   reserved "fences";
   reserved 13;

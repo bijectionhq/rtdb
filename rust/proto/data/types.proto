@@ -225,8 +225,7 @@ message IndexDef {
     optional OnExpire on_expire = 5;
     // An optional bound on the total (SHARD-v2 R59, R45's capacity condition
     // over a declared total). After reclaim at one cut, a spend that does not
-    // fit is refused to a cleared writer or committed as debt for an uncleared
-    // writer. Refunds and credits are negative amounts and are never refused.
+    // fit is refused. Refunds and credits are negative amounts and are never refused.
     // The quantity is read through an ordinary Total read.
     // Required: a total that lost its bound is refused, and never lets every spend through.
     oneof limit {

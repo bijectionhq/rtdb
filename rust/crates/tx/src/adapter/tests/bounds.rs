@@ -10,7 +10,7 @@ use rtdb_typed::{
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{
-        Alternative, DeleteValidTime, Instant, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, AdmittedBoundFit,
+        Alternative, DeleteValidTime, Instant, BoundContributors, BoundCrossing, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition,
         Mutation, PutRow, Refusal, Submit,
         SubmitSite, Term, UnitVersion, Write,
     },
@@ -67,12 +67,12 @@ fn seat(id: &[u8], amount: i64) -> Row {
     }
 }
 
-fn charge(scope: Vec<Value>, disposition: BoundDisposition) -> BoundDebit {
-    BoundDebit { group: BoundGroup { table: seats(), index: "charges".into(), scope }, disposition }
+fn charge(scope: Vec<Value>) -> BoundGroup {
+    BoundGroup { table: seats(), index: "charges".into(), scope }
 }
 
-fn refusing_charge(label: &str) -> BoundDebit {
-    charge(vec![Value::Utf8(label.to_owned())], BoundDisposition::Refuse)
+fn label_charge(label: &str) -> BoundGroup {
+    charge(vec![Value::Utf8(label.to_owned())])
 }
 
 fn put_seat(id: &[u8], amount: i64) -> Mutation {
@@ -83,7 +83,7 @@ fn put_group_seat(id: &[u8], amount: i64, label: &str) -> Mutation {
     Mutation::Put {
         table: seats(),
         row: PutRow {
-            bound_debits: BoundDebits::new(vec![refusing_charge(label)]).unwrap(),
+            bound_debits: BoundDebits::new(vec![label_charge(label)]).unwrap(),
             id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [
                 ("label".to_owned(), Term::Value(Value::Utf8(label.to_owned()))),
@@ -104,7 +104,7 @@ fn view(max: u64, sum: &str, rows: &[Row]) -> View {
     view
 }
 
-/// The refusal of `seats`' bound at label `l` to a cleared writer, with the fit/full bit.
+/// The refusal of `seats`' bound at label `l`, with the fit/full bit.
 fn capacity(full: bool, mutations: &[u32], crossing: (u32, u64)) -> Refusal {
     capacity_in(vec![Value::Utf8("l".to_owned())], full, mutations, &[], crossing)
 }
@@ -188,34 +188,6 @@ fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
     assert_eq!(denied(decide(&view, &request)), capacity(true, &[1], (1, 0)).at(SubmitSite::Primary));
 }
 
-#[test]
-fn a_zero_maximum_selects_the_cleared_fit_arm_without_allocating_a_block() {
-    let empty = view(0, "amount", &[]);
-    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    for (amount, expected_branch, expected_row, expected_denials) in [
-        (1, Branch::Alternative, b"denied".as_slice(), vec![group.clone()]),
-        (0, Branch::Primary, b"debit".as_slice(), Vec::new()),
-        (-1, Branch::Primary, b"debit".as_slice(), Vec::new()),
-    ] {
-        let request = Submit {
-            alternative: Some(Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group.clone()]).unwrap()),
-                on_false: vec![put_seat(b"denied", 0)],
-            }),
-            ..submit(vec![put_seat(b"debit", amount)])
-        };
-        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = outcome(&empty, &request) else { panic!("selected arm") };
-        assert_eq!((branch, fit_denials), (expected_branch, expected_denials));
-        let rows: Vec<_> = writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } if *table == seats() => Some(row.id.as_slice()),
-            _ => None,
-        }).collect();
-        assert_eq!(rows, [expected_row]);
-        let (_, blocks) = moved(&writes);
-        assert!(blocks.is_empty(), "A bound of zero lends no block");
-    }
-}
-
 /// A full bound names a scope of the arm it denies, to the caller and in the log, so a binding of that arm is judged first.
 #[test]
 fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
@@ -232,44 +204,32 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
         view.bindings.insert(binding.key(), evidence);
         view
     };
-    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let request = |fit: bool| {
+    let request = || {
         let Mutation::Put { table, row } = put_seat(b"bound", 1) else { unreachable!("a put") };
-        let binding = binding.clone();
-        Submit {
-            alternative: fit.then(|| Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group.clone()]).unwrap()),
-                on_false: vec![put_seat(b"denied", 0)],
-            }),
-            ..submit(vec![Mutation::PutBound { table, row, bindings: vec![binding] }])
-        }
+        submit(vec![Mutation::PutBound { table, row, bindings: vec![binding.clone()] }])
     };
     let open = full(BindingEvidence::Vacant { point: binding.point(54) });
-    assert!(matches!(denied(decide(&open, &request(false))).site_and_cause().1, Refusal::CapacityExceeded(_)));
-    let BatchOutcome::Writes { branch: Branch::Alternative, fit_denials, .. } = outcome(&open, &request(true)) else { panic!("the bound is full") };
-    assert_eq!(fit_denials, [group.clone()]);
+    assert!(matches!(denied(decide(&open, &request())).site_and_cause().1, Refusal::CapacityExceeded(_)));
 
     let closed = full(BindingEvidence::Closed);
     let elsewhere = DecisionScope::unrestricted().with_write_labels(WriteLabels::Only([b"elsewhere".to_vec()].into()));
-    for fit in [false, true] {
-        let request = request(fit);
-        let refused = decide(&closed, &request).unwrap_err();
-        assert_eq!(refused.site_and_cause().1, &Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: binding.clone() });
-        let hidden = super::Judge::judge_at(&open, &elsewhere, super::PRINCIPAL, &request, Timestamp(NOW),
-            super::super::fingerprint, |_| Ok(Timestamp(NOW)));
-        assert_eq!(hidden.unwrap_err(), Refusal::ProtectedRowUnreadable);
-        // Once a closure is retired, only the proposal's date tells the unit from an open one.
-        let mut retired = full(BindingEvidence::Vacant { point: binding.point(54) });
-        retired.binding_time = BindingTime::new(Some(Timestamp(NOW)),
-            Some((Timestamp(40_000_000), std::time::Duration::from_secs(12), std::time::Duration::from_secs(2))));
-        assert_eq!(decide(&retired, &request).unwrap_err().site_and_cause().1,
-            &Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
-    }
+    let submission = request();
+    let refused = decide(&closed, &submission).unwrap_err();
+    assert_eq!(refused.site_and_cause().1, &Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: binding.clone() });
+    let hidden = super::Judge::judge_at(&open, &elsewhere, super::PRINCIPAL, &submission, Timestamp(NOW),
+        super::super::fingerprint, |_| Ok(Timestamp(NOW)));
+    assert_eq!(hidden.unwrap_err(), Refusal::ProtectedRowUnreadable);
+    // Once a closure is retired, only the proposal's date tells the unit from an open one.
+    let mut retired = full(BindingEvidence::Vacant { point: binding.point(54) });
+    retired.binding_time = BindingTime::new(Some(Timestamp(NOW)),
+        Some((Timestamp(40_000_000), std::time::Duration::from_secs(12), std::time::Duration::from_secs(2))));
+    assert_eq!(decide(&retired, &submission).unwrap_err().site_and_cause().1,
+        &Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
 
-    // Another live unit at the point is no closure, so the fit is answered without another round.
+    // Another live unit at the point is no closure, so the refusal is answered without another round.
     let other = BoundUnit::new_dated(54, 0, [4; 10]).unwrap();
     let conflicting = full(BindingEvidence::Live { point: binding.point(54), unit: other });
-    assert!(matches!(outcome(&conflicting, &request(true)), BatchOutcome::Writes { branch: Branch::Alternative, .. }));
+    assert!(matches!(denied(decide(&conflicting, &request())).site_and_cause().1, Refusal::CapacityExceeded(_)));
 
     // An existing unit is open only while it is the live one. Here it was erased, its closure is retired and another unit
     // is live at its point, or an earlier write of the arm creates that other unit.
@@ -280,35 +240,15 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
     let existing = BindingIntent::Existing(binding.intent.unit());
     for (view, before) in [(&conflicting, Vec::new()), (&open, vec![bind(b"first", BindingIntent::Propose(other))])] {
         let mutation = before.len();
-        for fit in [false, true] {
-            let ops = before.iter().cloned().chain([bind(b"bound", existing)]).collect();
-            let refused = decide(view, &Submit { ops, ..request(fit) }).unwrap_err();
-            assert_eq!(refused.site_and_cause().1, &Refusal::BindingConflict {
-                mutation, current: other, binding_ref_index: 0, binding_ref: BindingRef { intent: existing, ..binding.clone() },
-            });
-        }
+        let ops = before.iter().cloned().chain([bind(b"bound", existing)]).collect();
+        let refused = decide(view, &Submit { ops, ..request() }).unwrap_err();
+        assert_eq!(refused.site_and_cause().1, &Refusal::BindingConflict {
+            mutation, current: other, binding_ref_index: 0, binding_ref: BindingRef { intent: existing, ..binding.clone() },
+        });
     }
 
     // An undecided erase parks the attempt before anything is answered.
-    for fit in [false, true] {
-        assert_eq!(decide(&full(BindingEvidence::Freezing), &request(fit)).unwrap_err().site_and_cause().1, &Refusal::BindingParked);
-    }
-}
-
-#[test]
-fn a_zero_maximum_records_uncleared_spend_as_debt() {
-    let empty = view(0, "amount", &[]);
-    let visibility = DecisionScope::unrestricted();
-    let mut debit = put_seat(b"debit", 1);
-    let Mutation::Put { row, .. } = &mut debit else { unreachable!("a put") };
-    row.bound_debits = BoundDebits::new(vec![charge(vec![Value::Utf8("l".into())], BoundDisposition::OweDebt)]).unwrap();
-    let writes = committed(&empty, &visibility, vec![debit]);
-    assert!(writes.iter().any(|write| matches!(write, Write::Put { table, row } if *table == seats() && row.id == b"debit")));
-    let (parent, blocks) = moved(&writes);
-    let parent = parent.unwrap();
-    assert_eq!((parent.max, parent.free, parent.debt, parent.granted(0)), (0, 0, 1, 1));
-    assert!(parent.accounts().is_some_and(|accounts| accounts.conserved()));
-    assert_eq!((blocks[&0].spent, blocks[&0].headroom, blocks[&0].live_headroom(0, NOW)), (1, 0, 0));
+    assert_eq!(decide(&full(BindingEvidence::Freezing), &request()).unwrap_err().site_and_cause().1, &Refusal::BindingParked);
 }
 
 #[test]
@@ -421,7 +361,7 @@ fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
     with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, credits: BTreeMap::new(), blocks: [(0, 5)].into() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::Add(BoundedAdd {
-        bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
+        bound_debits: BoundDebits::new(vec![label_charge("l")]).unwrap(),
         table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta, min: i64::MIN, max: i64::MAX,
         overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
         bindings: Vec::new(),
@@ -479,10 +419,10 @@ fn governed(scope: &[&str]) -> View {
     view
 }
 
-fn put_tenant_seat(id: &[u8], scope: &[&str], disposition: BoundDisposition) -> Mutation {
+fn put_tenant_seat(id: &[u8], scope: &[&str]) -> Mutation {
     let Mutation::Put { table, mut row } = put_seat(id, 1) else { unreachable!("a put") };
     row.columns.insert("tenant".to_owned(), Term::Value(Value::Binary(b"low".to_vec())));
-    row.bound_debits = BoundDebits::new(vec![charge(tenant_values(scope), disposition)]).unwrap();
+    row.bound_debits = BoundDebits::new(vec![charge(tenant_values(scope))]).unwrap();
     Mutation::Put { table, row }
 }
 
@@ -500,103 +440,23 @@ fn scoped(label: &[u8]) -> DecisionScope {
     ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
 }
 
-/// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`), with the fit/full bit only where `cleared`.
+/// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`).
 fn tenant_capacity(scope: &[&str]) -> Refusal {
     capacity_in(tenant_values(scope), true, &[0], &[], (0, 0)).at(SubmitSite::Primary)
 }
 
-/// A row of `governed`'s `seats` at tenant `low`.
-fn governed_row(id: &[u8]) -> Row {
-    let mut row = seat(id, 1);
-    row.columns.insert("tenant".to_owned(), Value::Binary(b"low".to_vec()));
-    row
-}
-
-/// The writes of a batch `visibility`'s writer commits.
-fn committed(view: &View, visibility: &rtdb_value::scope::DecisionScope, ops: Vec<Mutation>) -> Vec<Write> {
-    let Ok(Resolution::Append(batch)) = judge_as(view, visibility, ops) else { panic!("the batch commits") };
-    let BatchOutcome::Writes { writes, .. } = batch.into_outcome() else { panic!("writes") };
-    writes
-}
-
 #[test]
-fn a_cleared_refusal_names_the_bound_and_carries_the_fit_bit() {
+fn a_refusal_names_the_bound_and_carries_the_fit_bit_to_every_writer() {
     let fixed = governed(&["tenant"]);
-    let refused = denied(judge_as(&fixed, &scoped(b"low"), vec![put_tenant_seat(b"c", &["tenant"], BoundDisposition::Refuse)]));
-    assert_eq!(refused, tenant_capacity(&["tenant"]), "a writer with bound write authority learns the bound is full");
+    let refused = denied(judge_as(&fixed, &scoped(b"low"), vec![put_tenant_seat(b"c", &["tenant"])]));
+    assert_eq!(refused, tenant_capacity(&["tenant"]));
     let (_, disclosure) = refused.bound_denial().unwrap();
     assert_eq!((&disclosure.table, disclosure.index.as_str(), &disclosure.scope, disclosure.full),
         (&seats(), "charges", &vec![Value::Binary(b"low".to_vec())], true), "the identity the write supplied, and the bit: full");
-    assert_eq!(denied(decide(&governed(&[]), &submit(vec![put_tenant_seat(b"c", &[], BoundDisposition::Refuse)]))), tenant_capacity(&[]),
-        "an unrestricted writer is refused alike across labels");
-}
-
-#[test]
-fn an_uncleared_refusal_carries_no_fit_bit() {
-    let Refusal::CapacityExceeded(capacity) = Capacity::refused(seats(), "charges".to_owned(), Vec::new(), false, true) else {
-        unreachable!("a capacity refusal")
-    };
-    assert_eq!(capacity.disclosure, None);
-    for (scope, visibility) in [
-        (&[][..], DecisionScope::unrestricted()),
-        (&["tenant"][..], scoped(b"low")),
-    ] {
-        let view = governed(scope);
-        assert!(matches!(outcome_at(judge_as(&view, &visibility, vec![put_tenant_seat(b"c", scope, BoundDisposition::OweDebt)])), BatchOutcome::Writes { .. }));
+    for visibility in [DecisionScope::unrestricted(), scoped(b"low")] {
+        assert_eq!(denied(judge_as(&governed(&[]), &visibility, vec![put_tenant_seat(b"c", &[])])), tenant_capacity(&[]),
+            "the bound refuses past its maximum whatever the writer may read");
     }
-}
-
-#[test]
-fn an_uncleared_debit_creates_debt_and_commits() {
-    for (scope, visibility) in [
-        (&[][..], DecisionScope::unrestricted()),
-        (&["tenant"][..], scoped(b"low")),
-    ] {
-        let view = governed(scope);
-        let writes = committed(&view, &visibility, vec![put_tenant_seat(b"c", scope, BoundDisposition::OweDebt)]);
-        assert!(writes.iter().any(|write| matches!(write, Write::Put { table, .. } if *table == seats())), "the debit itself commits");
-        let (parent, blocks) = moved(&writes);
-        let parent = parent.expect("the debt is the parent's");
-        assert_eq!((parent.free, parent.debt, parent.granted(0)), (0, 1, 3), "2 of 2 spent, the third owed");
-        assert!(parent.accounts().is_some_and(|accounts| accounts.conserved()));
-        assert_eq!((blocks[&0].spent, blocks[&0].headroom), (3, 0));
-        assert_eq!(blocks[&0].live_headroom(2, NOW), 0, "the debt lapses the block: no refund is spent locally while it stands");
-    }
-}
-
-#[test]
-fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
-    let scope = ["tenant"];
-    let (parent, blocks) = moved(&committed(&governed(&scope), &scoped(b"low"), vec![put_tenant_seat(b"c", &scope, BoundDisposition::OweDebt)]));
-    let parent = parent.expect("the parent owes 1");
-    let key = BoundKey::of(&seats(), "charges", &TotalBound::new(String::new(), 2, vec!["tenant".to_owned()]),
-        &governed_row(b"c")).unwrap().begun(0);
-    // The bound as the debit left it, holding `rows` and the block `block`.
-    let at = |rows: &[&[u8]], parent: &BoundRow, block: &BlockRow| {
-        let mut view = governed(&scope);
-        view.rows.retain(|(table, _), _| *table != seats());
-        for id in rows {
-            let row = governed_row(id);
-            view.rows.insert((seats(), row.key()), vec![row]);
-        }
-        with_parent(&mut view, &key, parent);
-        with_block(&mut view, &key, 0, block);
-        view
-    };
-    let owed = at(&[b"a", b"b", b"c"], &parent, &blocks[&0]);
-    assert_eq!(denied(judge_as(&owed, &scoped(b"low"), vec![put_tenant_seat(b"d", &scope, BoundDisposition::Refuse)])), tenant_capacity(&scope),
-        "3 spent against a maximum of 2 with 1 owed: full, for a cleared writer");
-    let (parent, refunded) = moved(&committed(&owed, &scoped(b"low"), vec![delete_seat(b"a")]));
-    let parent = parent.unwrap();
-    assert_eq!((parent.mode, parent.debt, parent.free), (Mode::Exact, 0, 0));
-    let still_full = at(&[b"b", b"c"], &parent, &refunded[&0]);
-    assert_eq!(denied(judge_as(&still_full, &scoped(b"low"), vec![put_tenant_seat(b"d", &scope, BoundDisposition::Refuse)])),
-        tenant_capacity(&scope));
-    let (parent, room) = moved(&committed(&still_full, &scoped(b"low"), vec![delete_seat(b"b")]));
-    let parent = parent.unwrap();
-    assert_eq!((parent.mode, parent.free), (Mode::Lending, 1));
-    assert!(matches!(judge_as(&at(&[b"c"], &parent, &room[&0]), &scoped(b"low"), vec![put_tenant_seat(b"d", &scope, BoundDisposition::Refuse)]), Ok(Resolution::Append(_))),
-        "1 of 2 spent once the debt is paid: the spend borrows the room back");
 }
 
 #[test]
@@ -638,7 +498,7 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 6)].into() });
     with_block(&mut full, &key, 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 6 });
     let add = |id: &[u8], delta| BoundedAdd {
-        bound_debits: BoundDebits::new(vec![refusing_charge("l")]).unwrap(),
+        bound_debits: BoundDebits::new(vec![label_charge("l")]).unwrap(),
         table: seats(), place: b"home".to_vec(), id: id.to_vec(), column: "amount".to_owned(), delta,
         min: i64::MIN, max: i64::MAX, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
         bindings: Vec::new(),
@@ -681,135 +541,6 @@ fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_paren
     assert!(batch.reclaimed_bounds().is_empty());
     let BatchOutcome::Refused(cause) = batch.outcome() else { panic!("a capacity refusal") };
     assert!(cause.bound_denial().unwrap().1.exact_bound);
-}
-
-#[test]
-fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
-    let empty = view(2, "amount", &[]);
-    let condition = AdmittedBoundFit::new(vec![
-        BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] },
-        ]).unwrap();
-    let request = |amount| Submit {
-        alternative: Some(Alternative {
-            condition: Condition::AdmittedBoundFit(condition.clone()),
-            on_false: vec![put_seat(b"recorded-denial", 0)],
-        }),
-        ..submit(vec![put_seat(b"debit", amount)])
-    };
-    for (amount, expected_branch, expected_row) in [
-        (2, Branch::Primary, b"debit".as_slice()),
-        (3, Branch::Alternative, b"recorded-denial".as_slice()),
-    ] {
-        let Resolution::Append(batch) = decide(&empty, &request(amount)).unwrap() else { panic!("appended arm") };
-        let frame = crate::adapter::SubmitFrame::from_batch(batch);
-        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-        let BatchOutcome::Writes { branch, writes, .. } = frame.outcome() else { panic!("writes") };
-        assert_eq!(*branch, expected_branch);
-        let rows: Vec<_> = writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } if *table == seats() => Some(row.id.as_slice()),
-            _ => None,
-        }).collect();
-        assert_eq!(rows, vec![expected_row]);
-        assert_eq!(moved(writes).0.map(|parent| parent.mode), match expected_branch {
-            Branch::Primary => Some(Mode::Lending),
-            Branch::Alternative => None,
-        }, "an absent account denies without a row");
-    }
-
-    let other_group = put_group_seat(b"other", 3, "other");
-    let mut req = request(1);
-    req.ops.push(other_group);
-    let refused = denied(decide(&empty, &req));
-    let (branch, disclosure) = refused.bound_denial().unwrap();
-    assert_eq!(branch, Branch::Primary);
-    assert_eq!(disclosure.scope, vec![Value::Utf8("other".into())]);
-}
-
-#[test]
-fn a_fit_receipt_lists_crossed_groups_in_request_order_not_key_order() {
-    let empty = view(2, "amount", &[]);
-    let group = |scope: &str| BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] };
-    assert!(AdmittedBoundFit::new(vec![group("a"), group("b"), group("a")]).is_none());
-    let request = Submit {
-        alternative: Some(Alternative {
-            condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group("c"), group("b"), group("a")]).unwrap()),
-            on_false: vec![put_seat(b"recorded-denial", 0)],
-        }),
-        ..submit(vec![put_group_seat(b"1", 3, "a"), put_group_seat(b"2", 1, "b"), put_group_seat(b"3", 3, "c")])
-    };
-    let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("the denial arm") };
-    let BatchOutcome::Writes { branch, fit_denials, .. } = batch.outcome() else { panic!("writes") };
-    assert_eq!(*branch, Branch::Alternative);
-    assert_eq!(*fit_denials, vec![group("c"), group("a")]);
-}
-
-#[test]
-fn denial_replay_consumes_each_requested_group_once_in_typed_equality_order() {
-    let group = |x| BoundGroup {
-        table: seats(), index: "charges".into(),
-        scope: vec![Value::Float64(rtdb_typed::model::F64(x))],
-    };
-    let other_nan = f64::from_bits(0xfff0_0000_0000_0001);
-    let submitted = vec![group(-0.0), group(f64::NAN), group(0.0)];
-    let fit = AdmittedBoundFit::new(submitted.clone()).unwrap();
-    assert!(fit.admits_denials(&submitted));
-    assert!(fit.admits_denials(&[group(-0.0), group(0.0)]));
-    assert!(fit.admits_denials(&[group(other_nan)]));
-    assert!(AdmittedBoundFit::new(vec![group(other_nan), group(f64::NAN)]).is_none());
-    let nested = BoundGroup { scope: vec![Value::List(Vec::new())], ..group(0.0) };
-    assert!(AdmittedBoundFit::new(vec![nested]).is_none(), "no bound groups by a list");
-    assert!(!fit.admits_denials(&[]));
-    assert!(!fit.admits_denials(&[group(1.0)]));
-    assert!(!fit.admits_denials(&[group(0.0), group(-0.0)]));
-    assert!(!fit.admits_denials(&[group(f64::NAN), group(other_nan)]));
-}
-
-#[test]
-fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial_write() {
-    let receiver = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let ceiling = BoundGroup { table: seats(), index: "ceiling".into(), scope: Vec::new() };
-    let request = |amount| {
-        let mut debit = put_seat(b"debit", amount);
-        let Mutation::Put { row, .. } = &mut debit else { unreachable!("a put") };
-        row.bound_debits = BoundDebits::new(vec![
-            refusing_charge("l"),
-            BoundDebit { group: ceiling.clone(), disposition: BoundDisposition::Refuse },
-        ]).unwrap();
-        Submit {
-            alternative: Some(Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![ceiling.clone(), receiver.clone()]).unwrap()),
-                on_false: Vec::new(),
-            }),
-            ..submit(vec![debit])
-        }
-    };
-    let mut def = bounded(5, "amount");
-    def.indexes.push(IndexDef {
-        name: ceiling.index.clone(),
-        kind: IndexKind::Total {
-            group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-            bound: Some(TotalBound::new("amount".into(), 2, Vec::new())),
-        },
-    });
-    let held = |def| View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
-    for (amount, expected) in [(2, vec![]), (3, vec![ceiling.clone()]), (6, vec![ceiling.clone(), receiver.clone()])] {
-        let Resolution::Append(batch) = decide(&held(def.clone()), &request(amount)).unwrap() else { panic!("recorded decision") };
-        let frame = crate::adapter::SubmitFrame::from_batch(batch);
-        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("applied arm") };
-        assert_eq!(fit_denials, &expected);
-        assert_eq!(ledger_puts(writes).is_empty(), !expected.is_empty(), "an absent account denies without a row");
-        assert_eq!(*branch, if expected.is_empty() { Branch::Primary } else { Branch::Alternative });
-    }
-
-    let mut unreadable = held(def);
-    let receiver_key = key(5, "amount");
-    with_parent(&mut unreadable, &receiver_key, &BoundRow { mode: Mode::Lending, max: 5, free: 2, debt: 0, credits: BTreeMap::new(), blocks: [(0, 3)].into() });
-    unreadable.bounds_unread.insert(receiver_key.block_key(0));
-    assert_eq!(
-        decide(&unreadable, &request(6)).unwrap_err(),
-        Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, receiver_key.block_key(0))] }.at(SubmitSite::Primary),
-    );
 }
 
 #[test]
@@ -963,7 +694,7 @@ fn kept_count(max: u64) -> View {
 
 fn put_kept(id: &[u8]) -> Mutation {
     let Mutation::Put { table, mut row } = put_seat(id, 1) else { unreachable!("a put") };
-    row.bound_debits = BoundDebits::new(vec![charge(Vec::new(), BoundDisposition::Refuse)]).unwrap();
+    row.bound_debits = BoundDebits::new(vec![charge(Vec::new())]).unwrap();
     Mutation::Put { table, row }
 }
 
@@ -1410,15 +1141,13 @@ fn negative_stock_survives_frame_replay_and_only_funds_its_own_group() {
     assert_eq!((moved(&settled), deleted(&settled)), ((None, BTreeMap::new()), group.clone()), "the debit takes the whole credit");
     let replaced = submit(vec![put_seat(b"credit", 1)]);
     assert_eq!(denied(decide(&next, &replaced)), capacity(false, &[0], (0, 3)).at(SubmitSite::Primary));
-    let no_debt = DecisionScope::unrestricted().with_bound_authority(rtdb_value::scope::BoundAuthority::None);
-    assert!(matches!(judge_as(&next, &no_debt, vec![delete_seat(b"credit")]), Err(Refusal::Unauthorized)));
     let withdrawn = writes(&next, vec![delete_seat(b"credit")]);
     assert_eq!((moved(&withdrawn), deleted(&withdrawn)), ((None, BTreeMap::new()), group));
 }
 
 #[test]
 fn wrong_group_duplicate_opening_and_duplicate_debit_cannot_authorize_spending() {
-    let debit = refusing_charge("l");
+    let debit = label_charge("l");
     assert!(BoundDebits::new(vec![debit.clone(), debit]).is_none());
     let mut held = two_owners();
     let storage = (bound::bound_blocks_table().table, key(10, "").block_key(0));
@@ -1482,14 +1211,14 @@ fn period(max: u64) -> View {
     view
 }
 
-fn over(id: &[u8], amount: i64, from: Option<i64>, to: Option<i64>, disposition: BoundDisposition) -> Mutation {
+fn over(id: &[u8], amount: i64, from: Option<i64>, to: Option<i64>) -> Mutation {
     let Mutation::Put { table, mut row } = put_seat(id, amount) else { unreachable!("a put") };
-    row.bound_debits = BoundDebits::new(vec![charge(vec![Value::Utf8("l".to_owned())], disposition)]).unwrap();
+    row.bound_debits = BoundDebits::new(vec![label_charge("l")]).unwrap();
     (row.valid_from, row.valid_to) = (from.map(Instant::At), to.map(Instant::At));
     Mutation::Put { table, row }
 }
 
-fn during(id: &[u8], amount: i64, from: i64, to: i64) -> Mutation { over(id, amount, Some(from), Some(to), BoundDisposition::Refuse) }
+fn during(id: &[u8], amount: i64, from: i64, to: i64) -> Mutation { over(id, amount, Some(from), Some(to)) }
 
 fn retract(id: &[u8], from: i64, to: i64) -> Mutation {
     Mutation::Retract {
@@ -1602,10 +1331,9 @@ fn overwriting_part_of_a_slice_nets_the_slice_its_remainders_and_the_new_row() {
 
 #[test]
 fn a_write_that_raises_no_instant_above_the_maximum_is_never_refused() {
-    let held = committed_over(period(10), vec![
-        over(b"a", 9, Some(200), Some(300), BoundDisposition::Refuse), over(b"b", 6, Some(200), Some(300), BoundDisposition::OweDebt),
-    ]);
-    assert_eq!(timeline(&held), [(200, 15), (300, 0)], "an owed debit commits what it charges");
+    let mut held = committed_over(period(15), vec![during(b"a", 9, 200, 300), during(b"b", 6, 200, 300)]);
+    held.definitions.insert(seats(), Defined::fresh(TableDef { valid_mode: true.into(), ..bounded(10, "amount") }));
+    assert_eq!(timeline(&held), [(200, 15), (300, 0)], "a lowered maximum leaves what is spent");
     for replaced in [during(b"a", 9, 220, 240), during(b"a", 8, 200, 300), retract(b"a", 250, 260), during(b"c", 10, 300, 400)] {
         committed_over(View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() }, vec![replaced]);
     }
@@ -1628,7 +1356,7 @@ fn each_mutation_is_judged_on_what_the_earlier_ones_left_and_settlement_writes_t
 
 #[test]
 fn a_period_row_without_ends_starts_at_the_commit_and_never_stops() {
-    let open = |from, to| over(b"a", 6, from, to, BoundDisposition::Refuse);
+    let open = |from, to| over(b"a", 6, from, to);
     let held = committed_over(period(10), vec![open(None, None)]);
     assert_eq!(timeline(&held), [(NOW, 6)]);
     let far = i64::MAX - 1;

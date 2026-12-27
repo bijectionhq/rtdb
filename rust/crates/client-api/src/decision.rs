@@ -2,7 +2,7 @@
 use rtdb_typed::{
     fence::FenceState,
     submit::{
-        AddResult, BoundGroup, Branch, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,
+        AddResult, Branch, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,
         WindowSide,
     },
 };
@@ -28,7 +28,6 @@ pub struct Applied {
     pub row_deadlines: Vec<RowDeadlineEdited>,
     pub cancelled: Vec<RowDeadlineCancelled>,
     pub erasures: Vec<[u8; 16]>,
-    pub fit_denials: Vec<BoundGroup>,
     pub fences: Vec<FenceState>,
     /// The batch erases and stands, but answers that were captured before it may still be on their way after the deadline.
     pub late: bool,
@@ -94,9 +93,9 @@ impl Decision {
     pub fn of(outcome: Result<Evidence, Refusal>) -> Result<Self, SubmitError> {
         Ok(match outcome {
             Ok(Evidence::Applied {
-                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
+                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
             }) => Self::Applied(Applied {
-                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, late: false,
+                head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences, late: false,
                 receipt: None,
             }),
             Ok(Evidence::Validated { head, branch, .. }) => Self::Validated { head, branch },

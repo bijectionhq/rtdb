@@ -64,7 +64,7 @@ pub(crate) fn applied() -> Evidence {
     Evidence::Applied {
         head: Head { cut: LogCut { log: LogId::of(ID), through: Version(4) }, time: Some(Timestamp(9)) }, branch: Branch::Primary,
         batch_digest: [2; 32], adds: vec![], condition_adds: vec![], row_deadlines: vec![], cancelled: vec![], erasures: vec![],
-        fit_denials: vec![], fences: vec![],
+        fences: vec![],
     }
 }
 

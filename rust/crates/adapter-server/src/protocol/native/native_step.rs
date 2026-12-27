@@ -17,15 +17,6 @@ pub(crate) enum CommitTarget {
     Column,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Debit {
-    Refuse,
-    Owe,
-    Invalid,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn frame_control(tag: bool, lease: bool, epochs: bool, quorum: bool) -> bool { tag || lease || epochs || quorum }
@@ -119,17 +110,6 @@ pub(crate) fn commit_target(from: bool, to: bool, expires: bool, reserved: bool)
     else if expires { CommitTarget::Expires }
     else if reserved { CommitTarget::Invalid }
     else { CommitTarget::Column }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (if wire == refuse { Debit::Refuse }
-        else if wire == owe { Debit::Owe }
-        else { Debit::Invalid }),
-))]
-pub(crate) fn debit_policy(wire: i32, refuse: i32, owe: i32) -> Debit {
-    if wire == refuse { Debit::Refuse }
-    else if wire == owe { Debit::Owe }
-    else { Debit::Invalid }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

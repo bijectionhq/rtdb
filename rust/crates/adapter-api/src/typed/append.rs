@@ -316,7 +316,6 @@ pub fn framing(
             condition.tuples.iter().fold(condition.tuples.len(), |cost, tuple|
                 append_step::tuple_charge(cost, tuple.holders.len(), tuple.final_holders.len())),
         ),
-        Some(Condition::AdmittedBoundFit(fit)) => ConditionCharge::Mutations(fit.groups.len()),
         None => ConditionCharge::Absent,
     };
     let (guard_count, mutation_count) = append_step::record_counts(
@@ -408,17 +407,6 @@ pub fn framing(
                 require(append_step::scope_admitted(condition.held_log.len(), condition.held_through, condition.tuples.len()),
                     "a prepared scoped uniqueness condition needs a log, held cut and nonempty tuples")?;
                 operation(condition)?;
-            }
-            Some(Condition::AdmittedBoundFit(condition)) => {
-                require(!condition.groups.is_empty(), "a fit condition needs bound groups")?;
-                operation(condition)?;
-                for group in &condition.groups {
-                    table(group.table.as_ref())?;
-                    require(
-                        !group.index.is_empty(),
-                        "a fit condition must name a bounded index",
-                    )?;
-                }
             }
             None => {
                 return Err(invalid_request_status("missing adapter alternative condition").into());
@@ -669,11 +657,9 @@ mod tests {
         let mut request = proto::SubmitRequest {
             mutations: vec![observed()],
             alternative: Some(proto::Alternative {
-                condition: Some(proto::alternative::Condition::AdmittedBoundFit(proto::AdmittedBoundFit {
-                    groups: vec![proto::BoundGroup {
-                        table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
-                        index: "total".into(), ..Default::default()
-                    }],
+                condition: Some(proto::alternative::Condition::RequireUnique(proto::UniqueCondition {
+                    table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+                    index: "by_name".into(), place: Bytes::from_static(b"home"), values: vec![proto::TypedValue::default()],
                 })),
                 on_false: vec![observed()],
             }),

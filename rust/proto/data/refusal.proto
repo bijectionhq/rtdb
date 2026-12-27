@@ -102,17 +102,16 @@ message Refusal {
     Table table = 1;
     string index = 2;
     repeated TypedValue scope = 3;
-    // The one fit/full bit, present only for a writer cleared for the bound's domain: true when the bound has no room for any
-    // positive spend, false when it has room, only less than the write asked for. A writer the bound is above is never refused
-    // on fit (its spend commits, owed as the bound's debt), and never receives this bit.
+    // The one fit/full bit, present with the bound's identity: true when the bound has no room for any positive spend, false
+    // when it has room, only less than the write asked for.
     optional bool full = 4;
     // Sorted, distinct, zero-based indices of the selected arm's mutations contributing to the refused debit.
     repeated uint32 contributing_mutation_indices = 5;
     // Sorted, distinct, zero-based indices of the successful condition's adds contributing to the refused debit.
     repeated uint32 contributing_condition_add_indices = 6;
-    // Present only in a cleared disclosure with a single submitted order.
+    // Present only with a bound's identity and a single submitted order.
     Crossing first_crossing = 7;
-    // The ordered refusal left the cleared bound without leased headroom: in exact mode, or without an account.
+    // The ordered refusal left the bound without leased headroom: in exact mode, or without an account.
     // Required with a disclosure, as in the stored refusal.
     optional bool exact_bound = 8;
     OrderedBoundAttempt ordered_attempt = 9;

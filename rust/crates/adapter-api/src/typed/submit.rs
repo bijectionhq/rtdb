@@ -267,9 +267,6 @@ pub(super) fn condition_to_wire(condition: &Condition) -> Result<proto::alternat
         Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique_to_wire).collect(),
         }),
-        Condition::AdmittedBoundFit(condition) => Wire::AdmittedBoundFit(proto::AdmittedBoundFit {
-            groups: condition.groups().map(super::bound_group_to_wire).collect(),
-        }),
         Condition::Adds(group) => Wire::Adds(adds_to_wire(group)?),
     })
 }
@@ -459,15 +456,8 @@ fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
     }.counted())
 }
 
-fn bound_debits_to_wire(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundDebit> {
-    use rtdb_typed::submit::BoundDisposition;
-    debits.entries().iter().map(|debit| proto::BoundDebit {
-        group: Some(super::bound_group_to_wire(&debit.group)),
-        disposition: match debit.disposition {
-            BoundDisposition::Refuse => proto::BoundDisposition::Refuse as i32,
-            BoundDisposition::OweDebt => proto::BoundDisposition::OweDebt as i32,
-        },
-    }).collect()
+fn bound_debits_to_wire(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundGroup> {
+    debits.groups().iter().map(super::bound_group_to_wire).collect()
 }
 
 fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {

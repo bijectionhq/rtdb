@@ -12,7 +12,7 @@
 use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};
 use rtdb_typed::judge::BatchOutcome;
-use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
+use rtdb_typed::submit::{BoundedAdd, Branch, Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -82,7 +82,6 @@ pub struct RecordedSubmission {
     /// The submission without its guards, its alternative and its blinding. Its operations are the kept arm's.
     pub(crate) submit: Submit,
     condition_adds: Vec<BoundedAdd>,
-    fit: Option<AdmittedBoundFit>,
     denies_procedure: bool,
 }
 
@@ -110,9 +109,6 @@ impl RecordedSubmission {
 
     /// The adds the kept primary arm's condition made.
     pub(crate) fn condition_adds(&self) -> &[BoundedAdd] { &self.condition_adds }
-
-    /// The groups whose fit selected the kept alternative arm.
-    pub(crate) fn fit(&self) -> Option<&AdmittedBoundFit> { self.fit.as_ref() }
 
     /// Whether the kept arm is the empty denial of a procedure's bounded adds.
     pub(crate) fn denies_procedure(&self) -> bool { self.denies_procedure }
@@ -155,7 +151,6 @@ impl RecordedSubmission {
         proto::RequestArm {
             ops: self.submit.ops.iter().map(typed::mutation).collect(),
             condition_adds: self.condition_adds.iter().map(typed::bounded_add).collect(),
-            fit: self.fit.iter().flat_map(AdmittedBoundFit::groups).map(typed::bound_group).collect(),
             denies_procedure: self.denies_procedure.then_some(true),
         }
     }
@@ -212,7 +207,6 @@ impl RecordedSubmission {
                 within: message.within.map(typed::history_window_of).transpose()?,
             },
             condition_adds: arm.condition_adds.into_iter().map(typed::bounded_add_of).collect::<Result<_>>()?,
-            fit: fit_of(arm.fit)?,
             denies_procedure: arm.denies_procedure.is_some(),
             premises: digest(message.premises)?,
             primary: digest(message.primary)?,
@@ -261,7 +255,7 @@ impl RecordedSubmission {
     /// Whether the record keeps of a condition only what selected the kept arm.
     fn condition_agrees(&self, primary: bool, alternative: bool) -> bool {
         step::adds_stand(self.condition_adds.len(), primary, self.alternative.is_some())
-            && step::selection_stands(self.fit.is_some(), self.denies_procedure, alternative)
+            && step::denial_stands(self.denies_procedure, alternative)
     }
 }
 
@@ -275,12 +269,6 @@ fn answered_arm(kept: Option<proto::recorded_submission::Kept>) -> (Answered, pr
         Some(Kept::FullAlternative(arm)) => (Answered::Full(Branch::Alternative), arm),
         None => (Answered::Refused, proto::RequestArm::default()),
     }
-}
-
-/// The fit that a kept arm tells, `None` where it names no group.
-fn fit_of(groups: Vec<proto::BoundGroup>) -> Result<Option<AdmittedBoundFit>> {
-    if groups.is_empty() { return Ok(None); }
-    AdmittedBoundFit::new(groups.into_iter().map(typed::bound_group_of).collect::<Result<_>>()?).map(Some).ok_or_else(invalid_record)
 }
 
 impl Recorded {
@@ -346,7 +334,6 @@ impl Recorded {
                         within: submit.within,
                     },
                     condition_adds: kept_adds(submit, primary),
-                    fit: kept_fit(submit, alternative),
                     denies_procedure: step::denies(alternative, submit.procedure_digest().is_some()),
                 }))
             }
@@ -394,11 +381,6 @@ impl Recorded {
 fn fenced_commitments(submit: &Submit) -> Result<Commitments> {
     if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
     Ok(commitments(submit))
-}
-
-/// The fit that selected the alternative arm, where the record keeps that arm.
-fn kept_fit(submit: &Submit, alternative: bool) -> Option<AdmittedBoundFit> {
-    submit.fit_condition().filter(|_| alternative).cloned()
 }
 
 /// The actor that a record keeps. The counters of a withheld arm took no add, so only the kept arm's need the actor.

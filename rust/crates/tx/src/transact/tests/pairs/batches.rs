@@ -14,7 +14,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
     submit::{
-        Alternative, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta,
+        Alternative, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta,
         HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
     },
 };
@@ -286,7 +286,7 @@ impl Batches {
 
     fn debits(&self) -> BoundDebits {
         let group = BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() };
-        let debit = self.has(Feature::Bound).then_some(BoundDebit { group, disposition: BoundDisposition::Refuse });
+        let debit = self.has(Feature::Bound).then_some(group);
         BoundDebits::new(debit.into_iter().collect()).unwrap()
     }
 

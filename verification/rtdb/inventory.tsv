@@ -9434,7 +9434,7 @@ rust/crates/typed/src/judge.rs	write_gate	verus	keep	r-w4-query	The label gate o
 rust/crates/typed/src/judge.rs	write_licence	verus	keep	r-w1-core	Caller of write_licence: Replay of a typed batch (no Lean rule): which row changes its frame may hold [spec/transaction.allium; rtdb-tx]	inferred	active
 rust/crates/typed/src/judge/arm.rs	submit_order	verus	keep	r-w1-core	Condition precedence, scoped passes and deferral of primary bindings [spec/transaction.allium]	design	active
 rust/crates/typed/src/judge/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add, clamping add and selected carrier emission (checked, clamped, counter_put)	design	active
-rust/crates/typed/src/judge/bounds.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified request index and denial projection for fit receipts [P11]	design	active
+rust/crates/typed/src/judge/bounds.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified debit rule, histories and first crossing [P11]	design	active
 rust/crates/typed/src/judge/bounds.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	inferred	active
 rust/crates/typed/src/judge/bounds.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/typed/src/judge/bounds.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
@@ -10153,7 +10153,7 @@ rust/crates/typed/src/submit/erasure.rs	adapter_submit_judge	verus	keep	pass-A	V
 rust/crates/typed/src/submit/erasure.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
 rust/crates/typed/src/submit/evidence.rs	decision_encoding	verus	keep	r-w10-system	Shared input of decision_encoding: the evidence that a typed submission keeps or returns	inferred	active
 rust/crates/typed/src/submit/evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
-rust/crates/typed/src/submit/fit.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of distinct key admission, crossed key lookup and the exact ordered projection of failed groups in fit receipts [P11]	design	active
+rust/crates/typed/src/submit/distinct.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the position of each key of a list whose keys are distinct [P11]	design	active
 rust/crates/typed/src/submit/global_changes.rs	typed_steps	verus	keep	r-w1-core	TYPED-STEPS-1: the deciding step of a dated admission, a page of global changes, a replaced window entry, a decimal cast, a seed reservation and a join conjunct keeps its law	design	active
 rust/crates/typed/src/submit/global_changes.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02: Compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes. (w27_c02_steps)	inferred	active
 rust/crates/typed/src/submit/global_changes/page_cut.rs	typed_steps	verus	keep	r-w1-core	TYPED-STEPS-1: the deciding step of a dated admission, a page of global changes, a replaced window entry, a decimal cast, a seed reservation and a join conjunct keeps its law	design	active
@@ -13379,7 +13379,6 @@ verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a child tha
 verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth checks parent identity, fresh descent, version and undo bounds (§5.0) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/bound-attribution.json	-	shell	keep	r-shard-xact	operation write starts, zero-only opening, ordered address projection, signed prefix and selected arm at the deciding cut [rtdb-typed, rtdb-tx, rtdb-adapter-api]	design	active
-verification/rtdb/shells/bound-fit-condition.json	-	shell	keep	r-shard-xact	fit admission requires the admitted token to clear every target (R59) [rtdb-typed, rtdb-tx]	design	active
 verification/rtdb/shells/bound-judge.json	-	shell	keep	r-shard-xact	a unique condition reaches the owners of the whole place even if its writes reach one cell [rtdb-tx, rtdb-typed, rtdb-fold-persisted, rtdb-typed-memory, rtdb-index, rtdb-adapter-api, rtdb-budget, rtdb-writer]	design	active
 verification/rtdb/shells/bound-walk.json	-	shell	keep	r-w1-core	Evicted ledgers are read, every key is charged, only settlement advances the cursor and only the complete walk removes the generation end [spec/transaction.allium; rtdb-writer]	design	active
 verification/rtdb/shells/boundary-basis.json	-	shell	keep	r-w1-log-link	a claim's boundary cut is the first record its installed writer appends [rtdb-writer, rtdb-tx]	design	active

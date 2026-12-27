@@ -31,7 +31,7 @@ rust/crates/typed/src/maintained/window_maps.rs	*	ranked_window::service_ranks_a
 rust/crates/typed/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed/src/seen.rs	*	named_keys::the_judge_asks_with_lawful_keys	TableName; (TableName, Vec<u8>); (TableName, Vec<u8>, String)
-rust/crates/typed/src/submit/fit.rs	*	named_keys::bounds_are_ordered	BoundKey
+rust/crates/typed/src/submit/distinct.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/value/src/page.rs	open	paging::cursor_questions_obey_eq	(&str, &str); &[u8]; Vec<u8>
 rust/crates/value/src/rows.rs	push_under	write_touch::iids_are_ordered, chosen_rows::bytes_are_keys	Iid; u8
 rust/crates/value/src/tally.rs	*	lawful_keys::databases_are_ordered, rust/crates/typed::actors_are_ordered, bound_account::numbers_are_orderly	DatabaseId; FenceActor; u64

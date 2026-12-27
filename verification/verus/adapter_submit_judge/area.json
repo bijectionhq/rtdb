@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. A receipt holds copies of the groups, for every type of group. Replay accepts only nonempty ordered subsequences that the equality of the groups confirms, and every one that it never denies. That the equality never tells a copy from its original is a premise of the replay law. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. A client raises a group past nothing it did not declare, and the groups that a commit overruns are exactly those that a submitted operation takes past their maximum. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum. A commit's bounds answer together: a batch is applied only when no bound is crossed, and a refusal names a crossing that no other precedes. A bound's net change moves its spent amount less its credit by exactly that change. Every movement between a bound's parent and its blocks keeps the account conserved, so what the blocks hold above the maximum is exactly the debt. A key of a batch moves the count of the holders of a unique tuple by what its stored row held and what its final row holds. An account is deleted only when no block has spent, no owner has a credit and no lease counts on its headroom, and an absent account then answers as the deleted one under every later maximum. A window that a submission carries states the bounds it was built from and admits at least its first time.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/model.rs",
@@ -94,15 +94,7 @@
     "proof::coverage::SumColumn::name": "rust/crates/index/src/kept_total/coverage.rs",
     "proof::laws::projection_inputs": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::typed_total": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::fit::mask": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::denials": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::project": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::admits_denials": "rust/crates/typed/src/submit/fit.rs",
-    "proof::laws::fit_replay": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::fit::index": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::locate": "rust/crates/typed/src/submit/fit.rs",
-    "proof::fit::denied": "rust/crates/typed/src/submit/fit.rs",
-    "proof::laws::fit_request": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::distinct::index": "rust/crates/typed/src/submit/distinct.rs",
     "proof::prefix::Prefix::new": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::prefix::Prefix::record": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::prefix::Prefix::total": "rust/crates/typed/src/judge/bounds/prefix.rs",
@@ -141,7 +133,7 @@
     "proof::laws::record_operation": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::settled_change": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::plan_operations": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::denied_writes": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::crossed_groups": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::rows::sole": "rust/crates/typed/src/judge/bounds/rows.rs",
     "proof::charges::Charges::new": "rust/crates/typed/src/judge/bounds/charges.rs",
     "proof::charges::Charges::find": "rust/crates/typed/src/judge/bounds/charges.rs",
@@ -215,8 +207,7 @@
     "proof::window::HistoryWindow::between": "rust/crates/typed/src/submit/window.rs",
     "proof::window::HistoryWindow::from_bounds": "rust/crates/typed/src/submit/window.rs",
     "proof::window::HistoryWindow::before": "rust/crates/typed/src/submit/window.rs",
-    "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs",
-    "proof::laws::copies_agree": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs"
   },
   "controls": {
     "a_lapsed_stage_blocks_renewal": {
@@ -391,193 +382,6 @@
         {
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "a_condition_is_the_fold_of_its_guards",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_no_denials": {
-      "defect": "Accept an empty list on the alternative.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "if denials.is_empty() { return false; }",
-          "replace": "if denials.is_empty() { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "admits_denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_accept_prefix": {
-      "defect": "A proper prefix suffices even with remaining unmatched denials.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "    j == denials.len()\n}",
-          "replace": "    j > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "admits_denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_reverse": {
-      "defect": "Use the decoded denials as the list of requested groups.",
-      "mutate": [
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "find": "crate::fit::admits_denials(groups, &selected, same)",
-          "replace": "crate::fit::admits_denials(&selected, groups, same)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "function": "fit_replay",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "fit_reuses_occurrence": {
-      "defect": "Let the final match satisfy one more denial.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "    j == denials.len()\n}",
-          "replace": "    j == denials.len() || j > 0 && j == denials.len() - 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "admits_denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_self_check": {
-      "defect": "Accept every nonempty list without a request match.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "    j == denials.len()\n}",
-          "replace": "    !denials.is_empty()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "admits_denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_empty": {
-      "defect": "Emit a fit denial without any failed target.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "if selected.is_empty() { None } else { Some(selected) }",
-          "replace": "Some(selected)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_unknown": {
-      "defect": "Ignore an unknown crossing by returning the partial mask.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "if q >= count { return None; }",
-          "replace": "if q >= count { return Some(mask); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "mask",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_missed": {
-      "defect": "Accept an empty receipt after dropping all selected groups.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "if selected.is_empty() { None } else { Some(selected) }",
-          "replace": "if selected.is_empty() { None } else { Some(Vec::new()) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "denials",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_shift": {
-      "defect": "Substitute the first request item for a later failed one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "let item = &items[i];",
-          "replace": "let item = &items[0];"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "denials",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "fit_extra": {
-      "defect": "Append a passed group when no targets have failed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "let selected = denials(items, &mask)?;",
-          "replace": "if failed.is_empty() { return Some(Vec::new()); }\n    let selected = denials(items, &mask)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "project",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_ignore": {
-      "defect": "Drop a legitimate failed crossing before receipt construction.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "let mask = mask(items.len(), failed)?;",
-          "replace": "if failed.len() == 1 { return None; }\n    let mask = mask(items.len(), failed)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "project",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1166,97 +970,36 @@
         }
       ]
     },
-    "fit_repeated_key": {
+    "distinct_repeated_key": {
       "defect": "Admit a request that names one bound twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/fit.rs",
+          "file": "rust/crates/typed/src/submit/distinct.rs",
           "find": "if index.insert(key, rest.len()).is_some() {",
           "replace": "if index.insert(key, rest.len()).is_some() && false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/fit.rs",
+          "file": "rust/crates/typed/src/submit/distinct.rs",
           "function": "index",
           "category": "assertion failed"
         }
       ]
     },
-    "fit_key_position": {
+    "distinct_key_position": {
       "defect": "Record every requested key at the first position.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/fit.rs",
+          "file": "rust/crates/typed/src/submit/distinct.rs",
           "find": "index.insert(key, rest.len())",
           "replace": "index.insert(key, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/fit.rs",
+          "file": "rust/crates/typed/src/submit/distinct.rs",
           "function": "index",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "fit_unknown_key": {
-      "defect": "Skip a crossed key outside the request instead of refusing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "        let Some(&position) = found else {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(*crossed@[i as int] == *key); }\n            return None;\n        };\n",
-          "replace": "        let Some(&position) = found else { i += 1; continue; };\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "locate",
-          "category": "loop invariant not satisfied"
-        }
-      ]
-    },
-    "fit_first_crossing_only": {
-      "defect": "Look up the first crossed key for every crossing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "let key = crossed[i];",
-          "replace": "let key = crossed[0];"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "locate",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "locate",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "fit_wrong_group": {
-      "defect": "Weaken the receipt contract to its nonempty length alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "\n            && forall|q: int| 0 <= q < items.len() ==> #[trigger] at.contains(q) == crossed_at(keys, crossed, q)",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "function": "denied_writes",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "function": "fit_request",
           "category": "assertion failed"
         }
       ]
@@ -1842,47 +1585,13 @@
         }
       ]
     },
-    "debit_owed_refuses": {
-      "defect": "Refuse a debit declared as owed debt.",
+    "debit_undeclared_owes": {
+      "defect": "Let a client raise exposure without declaring the debit.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "Some(BoundDisposition::OweDebt) if !tested => Ok(false)",
-          "replace": "Some(BoundDisposition::OweDebt) if !tested => Ok(true)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "function": "rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "debit_tested_owes": {
-      "defect": "Let a tested group owe debt.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "Some(BoundDisposition::OweDebt) if !tested =>",
-          "replace": "Some(BoundDisposition::OweDebt) if !tested || may_owe =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "function": "rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "debit_unauthorized_owes": {
-      "defect": "Let a caller without the grant add undeclared exposure.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "return if may_owe { Ok(false) }",
-          "replace": "return if may_owe || tested { Ok(false) }"
+          "find": "if declared { Some(true) } else { None }",
+          "replace": "Some(declared)"
         }
       ],
       "expect": [
@@ -1894,7 +1603,7 @@
       ]
     },
     "debit_disposition_inverted": {
-      "defect": "Record the opposite disposition.",
+      "defect": "Record the opposite ruling.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
@@ -2549,25 +2258,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "    if seeding { return Ok(Charge { refuses: false, contributes: false }); }\n",
+          "find": "    if seeding { return Some(Charge { refuses: false, contributes: false }); }\n",
           "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "function": "charge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "tested_group_names_what_raised_it": {
-      "defect": "Let a refusal name what raised a group that the fit condition tests.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
-          "find": "contributes: delta > 0 && !tested }",
-          "replace": "contributes: delta > 0 }"
         }
       ],
       "expect": [
@@ -2782,23 +2474,6 @@
         }
       ]
     },
-    "denied_always_none": {
-      "defect": "`denied` always ends with the answer `None`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "selected\n}",
-          "replace": "None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "function": "denied",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_granted_total_is_unknown": {
       "defect": "The total of the granted blocks is told as past its width.",
       "mutate": [
@@ -2966,28 +2641,6 @@
           "file": "rust/crates/typed/src/submit/window.rs",
           "function": "judge",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "fit_copy_unlike": {
-      "defect": "The receipt is not said to hold copies of the groups.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/fit.rs",
-          "find": "spec_fn(T, T) -> bool { |a: T, b: T| cloned(a, b) }",
-          "replace": "spec_fn(T, T) -> bool { |a: T, b: T| true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "function": "copies_agree",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/adapter_submit_judge/laws.rs",
-          "function": "fit_request_selected",
-          "category": "assertion failed"
         }
       ]
     }

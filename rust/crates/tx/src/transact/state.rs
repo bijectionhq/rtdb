@@ -405,7 +405,7 @@ fn check_rebindable_alternative(
             true
         }),
         Condition::RequireUnique(_) | Condition::RequireUniqueAll(_)
-        | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => false,
+        | Condition::ScopedUnique(_) => false,
     }
 }
 
@@ -462,11 +462,11 @@ fn adapter_frame_write_rebindable(
 
 fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed::submit::Write>> {
     use rtdb_typed::judge::BatchOutcome;
-    let BatchOutcome::Writes { writes, bindings, row_deadlines, cancelled, erasures, fit_denials, .. } = frame.outcome() else {
+    let BatchOutcome::Writes { writes, bindings, row_deadlines, cancelled, erasures, .. } = frame.outcome() else {
         return None;
     };
     let clean = !writes.is_empty() && bindings.is_empty() && row_deadlines.is_empty()
-        && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty();
+        && cancelled.is_empty() && erasures.is_empty();
     clean.then_some(writes)
 }
 

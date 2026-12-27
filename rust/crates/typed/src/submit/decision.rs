@@ -92,7 +92,7 @@ mod tests {
             },
             branch: Branch::Primary, batch_digest: [2; 32],
             adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }], condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: vec![[4; 16]], fit_denials: Vec::new(), fences: Vec::new(),
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: vec![[4; 16]], fences: Vec::new(),
         }
     }
 

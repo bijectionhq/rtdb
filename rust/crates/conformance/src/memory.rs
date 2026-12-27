@@ -203,7 +203,6 @@ impl Memory {
                     adds,
                     row_deadlines,
                     branch,
-                    fit_denials,
                     ..
                 }) => Decision::Applied(Receipt {
                     position: head.cut.through.0,
@@ -211,7 +210,6 @@ impl Memory {
                     time: head.time,
                     deadlines: row_deadlines,
                     branch,
-                    fit_denials,
                     adds: adds.into_iter().map(|add| add.effective_delta).collect(),
                 }),
                 Ok(Evidence::Validated { .. }) => Decision::Validated,

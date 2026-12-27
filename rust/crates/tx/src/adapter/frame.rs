@@ -125,8 +125,8 @@ impl SubmitFrame {
 
     fn needs_empty_order(&self) -> bool {
         let effectless = match &self.outcome {
-            BatchOutcome::Writes { writes, adds, row_deadlines, erasures, fit_denials, .. } =>
-                frame_step::is_effectless(writes.len(), adds.len(), row_deadlines.len(), erasures.len(), fit_denials.len()),
+            BatchOutcome::Writes { writes, adds, row_deadlines, erasures, .. } =>
+                frame_step::is_effectless(writes.len(), adds.len(), row_deadlines.len(), erasures.len()),
             BatchOutcome::Refused(_) => false,
         };
         frame_step::needs_order(effectless, self.publication_manifest.is_some(), self.metadata_digest.is_some(), self.fences.is_some())
@@ -173,7 +173,7 @@ impl SubmitFrame {
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0, fit_denials: Vec::new(),
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0,
             },
         })
     }
@@ -182,9 +182,8 @@ impl SubmitFrame {
     fn wire_outcome(&self) -> Result<proto::submit_frame::Outcome> {
         use proto::submit_frame::{Outcome, Writes};
         Ok(match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
-                fit_denials: fit_denials.iter().map(typed::bound_group).collect(),
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
                 condition_adds: condition_adds.iter().map(typed::add_result).collect(),
@@ -327,22 +326,19 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     let row_deadlines = each(applied.row_deadlines, typed::row_deadline_of)?;
     let erasures = each(applied.erasures, |id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))?;
     let cancelled = each(applied.cancelled, typed::row_deadline_cancelled_of)?;
-    let fit_denials = each(applied.fit_denials, typed::bound_group_of)?;
-    if strays(branch, &writes, &adds, &condition_adds, &erasures, &fit_denials) || deadlines_stray(&row_deadlines)
+    if strays(branch, &writes, &adds, &condition_adds, &erasures) || deadlines_stray(&row_deadlines)
         || cancelled_stray(&writes, &cancelled)
     {
         return Err(invalid_frame());
     }
-    Ok(BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, retained_copies: 0, rows_owed: 0, copies_ahead: 0, fit_denials })
+    Ok(BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, retained_copies: 0, rows_owed: 0, copies_ahead: 0 })
 }
 
-/// Whether an add changed a value without a write, a primary branch reports what did not fit, or results are out of order.
+/// Whether an add changed a value without a write, or results are out of order.
 fn strays(
     branch: rtdb_typed::submit::Branch, writes: &[Write], adds: &[AddResult], condition_adds: &[AddResult], erasures: &[[u8; 16]],
-    fit_denials: &[rtdb_typed::submit::BoundGroup],
 ) -> bool {
     let misplaced = writes.is_empty() && adds.iter().any(|add| add.effective_delta != 0)
-                    || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
                     || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
                     || !erasures.is_sorted_by(|left, right| left < right);
     misplaced || condition_adds_stray(branch, writes, condition_adds)
@@ -406,11 +402,10 @@ impl SubmitFrame {
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Evidence::Applied {
+            BatchOutcome::Writes { branch, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
                 condition_adds: condition_adds.clone(),
-                fit_denials: fit_denials.clone(),
                 fences: self.fences.clone().unwrap_or_default(),
                 head: self.head(),
             },
@@ -503,7 +498,6 @@ mod tests {
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
                 condition_adds: Vec::new(),
-                fit_denials: Vec::new(),
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
                 cancelled: Vec::new(),

@@ -217,7 +217,7 @@ impl Accounts {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Refused {
-    /// The one fit/full bit (R45) a writer cleared for the bound may learn: `true` when the bound has no room for any positive
+    /// The one fit/full bit (R45): `true` when the bound has no room for any positive
     /// spend, `false` when it has room, only less than this spend asked for.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.max - self.spent <= 0)))]
     pub const fn full(&self) -> bool { self.spent >= self.max }
@@ -442,7 +442,7 @@ impl BoundRow {
         }
     }
 
-    /// Commits `owner`'s spend of `add` that the reclaim at one cut could not make room for ([`super::ledger::OnFull::Owe`]): its own
+    /// Commits `owner`'s spend of `add` that the reclaim at one cut could not make room for ([`super::ledger::PastFull::Owe`]): its own
     /// headroom folded back first, then the spend taken from what is free and the remainder owed as debt, all of it spent at the
     /// block. Conserved: the block grows by `add`, and `free` falls and `debt` rises by `add` between them. Returns what is owed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

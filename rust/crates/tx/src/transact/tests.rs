@@ -71,7 +71,7 @@ fn applied_row(key: &[u8]) -> StoredReceipt {
         head: super::outcome::evidence_head(row.receipt.timed_cut()),
         branch: Branch::Primary, batch_digest: [3; 32],
         adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
-        erasures: Vec::new(), fit_denials: Vec::new(), fences: Vec::new(),
+        erasures: Vec::new(), fences: Vec::new(),
     });
     row
 }
@@ -2370,12 +2370,9 @@ impl BoundedSeats {
 
     /// A put of seat `id`, debiting `amount` against the bound where it is present and refusing a crossing.
     fn put(id: u8, amount: Option<i64>, note: i64) -> rtdb_typed::submit::Mutation {
-        use rtdb_typed::{model::Value, submit::{BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Mutation, PutRow, Term}};
+        use rtdb_typed::{model::Value, submit::{BoundDebits, BoundGroup, Mutation, PutRow, Term}};
 
-        let debits = amount.map(|_| BoundDebit {
-            group: BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() },
-            disposition: BoundDisposition::Refuse,
-        });
+        let debits = amount.map(|_| BoundGroup { table: Self::table(), index: "charges".into(), scope: Vec::new() });
         let cell = |value: Option<i64>| Term::Value(value.map_or(Value::Null, Value::Int64));
         Mutation::Put {
             table: Self::table(),
@@ -2859,68 +2856,51 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
 }
 
 /// The answer to an arm a bound denied names the scope of that arm, whose rows no effect carries. Its receipt depends on the
-/// arm's units all the same, for the refusal and for the alternative a fit selects, so an erase of a unit that only the denied
-/// arm named redacts it, at the author and at a follower that replayed the frame.
+/// arm's units all the same, so an erase of a unit that only the denied arm named redacts it, at the author and at a follower that replayed the frame.
 #[tokio::test]
 async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     use rtdb_fold_persisted::persisted::{prefetch, read_admission};
-    use rtdb_typed::submit::{
-        AdmittedBoundFit, Alternative, BoundGroup, Branch, Condition, EraseUnits, Evidence, Mutation, Refusal,
-    };
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Refusal};
 
     const UNIT: &[u8] = b"unit/of-the-denied-arm";
-    let over = || {
-        let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
-        row.units = [UNIT.to_vec()].into();
-        BoundedSeats::request(2, vec![Mutation::Put { table, row }], DecisionScope::unrestricted())
+    let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
+    row.units = [UNIT.to_vec()].into();
+    let request = BoundedSeats::request(2, vec![Mutation::Put { table, row }], DecisionScope::unrestricted());
+    let mut seats = BoundedSeats::new().await?;
+    let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    assert!(tx.receipt_units().contains(UNIT));
+    let first = seats.adopt_and_replay_prepared(append, 2).await?;
+    assert!(matches!(&first.adapter, Some(Evidence::Refused(refusal))
+        if matches!(refusal.site_and_cause().1, Refusal::CapacityExceeded(_))));
+
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let retry = async |seats: &BoundedSeats, owner: &TransactState, position| -> Result<Receipt> {
+        let mut budget = read_admission(4 << 20)?;
+        let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&request, None), owner.cut(), &mut budget).await?;
+        match owner.resolve(&request, &reads, position, Timestamp(80), &[], &claims)? {
+            Resolved::Answered(answer) => Ok(answer),
+            _ => panic!("a retry decides nothing"),
+        }
     };
-    let mut fit = over();
-    fit.adapter.as_mut().unwrap().submit.alternative = Some(Alternative {
-        condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![
-            BoundGroup { table: BoundedSeats::table(), index: "charges".into(), scope: Vec::new() },
-        ]).unwrap()),
-        on_false: vec![BoundedSeats::put(2, None, 0)],
-    });
-    for request in [over(), fit] {
-        let mut seats = BoundedSeats::new().await?;
-        let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
-        let TransactionRecord::Tx(tx) = append.record();
-        assert!(tx.receipt_units().contains(UNIT));
-        let first = seats.adopt_and_replay_prepared(append, 2).await?;
-        assert!(match &first.adapter {
-            Some(Evidence::Refused(refusal)) => matches!(refusal.site_and_cause().1, Refusal::CapacityExceeded(_)),
-            Some(Evidence::Applied { branch, .. }) => *branch == Branch::Alternative,
-            _ => false,
-        });
+    assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
 
-        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let retry = async |seats: &BoundedSeats, owner: &TransactState, position| -> Result<Receipt> {
-            let mut budget = read_admission(4 << 20)?;
-            let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&request, None), owner.cut(), &mut budget).await?;
-            match owner.resolve(&request, &reads, position, Timestamp(80), &[], &claims)? {
-                Resolved::Answered(answer) => Ok(answer),
-                _ => panic!("a retry decides nothing"),
-            }
-        };
-        assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
-
-        let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
-        let erased = prepare_typed(&seats.author, &seats.buffers,
-            &BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3, None).await?;
-        // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
-        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
-        let TransactionRecord::Tx(tx) = erased.record();
-        masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
-        assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
-        seats.adopt_and_replay_prepared(erased, 3).await?;
-        let masks = Arc::new(masks);
-        for owner in [&mut seats.author, &mut seats.follower] {
-            *owner = TransactState::new(owner.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(owner.memory()));
-        }
-        for owner in [&seats.author, &seats.follower] {
-            assert!(matches!(retry(&seats, owner, 4).await?.adapter,
-                Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(2) }))));
-        }
+    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erased = prepare_typed(&seats.author, &seats.buffers,
+        &BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3, None).await?;
+    // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
+    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+    let TransactionRecord::Tx(tx) = erased.record();
+    masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
+    assert!(masks.closes_in_memory(&rtdb_value::key_id::KeyId::of(UNIT).0));
+    seats.adopt_and_replay_prepared(erased, 3).await?;
+    let masks = Arc::new(masks);
+    for owner in [&mut seats.author, &mut seats.follower] {
+        *owner = TransactState::new(owner.head().with_lineage_erasures(Arc::clone(&masks)), Arc::clone(owner.memory()));
+    }
+    for owner in [&seats.author, &seats.follower] {
+        assert!(matches!(retry(&seats, owner, 4).await?.adapter,
+            Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(2) }))));
     }
     Ok(())
 }

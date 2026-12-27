@@ -49,7 +49,6 @@ pub mod timeline;
 use std::collections::BTreeSet;
 
 use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
-use rtdb_value::scope::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -59,7 +58,7 @@ use crate::{
     client_write::gate::Owner,
     judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PLACE, PlaceBy, Row, StagedIndex, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
+    submit::BoundGroup,
 };
 
 /// The logical place both tables key their rows at.
@@ -195,38 +194,6 @@ fn scopes(def: &TableDef, bound: &TotalBound, group: &BoundGroup) -> bool {
 pub fn beginning<'d>(next: &'d TableDef, current: &TableDef) -> impl Iterator<Item = (&'d IndexDef, &'d TotalBound)> {
     next.indexes.iter().filter_map(|index| index.bound().map(|bound| (index, bound)))
         .filter(move |(index, _)| !bounded(current).any(|(held, _)| held == index.name))
-}
-
-/// Fit groups must exist at the authenticated predecessor and survive the selected primary candidate unchanged.
-pub fn require_fit_authority(submit: &Submit, authority: BoundAuthority) -> Result<(), Refusal> {
-    if submit.fit_condition().is_none() {
-        return Ok(());
-    }
-    if authority != BoundAuthority::Write {
-        return Err(Refusal::Unauthorized.at(SubmitSite::Condition));
-    }
-    Ok(())
-}
-
-pub fn require_admitted_fit<V: Predecessor>(submit: &Submit, view: &V) -> Result<(), Refusal> {
-    let Some(condition) = submit.fit_condition() else { return Ok(()) };
-    let invalid = || Refusal::InvalidMutation { mutation: 0 }.at(SubmitSite::Condition);
-    for group in condition.groups() {
-        let def = &view.definition(&group.table)?.ok_or_else(invalid)?.def;
-        if !valid_group(def, group) { return Err(invalid()); }
-        let bound = bounded(def).find_map(|(name, bound)| (name == group.index).then_some(bound)).ok_or_else(invalid)?;
-        for op in &submit.ops {
-            if matches!(op, Mutation::DropTable { table, .. } if *table == group.table) {
-                return Err(invalid());
-            }
-            if let Some(next) = op.definition().filter(|next| next.table == group.table)
-                && !bounded(next).any(|(name, next_bound)| name == group.index && next_bound == bound)
-            {
-                return Err(invalid());
-            }
-        }
-    }
-    Ok(())
 }
 
 impl BoundGroup {

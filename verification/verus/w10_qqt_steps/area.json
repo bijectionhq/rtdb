@@ -53,7 +53,6 @@
     "proof::bounds_step::goes_uncounted_applicable": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::write_affects_total": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::seed_from_earlier_batch": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
-    "proof::bounds_step::debit_authority_admitted": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::close_precheck": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::reclaims_should_seed": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
     "proof::bounds_step::account_lease_active": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
@@ -734,23 +733,6 @@
         {
           "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
           "function": "seed_from_earlier_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_bounds_debit_authority_allows_unauth_debt": {
-      "defect": "Admits Owe disposition without Write authority.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
-          "find": "    is_write_authority || !any_owe_debt\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
-          "function": "debit_authority_admitted",
           "category": "postcondition not satisfied"
         }
       ]

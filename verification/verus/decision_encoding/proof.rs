@@ -32,9 +32,8 @@ mod coord {
     pub struct Version(pub u64);
 }
 mod id { pub struct TableRef { pub schema: crate::leaf::Text, pub table: crate::leaf::Text } }
-mod model { pub struct TableName { pub schema: crate::leaf::Text, pub name: crate::leaf::Text } }
 mod submit {
-    use crate::leaf::{Double, Fields, RowKey, Single, Text};
+    use crate::leaf::{RowKey, Text};
     use crate::row_deadline::Armed;
     pub use crate::evidence::Evidence;
 
@@ -42,7 +41,7 @@ mod submit {
     pub struct Refusal(());
     pub enum Branch { Primary, Alternative }
     pub struct AddResult { pub mutation_ordinal: u32, pub effective_delta: i64 }
-    use crate::{id::TableRef, model::TableName};
+    use crate::id::TableRef;
     pub struct Key { pub table: TableRef, pub bytes: RowKey }
     pub struct RowDeadlineAddress { pub key: Key, pub role: Text }
     pub enum DeadlineMinimumArm { Absolute, CommitRelative }
@@ -53,23 +52,6 @@ mod submit {
         pub minimum_arm: Option<DeadlineMinimumArm>,
     }
     pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
-    pub struct BoundGroup { pub table: TableName, pub index: Text, pub scope: Vec<TypedValue> }
-    pub enum TypedValue {
-        Null,
-        Bool(bool),
-        Int64(i64),
-        Float64(Double),
-        Utf8(Text),
-        Binary(Vec<u8>),
-        Timestamp(i64),
-        Id(Vec<u8>),
-        Vector(Vec<Single>),
-        Point { lon: Double, lat: Double },
-        List(Vec<TypedValue>),
-        Struct(Fields),
-        Decimal { scale: u8, unscaled: i128 },
-        Geometry(Vec<u8>),
-    }
 }
 
 #[path = "../../../rust/crates/typed/src/submit/evidence.rs"]

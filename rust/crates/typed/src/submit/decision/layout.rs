@@ -10,9 +10,8 @@
 #![allow(unexpected_cfgs)]
 
 use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue};
-use crate::model::TableName;
 use crate::submit::{
-    AddResult, BoundGroup, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited, TypedValue,
+    AddResult, Branch, DeadlineMinimumArm, Evidence, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
 };
 use rtdb_history::row_deadline::Armed;
 use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing, id::TableRef};
@@ -21,8 +20,8 @@ use super::leaf;
 use rtdb_value::hashing::sha256;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::framing::{
-    all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, joined_push, many_layout, option_layout,
-    tagged_layout, word,
+    all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, many_layout, option_layout, tagged_layout,
+    word,
 };
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
@@ -60,45 +59,9 @@ pub struct Binding {
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-/// The first byte of a value, which says what follows it.
-// lean-link: decision_encoding
-pub enum ValueKind {
-    Null, Bool, Int64, Float64, Utf8, Binary, Timestamp, Id, Vector, Point, List, Struct, Decimal, Geometry,
-}
-
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Leaf.tag
-pub open spec fn kind_layout(kind: ValueKind) -> u8 {
-    match kind {
-        ValueKind::Null => 0u8,
-        ValueKind::Bool => 1u8,
-        ValueKind::Int64 => 2u8,
-        ValueKind::Float64 => 3u8,
-        ValueKind::Utf8 => 4u8,
-        ValueKind::Binary => 5u8,
-        ValueKind::Timestamp => 6u8,
-        ValueKind::Id => 7u8,
-        ValueKind::Vector => 8u8,
-        ValueKind::Point => 9u8,
-        ValueKind::List => 10u8,
-        ValueKind::Struct => 11u8,
-        ValueKind::Decimal => 12u8,
-        ValueKind::Geometry => 13u8,
-    }
-}
-
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.Fields.enc
-pub open spec fn field_layout(name: Seq<u8>, value: Seq<u8>) -> Seq<u8> {
-    framed_layout(name) + value
-}
-
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.address
 pub open spec fn address_layout(schema: Seq<u8>, table: Seq<u8>, key: Seq<u8>, role: Seq<u8>) -> Seq<u8> {
     framed_layout(schema) + framed_layout(table) + framed_layout(key) + framed_layout(role)
-}
-
-// lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.group
-pub open spec fn group_layout(schema: Seq<u8>, table: Seq<u8>, index: Seq<u8>, scope: Seq<Seq<u8>>) -> Seq<u8> {
-    framed_layout(schema) + framed_layout(table) + framed_layout(index) + many_layout(scope)
 }
 
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.deadline
@@ -114,10 +77,10 @@ pub open spec fn cancelled_layout(ordinal: Seq<u8>, address: Seq<u8>, armed: Seq
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
     batch: Seq<u8>, adds: Seq<Seq<u8>>, condition_adds: Seq<Seq<u8>>, row_deadlines: Seq<Seq<u8>>, cancelled: Seq<Seq<u8>>,
-    erasures: Seq<Seq<u8>>, fit_denials: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
+    erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
 ) -> Seq<u8> {
     tagged_layout(1u8, batch + many_layout(adds) + many_layout(condition_adds) + many_layout(row_deadlines)
-        + many_layout(cancelled) + many_layout(erasures) + many_layout(fit_denials) + many_layout(fences)
+        + many_layout(cancelled) + many_layout(erasures) + many_layout(fences)
         + option_layout(admission))
 }
 
@@ -200,90 +163,6 @@ pub open spec fn fence_bytes() -> spec_fn(FenceState) -> Seq<u8> {
         + word(state.raised_at.0)
 }
 
-pub open spec fn single_bytes() -> spec_fn(leaf::Single) -> Seq<u8> {
-    |value: leaf::Single| half(leaf::single_bits(value))
-}
-
-pub open spec fn kind_of(value: TypedValue) -> ValueKind {
-    match value {
-        TypedValue::Null => ValueKind::Null,
-        TypedValue::Bool(_) => ValueKind::Bool,
-        TypedValue::Int64(_) => ValueKind::Int64,
-        TypedValue::Float64(_) => ValueKind::Float64,
-        TypedValue::Utf8(_) => ValueKind::Utf8,
-        TypedValue::Binary(_) => ValueKind::Binary,
-        TypedValue::Timestamp(_) => ValueKind::Timestamp,
-        TypedValue::Id(_) => ValueKind::Id,
-        TypedValue::Vector(_) => ValueKind::Vector,
-        TypedValue::Point { .. } => ValueKind::Point,
-        TypedValue::List(_) => ValueKind::List,
-        TypedValue::Struct(_) => ValueKind::Struct,
-        TypedValue::Decimal { .. } => ValueKind::Decimal,
-        TypedValue::Geometry(_) => ValueKind::Geometry,
-    }
-}
-
-/// A value's bytes after its kind.
-pub open spec fn payload(value: TypedValue) -> Seq<u8>
-    decreases value, 0nat,
-{
-    match value {
-        TypedValue::Null => Seq::empty(),
-        TypedValue::Bool(value) => seq![if value { 1u8 } else { 0u8 }],
-        TypedValue::Int64(value) => word(value as u64),
-        TypedValue::Float64(value) => word(leaf::double_bits(value)),
-        TypedValue::Utf8(value) => framed_layout(leaf::text_bytes(value)),
-        TypedValue::Binary(value) => framed_layout(value@),
-        TypedValue::Timestamp(value) => word(value as u64),
-        TypedValue::Id(value) => framed_layout(value@),
-        TypedValue::Vector(values) => many_layout(all(values@, single_bytes())),
-        TypedValue::Point { lon, lat } => word(leaf::double_bits(lon)) + word(leaf::double_bits(lat)),
-        TypedValue::List(items) => many_layout(items_bytes(items, items@.len())),
-        TypedValue::Struct(fields) => many_layout(fields_bytes(fields, leaf::field_count(fields))),
-        TypedValue::Decimal { scale, unscaled } =>
-            seq![scale] + word(((unscaled as u128) >> 64u128) as u64) + word(unscaled as u64),
-        TypedValue::Geometry(value) => framed_layout(value@),
-    }
-}
-
-/// The first `n` values of a list.
-pub open spec fn items_bytes(items: Vec<TypedValue>, n: nat) -> Seq<Seq<u8>>
-    decreases items, n,
-{
-    if n == 0 || n > items@.len() {
-        Seq::empty()
-    } else {
-        items_bytes(items, (n - 1) as nat).push(value_bytes(items@[n - 1]))
-    }
-}
-
-/// The first `n` fields of a record, in the order of their names.
-pub open spec fn fields_bytes(fields: leaf::Fields, n: nat) -> Seq<Seq<u8>>
-    decreases fields, n,
-{
-    if n == 0 || n > leaf::field_count(fields) {
-        Seq::empty()
-    } else {
-        fields_bytes(fields, (n - 1) as nat).push(
-            field_layout(leaf::text_bytes(leaf::field_name(fields, n - 1)), value_bytes(leaf::field_value(fields, n - 1))),
-        )
-    }
-}
-
-/// A value's kind, then the rest.
-pub open spec fn value_bytes(value: TypedValue) -> Seq<u8>
-    decreases value, 1nat,
-{
-    tagged_layout(kind_layout(kind_of(value)), payload(value))
-}
-
-pub open spec fn group_bytes() -> spec_fn(BoundGroup) -> Seq<u8> {
-    |group: BoundGroup| group_layout(
-        leaf::text_bytes(group.table.schema), leaf::text_bytes(group.table.name), leaf::text_bytes(group.index),
-        items_bytes(group.scope, group.scope@.len()),
-    )
-}
-
 /// Whether the evidence is an applied batch's, the only evidence a commitment names.
 pub open spec fn is_recorded(outcome: Outcome<'_>) -> bool {
     match outcome { Outcome::Applied { evidence, .. } => *evidence is Applied, Outcome::Refused(_) => true }
@@ -293,11 +172,11 @@ pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
+                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
             } => applied_layout(
                 seq![branch_code(branch)] + batch_digest@, all(adds@, add_bytes()), all(condition_adds@, add_bytes()),
                 all(row_deadlines@, edited_bytes()), all(cancelled@, cancelled_bytes()), all(erasures@, erasure_bytes()),
-                all(fit_denials@, group_bytes()), all(fences@, fence_bytes()),
+                all(fences@, fence_bytes()),
                 match admission { None => None, Some(admission) => Some(framed_layout(admission@)) },
             ),
             _ => Seq::empty(),
@@ -334,22 +213,6 @@ pub proof fn fence_key_binds(a: FenceKey, b: FenceKey, x: Seq<u8>, y: Seq<u8>)
     assert(left.subrange(28, 32) =~= half(a.slot) && right.subrange(28, 32) =~= half(b.slot));
     half_binds(a.slot, b.slot);
     assert(left.skip(32) =~= x && right.skip(32) =~= y);
-}
-
-proof fn items_len(items: Vec<TypedValue>, n: nat)
-    requires n <= items@.len(),
-    ensures items_bytes(items, n).len() == n,
-    decreases n,
-{
-    if n > 0 { items_len(items, (n - 1) as nat); }
-}
-
-proof fn fields_len(fields: leaf::Fields, n: nat)
-    requires n <= leaf::field_count(fields),
-    ensures fields_bytes(fields, n).len() == n,
-    decreases n,
-{
-    if n > 0 { fields_len(fields, (n - 1) as nat); }
 }
 }
 
@@ -513,35 +376,6 @@ fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, erasure_bytes()))); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, group_bytes()))))]
-fn put_groups(to: &mut Framing, items: &[BoundGroup]) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        let BoundGroup { table: TableName { schema, name }, index, scope } = &items[i];
-        to.bytes(leaf::text(schema));
-        to.bytes(leaf::text(name));
-        to.bytes(leaf::text(index));
-        put_values(to, scope);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            each_push(items@, group_bytes(), i as nat);
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, group_bytes()))); }
-}
-
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, fence_bytes()))))]
 fn put_fences(to: &mut Framing, items: &[FenceState]) {
     to.count(items.len());
@@ -574,171 +408,6 @@ fn put_fences(to: &mut Framing, items: &[FenceState]) {
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, fence_bytes()))); }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, single_bytes()))))]
-fn put_singles(to: &mut Framing, items: &[leaf::Single]) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        to.half(leaf::single(&items[i]));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            each_push(items@, single_bytes(), i as nat);
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, single_bytes()))); }
-}
-
-// The contract speaks of the vector, whose items are smaller than the vector itself.
-#[allow(clippy::ptr_arg)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    ensures final(to)@ == old(to)@ + many_layout(items_bytes(*items, items@.len())),
-    decreases *items, 1nat,
-))]
-fn put_values(to: &mut Framing, items: &Vec<TypedValue>) {
-    to.count(items.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= items@.len(),
-            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat)),
-        decreases items@.len() - i,
-    ))]
-    while i < items.len() {
-        put_value(to, &items[i]);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            joined_push(items_bytes(*items, i as nat), value_bytes(items@[i as int]));
-            assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        items_len(*items, items@.len());
-        assert(to@ =~= old(to)@ + many_layout(items_bytes(*items, items@.len())));
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    ensures final(to)@ == old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))),
-    decreases *fields, 1nat,
-))]
-fn put_fields(to: &mut Framing, fields: &leaf::Fields) {
-    let entries = leaf::entries(fields);
-    to.count(entries.len());
-    let mut i = 0usize;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, 0))); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= entries@.len(),
-            entries@.len() == leaf::field_count(*fields),
-            forall|j: int| 0 <= j < entries@.len() ==> *(#[trigger] entries@[j]).0 == leaf::field_name(*fields, j)
-                && *entries@[j].1 == leaf::field_value(*fields, j),
-            to@ == old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, i as nat)),
-        decreases entries@.len() - i,
-    ))]
-    while i < entries.len() {
-        let entry = &entries[i];
-        to.bytes(leaf::text(entry.0));
-        put_value(to, entry.1);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            joined_push(
-                fields_bytes(*fields, i as nat),
-                field_layout(leaf::text_bytes(leaf::field_name(*fields, i as int)), value_bytes(leaf::field_value(*fields, i as int))),
-            );
-            assert(to@ =~= old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, i as nat + 1)));
-        }
-        i += 1;
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        fields_len(*fields, leaf::field_count(*fields));
-        assert(to@ =~= old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))));
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    ensures final(to)@ == old(to)@ + value_bytes(*value),
-    decreases *value, 0nat,
-))]
-fn put_value(to: &mut Framing, value: &TypedValue) {
-    match value {
-        TypedValue::Null => to.tag(0),
-        TypedValue::Bool(value) => {
-            to.tag(1);
-            to.tag(if *value { 1 } else { 0 });
-        }
-        TypedValue::Int64(value) => {
-            to.tag(2);
-            to.word(*value as u64);
-        }
-        TypedValue::Float64(value) => {
-            to.tag(3);
-            to.word(leaf::double(value));
-        }
-        TypedValue::Utf8(value) => {
-            to.tag(4);
-            to.bytes(leaf::text(value));
-        }
-        TypedValue::Binary(value) => {
-            to.tag(5);
-            to.bytes(value.as_slice());
-        }
-        TypedValue::Timestamp(value) => {
-            to.tag(6);
-            to.word(*value as u64);
-        }
-        TypedValue::Id(value) => {
-            to.tag(7);
-            to.bytes(value.as_slice());
-        }
-        TypedValue::Vector(values) => {
-            to.tag(8);
-            put_singles(to, values.as_slice());
-        }
-        TypedValue::Point { lon, lat } => {
-            to.tag(9);
-            to.word(leaf::double(lon));
-            to.word(leaf::double(lat));
-        }
-        TypedValue::List(values) => {
-            to.tag(10);
-            put_values(to, values);
-        }
-        TypedValue::Struct(fields) => {
-            to.tag(11);
-            put_fields(to, fields);
-        }
-        TypedValue::Decimal { scale, unscaled } => {
-            to.tag(12);
-            to.tag(*scale);
-            to.word(((*unscaled as u128) >> 64u128) as u64);
-            to.word(*unscaled as u64);
-        }
-        TypedValue::Geometry(value) => {
-            to.tag(13);
-            to.bytes(value.as_slice());
-        }
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { assert(to@ =~= old(to)@ + value_bytes(*value)); }
 }
 
 /// The commitment itself. `None` where the evidence is not an applied batch's.
@@ -781,7 +450,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     match outcome {
         Outcome::Applied { evidence, admission } => match *evidence {
             Evidence::Applied {
-                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
+                head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences,
             } => {
                 to.tag(1);
                 to.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
@@ -828,14 +497,6 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(erasures@, erasure_bytes()));
-                    seq_assoc(tag_prefix, body, part);
-                    body = body + part;
-                    assert(to@ == tag_prefix + body);
-                }
-                put_groups(&mut to, fit_denials.as_slice());
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! {
-                    let part = many_layout(all(fit_denials@, group_bytes()));
                     seq_assoc(tag_prefix, body, part);
                     body = body + part;
                     assert(to@ == tag_prefix + body);

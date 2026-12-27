@@ -254,7 +254,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::InvalidPredicate, Refusal::InvalidPredicate { detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into() }),
         (
             Kind::CapacityExceeded,
-            Capacity::refused(table.clone(), "seats".to_owned(), vec![Value::Utf8("l".to_owned())], true, true),
+            Capacity::refused(table.clone(), "seats".to_owned(), vec![Value::Utf8("l".to_owned())], true),
         ),
         (
             Kind::At,

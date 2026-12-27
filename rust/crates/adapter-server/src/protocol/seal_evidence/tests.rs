@@ -406,7 +406,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
             armed: Some(rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(1) }),
             minimum_arm: Some(tx::DeadlineMinimumArm::Absolute),
         }],
-        cancelled: vec![], erasures: vec![[6; 16]], fit_denials: vec![], fences: vec![],
+        cancelled: vec![], erasures: vec![[6; 16]], fences: vec![],
     };
     let signed = decision::commitment(
         &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },

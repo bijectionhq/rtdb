@@ -60,7 +60,7 @@
     "proof::recorded_step::has_second": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::condition_committed": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::adds_stand": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-    "proof::recorded_step::selection_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+    "proof::recorded_step::denial_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::keeps_whole": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::applied_alone": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
     "proof::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
@@ -797,19 +797,19 @@
         }
       ]
     },
-    "w15_c08_recorded_selection_stands": {
+    "w15_c08_recorded_denial_stands": {
       "defect": "Admits a denied procedure beside the primary arm.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "find": "    alternative || (!fit && !denies)\n",
-          "replace": "    alternative || !fit\n"
+          "find": "    alternative || !denies\n",
+          "replace": "    true\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
-          "function": "selection_stands",
+          "function": "denial_stands",
           "category": "postcondition not satisfied"
         }
       ]

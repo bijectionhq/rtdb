@@ -17,7 +17,7 @@ mod order;
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod fit;
+pub(crate) mod distinct;
 pub mod global_changes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod guard_order;
@@ -72,7 +72,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvid
 use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, scope::ScopeFilter};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
+use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
 use crate::erase::row_ends::{Ending, VersionName, ends_taken};
 
@@ -806,7 +806,7 @@ impl ScopedUnique {
                 return None;
             }
         }
-        fit::index(prefixes)?;
+        distinct::index(prefixes)?;
         Some(Self { table, index, scope, evidence: ScopedEvidence::Held { held_at, tuples } })
     }
 
@@ -918,7 +918,7 @@ impl BoundedAddGroup {
     }
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
-        (!adds.is_empty() && fit::index(adds.iter().map(BoundedAdd::cell).collect()).is_some()
+        (!adds.is_empty() && distinct::index(adds.iter().map(BoundedAdd::cell).collect()).is_some()
             && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self { adds, procedure: None })
     }
 }
@@ -940,59 +940,20 @@ pub struct BoundGroup {
     pub scope: Vec<TypedValue>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
-pub enum BoundDisposition {
-    Refuse,
-    OweDebt,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct BoundDebit {
-    pub group: BoundGroup,
-    pub disposition: BoundDisposition,
-}
-
+/// The distinct bounded totals an operation declares that it charges. Each one refuses the submission past its maximum.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct BoundDebits(Vec<BoundDebit>);
+pub struct BoundDebits(Vec<BoundGroup>);
 
 impl BoundDebits {
-    pub fn new(debits: Vec<BoundDebit>) -> Option<Self> {
-        fit::index(debits.iter().map(|debit| debit.group.bound_key()).collect::<Option<Vec<_>>>()?)?;
-        Some(Self(debits))
+    pub fn new(groups: Vec<BoundGroup>) -> Option<Self> {
+        distinct::index(groups.iter().map(BoundGroup::bound_key).collect::<Option<Vec<_>>>()?)?;
+        Some(Self(groups))
     }
 
-    pub fn entries(&self) -> &[BoundDebit] { &self.0 }
+    pub fn groups(&self) -> &[BoundGroup] { &self.0 }
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(transparent)]
-pub struct AdmittedBoundFit(Vec<BoundGroup>);
-
-impl AdmittedBoundFit {
-    pub fn new(groups: Vec<BoundGroup>) -> Option<Self> {
-        let fit = Self(groups);
-        (!fit.0.is_empty() && fit.positions().is_some()).then_some(fit)
-    }
-
-    /// Each requested group's position by its own key. Admission leaves none repeated.
-    pub(crate) fn positions(&self) -> Option<BTreeMap<BoundKey, usize>> {
-        fit::index(self.0.iter().map(BoundGroup::bound_key).collect::<Option<_>>()?)
-    }
-
-    pub fn groups(&self) -> impl ExactSizeIterator<Item = &BoundGroup> { self.0.iter() }
-
-    pub(crate) fn denials(&self, positions: &BTreeMap<BoundKey, usize>, crossed: &[&BoundKey]) -> Option<Vec<BoundGroup>> {
-        fit::denied(&self.0, positions, crossed)
-    }
-
-    /// The decoded false arm must name a nonempty subsequence of this request.
-    pub fn admits_denials(&self, denials: &[BoundGroup]) -> bool {
-        fit::admits_denials(&self.0, denials, |group, denied| group == denied)
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -1001,8 +962,6 @@ pub enum Condition {
     Adds(BoundedAddGroup),
     /// Selects the alternative if the proposed primary overlay has more than one live holder.
     RequireUnique(UniqueCondition),
-    /// Selects the alternative when any of its declared groups denies the primary arm.
-    AdmittedBoundFit(AdmittedBoundFit),
     /// Selects the alternative if any listed tuple has more than one live holder in the primary overlay.
     RequireUniqueAll(UniqueGroup),
     /// Selects the alternative if a scoped tuple has more than one final holder.
@@ -1031,7 +990,7 @@ impl Condition {
         match self {
             Self::RequireUnique(condition) => std::slice::from_ref(condition),
             Self::RequireUniqueAll(group) => group.tuples(),
-            Self::Guards(_) | Self::Adds(_) | Self::AdmittedBoundFit(_) | Self::ScopedUnique(_) => &[],
+            Self::Guards(_) | Self::Adds(_) | Self::ScopedUnique(_) => &[],
         }
     }
 }
@@ -1294,13 +1253,6 @@ impl Submit {
         }
     }
 
-    pub fn fit_condition(&self) -> Option<&AdmittedBoundFit> {
-        match &self.alternative.as_ref()?.condition {
-            Condition::AdmittedBoundFit(condition) => Some(condition),
-            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => None,
-        }
-    }
-
     /// Common guards and the guard reads that determine the selected arm.
     pub fn selection_guards(&self) -> impl Iterator<Item = &Guard> {
         self.guards.iter().chain(self.conditional_guards())
@@ -1367,7 +1319,6 @@ impl Submit {
             Some(Condition::Adds(group)) => group.adds().len(),
             Some(Condition::RequireUnique(_)) => 1,
             Some(Condition::RequireUniqueAll(group)) => group.tuples().len(),
-            Some(Condition::AdmittedBoundFit(fit)) => fit.groups().len(),
             Some(Condition::ScopedUnique(scope)) => scope.held().map_or(0, |(_, tuples)| {
                 tuples.iter().fold(tuples.len(), |count, tuple| {
                     count.saturating_add(tuple.holders.len()).saturating_add(tuple.final_holders.len())
@@ -1432,7 +1383,6 @@ impl Submit {
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
         tables.extend(self.scoped_unique().map(|condition| condition.table.clone()));
-        tables.extend(self.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(|group| group.table.clone()));
         for op in self.all_ops() { add_tables(op, &mut tables); }
         tables
     }
@@ -1763,9 +1713,8 @@ pub enum Refusal {
     #[serde(skip)]
     ReservationDeferred { until: Timestamp },
     /// A write would take a declared total above its bound's maximum (SHARD-v2 R59, R45): judged at the commit, only after every
-    /// other owner's headroom was folded back at one cut, and only for a writer cleared for the bound (one the bound is above owes
-    /// the spend as debt instead, and is never refused on fit). It names the bound and carries the one fit/full bit, nothing of the
-    /// total ([`Capacity`]).
+    /// other owner's headroom was folded back at one cut. It names the bound and carries the one fit/full bit, nothing of the total
+    /// ([`Capacity`]).
     CapacityExceeded(Box<Capacity>),
     Unauthorized,
     #[serde(skip)]
@@ -1850,11 +1799,10 @@ impl Refusal {
 }
 
 /// What a capacity refusal says (SHARD-v2 R59, R45): the bound's identity, which the refused write itself supplied (the table it
-/// writes, the bounded total's index, the values of the bound's scope columns), and the one fit/full bit, present only for a writer
-/// whose clearance dominates the bound's domain. A writer the bound is above is never refused on fit: its spend is owed as debt.
+/// writes, the bounded total's index, the values of the bound's scope columns), and the one fit/full bit.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Capacity {
-    /// The identity-free form carries no information about the bound or its occupants.
+    /// `None` for a capacity condition that is no declared bound of a typed table.
     pub disclosure: Option<CapacityDisclosure>,
 }
 
@@ -1893,17 +1841,17 @@ pub struct BoundContributors {
 }
 
 impl Capacity {
-    /// The refusal of a spend of the bound `table`.`index` at `scope`, carrying the fit/full bit only where `cleared`.
-    pub fn refused(table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool) -> Refusal {
-        Self::with_contributors(table, index, scope, cleared, full, BoundContributors::default(), None, false)
+    /// The refusal of a spend of the bound `table`.`index` at `scope`, with the fit/full bit.
+    pub fn refused(table: TableName, index: String, scope: Vec<TypedValue>, full: bool) -> Refusal {
+        Self::with_contributors(table, index, scope, full, BoundContributors::default(), None, false)
     }
 
     pub(crate) fn with_contributors(
-        table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool, contributors: BoundContributors,
+        table: TableName, index: String, scope: Vec<TypedValue>, full: bool, contributors: BoundContributors,
         first_crossing: Option<BoundCrossing>, exact_bound: bool,
     ) -> Refusal {
         Refusal::CapacityExceeded(Box::new(Self {
-            disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),
+            disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),
         }))
     }
 }
@@ -1932,7 +1880,6 @@ pub enum Recorded {
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
-        fit_denials: Vec<BoundGroup>,
         fences: Vec<crate::fence::FenceState>,
     },
     Refused {
@@ -2201,10 +2148,10 @@ impl Evidence {
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         let head = self.reply_cut(head)?;
         match self {
-            Self::Applied { head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
+            Self::Applied { head: _, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences } => Some(Recorded::Applied {
                 head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
-                cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
+                cancelled: cancelled.clone(), erasures: erasures.clone(),
                 fences: fences.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
@@ -2216,8 +2163,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fences },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

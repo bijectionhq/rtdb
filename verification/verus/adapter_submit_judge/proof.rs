@@ -31,8 +31,8 @@ pub mod timestamp;
 mod window;
 #[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
 mod erasure;
-#[path = "../../../rust/crates/typed/src/submit/fit.rs"]
-mod fit;
+#[path = "../../../rust/crates/typed/src/submit/distinct.rs"]
+mod distinct;
 #[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
 mod exposure;
 mod bound { pub(crate) use crate::exposure; }
@@ -60,15 +60,8 @@ mod charges;
 mod shifts;
 #[path = "../../../rust/crates/typed/src/judge/bounds/verdict.rs"]
 mod verdict;
-/// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
 mod submit {
-    pub(crate) use crate::fit;
-    use vstd::prelude::*;
-
-    verus! {
-    #[derive(Clone, Copy)]
-    pub enum BoundDisposition { Refuse, OweDebt }
-    }
+    pub(crate) use crate::distinct;
 }
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;

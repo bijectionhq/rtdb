@@ -12,16 +12,15 @@
 //! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`], naming the bound and
 //!   carrying the one fit/full bit ([`Capacity`]).
 //!
-//! The admitted submit scope is cleared exactly when its opaque token belongs to the selected group.
-//! Clearance decides what happens past reclaim.
-//! A cleared submit receives the fit/full bit in a refusal.
-//! Any other submit commits without a fit verdict, and what free headroom could not cover is owed as the parent's
-//! `debt`, against which every later spend of a cleared writer is judged (`max + debt`, as after a lowering).
+//! An operation of a client declares each bound whose exposure it raises, and is refused past the maximum of any of them.
+//! An engine write (a sweep, an erase, a stage) is never refused for want of room.
+//! What free headroom cannot cover of an admitted change is the parent's `debt`, against which every later spend is judged
+//! (`max + debt`, as after a lowering).
 //!
 //! A bound over a `Period` table is judged on its timeline ([`crate::bound::timeline`]), the quantity of the stored rows at every
 //! valid instant. A write removes the quantity of each slice it cuts over exactly the part cut and adds its own over its interval.
-//! These are netted by operation, so the parts of a slice a write leaves standing change nothing. An operation that declared a
-//! refusing debit is refused exactly when at some instant where its net change is a rise, what the earlier operations left and the
+//! These are netted by operation, so the parts of a slice a write leaves standing change nothing. An operation that declared the
+//! debit is refused exactly when at some instant where its net change is a rise, what the earlier operations left and the
 //! rise together pass the maximum. Settlement moves the timeline by the same operations.
 //!
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
@@ -70,7 +69,7 @@ mod shifts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 use bounds_step::{ClosePrecheck, CreditUpdateAction};
-use debits::{Changes, Charge, Histories, Share, Unruled};
+use debits::{Changes, Charge, Histories, Share};
 use charges::signed_rows;
 use movement::{Counted, Generation, Lent, Touch};
 use moved::Moved;
@@ -78,16 +77,16 @@ use rows::Groups;
 use shifts::Shifts;
 use verdict::{Netted, earliest, gathered, netted};
 
-use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
-use rtdb_value::{coord::{HOME_OWNER, Version}, scope::BoundAuthority, rows::gather, tighter_limit::tighter_limit};
+use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, PastFull};
+use rtdb_value::{coord::{HOME_OWNER, Version}, rows::gather, tighter_limit::tighter_limit};
 
 use super::{AtCommit, Overlay, own_write::{Ended, OwnTable}};
 use crate::{
     bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey, SeedRow},
     model::{Defined, IndexKind, Row, StagedIndex, TableDef, TableName, TotalBound},
     submit::{
-        AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundSeedPage, BoundedAdd,
-        Branch, Capacity, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
+        BoundContributors, BoundCrossing, BoundDebits, BoundGroup, BoundSeedPage, BoundedAdd, Branch,
+        Capacity, Head, LedgerRow, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
     },
 };
 
@@ -423,7 +422,8 @@ impl GroupPlan {
 struct Operation {
     /// A client mutation of a table, which declares each of its debits.
     client: bool,
-    dispositions: BTreeMap<BoundKey, BoundDisposition>,
+    /// The bounds it declares that it charges.
+    declared: BTreeSet<BoundKey>,
     /// The bounds it changes that a stage is seeding.
     seeding: Vec<(TableName, String)>,
     at: DebitSite,
@@ -554,8 +554,6 @@ struct Plan<'v, V> {
     /// Every table the batch has evolved.
     evolved: BTreeMap<TableName, Evolved>,
     charges: Charges,
-    fit_keys: BTreeMap<BoundKey, usize>,
-    authority: BoundAuthority,
 }
 
 fn stored_generations<'a, 'v, V: Predecessor>(
@@ -580,15 +578,11 @@ fn make_subject<'a, 'v, V: Predecessor>(
 }
 
 impl<'v, V: Predecessor> Plan<'v, V> {
-    fn new(view: &'v AtCommit<'v, V>, position: u64, fit: Option<&AdmittedBoundFit>, authority: BoundAuthority) -> Result<Self, Refusal> {
-        let fit_keys = match fit {
-            Some(fit) => fit.positions().ok_or(Refusal::EvidenceUnavailable)?,
-            None => BTreeMap::new(),
-        };
-        Ok(Self {
+    fn new(view: &'v AtCommit<'v, V>, position: u64) -> Self {
+        Self {
             overlay: Overlay::new(view), addresses: BTreeMap::new(), evolved: BTreeMap::new(),
-            charges: Charges::new(), position, fit_keys, authority,
-        })
+            charges: Charges::new(), position,
+        }
     }
 
     /// The stages `table` has at this point of the batch.
@@ -623,31 +617,24 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         self.charges.admit(moves)
     }
 
-    fn validate_debit_group(&self, table: Option<&TableName>, debit: &crate::submit::BoundDebit, invalid: impl Fn() -> Refusal) -> Result<(), Refusal> {
-        if !bounds_step::debit_authority_admitted(self.authority == BoundAuthority::Write, debit.disposition == BoundDisposition::OweDebt) {
-            return Err(Refusal::Unauthorized);
-        }
-        if table != Some(&debit.group.table) { return Err(invalid()); }
-        let def = self.overlay.defined(&debit.group.table).map_err(|_| invalid())?;
-        if !bound::valid_group(&def, &debit.group)
-            && !self.staged(&debit.group.table)?.iter().any(|stage| bound::valid_seeded_group(&def, stage, &debit.group))
+    fn validate_debit_group(&self, table: Option<&TableName>, group: &BoundGroup, invalid: impl Fn() -> Refusal) -> Result<(), Refusal> {
+        if table != Some(&group.table) { return Err(invalid()); }
+        let def = self.overlay.defined(&group.table).map_err(|_| invalid())?;
+        if !bound::valid_group(&def, group)
+            && !self.staged(&group.table)?.iter().any(|stage| bound::valid_seeded_group(&def, stage, group))
         { return Err(invalid()); }
         Ok(())
     }
 
-    fn collect_dispositions(
+    fn declared_debits(
         &self, table: Option<&TableName>, debits: &BoundDebits, invalid: &impl Fn() -> Refusal,
-    ) -> Result<BTreeMap<BoundKey, BoundDisposition>, Refusal> {
-        let entries = debits.entries();
-        if self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt) {
-            return Err(Refusal::Unauthorized);
+    ) -> Result<BTreeSet<BoundKey>, Refusal> {
+        let mut declared = BTreeSet::new();
+        for group in debits.groups() {
+            self.validate_debit_group(table, group, invalid)?;
+            declared.insert(group.bound_key().ok_or_else(invalid)?);
         }
-        let mut dispositions = BTreeMap::new();
-        for debit in entries {
-            self.validate_debit_group(table, debit, invalid)?;
-            dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
-        }
-        Ok(dispositions)
+        Ok(declared)
     }
 
     fn record_ddl_write(&mut self, write: &Write) -> Result<bool, Refusal> {
@@ -807,7 +794,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         site: SubmitSite, ordinal: usize, order: usize,
     ) -> Result<(), Refusal> {
         let invalid = || Refusal::InvalidMutation { mutation: ordinal }.at(site);
-        let dispositions = self.collect_dispositions(table, debits, &invalid)?;
+        let declared = self.declared_debits(table, debits, &invalid)?;
         let mut moves = Moves::new();
         let mut seeded: Vec<(TableName, String)> = Vec::new();
         for write in writes {
@@ -815,7 +802,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         }
         let Moves { flat: changes, timed } = moves;
         let at = DebitSite { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? };
-        let op = Operation { client: table.is_some(), dispositions, seeding: seeded, at };
+        let op = Operation { client: table.is_some(), declared, seeding: seeded, at };
         self.record_timed_steps(timed, &op, at, &invalid)?;
         let debits = changes.debits();
         // Removing a negative cell increases exposure even without a Put or Add.
@@ -826,16 +813,11 @@ impl<'v, V: Predecessor> Plan<'v, V> {
 
     /// Whether `op` refuses past the maximum of `group`, which it raises by `delta`.
     fn charge(&mut self, op: &Operation, group: usize, delta: i128) -> Result<bool, Refusal> {
-        let Operation { client, dispositions, seeding, at: DebitSite { site, ordinal, .. } } = op;
+        let Operation { client, declared, seeding, at: DebitSite { site, ordinal, .. } } = op;
         let group = self.charges.groups.get_mut(group).ok_or(Refusal::EvidenceUnavailable)?;
         let seeding = seeding.iter().any(|(table, index)| *table == group.key.table && *index == group.key.index);
-        let (supplied, tested) = (dispositions.get(&group.key).copied(), self.fit_keys.contains_key(&group.key));
-        let Charge { refuses, contributes } = debits::charge(
-            seeding, delta, *client, supplied, tested, self.authority == BoundAuthority::Write,
-        ).map_err(|unruled| match unruled {
-            Unruled::Invalid => Refusal::InvalidMutation { mutation: *ordinal as usize }.at(*site),
-            Unruled::Unauthorized => Refusal::Unauthorized,
-        })?;
+        let Charge { refuses, contributes } = debits::charge(seeding, delta, *client, declared.contains(&group.key))
+            .ok_or_else(|| Refusal::InvalidMutation { mutation: *ordinal as usize }.at(*site))?;
         if contributes { group.contributors.push((*site, *ordinal)); }
         Ok(refuses)
     }
@@ -897,11 +879,9 @@ impl OrderedWrites<'_> {
         Ok(())
     }
 
-    fn plan<'v, V: Predecessor>(
-        &self, view: &'v AtCommit<'v, V>, fit: Option<&AdmittedBoundFit>, authority: BoundAuthority,
-    ) -> Result<Plan<'v, V>, Refusal> {
+    fn plan<'v, V: Predecessor>(&self, view: &'v AtCommit<'v, V>) -> Result<Plan<'v, V>, Refusal> {
         let empty = BoundDebits::default();
-        let mut plan = Plan::new(view, self.position.0, fit, authority)?;
+        let mut plan = Plan::new(view, self.position.0);
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
         let initial = self.writes.get(..first).ok_or(Refusal::EvidenceUnavailable)?;
         if self.condition.is_empty() {
@@ -991,13 +971,7 @@ impl Reclaims {
 
 pub(super) enum Spend {
     Writes(Vec<Write>),
-    DoesNotFit(Vec<BoundGroup>),
     Refused(Refusal),
-}
-
-fn close_failed_reclaims<V: Predecessor>(view: &AtCommit<'_, V>, failed: &[(&GroupPlan, Denial)], reclaims: &mut Reclaims) -> Result<(), Refusal> {
-    for (group, _) in failed { reclaims.close(view, group).map_err(refusal)?; }
-    Ok(())
 }
 
 fn collect_moved_writes(reclaims: &Reclaims, settled: Vec<Write>) -> Result<Vec<Write>, Refusal> {
@@ -1019,32 +993,21 @@ fn collect_denial_contributors(group: &GroupPlan) -> BoundContributors {
 
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
 pub(super) fn spend<V: Predecessor>(
-    view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>,
-    fit: Option<&AdmittedBoundFit>, reclaims: &mut Reclaims,
+    view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
-    let plan = ordered.plan(view, fit, view.visibility.bound_authority())?;
+    let plan = ordered.plan(view)?;
     let held = plan.charges.spends(|key| Ok(maximum(plan.overlay.definition(&key.table)?.as_ref(), plan.staged(&key.table)?, &key.index)))?;
-    let Plan { charges, fit_keys: named, .. } = plan;
-    let Charges { groups: plan, histories, active } = charges;
-    let denied = |group| -> Result<_, Unread> {
-        Ok(GroupPlan::first_crossing(group, view, &histories)?.map(|denial| (group, denial)))
-    };
-    let failed = gathered(plan.iter().filter(|group| named.contains_key(&group.key)).map(denied).collect()).map_err(refusal)?;
-    if let Some(fit) = fit && !failed.is_empty() {
-        close_failed_reclaims(view, &failed, reclaims)?;
-        let crossed = failed.iter().map(|(group, _)| &group.key).collect::<Vec<_>>();
-        let denials = fit.denials(&named, &crossed).ok_or(Refusal::EvidenceUnavailable)?;
-        return Ok(Spend::DoesNotFit(denials));
-    }
-
-    let mut crossed = gathered(plan.iter().filter(|group| !named.contains_key(&group.key)).map(denied).collect()).map_err(refusal)?;
+    let Charges { groups: plan, histories, active } = plan.charges;
+    let mut crossed = gathered(plan.iter().map(|group| -> Result<_, Unread> {
+        Ok(group.first_crossing(view, &histories)?.map(|denial| (group, denial)))
+    }).collect()).map_err(refusal)?;
     let first = earliest(&crossed, |(group, denial), (previous, other)| (denial.order, &group.key) < (other.order, &previous.key));
     if let Some(first) = first {
         let (group, denial) = crossed.swap_remove(first);
         let contributors = collect_denial_contributors(group);
         let exact = reclaims.close(view, group).map_err(refusal)?;
         return Ok(Spend::Refused(Capacity::with_contributors(
-            group.group.table.clone(), group.group.index.clone(), group.group.scope.clone(), true,
+            group.group.table.clone(), group.group.index.clone(), group.group.scope.clone(),
             denial.full, contributors, Some(denial.crossing), exact,
         )));
     }
@@ -1241,10 +1204,10 @@ fn settle_judged_delta<S: StoredRows>(
 ) -> Result<(), Unread> {
     let mut others = None;
     loop {
-        match ledger::judge(owner, block, delta, bound.max, view.time(), Some(account), others.as_ref(), OnFull::Owe) {
+        match ledger::judge(owner, block, delta, bound.max, view.time(), Some(account), others.as_ref(), PastFull::Owe) {
             Judged::Local(after) => { bound.rows.settle_block(owner, after); break; }
             Judged::Borrowed { bound: lent, block } => { bound.rows.move_parent(lent); bound.rows.move_block(owner, block); break; }
-            // A spend owed as debt by a writer the bound is above moves the rows as a reclaim does: it commits.
+            // The crossing check admitted the change, so what does not fit is owed and moves the rows as a reclaim does.
             Judged::Reclaimed { bound: lent, block, others: folded } | Judged::Owed { bound: lent, block, others: folded } => {
                 bound.rows.move_parent(lent);
                 bound.rows.move_block(owner, block);

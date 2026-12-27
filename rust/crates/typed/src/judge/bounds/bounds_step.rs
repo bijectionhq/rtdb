@@ -71,14 +71,6 @@ pub fn seed_from_earlier_batch(has_seed: bool, seed_gen: u64, batch_position: u6
     has_seed && seed_gen != batch_position
 }
 
-/// Checks whether the caller's bound authority admits the declared debit dispositions.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_write_authority || !any_owe_debt),
-))]
-pub fn debit_authority_admitted(is_write_authority: bool, any_owe_debt: bool) -> bool {
-    is_write_authority || !any_owe_debt
-}
-
 /// Precheck for `Reclaims::close`: timed or already-reclaimed groups are closed; fresh groups cannot close.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

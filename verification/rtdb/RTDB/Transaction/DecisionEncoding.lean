@@ -16,7 +16,7 @@ closed under pairs, options, tagged sums and counted lists, so the grammar is on
 
 The Verus area `decision_encoding` proves that `encoding` writes exactly the layout stated in `decision/layout.rs`, and the
 link area `decision_encoding` equates that layout with `statement`, part for part. What is taken from the libraries that
-define them is that a string's bytes, a float's bits, an id's bytes and a map's entries lose nothing (`decision/leaf.rs`).
+define them is that a string's bytes and an id's bytes lose nothing (`decision/leaf.rs`).
 -/
 
 namespace RTDB.Transaction.DecisionEncoding
@@ -123,189 +123,6 @@ def Code.many (f : Code α) : Code (List α) where
     obtain ⟨same, rest⟩ := word_sep ha.1 hb.1 flat
     exact body_sep f as bs x y same ha.2 hb.2 rest
 
-/-! ## Column values -/
-
-/-- The kinds of value without values inside. -/
-inductive Leaf where
-  | null | bool | int64 | float64 | utf8 | binary | timestamp | id | vector | point | decimal | geometry
-  deriving DecidableEq
-
-def Leaf.tag : Leaf → Byte
-  | .null => 0 | .bool => 1 | .int64 => 2 | .float64 => 3 | .utf8 => 4 | .binary => 5 | .timestamp => 6 | .id => 7
-  | .vector => 8 | .point => 9 | .decimal => 12 | .geometry => 13
-
-theorem Leaf.tag_inj {a b : Leaf} (h : a.tag = b.tag) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
-theorem Leaf.not_list (a : Leaf) : a.tag ≠ 10 := by cases a <;> decide
-
-theorem Leaf.not_record (a : Leaf) : a.tag ≠ 11 := by cases a <;> decide
-
-/-- A leaf's bytes: a known number of them, or items of `width` bytes after their number. -/
-inductive Shape where
-  | known (bytes : Nat)
-  | counted (width : Nat)
-
-def Leaf.shape : Leaf → Shape
-  | .null => .known 0 | .bool => .known 1 | .int64 | .float64 | .timestamp => .known 8 | .point => .known 16
-  | .decimal => .known 17 | .utf8 | .binary | .id | .geometry => .counted 1 | .vector => .counted 4
-
-def Shape.enc : Shape → List Byte → List Byte
-  | .known _, bytes => bytes
-  | .counted width, bytes => bigEndian 8 (bytes.length / width) ++ bytes
-
-def Shape.ok : Shape → List Byte → Prop
-  | .known n, bytes => bytes.length = n
-  | .counted width, bytes => bytes.length / width < 256 ^ 8 ∧ bytes.length = width * (bytes.length / width)
-
-theorem Shape.sep (s : Shape) (a b x y : List Byte) (ha : s.ok a) (hb : s.ok b)
-    (h : s.enc a ++ x = s.enc b ++ y) : a = b ∧ x = y := by
-  cases s with
-  | known n => exact (fixed n).sep a b x y ha hb h
-  | counted width =>
-    have flat : bigEndian 8 (a.length / width) ++ (a ++ x) = bigEndian 8 (b.length / width) ++ (b ++ y) := by
-      simpa only [Shape.enc, List.append_assoc] using h
-    obtain ⟨same, rest⟩ := word_sep ha.1 hb.1 flat
-    exact List.append_inj rest (by rw [ha.2, hb.2, same])
-
-mutual
-/-- `rtdb_typed::model::Value`, each leaf by its bytes. -/
-inductive Value where
-  | leaf (kind : Leaf) (bytes : List Byte)
-  | list (items : Values)
-  | record (fields : Fields)
-
-inductive Values where
-  | nil
-  | cons (first : Value) (rest : Values)
-
-inductive Fields where
-  | nil
-  | cons (name : List Byte) (first : Value) (rest : Fields)
-end
-
-mutual
-def Value.size : Value → Nat
-  | .leaf _ _ => 0
-  | .list items => items.size
-  | .record fields => fields.size
-
-/-- The number of items. -/
-def Values.size : Values → Nat
-  | .nil => 0
-  | .cons _ rest => rest.size + 1
-
-def Fields.size : Fields → Nat
-  | .nil => 0
-  | .cons _ _ rest => rest.size + 1
-end
-
-mutual
-/-- `value_bytes`. -/
-def Value.enc : Value → List Byte
-  | .leaf kind bytes => kind.tag :: kind.shape.enc bytes
-  | .list items => 10 :: (bigEndian 8 items.size ++ items.enc)
-  | .record fields => 11 :: (bigEndian 8 fields.size ++ fields.enc)
-
-def Values.enc : Values → List Byte
-  | .nil => []
-  | .cons first rest => first.enc ++ rest.enc
-
-def Fields.enc : Fields → List Byte
-  | .nil => []
-  | .cons name first rest => framed.enc name ++ (first.enc ++ rest.enc)
-end
-
-mutual
-def Value.ok : Value → Prop
-  | .leaf kind bytes => kind.shape.ok bytes
-  | .list items => items.size < 256 ^ 8 ∧ items.ok
-  | .record fields => fields.size < 256 ^ 8 ∧ fields.ok
-
-def Values.ok : Values → Prop
-  | .nil => True
-  | .cons first rest => first.ok ∧ rest.ok
-
-def Fields.ok : Fields → Prop
-  | .nil => True
-  | .cons name first rest => framed.ok name ∧ first.ok ∧ rest.ok
-end
-
-mutual
-theorem Value.sep : ∀ (a b : Value) (x y : List Byte), a.ok → b.ok → a.enc ++ x = b.enc ++ y → a = b ∧ x = y
-  | .leaf j as, .leaf k bs, x, y, ha, hb, h => by
-    simp only [Value.enc, List.cons_append] at h
-    simp only [Value.ok] at ha hb
-    obtain ⟨tag, rest⟩ := List.cons.inj h
-    have same := Leaf.tag_inj tag
-    subst same
-    obtain ⟨bytes, tail⟩ := j.shape.sep as bs x y ha hb rest
-    exact ⟨by rw [bytes], tail⟩
-  | .leaf j _, .list _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1 j.not_list
-  | .leaf j _, .record _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1 j.not_record
-  | .list _, .leaf k _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1.symm k.not_list
-  | .list as, .list bs, x, y, ha, hb, h => by
-    simp only [Value.enc, List.cons_append, List.append_assoc] at h
-    simp only [Value.ok] at ha hb
-    obtain ⟨same, rest⟩ := word_sep ha.1 hb.1 (List.cons.inj h).2
-    obtain ⟨items, tail⟩ := Values.sep as bs x y same ha.2 hb.2 rest
-    exact ⟨by rw [items], tail⟩
-  | .list _, .record _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1 (by decide)
-  | .record _, .leaf k _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1.symm k.not_record
-  | .record _, .list _, _, _, _, _, h => by
-    simp only [Value.enc, List.cons_append] at h
-    exact absurd (List.cons.inj h).1 (by decide)
-  | .record as, .record bs, x, y, ha, hb, h => by
-    simp only [Value.enc, List.cons_append, List.append_assoc] at h
-    simp only [Value.ok] at ha hb
-    obtain ⟨same, rest⟩ := word_sep ha.1 hb.1 (List.cons.inj h).2
-    obtain ⟨fields, tail⟩ := Fields.sep as bs x y same ha.2 hb.2 rest
-    exact ⟨by rw [fields], tail⟩
-
-theorem Values.sep : ∀ (as bs : Values) (x y : List Byte), as.size = bs.size → as.ok → bs.ok →
-    as.enc ++ x = bs.enc ++ y → as = bs ∧ x = y
-  | .nil, .nil, _, _, _, _, _, h => by
-    simp only [Values.enc, List.nil_append] at h
-    exact ⟨rfl, h⟩
-  | .nil, .cons _ _, _, _, n, _, _, _ => by simp [Values.size] at n
-  | .cons _ _, .nil, _, _, n, _, _, _ => by simp [Values.size] at n
-  | .cons a as, .cons b bs, x, y, n, ha, hb, h => by
-    simp only [Values.enc, List.append_assoc] at h
-    simp only [Values.ok] at ha hb
-    simp only [Values.size] at n
-    obtain ⟨one, rest⟩ := Value.sep a b _ _ ha.1 hb.1 h
-    obtain ⟨more, tail⟩ := Values.sep as bs x y (Nat.succ.inj n) ha.2 hb.2 rest
-    exact ⟨by rw [one, more], tail⟩
-
-theorem Fields.sep : ∀ (as bs : Fields) (x y : List Byte), as.size = bs.size → as.ok → bs.ok →
-    as.enc ++ x = bs.enc ++ y → as = bs ∧ x = y
-  | .nil, .nil, _, _, _, _, _, h => by
-    simp only [Fields.enc, List.nil_append] at h
-    exact ⟨rfl, h⟩
-  | .nil, .cons _ _ _, _, _, n, _, _, _ => by simp [Fields.size] at n
-  | .cons _ _ _, .nil, _, _, n, _, _, _ => by simp [Fields.size] at n
-  | .cons m a as, .cons k b bs, x, y, n, ha, hb, h => by
-    simp only [Fields.enc, List.append_assoc] at h
-    simp only [Fields.ok] at ha hb
-    simp only [Fields.size] at n
-    obtain ⟨name, first⟩ := framed.sep m k _ _ ha.1 hb.1 h
-    obtain ⟨one, rest⟩ := Value.sep a b _ _ ha.2.1 hb.2.1 first
-    obtain ⟨more, tail⟩ := Fields.sep as bs x y (Nat.succ.inj n) ha.2.2 hb.2.2 rest
-    exact ⟨by rw [name, one, more], tail⟩
-end
-
-def value : Code Value := ⟨Value.enc, Value.ok, Value.sep⟩
-
 /-! ## The statement -/
 
 /-- A row deadline's address: schema, table, row key and role. -/
@@ -319,15 +136,12 @@ abbrev deadline := (fixed 4).pair (address.pair (armed.opt.pair (fixed 1)))
 
 abbrev cancelled := (fixed 4).pair (address.pair armed)
 
-/-- A denied fit group: schema, table, index and scope. -/
-abbrev group := framed.pair (framed.pair (framed.pair value.many))
-
 /-- An applied outcome: the arm with the batch digest, the add results of the arm and of the condition (ordinal and delta),
-the edited and the cancelled deadlines, the erasure ids, the denied groups, the fences (namespace, key, value and the
+the edited and the cancelled deadlines, the erasure ids, the fences (namespace, key, value and the
 version that raised it) and the write admission. -/
 abbrev applied :=
   (fixed 33).pair ((fixed 12).many.pair ((fixed 12).many.pair (deadline.many.pair (cancelled.many.pair
-    ((fixed 16).many.pair (group.many.pair ((fixed 80).many.pair framed.opt)))))))
+    ((fixed 16).many.pair ((fixed 80).many.pair framed.opt))))))
 
 /-- Applied under tag 1, or refused under tag 2 with the class. -/
 abbrev outcome := Code.either 1 2 (by decide) applied (fixed 1)

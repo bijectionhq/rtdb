@@ -176,11 +176,8 @@ impl Submit {
     /// and the arm writes no row whose units would redact it. The receipt depends on these units for that reason. The judge
     /// had found none of them closed: it reads an arm's units before it settles the bounds the arm spends from.
     pub fn denied_units(&self, outcome: &BatchOutcome) -> BTreeSet<Vec<u8>> {
-        let denied = match outcome {
-            BatchOutcome::Refused(cause) => cause.bound_denial().map(|(branch, _)| branch),
-            BatchOutcome::Writes { fit_denials, .. } => (!fit_denials.is_empty()).then_some(Branch::Primary),
-        };
-        let Some(branch) = denied else { return BTreeSet::new() };
+        let BatchOutcome::Refused(cause) = outcome else { return BTreeSet::new() };
+        let Some((branch, _)) = cause.bound_denial() else { return BTreeSet::new() };
         let ops = self.selected_ops(branch).unwrap_or_default();
         let mut units = new_units(ops, self.selected_adds(branch));
         units.extend(ops.iter().flat_map(Mutation::binding_refs).map(|binding| binding.intent.unit().bytes()));
@@ -192,7 +189,7 @@ impl Submit {
 mod tests {
     use super::*;
     use crate::model::TableName;
-    use super::super::{BoundGroup, Capacity, CapacityDisclosure, HeldUnit, Hold, HoldAt, EraseUnits, Alternative, AssertionGroup, Condition, GlobalRef, Guard};
+    use super::super::{Capacity, CapacityDisclosure, HeldUnit, Hold, HoldAt, EraseUnits, Alternative, AssertionGroup, Condition, GlobalRef, Guard};
     use rtdb_value::coord::Version;
 
     const PARTS: [Part; 3] = [Part::Premises, Part::Primary, Part::Alternative];
@@ -258,17 +255,15 @@ mod tests {
             table: TableName::new("app", "notes").unwrap(), index: "total".into(), scope: Vec::new(), full: true,
             contributors: Default::default(), first_crossing: None, exact_bound: false,
         }) })).at(branch.into()));
-        let applied = |fit_denials| BatchOutcome::Writes {
+        let applied = BatchOutcome::Writes {
             branch: Branch::Alternative, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0, fit_denials,
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0,
         };
-        let denial = BoundGroup { table: TableName::new("app", "notes").unwrap(), index: "total".into(), scope: Vec::new() };
         let only = |unit: &[u8]| BTreeSet::from([unit.to_vec()]);
         assert_eq!(submit.denied_units(&full(Branch::Primary)), only(b"unit/primary"));
         assert_eq!(submit.denied_units(&full(Branch::Alternative)), only(b"unit/alternative"));
-        assert_eq!(submit.denied_units(&applied(vec![denial])), only(b"unit/primary"));
         // An answer that names no scope depends on no arm that wrote nothing.
-        assert!(submit.denied_units(&applied(Vec::new())).is_empty());
+        assert!(submit.denied_units(&applied).is_empty());
         assert!(submit.denied_units(&BatchOutcome::Refused(Refusal::ClockExhausted)).is_empty());
     }
 

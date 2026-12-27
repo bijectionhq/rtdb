@@ -182,7 +182,7 @@ impl Part {
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => Some(group.guards()),
-            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_)) | None => None,
+            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_)) | None => None,
         };
         self.guards.iter().chain(publication_step::stage_guards(condition))
     }
@@ -254,7 +254,7 @@ impl Part {
     fn condition_adds(&self) -> &[BoundedAdd] {
         match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
-            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_)) | None => &[],
+            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_)) | None => &[],
         }
     }
 
@@ -411,7 +411,7 @@ fn share(condition: &Condition) -> Share {
     match condition {
         Condition::Guards(_) => Share::Guards,
         Condition::Adds(_) => Share::Adds,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Share::Whole,
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => Share::Whole,
     }
 }
 
@@ -646,17 +646,6 @@ mod tests {
         let another = part(2);
         assert_ne!(one.encode(), another.encode());
         assert_staged_condition_joined(table.clone(), scoped(1));
-    }
-
-    #[test]
-    fn a_staged_fit_condition_is_joined_with_both_arms() {
-        let table = TableName::new("app", "registry").unwrap();
-        use rtdb_typed::submit::{BoundGroup, AdmittedBoundFit};
-        let condition = Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![
-            BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])] },
-            BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() },
-            ]).unwrap());
-        assert_staged_condition_joined(table, condition);
     }
 
     #[test]

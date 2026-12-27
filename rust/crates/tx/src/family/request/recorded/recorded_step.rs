@@ -55,10 +55,10 @@ pub(super) fn adds_stand(adds: usize, primary: bool, withheld: bool) -> bool {
     adds == 0 || (primary && withheld)
 }
 
-/// Whether what selects the alternative arm stands beside that arm: a fit, or the denial of a procedure.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (fit || denies ==> alternative)))]
-pub(super) fn selection_stands(fit: bool, denies: bool, alternative: bool) -> bool {
-    alternative || (!fit && !denies)
+/// Whether the denial of a procedure stands: only beside the alternative arm that it selects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (denies ==> alternative)))]
+pub(super) fn denial_stands(denies: bool, alternative: bool) -> bool {
+    alternative || !denies
 }
 
 /// Whether a record keeps the whole submission: it applied the primary arm, and committed to nothing else.

@@ -68,7 +68,6 @@ impl Footprint {
         match condition {
             Condition::Guards(group) => for guard in group.guards() { self.guard(guard); },
             Condition::Adds(group) => for add in group.adds() { self.row(add.table.table_ref(), row_key(&add.place, &add.id)); },
-            Condition::AdmittedBoundFit(_) => self.barrier(),
             // They look for other holders of a value, or at a total, anywhere in the tables that they name.
             Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => {
                 for table in request.tables() { self.table(table.table_ref()); }

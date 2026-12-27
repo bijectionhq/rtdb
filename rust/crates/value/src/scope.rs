@@ -58,7 +58,7 @@ pub enum ScopeFilter {
 pub struct DecisionScope {
     rows: ScopeFilter,
     writes: WriteLabels,
-    bound_authority: BoundAuthority,
+    row_writes: RowWrites,
     answers: RowAnswers,
 }
 
@@ -69,10 +69,11 @@ pub enum RowAnswers {
     Given,
 }
 
+/// Whether the decision may do more than erase, which the Write right grants.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BoundAuthority {
-    None,
-    Write,
+pub enum RowWrites {
+    Refused,
+    Given,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +150,7 @@ impl ScopeFilter {
             Self::Scoped { labels } => WriteLabels::Only(labels.write.clone()),
             Self::PublicOnly => WriteLabels::Only(BTreeSet::new()),
         };
-        DecisionScope { rows: self, writes, bound_authority: BoundAuthority::Write, answers: RowAnswers::Given }
+        DecisionScope { rows: self, writes, row_writes: RowWrites::Given, answers: RowAnswers::Given }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -271,10 +272,10 @@ impl DecisionScope {
 
     pub fn read_scope(&self) -> &ScopeFilter { &self.rows }
 
-    pub fn bound_authority(&self) -> BoundAuthority { self.bound_authority }
+    pub fn row_writes(&self) -> RowWrites { self.row_writes }
 
-    pub fn with_bound_authority(mut self, admitted: BoundAuthority) -> Self {
-        self.bound_authority = admitted;
+    pub fn with_row_writes(mut self, admitted: RowWrites) -> Self {
+        self.row_writes = admitted;
         self
     }
 

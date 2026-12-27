@@ -5055,10 +5055,7 @@ async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays()
     } });
     let seat = |id: &[u8], expires| {
         let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, id, expires) else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
-            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
-            disposition: adapter::BoundDisposition::Refuse,
-        }]).unwrap();
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
         adapter::Mutation::Put { table, row }
     };
     cell.at(1_000);
@@ -5108,10 +5105,7 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
         let value = format!("group {group}");
         let adapter::Mutation::Put { table, mut row } = put_value(&(group as u16).to_be_bytes(), value.as_bytes()) else { unreachable!() };
         let adapter::Term::Value(scope) = row.columns["value"].clone() else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
-            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: vec![scope] },
-            disposition: adapter::BoundDisposition::Refuse,
-        }]).unwrap();
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: vec![scope] }]).unwrap();
         ops.push(adapter::Mutation::Put { table, row });
     }
     cell.at(1_000);
@@ -5156,10 +5150,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
         definition
     };
     let bounded = counted(Some(TotalBound::new(String::new(), count as u64, Vec::new())));
-    let debit = adapter::BoundDebit {
-        group: adapter::BoundGroup { table: adapter_table(), index: "seat_count".into(), scope: Vec::new() },
-        disposition: adapter::BoundDisposition::Refuse,
-    };
+    let debit = adapter::BoundGroup { table: adapter_table(), index: "seat_count".into(), scope: Vec::new() };
     let seat = |id: usize, debited: bool| {
         let adapter::Mutation::Put { table, mut row } = put_value(&(id as u16).to_be_bytes(), b"seat") else { unreachable!() };
         if debited { row.bound_debits = adapter::BoundDebits::new(vec![debit.clone()]).unwrap(); }
@@ -5226,10 +5217,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     cell.at(1_000);
     let seat_put = |id| {
         let adapter::Mutation::Put { table, mut row } = put_value(id, b"x") else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
-            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
-            disposition: adapter::BoundDisposition::Refuse,
-        }]).unwrap();
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
         adapter::Mutation::Put { table, row }
     };
     let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), seat_put(b"first")]);
@@ -5250,11 +5238,8 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert_eq!(replay.basis, denial.basis);
     assert_eq!(replay.adapter, denial.adapter);
     let mut changed = request.clone();
-    let adapter::Mutation::Put { table, row } = &mut changed.ops[0] else { unreachable!() };
-    row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
-        group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
-        disposition: adapter::BoundDisposition::OweDebt,
-    }]).unwrap();
+    let adapter::Mutation::Put { row, .. } = &mut changed.ops[0] else { unreachable!() };
+    row.bound_debits = adapter::BoundDebits::default();
     let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
     assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
     let checkpoint = writer.forks().retained_root(None).await.unwrap();
@@ -5275,73 +5260,6 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert_eq!(recovered.system_time, denial.system_time);
     assert_eq!(recovered.adapter, denial.adapter);
     assert_eq!(successor.head().cut(), before);
-}
-
-#[tokio::test]
-async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_across_reopen() {
-    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound, Value};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let read_scope = DecisionScope::unrestricted;
-    let mut definition = adapter_definition();
-    definition.indexes.push(IndexDef { name: "budget".into(), kind: IndexKind::Total {
-        group_by: vec!["value".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound::new(String::new(), 1, vec!["value".into()])),
-    } });
-    definition.indexes.push(IndexDef { name: "ceiling".into(), kind: IndexKind::Total {
-        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound::new(String::new(), 2, Vec::new())),
-    } });
-    let budget = adapter::BoundGroup {
-        table: adapter_table(), index: "budget".into(), scope: vec![Value::Binary(b"budget".to_vec())],
-    };
-    let put_for = |id, value: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put_value(id, value) else { unreachable!() };
-        row.bound_debits = adapter::BoundDebits::new(vec![
-            adapter::BoundDebit { group: adapter::BoundGroup { scope: vec![Value::Binary(value.to_vec())], ..budget.clone() }, disposition: adapter::BoundDisposition::Refuse },
-            adapter::BoundDebit { group: adapter::BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() }, disposition: adapter::BoundDisposition::Refuse },
-        ]).unwrap();
-        adapter::Mutation::Put { table, row }
-    };
-    let budget_row = |id| put_for(id, b"budget");
-    cell.at(1_000);
-    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), budget_row(b"first")]);
-    let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, read_scope()).await.unwrap();
-    assert!(matches!(setup.adapter, Some(Evidence::Applied { .. })));
-
-    cell.at(2_000);
-    let mut request = submission(&cell, &writer, 2, vec![], vec![budget_row(b"over-budget")]);
-    request.alternative = Some(adapter::Alternative {
-        condition: adapter::Condition::AdmittedBoundFit(adapter::AdmittedBoundFit::new(vec![
-            budget.clone(),
-            adapter::BoundGroup { table: adapter_table(), index: "ceiling".into(), scope: Vec::new() },
-            ]).unwrap()),
-        on_false: vec![put_for(b"denial", b"denied")],
-    });
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), DecisionScope::unrestricted().with_bound_authority(rtdb_value::scope::BoundAuthority::None)).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized.at(adapter::SubmitSite::Condition))));
-    assert_eq!(refused.basis.position(), setup.basis.position());
-    let committed = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), read_scope()).await.unwrap();
-    assert!(matches!(&committed.adapter, Some(Evidence::Applied { branch: Branch::Alternative, fit_denials, .. })
-        if fit_denials == &vec![budget]));
-    assert_eq!(committed.basis.position(), setup.basis.position() + 1);
-    let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), read_scope()).await.unwrap();
-    assert!(replay.replayed);
-    assert_eq!(replay.adapter, committed.adapter);
-    assert_eq!(replay.basis, committed.basis);
-    let keys: std::collections::BTreeSet<_> = stored_rows(&writer).await.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(keys, [adapter_key(b"first"), adapter_key(b"denial")].into());
-
-    writer.flush_writer().park().await.unwrap();
-    let mut reopened = cell.writer(DATABASE, 2).await;
-    let reopened_epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
-    cell.at(3_000);
-    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap();
-    let decided = reopened.writes().adapter_submit(reopened_epoch, PRINCIPAL, request, read_scope()).await.unwrap();
-    assert!(matches!(decided.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
 }
 
 #[tokio::test]
@@ -8707,10 +8625,7 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     } });
     let seat = |id: &[u8], units: &[&[u8]]| {
         let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"value", units) else { unreachable!("a put") };
-        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
-            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
-            disposition: adapter::BoundDisposition::Refuse,
-        }]).unwrap();
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() }]).unwrap();
         adapter::Mutation::Put { table, row }
     };
     let define = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition)]);

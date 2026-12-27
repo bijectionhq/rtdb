@@ -64,7 +64,7 @@ It makes no claim that the full guard evaluation is independent of the sample.
 
 The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
 The [commitment](../../rust/crates/typed/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
-An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fit denials, fences and write admission.
+An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fences and write admission.
 The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
 The salt lives only in the record's `DecisionBinding` section and the receipt row's `decision` column, and redacting the row removes it.
@@ -455,41 +455,25 @@ The guard index numbers the existing common and condition guards first, followed
 
 A declared total bound clears no reader scopes: its retired `cleared_reader_scopes` and `cleared_reader_scope_column` fields are reserved.
 Submit, Stage and Publish carry no reader-scope token: the retired `assert-reader-scope` right and token field are refused, and a decision's read scope is request-local, outside its canonical request and retry fingerprint.
-A decision without bound write authority receives least bound clearance.
-An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+A client mutation declares every bounded total that it raises, and one that raises a total that it did not declare is an `InvalidMutation`.
+A declared charge refuses the submission past the maximum, for every writer alike, and the refusal names the bound and carries the fit bit.
 The database accounts live and reserved unpublished bytes under one memory budget U.
 Escrow rows govern declared totals.
-A cleared debit can settle against one owner's live escrow block without an application guard on the Total.
-The fast path checks the selected arm's peak prefix and applies its net debit to the block without reading clearance evidence or the parent row.
+A debit can settle against one owner's live escrow block without an application guard on the Total.
+The fast path checks the selected arm's peak prefix and applies its net debit to the block without reading the parent row.
 An uncovered peak still uses the bound's common-cut headroom for first-crossing judgement.
 A total can declare `IndexDef.Total.Bound.max = 0`, which gives its groups zero reclaimable headroom.
-A positive spend then fails fit, a nonpositive spend fits, and a cleared refusal records zero headroom at the first positive prefix.
-The judge uses the ordinary clearance, escrow and arm selection rules at zero, including if a redefine lowered the maximum to zero.
-`Alternative.fits_bound` selects the primary arm only when every named bound group fits at the ordered cut.
-Each target names the table, index and exact scope tuple.
-Because the arm reveals fit, admission checks every target's clearance from committed definitions and the Total index before evaluating guards or reading balances.
-An uncleared target causes the unrecorded `ConstraintAboveWriter` refusal at the condition site.
-The primary arm preserves each tested declaration and table generation.
-The judge collects all target verdicts at the normal ordering cut before choosing an arm.
-If any target denies, the writer discards all proposed primary effects and judges the alternative from the same predecessor.
-The receipt commits with the alternative's effects and lists its failed targets in request order, including for an effect-free denial arm.
-Admission and the primary plan index the requested keys with the same function, which refuses a repeated key.
-A crossed key outside that index refuses the decision as unavailable evidence.
-Once all its crossings are known, the judge marks their positions and copies the corresponding submitted groups in one pass.
-A repeated crossing of the same target still contributes one group, and an empty or out-of-range list cannot produce the alternative's receipt.
-Replay walks the submitted groups once, consuming the next denial at its first equal group.
-This requires no key serialization or auxiliary set.
-Equality compares the table, index and ordered typed scope, distinguishing signed zeros and identifying all NaNs.
-A bound key stores that scope as a count followed by each value's type and length-delimited bytes.
+A positive spend then fails fit, a nonpositive spend fits, and the refusal records zero headroom at the first positive prefix.
+The judge uses the ordinary escrow and arm selection rules at zero, including if a redefine lowered the maximum to zero.
+No condition reads whether a bound has room, so an alternative cannot be chosen by a bound: a submission that does not fit is refused, and the caller decides what to send next.
+A bound key stores its typed scope as a count followed by each value's type and length-delimited bytes, distinguishing signed zeros and identifying all NaNs.
 It has no encoding for a value of a type that a total cannot group by, so a request naming one is not admitted.
-When all targets fit, an untargeted group's denial is an ordinary capacity refusal of the primary arm.
 The principal's row authority continues to govern reads and guards, independently of the token.
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.
 Embedded typed append takes explicit admitted decision visibility, which has least bound clearance until given an admitted token.
 The typed receipt fingerprint binds the effective token, and a Publish retry also binds the assertion against its exact manifest.
-A cleared total-bound denial has its own ordered receipt and ledger entry.
+A total-bound denial has its own ordered receipt and ledger entry.
 R95 allows that record to close the bound's leases and reclaim their unspent headroom at the ordered predecessor.
-The same reclaim is retained when a failed fit selects an alternative, whose application writes are evaluated at that predecessor.
 After the reclaim, the parent alone can deny further charges.
 The parent stores nonzero negative balances by owner in `credits`, replacing the reserved `asked` column.
 The typed judge uses the same canonical ordered owner encoding as `blocks`.
@@ -536,11 +520,11 @@ The operation nets both, so the remainders before and after an overwritten part 
 Each operation is judged on what the earlier ones in the submission left.
 A refusing operation is refused if its net change is a rise at some instant where the quantity would pass the maximum.
 Its reported headroom is the least the maximum leaves at such an instant.
-An owed debit, a lowered maximum and a decrease are never refused, whatever the quantity.
+A lowered maximum and a decrease are never refused, whatever the quantity.
 Settlement writes the nodes that the same operations moved.
 No check compares a timeline with the rows that it charges: neither the reclaim, nor a seeding page, nor an operator order does it.
 A build that read a deleted node as present could store a root with amounts of rows that are gone, and such a root stays wrong.
-It shows where a cleared writer is refused although its scope has room: the headroom that `CapacityExceeded` gives is below the maximum less the greatest sum of the scope's stored rows over the refused interval.
+It shows where a writer is refused although its scope has room: the headroom that `CapacityExceeded` gives is below the maximum less the greatest sum of the scope's stored rows over the refused interval.
 Defining the bound anew repairs it: a `Define` without the bound ends the generation, and `PrepareIndex` begins another that counts the stored rows afresh.
 A family erase settles the erased slices through the same function, each over its whole visible interval.
 A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
@@ -772,10 +756,10 @@ As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table 
 `Alternative.require_unique_all` uses that same overlay and instant for each tuple in a nonempty list.
 A duplicate can select the false arm only after all listed tuples have admissible evidence and clearance.
 A duplicate discards the proposed primary overlay and commits the alternative's effects, including a registration receipt if the caller supplied one.
-The judge takes observation support and metadata obligations from the final outcome, since uniqueness or fit can replace the initial candidate.
+The judge takes observation support and metadata obligations from the final outcome, since uniqueness can replace the initial candidate.
 An enrollment in the discarded arm cannot force an append, while a selected enrollment needs a position even with no row changes.
 For direct Submit an ordinary empty arm validates at the predecessor and can select differently on resubmission.
-A registered denial, a fit denial or a selected zero-delta result requires a receipt.
+A registered denial or a selected zero-delta result requires a receipt.
 Publish separately records its settlement even when the judge validates an empty arm.
 A condition refusal uses the condition site, and effects, bounds and receipt attribution use the selected arm.
 Publish admits one uniqueness condition, which can list several tuples, across its manifest and tail.

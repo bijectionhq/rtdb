@@ -99,11 +99,11 @@ impl DecidedSubmit {
         let fingerprint = *prepared.fingerprint();
         let reclaimed = prepared.reclaimed_bounds().to_vec();
         let (recorded, writes, arm) = match prepared.into_outcome() {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => {
                 let ops = request.selected_ops(branch).ok_or(Refusal::EvidenceUnavailable)?;
                 let arm = ArmEffects::of(ops, &row_deadlines)?;
                 (Recorded::Applied {
-                    head, branch, batch_digest: fingerprint, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials,
+                    head, branch, batch_digest: fingerprint, adds, condition_adds, row_deadlines, cancelled, erasures,
                     fences: Vec::new(),
                 }, writes, arm)
             }

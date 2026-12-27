@@ -407,9 +407,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<Self> {
         let submit = &request.submit;
         let mut predecessor = Self::empty(view, key, request, predecessor_through);
-        if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
-            return Ok(predecessor);
-        }
         if let Some(expiry) = submit.index_stage_expiry() {
             predecessor.read_stage_expiry_definition(expiry)?;
             return Ok(predecessor);
