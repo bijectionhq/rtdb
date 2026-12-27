@@ -29449,8 +29449,6 @@ rust/crates/read-token/src/lib.rs	seal	shell	checks payload_fits then seals the 
 rust/crates/reclaim-ledger/src/collection.rs	added_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	adds_nothing_reserved	shell	thin collection shell; object_names::none_reserved decides
 rust/crates/reclaim-ledger/src/collection.rs	admit_park	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	advance	shell	turn decides over the age and the interval; compares the tokens and builds the next scan
-rust/crates/reclaim-ledger/src/collection.rs	advance_segment_drop	shell	retires the recovery slots, then transfers an empty extent, then settles under a fresh deadline
 rust/crates/reclaim-ledger/src/collection.rs	any_writer_claim_before	shell	thin collection shell; key_step::writer_claim_older decides
 rust/crates/reclaim-ledger/src/collection.rs	assumed	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	bad_key	shell	thin collection projection or adapter over verified steps
@@ -29471,15 +29469,12 @@ rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
 rust/crates/reclaim-ledger/src/collection.rs	disposal_started	shell	reads the final retirement and, without one, asks disposal_admitted
-rust/crates/reclaim-ledger/src/collection.rs	drop_window	shell	Lists one bounded page under window_overflow and resets an invalidated continuation under its observed tag.
 rust/crates/reclaim-ledger/src/collection.rs	edit_roots	shell	Carries the exact pending write and create doubt from each send into the next read.
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
 rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Seals leases and sweeps journals after readiness, then publishes only the fresh record selected by publication_step.
-rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	Carries the page_backlog totals across a tagged cursor update and preserves the first permanent error.
-rust/crates/reclaim-ledger/src/collection.rs	follow_drop_rows	shell	Reconciles selected extents and forwards only dropped identities while counting pending replies.
+rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Waits for readiness and log removal, seals leases and publishes only the fresh receipt selected by publication_step.
 rust/crates/reclaim-ledger/src/collection.rs	forget_left_child	shell	thin collection shell; lineage::has_child decides
 rust/crates/reclaim-ledger/src/collection.rs	forget_tombstones	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	from_key	shell	thin collection projection or adapter over verified steps
@@ -29531,7 +29526,6 @@ rust/crates/reclaim-ledger/src/collection.rs	record_for_publication	shell	thin a
 rust/crates/reclaim-ledger/src/collection.rs	record_once	shell	thin collection shell; drop_step::retirement_cas_step decides
 rust/crates/reclaim-ledger/src/collection.rs	record_retired_key_leases	shell	thin collection shell; key_step::has_retired_leases_to_write decides
 rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	recover_key_step	shell	runs one step under its time and tells the end of that time as unreachable
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	Projects database registers into the register input of unit_key_step.
 rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the root history and its uncovered root to edit_roots, which decides
@@ -29542,7 +29536,6 @@ rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
 rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
-rust/crates/reclaim-ledger/src/collection.rs	restore	shell	Decodes the tagged checkpoint and admits it only through resumable_scan.
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_dropped_log	shell	Uses ending::given_up to retire the ended log or read the existing retirement row.
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
@@ -29554,7 +29547,6 @@ rust/crates/reclaim-ledger/src/collection.rs	schedule	shell	thin collection shel
 rust/crates/reclaim-ledger/src/collection.rs	seal_disposal_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	sealed_by	shell	thin collection shell; key_step::keep_recorded_seal decides
 rust/crates/reclaim-ledger/src/collection.rs	sealed_root	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	select_drop_rows	shell	Reads a page in listed order, reports settled identities and sorts live extents oldest first.
 rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; key_step::classify_root_send decides
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send_root_edit	shell	Applies the epoch-checked edit and sends only a changed register. root_reply_step decides the answer and pending write.
@@ -29563,7 +29555,6 @@ rust/crates/reclaim-ledger/src/collection.rs	show_successor	shell	reads the root
 rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	unread	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	validate	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	wake_checkpoint	shell	thin async I/O shell over verified collection steps
@@ -29585,7 +29576,7 @@ rust/crates/reclaim-ledger/src/collection/ending.rs	stored_ending	shell	reads th
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_key	shell	settles before and after the puncture under before_cut and is_gone, forwarding a failed cut to unless_family_gone
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_payloads	shell	Lists staged uploads and forgets a payload only after record_cut authorizes release.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_ring	shell	Applies name_step to each probe and opening and submits their evidence to condemn before checking is_gone.
-rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Passes staged failures and grouped ring cuts to the same report and releases claims only on the release branch of cut_step.
+rust/crates/reclaim-ledger/src/collection/late_writes.rs	destroy_late_writes	shell	Waits for a witnessed past deadline, releases claims only on cut_step success and reports all cuts through late_claim::told.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_evidence	shell	Maps the name_step verdict to inventory evidence or a corrupt unit refusal.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_probe	shell	Reads one byte outside the upload set and preserves each storage answer for name_step.
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	late_rings	shell	Groups writer claims by the ring from late_claim::step, retaining other claims and the listing witness.
