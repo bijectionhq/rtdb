@@ -3457,31 +3457,20 @@ rust/crates/blob/src/object.rs	advance	shell	translates a listing walk refusal i
 rust/crates/blob/src/object.rs	as_hex	shell	renders the simple UUID representation
 rust/crates/blob/src/object.rs	check	shell	passes the digest and size to holds and reports corruption
 rust/crates/blob/src/object.rs	completed	shell	borrows completion metadata when present
-rust/crates/blob/src/object.rs	crc32c_base64	shell	one checksum call
-rust/crates/blob/src/object.rs	default	shell	initializes the checksum state
 rust/crates/blob/src/object.rs	digest_mismatch	shell	constructs the payload corruption error
-rust/crates/blob/src/object.rs	file_sha256	shell	opens the file and passes it to reader_sha256
-rust/crates/blob/src/object.rs	finalize_base64	shell	formats six checksum digits with fixed padding
 rust/crates/blob/src/object.rs	fmt	shell	writes the public token or cursor fields
 rust/crates/blob/src/object.rs	from_provider_entries	shell	collects keys and reports observations to Unsaid
-rust/crates/blob/src/object.rs	into_bytes	shell	returns the bytes, or reads the staged file once
 rust/crates/blob/src/object.rs	into_verified_bytes	shell	reads the payload and checks its digest and size
 rust/crates/blob/src/object.rs	is_fenced	shell	reports whether the provider confirmed completion or revocation
 rust/crates/blob/src/object.rs	listed_child	shell	parses a provider name and checks immediate ancestry
 rust/crates/blob/src/object.rs	listed_directory	shell	validates and deduplicates a child prefix
 rust/crates/blob/src/object.rs	listed_entry	shell	translates the entry_kind result to a provider observation
-rust/crates/blob/src/object.rs	matches_read_response	shell	checks whole or partial framing and parses one range
 rust/crates/blob/src/object.rs	mint	shell	initializes a tagged upload token or a fresh operation identity
-rust/crates/blob/src/object.rs	names_its_end	shell	passes length and transfer framing to framed
 rust/crates/blob/src/object.rs	new	shell	initializes a continuation token or checksum state
 rust/crates/blob/src/object.rs	open	shell	checks both reply bindings before handing out the outcome
 rust/crates/blob/src/object.rs	parse_hex	shell	delegates strict operation identity parsing
 rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuation and limits page size
-rust/crates/blob/src/object.rs	read_staged_file	shell	chooses the filesystem reader for the runtime
-rust/crates/blob/src/object.rs	reader_sha256	shell	streams file chunks to the digest and counts bytes
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
-rust/crates/blob/src/object.rs	strong_entity_tag	shell	refuses a tag with blanks around it and delegates syntax to is_strong
-rust/crates/blob/src/object.rs	update	shell	feeds bytes and runs eight CRC rounds per byte
 rust/crates/blob/src/object.rs	verify_namespace	shell	checks the stored namespace and reports a foreign token
 rust/crates/blob/src/object.rs	wrong_size	shell	constructs the immutable length error
 rust/crates/blob/src/object/reading.rs	begin	shell	takes the next draw
@@ -3526,7 +3515,6 @@ rust/crates/blob/src/probe.rs	transfer_fork	shell	asks the probe and passes the 
 rust/crates/blob/src/probe.rs	write	shell	probe_step::write_step decides
 rust/crates/blob/src/profile.rs	fmt	shell	writes the name of the arm and what was observed
 rust/crates/blob/src/profile.rs	format_report	shell	write an observed value or a redacted port using the profile labels
-rust/crates/blob/src/profile.rs	open	shell	opens one file and reads its length; open callees: open (blob/src/object.rs)
 rust/crates/blob/src/profile.rs	read	shell	one read of the file
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
 rust/crates/blob/src/provider.rs	abort	shell	Reads the stage, dispatches abort_action and looks up completion only for a published receipt.
@@ -3566,21 +3554,17 @@ rust/crates/blob/src/provider.rs	stage	shell	Mints a token and sends its marked 
 rust/crates/blob/src/provider.rs	stage_key	shell	Decodes the upload handle and formats the staging key under the physical target digest.
 rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload, exchanges the allocation marker for the ready body and completes the upload.
 rust/crates/blob/src/provider/versions.rs	check_selector	shell	Accepts the selector by default so providers can impose their own checks.
-rust/crates/blob/src/provider/versions.rs	erase	shell	Deletes the collected versions in order, preserves uncertainty after an accepted deletion and lists again to confirm settlement.
-rust/crates/blob/src/provider/versions.rs	finish	shell	Appends the reserved current version after all older versions once the traversal is complete.
+rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty across missing versions and confirms absence by listing again.
 rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing, rejects a memory cursor and translates provider entries and the next cursor into inventory evidence.
 rust/crates/blob/src/provider/versions.rs	observe_head	shell	Reads the rooted object and restores the requested key in the metadata.
 rust/crates/blob/src/provider/versions.rs	observe_read	shell	Reads the rooted range without attaching a version from a separate listing.
 rust/crates/blob/src/provider/versions.rs	record	shell	Tracks distinct key and version pairs, checks selectors for select_target matches and applies placement to the deletion order.
-rust/crates/blob/src/provider/versions.rs	rooted	shell	Joins the storage root prefix when present and otherwise copies the key.
-rust/crates/blob/src/provider/versions.rs	targets	shell	Walks the version pages, records each entry and rejects repeated cursors before releasing the deletion order.
+rust/crates/blob/src/provider/versions.rs	targets	shell	Walks version pages under fresh_cursor and returns deletion_order only after the terminal page.
 rust/crates/blob/src/publish.rs	completion_evidence	shell	uses head evidence or a tagged read when the provider supplies no digest
 rust/crates/blob/src/publish.rs	create_content	shell	drives send_content with next_send and the existing resend pause
 rust/crates/blob/src/publish.rs	observe_completion	shell	reads token ownership and obtains the associated content evidence
 rust/crates/blob/src/publish.rs	occupied_evidence	shell	combines provider metadata and the tagged read for immutable settlement
 rust/crates/blob/src/publish.rs	publish	shell	hashes the bytes and dispatches the limited create
-rust/crates/blob/src/publish.rs	publish_file	shell	passes the publication send limit to the file adapter
-rust/crates/blob/src/publish.rs	publish_file_with_limit	shell	checks the two file reads before creating immutable content
 rust/crates/blob/src/publish.rs	publish_staged	shell	checks the namespace and routes the provider completion to its settlement path
 rust/crates/blob/src/publish.rs	read_evidence	shell	checks bytes against the digest only for a stable tag
 rust/crates/blob/src/publish.rs	rival_evidence	shell	maps immutable verification to the rival content observation
@@ -3639,7 +3623,6 @@ rust/crates/blob/src/spaces.rs	open_units	shell	hands the four spaces to the cal
 rust/crates/blob/src/spaces.rs	own_completion	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	physical_prefix	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	publish	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	publish_file	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	read	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)

@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use bijection_object_store::{VersionCursor, VersionDeletion, VersionedObjects};
 use bytes::Bytes;
 use rtdb_value::position::{ObjectNamespace, PhysicalObjectVersion};
-use versions_w51_step::Placement;
+use versions_w51_step::{Placement, after_deletion, deletion_order, fresh_cursor};
 
 use super::{Driver, Provider, failure};
 use crate::{
@@ -29,26 +29,17 @@ pub(super) struct Inventory {
     pub(super) root: StorageRoot,
 }
 
-impl Inventory {
-    fn rooted(&self, key: &ObjectKey) -> Result<ObjectKey> {
-        match self.root.prefix() {
-            Some(root) => root.join(key),
-            None => Ok(key.clone()),
-        }
-    }
-}
-
 #[async_trait]
 impl VersionInventory for Inventory {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
-        let mut meta = self.provider.head(&self.rooted(key)?, &ReadContext::foreground()).await?;
+        let mut meta = self.provider.head(&self.root.qualify(key)?, &ReadContext::foreground()).await?;
         meta.key = key.clone();
         Ok(meta)
     }
 
     async fn observe_read(&self, key: &ObjectKey, range: Option<Range<u64>>) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
         // A byte read supplies no version selector. A separate listing could name a later write.
-        let bytes = self.provider.read(&self.rooted(key)?, range, &ReadContext::foreground()).await?;
+        let bytes = self.provider.read(&self.root.qualify(key)?, range, &ReadContext::foreground()).await?;
         Ok((bytes, None))
     }
 
@@ -109,12 +100,6 @@ impl RetirementTargets {
         }
         Ok(())
     }
-
-    fn finish(mut self) -> Vec<String> {
-        // Keep the live value or delete marker in place while retiring older versions.
-        self.older.extend(self.current);
-        self.older
-    }
 }
 
 // Finish the traversal before deleting anything. Mutating a page can invalidate its continuation.
@@ -128,10 +113,10 @@ async fn targets(driver: &dyn VersionDriver, key: &str) -> Result<Vec<String>> {
             targets.record(key, entry.key, entry.version, entry.is_latest, |version| driver.check_selector(version))?;
         }
         let Some(next) = page.next else {
-            return Ok(targets.finish());
+            return Ok(deletion_order(targets.older, targets.current));
         };
-        if cursors.contains(&next) { return Err(Error::InvalidInventory { key: key.into() }); }
-        cursors.push(next);
+        let repeated = cursors.contains(&next);
+        cursors.push(fresh_cursor(next, repeated).map_err(|()| Error::InvalidInventory { key: key.into() })?);
     }
 }
 
@@ -142,10 +127,11 @@ pub(super) async fn erase(driver: &dyn VersionDriver, key: &str) -> Result<Erase
     for version in versions {
         let classify = |error: Error| if changed { error.after_change() } else { error };
         let store = driver.versions().await.map_err(classify)?;
-        match store.delete_version(key, &version).await.map_err(|e| classify(failure(key, e)))? {
-            VersionDeletion::Accepted => changed = true,
-            VersionDeletion::Missing => {}
-        }
+        let accepted = match store.delete_version(key, &version).await.map_err(|e| classify(failure(key, e)))? {
+            VersionDeletion::Accepted => true,
+            VersionDeletion::Missing => false,
+        };
+        changed = after_deletion(changed, accepted);
     }
     if !targets(driver, key).await.map_err(|e| if changed { e.after_change() } else { e })?.is_empty() {
         return Err(Error::Remote { key: key.into(), message: "Versions remain after retirement".into() });
@@ -155,7 +141,19 @@ pub(super) async fn erase(driver: &dyn VersionDriver, key: &str) -> Result<Erase
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, RetirementTargets};
+    use super::{Error, RetirementTargets, after_deletion, deletion_order, fresh_cursor};
+
+    #[test]
+    fn retirement_rejects_repeated_cursors_and_keeps_prior_deletions() {
+        assert_eq!(fresh_cursor("next", false), Ok("next"));
+        assert_eq!(fresh_cursor("first", true), Err(()));
+        assert_eq!(deletion_order(vec!["v2", "v1"], None), ["v2", "v1"]);
+        assert!(!after_deletion(false, false));
+        let changed = after_deletion(false, true);
+        assert!(changed);
+        assert!(after_deletion(changed, false));
+        assert!(after_deletion(changed, true));
+    }
 
     #[test]
     fn only_exact_versions_are_checked_and_the_current_one_retires_last() {
@@ -167,7 +165,7 @@ mod tests {
                 Ok(())
             }).unwrap();
         }
-        assert_eq!(targets.finish(), ["v1", "v2", "v3"]);
+        assert_eq!(deletion_order(targets.older, targets.current), ["v1", "v2", "v3"]);
     }
 
     #[test]

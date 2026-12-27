@@ -7805,6 +7805,9 @@
         "rtdb_blob::provider::provider_w47_step::ready_size": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::receipt_action": "rust/crates/blob/src/provider/provider_w47_step.rs",
         "rtdb_blob::provider::provider_w47_step::valid_empty_range": "rust/crates/blob/src/provider/provider_w47_step.rs",
+        "rtdb_blob::provider::versions::versions_w51_step::after_deletion": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+        "rtdb_blob::provider::versions::versions_w51_step::deletion_order": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+        "rtdb_blob::provider::versions::versions_w51_step::fresh_cursor": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::provider::versions::versions_w51_step::placement": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::provider::versions::versions_w51_step::select_target": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
         "rtdb_blob::publish::publish_step::ended_facts": "rust/crates/blob/src/publish_step.rs",
@@ -7892,6 +7895,27 @@
           "file": "rust/crates/blob/src/object/delete_outcome.rs",
           "find": "matches!(self, Self::Deleted | Self::Missing)",
           "replace": "matches!(self, Self::Deleted | Self::Missing | Self::Conflict)"
+        },
+        "blob-after-deletion": {
+          "function": "rtdb_blob::provider::versions::versions_w51_step::after_deletion",
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "if accepted { true } else { changed }",
+          "replace": "if accepted { true } else { false }",
+          "defect": "Loses evidence of a prior deletion when a later version is missing."
+        },
+        "blob-deletion-order": {
+          "function": "rtdb_blob::provider::versions::versions_w51_step::deletion_order",
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "if let Some(last) = current { order.push(last); }",
+          "replace": "if let Some(last) = current { order.insert(0, last); }",
+          "defect": "Removes the current version before retiring older versions."
+        },
+        "blob-fresh-cursor": {
+          "function": "rtdb_blob::provider::versions::versions_w51_step::fresh_cursor",
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "    if repeated { Err(()) } else { Ok(next) }\n",
+          "replace": "    if !repeated { Err(()) } else { Ok(next) }\n",
+          "defect": "Accepts a repeated cursor and rejects a fresh one."
         },
         "false_coverage": {
           "function": "rtdb_blob::key::space::FamilySpace::covers",

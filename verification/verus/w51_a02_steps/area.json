@@ -15,7 +15,10 @@
     "proof::versions_w51_step::select_target": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
     "proof::laws::last_deletion_requires_a_fresh_exact_version": "verification/verus/w51_a02_steps/laws.rs",
     "proof::laws::after_reserving_current": "verification/verus/w51_a02_steps/laws.rs",
-    "proof::laws::repeated_neighbors_are_invalid": "verification/verus/w51_a02_steps/laws.rs"
+    "proof::laws::repeated_neighbors_are_invalid": "verification/verus/w51_a02_steps/laws.rs",
+    "proof::versions_w51_step::deletion_order": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+    "proof::versions_w51_step::fresh_cursor": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+    "proof::versions_w51_step::after_deletion": "rust/crates/blob/src/provider/versions/versions_w51_step.rs"
   },
   "controls": {
     "w51-a02-placement": {
@@ -48,6 +51,57 @@
         {
           "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
           "function": "select_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-deletion-order": {
+      "defect": "Removes the current version before retiring older versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "if let Some(last) = current { order.push(last); }",
+          "replace": "if let Some(last) = current { order.insert(0, last); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "function": "deletion_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-fresh-cursor": {
+      "defect": "Accepts a repeated cursor and rejects a fresh one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "    if repeated { Err(()) } else { Ok(next) }\n",
+          "replace": "    if !repeated { Err(()) } else { Ok(next) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "function": "fresh_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob-after-deletion": {
+      "defect": "Loses evidence of a prior deletion when a later version is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "find": "if accepted { true } else { changed }",
+          "replace": "if accepted { true } else { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs",
+          "function": "after_deletion",
           "category": "postcondition not satisfied"
         }
       ]
