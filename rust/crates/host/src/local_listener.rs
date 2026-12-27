@@ -17,6 +17,7 @@ use crate::spec::LocalListener;
 
 /// The bound sockets of a [`LocalListener`], before the node's supervision runs their accept loops.
 pub(crate) struct BoundLocal {
+    #[cfg(feature = "pgwire")]
     pgwire: Option<Bound<rtdb_pgwire::ServerHandle>>,
     grpc: Option<Grpc>,
     monotonic: Arc<dyn Monotonic>,
@@ -41,6 +42,7 @@ pub(crate) async fn bind(
     local: &LocalListener, server: &ServerHandle, network: &Arc<dyn Network>, config: &NodeConfiguration,
     monotonic: &Arc<dyn Monotonic>,
 ) -> Result<BoundLocal> {
+    #[cfg(feature = "pgwire")]
     let pgwire = match local.pgwire() {
         Some(address) => {
             let service = server.pgwire().cloned().ok_or_else(|| unserved("pgwire"))?;
@@ -55,6 +57,10 @@ pub(crate) async fn bind(
         }
         None => None,
     };
+    #[cfg(not(feature = "pgwire"))]
+    if local.pgwire().is_some() {
+        return Err(unserved("pgwire"));
+    }
     let grpc = match (local.grpc(), local.grpc_topology) {
         (Some(address), crate::spec::IngressTopology::ThreadPerCore(count)) => {
             let router = server.grpc_router.clone().ok_or_else(|| unserved("gRPC"))?;
@@ -88,12 +94,24 @@ pub(crate) async fn bind(
         }
         (None, _) => None,
     };
-    Ok(BoundLocal { pgwire, grpc, monotonic: Arc::clone(monotonic) })
+    Ok(BoundLocal {
+        #[cfg(feature = "pgwire")]
+        pgwire,
+        grpc,
+        monotonic: Arc::clone(monotonic),
+    })
 }
 
 impl BoundLocal {
     pub(crate) fn pgwire_address(&self) -> Option<NetAddress> {
-        local_listener_step::bound_address(self.pgwire.as_ref()).cloned()
+        #[cfg(feature = "pgwire")]
+        {
+            local_listener_step::bound_address(self.pgwire.as_ref()).cloned()
+        }
+        #[cfg(not(feature = "pgwire"))]
+        {
+            None
+        }
     }
 
     pub(crate) fn grpc_address(&self) -> Option<NetAddress> {
@@ -109,9 +127,19 @@ impl BoundLocal {
     pub(crate) fn serve(
         self, memory: Arc<rtdb_budget::memory::MemoryBudget>, cancellation: CancellationToken,
     ) -> Vec<AcceptLoop> {
-        let count = local_listener_step::loop_count(self.pgwire.is_some(), self.grpc.is_some());
+        #[cfg(feature = "pgwire")]
+        let has_pgwire = self.pgwire.is_some();
+        #[cfg(not(feature = "pgwire"))]
+        let has_pgwire = {
+            let _ = memory;
+            false
+        };
+        let count = local_listener_step::loop_count(has_pgwire, self.grpc.is_some());
         let (shared, dedicated) = local_listener_step::services(self.grpc);
+        #[cfg(feature = "pgwire")]
         let pgwire = self.pgwire.map(|bound| pgwire_loop(bound, memory, &self.monotonic, &cancellation));
+        #[cfg(not(feature = "pgwire"))]
+        let pgwire: Option<AcceptLoop> = None;
         let shared = shared.map(|bound| shared_loop(bound, &self.monotonic, &cancellation));
         let dedicated = dedicated.map(|(workers, registration)| -> AcceptLoop {
             Box::pin(async move {
@@ -125,6 +153,7 @@ impl BoundLocal {
     }
 }
 
+#[cfg(feature = "pgwire")]
 fn pgwire_loop(
     bound: Bound<rtdb_pgwire::ServerHandle>, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     monotonic: &Arc<dyn Monotonic>, cancellation: &CancellationToken,

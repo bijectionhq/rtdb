@@ -17,7 +17,7 @@ use logkeeper_contract::{
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
@@ -140,6 +140,8 @@ pub struct Seat {
 
 /// One packet that an opening still owes an answer for.
 type RetainedClaim = claims::Retained<AppendExpectation>;
+
+impl MayStop<Refusal> for RetainedClaim {}
 
 /// Where a seat's capability writes and the segments below it that its reads reach: one value, which a roll replaces
 /// whole, so a reader never sees a segment without the tail that leads to it.

@@ -757,20 +757,23 @@ mod tests {
             "analytical: {mode: read_write, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://r1:50051', 'grpc+tls://r2:50051']}",
         ).unwrap();
         assert!(!coordinator.is_stateless_analytical_reader());
-        let flight_settings = coordinator.grpc.as_ref().unwrap().flight_sql.as_ref().unwrap();
-        let transport = coordinator
-            .flight_transport(flight_settings, Duration::from_secs(900), 16 << 20, &["grpc+tls://live-r0:50051".into()])
-            .unwrap();
-        assert_eq!(transport.analytical_mode, rtdb_flight_sql::AnalyticalMode::ReadWrite);
-        assert_eq!(transport.parallel_slices, 4);
-        assert_eq!(
-            transport.analytical_endpoints,
-            vec![
-                "grpc+tls://live-r0:50051".to_owned(),
-                "grpc+tls://r1:50051".to_owned(),
-                "grpc+tls://r2:50051".to_owned(),
-            ]
-        );
+        #[cfg(feature = "flight-sql")]
+        {
+            let flight_settings = coordinator.grpc.as_ref().unwrap().flight_sql.as_ref().unwrap();
+            let transport = coordinator
+                .flight_transport(flight_settings, Duration::from_secs(900), 16 << 20, &["grpc+tls://live-r0:50051".into()])
+                .unwrap();
+            assert_eq!(transport.analytical_mode, rtdb_flight_sql::AnalyticalMode::ReadWrite);
+            assert_eq!(transport.parallel_slices, 4);
+            assert_eq!(
+                transport.analytical_endpoints,
+                vec![
+                    "grpc+tls://live-r0:50051".to_owned(),
+                    "grpc+tls://r1:50051".to_owned(),
+                    "grpc+tls://r2:50051".to_owned(),
+                ]
+            );
+        }
 
         for bad in [
             "analytical: {mode: unknown_mode}",

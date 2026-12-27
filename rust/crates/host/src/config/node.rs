@@ -123,7 +123,7 @@ impl NodeConfiguration {
     }
 
     /// Builds the validated `FlightTransport` carrying `AnalyticalMode`, live + static analytical endpoints, and slice count.
-    #[cfg(feature = "servers")]
+    #[cfg(feature = "flight-sql")]
     pub(crate) fn flight_transport(
         &self,
         flight_settings: &FlightSettings,

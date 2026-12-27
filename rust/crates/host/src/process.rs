@@ -727,9 +727,9 @@ pub(crate) async fn followed_attachment(
     ))
 }
 
-#[cfg(feature = "servers")]
+#[cfg(feature = "pgwire")]
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
-#[cfg(feature = "servers")]
+#[cfg(feature = "pgwire")]
 impl PgwireIngress for PoolPgwire {
     fn client(&self, stream: NetStream) -> Result<()> {
         self.0.serve_connection(stream)
@@ -1160,8 +1160,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 Ok((placed, (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)))
             },
         )).await?;
-    #[cfg(feature = "servers")]
+    #[cfg(feature = "pgwire")]
     let pgwire = server.pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
+    #[cfg(all(feature = "servers", not(feature = "pgwire")))]
+    let pgwire: Option<Arc<dyn PgwireIngress>> = None;
     #[cfg(feature = "servers")]
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
@@ -2045,7 +2047,7 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver:
     Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache, peers)))
 }
 
-#[cfg(all(test, feature = "servers"))]
+#[cfg(all(test, feature = "flight-sql"))]
 mod tests {
     use super::*;
     use crate::assemble::assemble;

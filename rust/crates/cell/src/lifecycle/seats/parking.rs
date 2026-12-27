@@ -226,12 +226,12 @@ impl Seats {
                 self.report_parked(db, &sealed).await?;
                 Told::Reported(sealed)
             }
-            later => self.leave_act(db, later).await?,
+            later => self.park_leave_act(db, later).await?,
         })
     }
 
     /// Puts the end of the segment that a parked writer left on record, and drops the segment behind it.
-    async fn leave_act(&self, db: Db, act: Act<Ready, CutRoot, Parked>) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
+    async fn park_leave_act(&self, db: Db, act: Act<Ready, CutRoot, Parked>) -> Result<Told<Ready, CutRoot, Parked, Anomaly>> {
         Ok(match act {
             Act::Keep(sealed) => {
                 let Parked { head, settled, cut } = &sealed;

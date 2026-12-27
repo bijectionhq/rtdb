@@ -11,22 +11,24 @@ publish.workspace = true
 verify = true
 
 [features]
-default = ["servers"]
-# Client-facing HTTP/gRPC/FlightSQL/pgwire servers and adapter routes. Disabled by lean
-# simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
+default = ["servers", "flight-sql", "pgwire", "native-api"]
+# Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-server`, `rtdb-grpc`).
+# Disabled by lean simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
 servers = [
     "dep:rtdb-adapter-server",
     "dep:rtdb-adapter-api",
-    "dep:rtdb-flight-sql",
     "dep:rtdb-grpc",
-    "dep:rtdb-native-api",
-    "dep:rtdb-pgwire",
     "rtdb-wire/grpc",
     "dep:tonic",
     "dep:hyper",
     "dep:hyper-util",
     "dep:http-body-util",
 ]
+# Optional protocol fronts mounted beside the gRPC adapter server; enabled by default,
+# opt-out via `default-features = false, features = ["servers", ...]` for lean native-gRPC DST.
+flight-sql = ["servers", "dep:rtdb-flight-sql"]
+pgwire = ["servers", "dep:rtdb-pgwire"]
+native-api = ["servers", "dep:rtdb-native-api"]
 # Deterministic sweeps only. Requires the active test-support simulation guard.
 dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-crypto", "logkeeper-contract/buggify"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]

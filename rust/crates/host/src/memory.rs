@@ -508,6 +508,15 @@ impl MemoryMedia {
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, retirement) = self.objects.open_with_retirement(&root)?;
+        let due_keys = self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?;
+        let grants = rtdb_cell_records::grant_roots::GrantRoots::new(
+            self.registers.clone(),
+            rtdb_store::register::Cell::new(MEMORY_CELL),
+        );
+        let pool_name = rtdb_store::register::Pool::new(pool);
+        if grants.signer(&pool_name).await?.is_none() {
+            grants.activate_signer(&pool_name, 1, &due_keys, std::future::ready(Ok(()))).await?;
+        }
         let domain = DomainMedia {
             storage: StorageMedia {
                 domain: self.key_home.domain().clone(),
@@ -518,7 +527,7 @@ impl MemoryMedia {
                 key_home: self.key_home.node_home().await?,
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
-            due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+            due_keys,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
         };
         let segment_keys = self.key_home.segment_keys().await?;

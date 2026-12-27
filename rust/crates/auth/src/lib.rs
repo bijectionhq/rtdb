@@ -411,7 +411,7 @@ impl AccessPolicy {
 
     /// The fixed policy of the single root account.
     fn superuser() -> Result<Self> {
-        let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
+        let grant = PolicyGrant::rights(RightSet::ALL).with_control()?;
         Ok(Self::with_labels(grant, BTreeMap::new()))
     }
 
