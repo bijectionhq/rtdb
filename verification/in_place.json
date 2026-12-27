@@ -79947,6 +79947,7 @@
         "rtdb_plan::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::lowered_output_step": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_source": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::scan_field": "rust/crates/plan/src/row_need.rs",
@@ -80033,6 +80034,7 @@
         "rtdb_plan::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::byte_key": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::candidate": "rust/crates/plan/src/tests_beneath.rs",
+        "rtdb_plan::tests_beneath::candidate_slot_step": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::id_source": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::mark_column": "rust/crates/plan/src/tests_beneath.rs",
@@ -80613,6 +80615,13 @@
           "replace": "if null { return None; }",
           "defect": "A null array member invalidates all point keys."
         },
+        "plan_candidate_slot_step": {
+          "function": "rtdb_plan::tests_beneath::candidate_slot_step",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "matches!(column, Some(id) if id == candidate)",
+          "replace": "matches!(column, Some(id) if id != candidate)",
+          "defect": "The mark substitutes another column in place of its candidate."
+        },
         "plan_claim_kind_loses_tie": {
           "function": "rtdb_plan::access_step::claim_order",
           "file": "rust/crates/plan/src/access_step.rs",
@@ -80732,6 +80741,13 @@
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "=> ChildInputs::Pair(input, dependent),",
           "replace": "=> ChildInputs::Pair(input, input),"
+        },
+        "plan_lowered_output_step": {
+          "function": "rtdb_plan::row_need::lowered_output_step",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "if lowered { Some(output) } else { None }\n}",
+          "replace": "if !lowered { Some(output) } else { None }\n}",
+          "defect": "The projection marks value-bearing columns as presence only."
         },
         "plan_mark_admits_any_name": {
           "function": "rtdb_plan::tests_beneath::id_source",

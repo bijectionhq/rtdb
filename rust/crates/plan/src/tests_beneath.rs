@@ -213,3 +213,18 @@ mod tests {
         }
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (column == Some(candidate)),
+))]
+pub(crate) fn candidate_slot_step(column: Option<u32>, candidate: u32) -> bool {
+    matches!(column, Some(id) if id == candidate)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn candidate_substitution_leaves_other_columns_and_computed_nodes_alone() {
+    assert!(candidate_slot_step(Some(1), 1));
+    assert!(!candidate_slot_step(Some(2), 1));
+    assert!(!candidate_slot_step(None, 1));
+}

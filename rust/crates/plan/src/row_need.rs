@@ -215,3 +215,18 @@ mod tests {
         }
     }
 }
+
+/// Presence propagates under the output identity of a direct copy, even when it renames the source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if lowered { Some(output) } else { None },
+))]
+pub(crate) fn lowered_output_step<T>(lowered: bool, output: T) -> Option<T> {
+    if lowered { Some(output) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_direct_copy_reports_its_output_only_for_a_lowered_source() {
+    assert_eq!(lowered_output_step(false, 7), None);
+    assert_eq!(lowered_output_step(true, 7), Some(7));
+}

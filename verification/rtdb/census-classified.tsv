@@ -27423,11 +27423,22 @@ rust/crates/plan/src/rules/equalities.rs	new	shell	Collects equations and indexe
 rust/crates/plan/src/rules/equalities.rs	record	shell	Visits conjuncts from join_term and collects the equalities selected by is_new_constant.
 rust/crates/plan/src/rules/equalities.rs	typed_position	shell	Passes the schema lookup and field type comparison to equality_step::typed_position.
 rust/crates/plan/src/rules/membership.rs	failing_candidates_apart	shell	Substitutes the mark_column operand, places each comparison according to candidate and materializes split_candidates with only the arguments still read.
+rust/crates/plan/src/rules/membership.rs	finish_mark	shell	Projects the disjunction of the residual mark and the tests above it with the original output type
 rust/crates/plan/src/rules/membership.rs	id_domain	shell	Unwraps the optional type and borrows its scalar for tests_beneath::scalar_domain
 rust/crates/plan/src/rules/membership.rs	id_in_mark_disjunction	shell	Binds the needle and id_source of a bounded list, then renders the equalities admitted by point_operand and joins them with any_of.
+rust/crates/plan/src/rules/membership.rs	is_id_source	shell	Checks direct and extended field names with id_source
+rust/crates/plan/src/rules/membership.rs	mark_needle	shell	Reads the type of the comparison operand identified by needle
+rust/crates/plan/src/rules/membership.rs	place_candidate	shell	Substitutes only candidate_slot_step occurrences and follows candidate for placement
+rust/crates/plan/src/rules/membership.rs	place_candidates	shell	Admits the mark column and partitions the placements through parted and split_candidates
+rust/crates/plan/src/rules/membership.rs	point_equalities	shell	Builds equality terms from the cells admitted by point_operand
+rust/crates/plan/src/rules/membership.rs	retained_arguments	shell	Keeps the parameter bindings read by the residual comparison or its candidates
 rust/crates/plan/src/rules/presence.rs	count_presence	shell	Wraps the result of of_counted_columns in the original aggregate schema and a Rewrite
+rust/crates/plan/src/rules/presence.rs	lower_projection	shell	Applies lowered_output_step to direct copies and rebuilds the project or rename with its schema
+rust/crates/plan/src/rules/presence.rs	lower_scan_fields	shell	Marks fields admitted by scan_field in both the schema and the scan nullness set
 rust/crates/plan/src/rules/presence.rs	nullness_type	shell	Constructs the nullable Boolean type for a presence column
 rust/crates/plan/src/rules/presence.rs	of_counted_columns	shell	Collects direct count_source requests and references from all readers, retains them with presence_serves and retypes only returned column IDs.
+rust/crates/plan/src/rules/presence.rs	presence_columns	shell	Feeds group and aggregate references through count_source and presence_serves
+rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presence_source identities except those that presence_serves excludes
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
