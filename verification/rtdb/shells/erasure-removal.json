@@ -179,8 +179,8 @@
         "an overdraft pays its excess before it gives room back": "let Beyond \\{ bytes: balance, turn, keeps_turn, \\.\\. \\} = &mut \\*beyond;\\s*overdraft::repay\\(balance, bytes, turn, \\*keeps_turn\\)\\s*\\}",
         "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
         "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",
-        "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
-        "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn,\\ \\.\\.Beyond::default\\(\\)\\ \\}\\)",
+        "a node has one turn beyond its memory": "fn reserve_turn\\(&self\\) -> Option<Arc<Turn>> \\{ self\\.root\\(\\)\\.turns\\(\\)\\.take\\(\\) \\}[\\s\\S]*?fn turns\\(&self\\) -> Arc<Turns> \\{ Arc::clone\\(self\\.state\\.reserve\\.get_or_init\\(Arc::default\\)\\) \\}",
+        "a replay that waited for its turn is refused nothing": "let turn = self\\.root\\(\\)\\.turns\\(\\)\\.wait\\(\\)\\.await;\\s*self\\.overdraft_within\\(usize::MAX, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), \\.\\.Beyond::default\\(\\) \\}\\)",
         "an overdraft gives its turn back with its excess": "fn repay\\([^{}]+\\{\\s*let mut beyond = excess\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*let Beyond \\{ bytes: balance, turn, keeps_turn, \\.\\. \\} = &mut \\*beyond;\\s*overdraft::repay\\(balance, bytes, turn, \\*keeps_turn\\)\\s*\\}"
       }
     },

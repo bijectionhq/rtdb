@@ -11440,3 +11440,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **docs(verification): assign moved foundation decisions and controls to their owners (unverified)**
   Owes in-place verification and mutation checks for the moved decision modules, plus architecture and proof inventory review. Paths and moved control text were compared with local sources only.
+
+- **test(budget): guard shared overdraft ownership and replay reservations (unverified)**
+  Owes erasure-removal forwarding and mutation checks against the shared root queue, budget turn cancellation tests, and the session_values proof without the retired format import.

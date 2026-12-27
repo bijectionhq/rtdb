@@ -1,6 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_format;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
