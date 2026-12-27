@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     desk::LifecycleDesk,
     key_answer::{BindingRead, Inquiry, KeyAnswer, KeyAsker, inquiry, key_answer, may_bind},
-    placed_caller::TokenVerifier,
+    placed_caller::{SignedToken, TokenVerifier},
 };
 
 /// The caller whose key a node asks about. The chain is no signature over the question: a node that has served a caller can
@@ -18,7 +18,7 @@ use super::{
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum KeyCaller {
     /// The holder of a capability chain. Control takes the actor from the chain that it verifies.
-    Member { subject_key: [u8; 32], signed_token: Vec<u8> },
+    Member { subject_key: [u8; 32], signed_token: SignedToken },
     /// An account that proved itself to the node. No signature of it reaches Control, so it is the word of the node.
     Account(PrincipalIdentity),
 }
@@ -28,7 +28,7 @@ impl KeyCaller {
     pub fn of(realm: &CellName, member: TenantMember<'_>, capability: Option<&DatabaseSession>) -> Option<Self> {
         match PrincipalIdentity::from_member(realm, member)? {
             PrincipalIdentity::CapabilityKey { .. } => capability.map(|grant| Self::Member {
-                subject_key: grant.subject_key(), signed_token: grant.signed_token().to_vec(),
+                subject_key: grant.subject_key(), signed_token: grant.signed_token().to_vec().into(),
             }),
             account @ (PrincipalIdentity::Local { .. } | PrincipalIdentity::Oidc { .. }) => Some(Self::Account(account)),
         }
@@ -163,7 +163,7 @@ mod tests {
         for refused in [
             member(&fixture, HOLDER, Coverage::Cell, -1),
             KeyCaller::Member { subject_key: OTHER, signed_token },
-            KeyCaller::Member { subject_key: HOLDER, signed_token: Vec::new() },
+            KeyCaller::Member { subject_key: HOLDER, signed_token: Vec::new().into() },
             KeyCaller::Account(fixture.actor(HOLDER)),
         ] {
             assert!(ask(&fixture, &pool, refused).await.is_err());

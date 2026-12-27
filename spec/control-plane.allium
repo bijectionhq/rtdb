@@ -114,6 +114,7 @@
 -- An observation that exceeds it returns Unavailable.
 -- Control's internal receipt birth directory opens only the authenticated actor's own full retry key.
 -- Control checks a signed database credential and its exact database coverage before binding a holder key.
+-- Relayed caller proofs and retry keys carry the signed token on the peer channel, redact it in diagnostics and clear their token bytes on drop.
 -- An account proves itself to the node alone, so its name is the word of the node. For an account Control answers a binding only where the bound database is served by the node's pool, or ended in it.
 -- A binding of another pool answers such a node like one that cannot be established, with prior use unknown, and never as an unused key.
 -- Directory lookup and binding require the exact actor to be current under Control's complete accepted terminal observation.

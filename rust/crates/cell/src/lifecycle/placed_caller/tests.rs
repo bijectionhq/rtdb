@@ -77,7 +77,7 @@ impl Fixture {
             expires_at: Timestamp(self.wall.now().as_micros() + lives_micros),
         };
         let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &self.signer).unwrap()).unwrap();
-        CallerProof { actor: self.actor(holder), subject_key: holder, signed_token: chain.encode_cbor() }
+        CallerProof { actor: self.actor(holder), subject_key: holder, signed_token: chain.encode_cbor().into() }
     }
 
     fn order(&self, holder: [u8; 32]) -> ReceiptKey {
@@ -127,7 +127,7 @@ async fn a_node_orders_a_birth_only_as_the_holder_of_a_live_chain_that_admits_it
         fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 2 * rtdb_trust::capability::MAX_LEAF_MICROS),
         fixture.proof(HOLDER, Coverage::Cell, Access::READ, 60_000_000),
         fixture.proof(HOLDER, over(Db(Uuid::from_u128(43)), &[7]), Access::RECOVER, 60_000_000),
-        CallerProof { signed_token: Vec::new(), ..live.clone() },
+        CallerProof { signed_token: Vec::new().into(), ..live.clone() },
         CallerProof { subject_key: other, ..live },
     ];
     for proof in &refused {
@@ -164,4 +164,13 @@ async fn the_receipt_of_a_placed_order_names_the_node_that_first_brought_it() {
     assert_eq!(placed("node-2").await.unwrap(), first);
     let receipt = fixture.desk.records().receipts().read(&fixture.desk.records().receipt_key(&fixture.pool, &order).unwrap()).await.unwrap().unwrap();
     assert_eq!(receipt.value.brought_by, Some(NodeId::new("node-1")));
+}
+
+#[test]
+fn relayed_tokens_redact_debug_and_preserve_the_peer_encoding() {
+    let token = SignedToken::from(vec![17, 83, 255]);
+    assert_eq!(format!("{token:?}"), "[REDACTED]");
+    let encoded = serde_json::to_string(&token).unwrap();
+    assert_eq!(encoded, "[17,83,255]");
+    assert_eq!(serde_json::from_str::<SignedToken>(&encoded).unwrap(), token);
 }

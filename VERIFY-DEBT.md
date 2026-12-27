@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(cell): redact and zeroize relayed caller tokens (unverified)`
+  Run `cargo test --locked -p rtdb-cell relayed_tokens_redact_debug_and_preserve_the_peer_encoding`, `cargo test --locked -p rtdb-cell receipt_birth_binding_is_only_a_live_pool_to_control_request` and `cargo test --locked -p rtdb-cell lifecycle`.
+
 - `tidy(adapter-services): name consistent directory heads by their invariant (unverified)`
   Run `cargo test --locked -p rtdb-adapter-services directory` to qualify the private type rename.
 

@@ -798,7 +798,7 @@ mod tests {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         });
-        let member = KeyCaller::Member { subject_key: [3; 32], signed_token: vec![4; 40] };
+        let member = KeyCaller::Member { subject_key: [3; 32], signed_token: vec![4; 40].into() };
         let key = BoundedIdentity::new(rtdb_value::timestamp::Timestamp(1), [1; 32]).unwrap();
         let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], 3, [2; 32], Place::Home).unwrap();
         let request = Request::BindReceiptBirth { caller: member.clone(), key: key.clone(), birth };

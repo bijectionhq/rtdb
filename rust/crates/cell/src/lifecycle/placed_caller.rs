@@ -16,9 +16,29 @@ use rtdb_trust::{
     access::AccessVerb, actor, capability::{DatabaseToken, PoolCeiling, RootRegisterRead}, trust_roots::{DatabaseSession, CredentialClock, TrustRootFreshness},
 };
 use rtdb_value::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use zeroize::Zeroizing;
 
 use super::{desk::LifecycleDesk, placed_step::{Actor, PlacedStep, Shown, placed_step}};
+
+/// A relayed credential. Only the peer encoding exposes its bytes.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "Vec<u8>")]
+pub struct SignedToken(Zeroizing<Vec<u8>>);
+
+impl From<Vec<u8>> for SignedToken {
+    fn from(bytes: Vec<u8>) -> Self { Self(Zeroizing::new(bytes)) }
+}
+
+impl std::fmt::Debug for SignedToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("[REDACTED]") }
+}
+
+impl Serialize for SignedToken {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.as_slice().serialize(serializer)
+    }
+}
 
 /// What a node relays of its caller. Control verifies the token, and the caller of the order is who the token says. The
 /// chain is no signature over the order: a node that has served a caller can bring other orders under the caller's chain
@@ -29,7 +49,7 @@ pub struct CallerProof {
     pub actor: PrincipalIdentity,
     /// The key that the caller proved to the node. The token must name it.
     pub subject_key: [u8; 32],
-    pub signed_token: Vec<u8>,
+    pub signed_token: SignedToken,
 }
 
 /// What a relayed token must admit.
@@ -50,8 +70,8 @@ pub(crate) struct TokenVerifier<'a> {
 impl TokenVerifier<'_> {
     /// The grant of a relayed token under the current roots. The token must name `subject_key`, the key that the caller
     /// proved to the node.
-    pub(crate) async fn admit(&self, signed_token: &[u8], subject_key: [u8; 32]) -> Result<DatabaseSession> {
-        let chain = DatabaseToken::decode_cbor(signed_token).map_err(|_| not_admitted())?;
+    pub(crate) async fn admit(&self, signed_token: &SignedToken, subject_key: [u8; 32]) -> Result<DatabaseSession> {
+        let chain = DatabaseToken::decode_cbor(&signed_token.0).map_err(|_| not_admitted())?;
         let observed_at = rtdb_effects::HeldSince::now(self.monotonic);
         let roots = self.grant_roots.for_pool(self.pool.clone()).current().await?;
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(self.proof_clock)));

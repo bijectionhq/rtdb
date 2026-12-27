@@ -1297,7 +1297,7 @@ mod tests {
             expires_at: Timestamp(harness.effects.wall().now().as_micros() + 60_000_000),
         };
         let chain = DatabaseToken::from_signed(Signed::sign(&leaf, signer).unwrap()).unwrap();
-        CallerProof { actor: holder(&harness.cell), subject_key: HOLDER, signed_token: chain.encode_cbor() }
+        CallerProof { actor: holder(&harness.cell), subject_key: HOLDER, signed_token: chain.encode_cbor().into() }
     }
 
     fn placed_order(harness: &TestControlHarness, key: &str) -> ReceiptKey {
