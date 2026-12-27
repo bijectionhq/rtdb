@@ -3316,6 +3316,36 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-receipt-birth", law, original, (mutant,))
 
+    def test_unit_publication_keeps_custody_through_retries_and_ambiguous_swaps(self):
+        for law, original, replacement in (
+            ("the claim binds the issuing database, keyring and object before publication",
+             "ring: Some(ring), object: key.clone()", "ring: None, object: key.clone()"),
+            ("the claim binds the issuing database, keyring and object before publication",
+             "claim = claim.ending(until);", ""),
+            ("a tracked renewal records each owed claim before writing it",
+             "self.claimed.lock().insert(claim.key()?, claim.object.clone());", ""),
+            ("landed swaps release only recorded claims outside the ambiguous set",
+             "landed.objects.difference(ambiguous)", "landed.objects.iter()"),
+            ("landed swaps release only recorded claims outside the ambiguous set",
+             "objects.contains(object).then(|| claim_key.clone())", "Some(claim_key.clone())"),
+            ("root uploads use an announced immutable create and compare occupied bytes afresh",
+             "self.inner.immutable.create(key, bytes)).await", "self.inner.immutable.publish(key, bytes)).await"),
+            ("root uploads use an announced immutable create and compare occupied bytes afresh",
+             "self.read_fresh(key).await? == *bytes", "true"),
+            ("byte and scratch uploads use the same store and compare the attempted layout and digest on collision",
+             "let digest = sha256(&bytes);\n                drop(bytes);", "let digest = [0; 32];"),
+            ("byte and scratch uploads use the same store and compare the attempted layout and digest on collision",
+             "UnitCreate::Occupied(layout) => self.existing_stream(sealer, layout, digest).await,",
+             "UnitCreate::Occupied(layout) => self.existing_stream(sealer, layout, [0; 32]).await,"),
+            ("byte and scratch uploads use the same store and compare the attempted layout and digest on collision",
+             "if observed != expected {", "if false {"),
+            ("the sealer checks the claim mount and publishes the keyring tag before sealing",
+             "if !tag.covers(self) {", "if false {"),
+            ("the sealer checks the claim mount and publishes the keyring tag before sealing",
+             "tag.tag(key, sealing.keys.ring()?).await?;", ""),
+        ):
+            self.check_rejected_replacements("staging-disposal", law, original, (replacement,))
+
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         self.check_rejected_replacements(
             "staging-disposal", "a drain preserves each attached upload with an unproved outcome",
@@ -3400,20 +3430,6 @@ class ControlPlaneShellTests(ShellCase):
                 ("staging.ensure_open().await?;", "staging.ensure_open_for(parent.0).await?;", ""),
             )
         self.check_rejected_replacements(
-            shell, "a staged birth uses the immutable mount and the payload admission path",
-            "&self.inner.immutable.fork_uploads(), key, bytes, fork,",
-            ("&self.inner.units.fork_uploads(), key, bytes, fork,",),
-        )
-        self.check_rejected_replacements(
-            shell, "recovery selects the recorded mount before opening a provider reply",
-            "KeyFamily::RootOfPositions => self.inner.immutable.fork_uploads(),",
-            ("KeyFamily::RootOfPositions => self.inner.units.fork_uploads(),",),
-        )
-        self.check_rejected_replacements(
-            shell, "a staged claim checks its child and attempt before publication",
-            "staging.ensure_open_for(tag.database())", ("staging.ensure_open()",),
-        )
-        self.check_rejected_replacements(
             shell, "fork birth output and its genesis tag use the same staged attempt",
             "Arc::new(parent_units.units().with_fork_staging(staging.clone())),", ("Arc::clone(&self.database.store),",),
         )
@@ -3448,24 +3464,6 @@ class ControlPlaneShellTests(ShellCase):
             "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            if let Ruling::Write(()) = ruling { phase.drain(); }",
             ("let ruling = Ruling::Write(());\n            phase.drain();",
              "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            phase.drain();"),
-        )
-        admission = "fork.admit(&upload).await.map_err(staging_error)?;"
-        self.check_rejected_replacements(
-            shell, "the upload is recorded before the provider may receive its bytes",
-            ("fork.admit(&upload).await?;\n"
-             "    let token = units.allocate_fork(key, upload.id, size).await?;"), (("let token = units.allocate_fork(key, upload.id, size).await?;\n"
-                                                "    fork.admit(&upload).await?;"),),
-        )
-        self.check_rejected_replacements(
-            shell, "the upload is recorded before the provider may receive its bytes",
-            ("let attached = fork.authorize(&allocated).await?;\n"
-             "    let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;"), ("", ("let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;\n"
-                                           "    let attached = fork.authorize(&allocated).await?;"),),
-        )
-        self.check_rejected_replacements(
-            shell, "the file upload uses the same durable publication as byte uploads",
-            "publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork, entropy).await",
-            ("units.publish_file(key, source).await",),
         )
         self.check_rejected_replacements(
             shell, "authorization consumes exact allocated custody only in Writing",
@@ -3506,10 +3504,6 @@ class ControlPlaneShellTests(ShellCase):
             shell, "S3 cancels the upload that its own token names",
             "let upload_id = fork_multipart_id(token, &self.namespace)?.to_owned();\n        let key = token.key().clone();\n        let physical",
             ("let upload_id = String::new();\n        let key = token.key().clone();\n        let physical",),
-        )
-        self.check_rejected_replacements(
-            shell, "only an open attempt may reuse an immutable unit",
-            "fork.ensure_open().await?;", ("",), occurrences=2,
         )
         self.check_rejected_replacements(
             shell, "a transfer receipt binds the handle and exact bytes after terminal evidence",
