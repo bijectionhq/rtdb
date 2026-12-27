@@ -200,6 +200,7 @@ fn def() -> TableDef {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     }
 }
 
@@ -1260,7 +1261,7 @@ fn a_table_of_series_declares_no_domain() {
         table: TableName::new("app", "samples").unwrap(), valid_mode: rtdb_typed::model::ValidMode::Instant, expires: false,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain,
+        }).into(), indexes: vec![], place_by: None, domain, rewind_exempt: false,
     });
     let domain = rtdb_value::domain::DomainDecl { name: rtdb_value::domain::DomainName::new("samples").unwrap(), partition: None };
     assert_eq!(decide(&defined(), &submit(vec![samples(Some(domain))])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
@@ -1366,6 +1367,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));

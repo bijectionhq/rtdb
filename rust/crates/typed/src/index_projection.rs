@@ -405,6 +405,7 @@ mod tests {
                 columns: vec![column("kind", ColumnType::Int64), column("at", ColumnType::Timestamp)],
                 indexes: vec![index.clone()], valid_mode: valid_time.into(), expires: false, place_by: None,
                 domain: None,
+                rewind_exempt: false,
             };
             let added = [column("temperature", ColumnType::Float64)];
             let staged = projection(&def, &index, &added).unwrap();
@@ -453,7 +454,7 @@ mod tests {
             columns: vec![
                 column("body", ColumnType::Utf8, None), column("score", ColumnType::Float64, None), column("note", ColumnType::Utf8, None),
             ],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
         };
         let fields = ["score".to_owned(), "note".to_owned(), "late".to_owned()];
         let index = IndexDef { name: "search".into(), kind: IndexKind::Text {
@@ -499,6 +500,7 @@ mod tests {
             table, columns: vec![ColumnDef { name: rank.clone(), ty: ColumnType::Float64, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
+            rewind_exempt: false,
         };
         let index = IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec![rank] } };
         for slices in [false, true] {

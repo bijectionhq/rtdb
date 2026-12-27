@@ -537,7 +537,7 @@ mod tests {
             let mut columns = vec![column("n", None)];
             columns.extend(late.map(|late| column("late", Some(late))));
             let mut defined = Defined::fresh(TableDef {
-                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+                table: name.clone(), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
             });
             defined.added = [("late".to_owned(), version)].into();
             let key = TransactionKey { tx_id: TxId(version as i64), system_time: at(version).system_time };

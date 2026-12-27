@@ -1252,6 +1252,7 @@ fn definition() -> Mutation {
         valid_mode: false.into(), expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     })
 }
 
@@ -2373,6 +2374,126 @@ fn a_placement_outlives_a_drop() {
     }
 }
 
+mod exempt_from_restores {
+    use super::*;
+
+    fn ledger() -> TableName { TableName::new("app", "ledger").unwrap() }
+
+    fn ledger_definition(rewind_exempt: bool) -> Mutation {
+        let Mutation::Define(home) = definition() else { panic!("a table definition") };
+        Mutation::Define(TableDef {
+            table: ledger(), rewind_exempt, indexes: vec![IndexDef { name: "all".into(), kind: IndexKind::Total {
+                group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased: true, on_expire: Default::default(), bound: None,
+            } }], ..home
+        })
+    }
+
+    fn entry(id: u8, unit: &[u8]) -> Mutation {
+        let Mutation::Put { row, .. } = put(id, "entry", unit) else { unreachable!() };
+        Mutation::Put { table: ledger(), row }
+    }
+
+    fn drop_ledger() -> Mutation { Mutation::DropTable { table: ledger(), permit: [7; 32] } }
+
+    fn rows(db: &MemoryDatabase, table: &TableName) -> usize { db.state.tables[table].rows.len() }
+
+    fn sections(db: &MemoryDatabase) -> usize {
+        db.state.sections.iter().filter(|(key, section)| key.table == ledger().table_ref() && !section.is_empty()).count()
+    }
+
+    fn submit(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Result<Evidence, Refusal> {
+        let request = Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
+    }
+
+    #[test]
+    fn a_restore_keeps_the_rows_and_the_carries_and_takes_back_those_of_other_tables() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition(), ledger_definition(true)]);
+        apply(&mut db, 2, vec![put(1, "body", b"unit/one"), entry(1, b"unit/one")]);
+        let cap = db.cut().basis.position();
+        apply(&mut db, 3, vec![put(2, "body", b"unit/two"), entry(2, b"unit/two"), entry(3, b"unit/three")]);
+        apply(&mut db, 4, vec![erase_unit(b"unit/three")]);
+        let carried = |db: &MemoryDatabase| db.state.carries.settled.keys().filter(|(section, _, _)| section.table == ledger().table_ref()).count();
+        let (kept, carries) = (rows(&db, &ledger()), carried(&db));
+        db.restore(cap, Timestamp(5)).unwrap();
+        assert_eq!((rows(&db, &table()), rows(&db, &ledger())), (1, kept));
+        assert_eq!(carried(&db), carries);
+        assert!(sections(&db) > 0);
+        db.restore(cap, Timestamp(6)).unwrap();
+        assert_eq!(rows(&db, &ledger()), kept, "a second restore keeps them too");
+        let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+        assert_eq!(rows(&reopened, &ledger()), kept);
+    }
+
+    #[test]
+    fn a_branch_starts_without_the_rows_and_a_continuation_with_them() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition(), ledger_definition(true)]);
+        apply(&mut db, 2, vec![put(1, "body", b"unit/one"), entry(1, b"unit/one")]);
+        let at = db.cut().basis.position();
+        let mut branch = db.fork([2; 16], at, [8; 32], ForkShare::Branch(None)).unwrap();
+        assert_eq!((rows(&branch, &table()), rows(&branch, &ledger()), sections(&branch)), (1, 0, 0));
+        apply(&mut branch, 3, vec![entry(2, b"unit/two")]);
+        assert_eq!((rows(&branch, &ledger()), rows(&db, &ledger())), (1, 1));
+        let next = db.fork([3; 16], at, [7; 32], ForkShare::Continue).unwrap();
+        assert_eq!(rows(&next, &ledger()), 1);
+    }
+
+    #[test]
+    fn a_restore_below_the_newest_definition_or_drop_is_refused_and_changes_nothing() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let before = db.cut().basis.position();
+        apply(&mut db, 2, vec![ledger_definition(true)]);
+        let defined = db.cut().basis.position();
+        apply(&mut db, 3, vec![entry(1, b"unit/one")]);
+        let refused = |db: &mut MemoryDatabase, cap| {
+            let head = db.cut();
+            assert_eq!(db.restore(cap, Timestamp(20)).unwrap_err().code, rtdb_history::errors::RESTORE_EXEMPT_DEFINITION);
+            assert_eq!(db.cut(), head);
+        };
+        refused(&mut db, before);
+        apply(&mut db, 4, vec![drop_ledger()]);
+        refused(&mut db, defined);
+        let mut db = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+        refused(&mut db, defined);
+    }
+
+    #[test]
+    fn the_first_definition_of_a_name_decides_it_across_a_drop() {
+        for first in [true, false] {
+            let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+            let refused = |mutation| Err(Refusal::IncompatibleDefinition { mutation, table: ledger() });
+            assert_eq!(submit(&mut db, 1, vec![ledger_definition(first), drop_ledger(), ledger_definition(!first)]), refused(2));
+            apply(&mut db, 2, vec![ledger_definition(first)]);
+            assert_eq!(submit(&mut db, 3, vec![ledger_definition(!first)]), refused(0));
+            apply(&mut db, 4, vec![drop_ledger()]);
+            assert_eq!(submit(&mut db, 5, vec![ledger_definition(!first)]), refused(0));
+            apply(&mut db, 6, vec![ledger_definition(first)]);
+        }
+    }
+
+    #[test]
+    fn a_row_has_no_deadline() {
+        use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![ledger_definition(true)]);
+        let arm = Mutation::RowDeadline(RowDeadlineEdit {
+            address: RowDeadlineAddress {
+                key: Key { table: ledger().table_ref(), bytes: bytes::Bytes::from(rtdb_value::place::row_key(b"one", &[1])) },
+                role: "due".into(),
+            },
+            edit: rtdb_history::row_deadline::Edit::Set { at_micros: 50 },
+        });
+        assert_eq!(submit(&mut db, 2, vec![entry(1, b"unit/one"), arm]), Err(Refusal::RowDeadline { mutation: 1 }));
+    }
+}
+
 /// A row is put at 2, erased at 3, and a restore to 2 undoes the batch of the erase and not the erase. The reader at 2
 /// resumes after the marker, where nothing tells of it, so each reader who may hold the row is refused as at the erase.
 #[test]
@@ -2733,7 +2854,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
     apply(&mut db, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: names.iter().map(|name| ColumnDef { name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None }).collect(),
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -4807,6 +4928,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
         indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
@@ -6807,6 +6929,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
         }).to_vec(),
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
         bound_debits: Default::default(),
@@ -6965,6 +7088,7 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
         indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } };
     let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
@@ -10527,6 +10651,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let selected = Predicate {
@@ -10571,6 +10696,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let member = |number| format!("tenant\0{number:03}").into_bytes();
@@ -10659,6 +10785,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
@@ -10775,6 +10902,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -10998,6 +11126,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -11950,6 +12079,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let submit = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
         let mut retry_key = [0u8; 16];
@@ -12592,7 +12722,7 @@ fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
             def: TableDef {
                 table: governed.clone(),
                 columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
             },
             visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
         },
@@ -12640,12 +12770,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let other_def = TableDef {
         table: other.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
     };
     let timed_def = TableDef {
         table: timed.clone(),
         columns: vec![ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None, rewind_exempt: false,
     };
     apply(&mut db, 1, vec![definition(), Mutation::Define(other_def), Mutation::Define(timed_def)]);
     apply(&mut db, 2, vec![
@@ -12806,6 +12936,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     })]);
 
     for seq in 1..=1_500u64 {
@@ -12915,6 +13046,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     })]);
     let hourly = |hour: i64| Mutation::Put {
         table: timeline.clone(),
@@ -13008,6 +13140,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     })]);
 
     let mut step = 2u64;
@@ -13144,6 +13277,7 @@ mod costed_join_plan_stats {
             expires: false,
             place_by: None,
             domain: None,
+            rewind_exempt: false,
         }
     }
 
@@ -13610,7 +13744,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
         table: name.clone(), valid_mode: rtdb_typed::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
     });
     let sample = |byte, accepted_micros| Mutation::InstantSeries(Edit {
         table: name.clone(), place: vec![1], series_id: vec![2], label: vec![1], key_payload: vec![],
@@ -14821,6 +14955,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
@@ -15023,6 +15158,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let submit_batch = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
@@ -15212,6 +15348,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),

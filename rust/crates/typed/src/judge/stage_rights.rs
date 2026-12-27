@@ -110,7 +110,7 @@ mod tests {
     fn def() -> TableDef {
         TableDef {
             table: TableName::new("app", "rows").unwrap(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(),
-            expires: false, place_by: None, domain: None,
+            expires: false, place_by: None, domain: None, rewind_exempt: false,
         }
     }
 

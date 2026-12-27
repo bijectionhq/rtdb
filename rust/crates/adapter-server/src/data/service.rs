@@ -3249,6 +3249,7 @@ mod tests {
             domain: Some(rtdb_value::domain::DomainDecl {
                 name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: Some(vec!["holder".into()]),
             }),
+            rewind_exempt: false,
         });
         match submitted(&mut client, body(&submit(1, vec![definition]))).await {
             proto::submit_reply::Outcome::Applied(_) => {}
@@ -3509,6 +3510,7 @@ mod tests {
             domain: Some(rtdb_value::domain::DomainDecl {
                 name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: None,
             }),
+            rewind_exempt: false,
         });
         let put = Mutation::Put {
             table: grants_table.clone(),
@@ -3773,7 +3775,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
         });
         let ops = vec![
             definition,

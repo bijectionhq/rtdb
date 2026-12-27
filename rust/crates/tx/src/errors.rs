@@ -63,6 +63,7 @@ pub const MIXED_WRITE_SCOPES: Code =
 pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));
 pub const NEED_READS: Code = Code::new("rtdb.tx/need-reads", Kind::Busy(BusyKind::NeedReads));
 pub const OVERFLOW: Code = Code::new("rtdb.tx/overflow", Kind::Fault(FaultKind::Internal));
+pub const REWIND_EXEMPT_IMMUTABLE: Code = Code::new("rtdb/rewind-exempt-immutable", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));
 pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fault(FaultKind::Internal));

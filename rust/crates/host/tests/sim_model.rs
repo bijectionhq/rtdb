@@ -3332,6 +3332,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 expires: false,
                 place_by: None,
                 domain: None,
+                rewind_exempt: false,
             };
 
             let mut rng = Rng::new(seed, 0xCA55);

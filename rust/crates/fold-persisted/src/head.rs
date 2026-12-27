@@ -765,6 +765,19 @@ impl HeadState {
         Ok(self.with_census(census))
     }
 
+    /// The head of a branch, which starts with the definitions of the tables exempt from restores and with none of their rows.
+    /// A census that it still owes is counted under these definitions, which show no such row.
+    pub(crate) fn without_exempt_rows(self) -> Result<Self> {
+        let exempt: Vec<_> = self.meta.definitions().rewind_exempt_tables().cloned().collect();
+        if exempt.is_empty() { return Ok(self); }
+        let mut meta = self.meta.without_exempt_rows()?;
+        if meta.census_fold().deferred_boundary().is_none() {
+            let keys = self.snapshot().lineage_keys();
+            for table in &exempt { meta.census_fold_mut().drop_table(crate::census::table_id(keys, table))?; }
+        }
+        Ok(self.with_meta(Arc::new(meta)))
+    }
+
     pub fn with_folded_lineage_mask(
         self, at: Version, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
     ) -> Self {

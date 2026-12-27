@@ -177,7 +177,7 @@ pub fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 pub fn define() -> Vec<u8> {
     let def = TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
     };
     change(wire::change::Change::Define(typed::definition_to_wire(&def, None)))
 }

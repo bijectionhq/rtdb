@@ -2338,6 +2338,10 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
+    -- The first define of a name says whether its rows are rewind_exempt, and a drop keeps the answer: a define that changes it is refused as an incompatible definition.
+    -- An in-place restore takes nothing back from a rewind_exempt table, and a fork starts with its definition and none of its rows (history.allium, In-place restore).
+    -- The storage gives the exemption no meaning beyond that: what the rows are for, and when they end, belongs to the caller.
+    -- A rewind_exempt table has no lifetime, instant series, bounded total, or text, vector or spatial index, and a row deadline on its rows is refused, because a restore takes back that state for the whole database.
     -- PrepareIndex takes its table identity from the supplied definition.
     -- PrepareIndex is an applied mutation with an ordinary receipt.
     -- When its evolved target equals the active definition it removes only stages matching the supplied lease owner.

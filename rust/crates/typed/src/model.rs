@@ -784,6 +784,9 @@ pub struct TableDef {
     /// adds, changes or drops it is refused ([`TableDef::evolution`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<rtdb_value::domain::DomainDecl>,
+    /// An in-place restore takes back no row of the table, and a fork is born without its rows. A name keeps what its first
+    /// define said ([`TableDef::evolution`]), across a drop too.
+    pub rewind_exempt: bool,
 }
 
 impl TableDef {
@@ -800,10 +803,10 @@ impl TableDef {
 
     pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
 
-    /// Whether a reader of the rows sees the same under either definition of the table. An index, a placement and a
-    /// dependency domain change how rows are stored and found, and no row that a reader is shown.
+    /// Whether a reader of the rows sees the same under either definition of the table. An index, a placement, a
+    /// dependency domain and an exemption from restores change how rows are stored and kept, and no row that a reader is shown.
     pub fn shows_rows_as(&self, other: &TableDef) -> bool {
-        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _, domain: _ } = self;
+        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _, domain: _, rewind_exempt: _ } = self;
         *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
     }
 
@@ -811,6 +814,9 @@ impl TableDef {
         let table = &self.table;
         if self.place_by != current.place_by {
             return Err(format!("Table {table} cannot change how it is placed"));
+        }
+        if self.rewind_exempt != current.rewind_exempt {
+            return Err(format!("Table {table} cannot change whether a restore takes back its rows"));
         }
         match model_step::table_evolution_header_verdict(
             self.table == current.table,
@@ -1050,8 +1056,27 @@ impl TableDef {
     }
 
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
+    /// The state of a lifetime, a series, a bound and a ranked index is kept for the whole database, and a restore takes it
+    /// back for every table at once. A table that outlives a restore can therefore have none of them.
+    fn validate_rewind_exempt(&self) -> Result<(), String> {
+        if !self.rewind_exempt { return Ok(()); }
+        if self.instant_series() || self.expires {
+            return Err(format!("Table {} is exempt from restores and has a lifetime or is a series", self.table));
+        }
+        let outlives = |index: &IndexDef| match &index.kind {
+            IndexKind::Ordered { .. } => true,
+            IndexKind::Total { bound, .. } => bound.is_none(),
+            IndexKind::Text { .. } | IndexKind::Vector { .. } | IndexKind::Spatial { .. } => false,
+        };
+        match self.indexes.iter().find(|index| !outlives(index)) {
+            Some(index) => Err(format!("Index {} of {}, which is exempt from restores, has state that a restore takes back", index.name, self.table)),
+            None => Ok(()),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         self.validate_instant_series()?;
+        self.validate_rewind_exempt()?;
         self.validate_columns_and_names()?;
         self.validate_domain()?;
         for index in &self.indexes {
@@ -1294,6 +1319,7 @@ pub fn retention_hold_definition() -> TableDef {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     }
 }
 
@@ -1372,6 +1398,38 @@ mod tests {
         assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
         assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
         assert!(placed(None).evolution(&placed_by_place).is_err(), "a placement cannot be dropped");
+    }
+
+    fn exempt() -> TableDef {
+        let mut def = placed(None);
+        def.columns = vec![ColumnDef { name: "amount".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+        def.indexes.clear();
+        def.rewind_exempt = true;
+        def
+    }
+
+    #[test]
+    fn a_define_cannot_change_whether_a_restore_takes_back_the_rows() {
+        let (kept, taken_back) = (exempt(), TableDef { rewind_exempt: false, ..exempt() });
+        kept.validate().unwrap();
+        assert_eq!(kept.evolution(&kept).unwrap(), kept);
+        assert!(kept.evolution(&taken_back).is_err() && taken_back.evolution(&kept).is_err());
+        assert!(kept.shows_rows_as(&taken_back), "no reader sees another row");
+    }
+
+    #[test]
+    fn a_table_exempt_from_restores_has_no_state_that_a_restore_takes_back() {
+        let total = |bound| IndexKind::Total {
+            group_by: Vec::new(), sums: vec!["amount".to_owned()], overflow: Default::default(), keeps_erased: false,
+            on_expire: Default::default(), bound,
+        };
+        let with = |kind| TableDef { indexes: vec![IndexDef { name: "i".to_owned(), kind }], ..exempt() };
+        with(total(None)).validate().unwrap();
+        assert!(TableDef { expires: true, ..exempt() }.validate_rewind_exempt().is_err());
+        assert!(TableDef { valid_mode: ValidMode::Instant, ..exempt() }.validate_rewind_exempt().is_err());
+        let text = IndexKind::Text { column: "amount".to_owned(), analyzer: Default::default(), filter_fields: Vec::new() };
+        assert!(with(text.clone()).validate_rewind_exempt().is_err());
+        assert!(TableDef { rewind_exempt: false, ..with(text) }.validate_rewind_exempt().is_ok());
     }
 
     fn in_domain(partition: Option<&[&str]>) -> TableDef {

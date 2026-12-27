@@ -603,7 +603,7 @@ mod typed_notes {
         let mut columns = vec![column("n", None)];
         columns.extend(late.map(|late| column("late", Some(Value::Int64(late)))));
         Mutation::Define(TableDef {
-            table: name(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            table: name(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
         })
     }
 

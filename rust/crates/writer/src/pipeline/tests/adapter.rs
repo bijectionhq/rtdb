@@ -12054,7 +12054,7 @@ async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_n
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
     });
     let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
     let sample = followed.write(vec![adapter::Mutation::InstantSeries(Edit {
@@ -12138,7 +12138,7 @@ async fn a_wakeup_on_an_instant_series_wakes_and_its_firing_passes_until_an_eras
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
     });
     let edit = |place: &[u8], op| vec![adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: place.to_vec(), series_id: b"s".to_vec(), label: place.to_vec(), key_payload: vec![], op,
@@ -12182,7 +12182,7 @@ async fn an_erase_of_a_consumed_sample_wakes_the_wakeup_and_the_next_firing_pass
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
     });
     let put = |at_micros| vec![adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: b"s".to_vec(), label: ADAPTER_PLACE.to_vec(), key_payload: vec![],
@@ -12214,7 +12214,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None, domain: None, rewind_exempt: false,
     });
     let put = |series: &[u8], label: &[u8], unit: &[u8]| adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: series.to_vec(), label: label.to_vec(), key_payload: vec![],

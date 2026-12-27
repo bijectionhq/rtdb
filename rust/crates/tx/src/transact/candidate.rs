@@ -61,9 +61,11 @@ pub(super) enum NotApplied {
 
 impl NotApplied {
     /// The cause of a declaration of `table`. A first visibility over rows, another visibility or placement than the
-    /// declared one, and a domain that the head cannot hold are refusals of the definition, and every other error is a failure.
+    /// declared one, another word about restores and a domain that the head cannot hold are refusals of the definition, and
+    /// every other error is a failure.
     fn declaring(table: &TableRef, error: Anomaly) -> Self {
-        let codes = [crate::errors::VISIBILITY_DECLARATION, rtdb_catalog::errors::PLACEMENT_IMMUTABLE, rtdb_value::errors::DOMAIN_INVALID];
+        let codes = [crate::errors::VISIBILITY_DECLARATION, rtdb_catalog::errors::PLACEMENT_IMMUTABLE, rtdb_value::errors::DOMAIN_INVALID,
+            crate::errors::REWIND_EXEMPT_IMMUTABLE];
         if codes.contains(&error.code) {
             Self::Definition { table: table.clone(), error }
         } else {
@@ -435,8 +437,8 @@ impl<'a> Candidate<'a> {
                 let CatalogEffect::Declare { table, .. } = &effect;
                 self.execute_catalog(&effect, true).map_err(|error| NotApplied::declaring(table, error))
             }
-            LoweredOp::TypedStorage { table, columns, domain } =>
-                self.define_typed_storage(&table, &columns, domain).map_err(|error| NotApplied::declaring(&table, error)),
+            LoweredOp::TypedStorage { table, columns, domain, rewind_exempt } =>
+                self.define_typed_storage(&table, &columns, domain, rewind_exempt).map_err(|error| NotApplied::declaring(&table, error)),
             _ => Err(crate::errors::invalid_record().into()),
         }
     }
@@ -970,6 +972,7 @@ impl<'a> Candidate<'a> {
     /// definition declares, which the typed registry holds fixed across redefinitions.
     fn define_typed_storage(
         &mut self, table: &TableRef, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
+        rewind_exempt: bool,
     ) -> Result<()> {
         self.require_unrestricted()?;
         validate_table(table)?;
@@ -977,8 +980,12 @@ impl<'a> Candidate<'a> {
             self.admit_domain(domain)?;
         }
         self.fold_tallies()?;
-        let prior = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        let definition = typed_storage(prior, columns, domain)?;
+        let prior = self.meta.definition(table, self.cut.basis).cloned();
+        if prior.as_ref().is_some_and(|prior| prior.rewind_exempt != rewind_exempt) {
+            return Err(Anomaly::from_code(crate::errors::REWIND_EXEMPT_IMMUTABLE,
+                "A table keeps what its first definition said about restores, across a drop too"));
+        }
+        let definition = typed_storage(prior.unwrap_or_default(), columns, domain, rewind_exempt)?;
         self.define(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
@@ -1477,6 +1484,7 @@ fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
 
 pub(super) fn typed_storage(
     mut definition: BranchTable, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
+    rewind_exempt: bool,
 ) -> Result<BranchTable> {
     definition.schema.widen(columns)?;
     if std::mem::take(&mut definition.dropped) {
@@ -1484,6 +1492,7 @@ pub(super) fn typed_storage(
     }
     definition.erasable = true;
     definition.domain = domain;
+    definition.rewind_exempt = rewind_exempt;
     Ok(definition)
 }
 
@@ -1491,7 +1500,7 @@ pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchT
     BranchTable {
         generation: position, dropped: true, erasable: definition.erasable,
         visibility: definition.visibility, single_scope_per_tx: definition.single_scope_per_tx,
-        history: definition.history, domain: definition.domain,
+        history: definition.history, domain: definition.domain, rewind_exempt: definition.rewind_exempt,
         ..BranchTable::default()
     }
 }

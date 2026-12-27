@@ -28,7 +28,7 @@ impl<'a> CountedTable<'a> {
         if !step::counts_table(crate::census::includes(table), definition.map(|definition| definition.dropped)) { return None; }
         let generation = definition.map_or(0, |definition| definition.generation);
         // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
-        let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
+        let last = if head.meta.outlives_restore(table) { head.cut() } else { cut };
         Some(Self { definition, generation, last })
     }
 }

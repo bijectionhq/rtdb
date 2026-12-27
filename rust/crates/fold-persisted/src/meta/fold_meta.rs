@@ -171,6 +171,9 @@ pub struct BranchTable {
     /// The dependency domain each committed write of the table's rows advances (spec/writer.allium `StructuralEpochs`),
     /// fixed by the typed definition that declared the table and kept across a drop; `None` advances no domain.
     pub domain: Option<rtdb_value::domain::DomainDecl>,
+    /// The rows outlive an in-place restore, and a fork is born without them. Fixed like `domain`, and said of the index
+    /// tables of the table too.
+    pub rewind_exempt: bool,
 }
 
 impl BranchTable {
@@ -841,14 +844,23 @@ impl DbHead {
 
     pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.index.lineage.inherited_cap(capped_at) }
 
+    /// Whether an in-place restore leaves the rows of `table` as they are: those of a table that the database keeps for itself
+    /// ([`rtdb_value::id::survives_restore`]), and those of a table declared exempt.
+    pub fn outlives_restore(&self, table: &TableRef) -> bool {
+        rtdb_value::id::survives_restore(table) || self.rewind_exempt(table)
+    }
+
+    /// Whether `table` was declared exempt from restores, or indexes such a table.
+    pub fn rewind_exempt(&self, table: &TableRef) -> bool { self.index.definitions.rewind_exempt(table) }
+
     /// The typed registry describes the schema at the system cut. Its rows start at the
     /// defining commit, even for tables whose data describes an earlier valid period.
-    /// A restore caps no file of a table that survives it ([`rtdb_value::id::survives_restore`]): a receipt it undid stays
+    /// A restore caps no file of a table that survives it ([`Self::outlives_restore`]): a receipt it undid stays
     /// as the evidence that its key was used ([`Self::receipt_undone`]), and a copy under a retention hold stays readable until
     /// the hold is released. A fork's cap keeps each of these rows at or below its cut whole, whatever its valid time
     /// ([`ForkCap::surviving`]). Reads and merges both take a file's cap from here, so a rewrite keeps the row too.
     pub fn inherited_file_cap(&self, table: &TableRef, capped_at: Version) -> Option<ForkCap> {
-        let mut cap = self.index.lineage.file_cap(rtdb_value::id::survives_restore(table), capped_at)?;
+        let mut cap = self.index.lineage.file_cap(self.outlives_restore(table), capped_at)?;
         if cap.valid_time.is_some() && table == &crate::typed_definition::definitions() {
             cap.valid_time = None;
         }

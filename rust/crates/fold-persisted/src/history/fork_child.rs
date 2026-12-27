@@ -162,6 +162,15 @@ impl DbHead {
             Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version"))
     }
 
+    /// This child without a row of the tables exempt from restores, whose definitions it keeps. No version of the parent
+    /// reaches the first one of the child, so nothing that it inherited is shown at any cut.
+    pub(crate) fn without_exempt_rows(&self) -> Result<Self> {
+        let first = self.fork_line_start(Lsn(1))?;
+        let mut next = self.clone();
+        next.index_mut().definitions.empty_exempt_tables(first);
+        Ok(next)
+    }
+
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
@@ -906,6 +915,36 @@ mod tests {
             let child = DbHead::fork_child(&head, PARENT, CHILD, at, Some(timed(3, 300)), lineage(at), HeadLimits::default())?;
             assert_eq!(child.advance(Cut { basis: Basis::new(CHILD, 9), system_time: Timestamp(900) })?.shown_from(&table, Version(9)), 2);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_caps_no_file_of_an_exempt_table_and_a_branch_shows_no_row_of_it() -> Result<()> {
+        use crate::history::RestoreRecord;
+
+        let (docs, ledger) = (TableRef::new("public", "docs"), TableRef::new("public", "ledger"));
+        let head = parent()?
+            .define(ledger.clone(), BranchTable { generation: 3, rewind_exempt: true, ..BranchTable::default() }, Timestamp::MIN)?
+            .advance(timed(4, 400))?.advance(timed(5, 500))?;
+        let restore = |position: u64| head.clone().restored(RestoreRecord {
+            position, cap: Timestamp(position as i64 * 100), marker_commit: Some(Timestamp(800)), at: 8, through: 7,
+            root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        });
+        assert_eq!(restore(2).unwrap_err().code, rtdb_history::errors::RESTORE_EXEMPT_DEFINITION, "its rows would outlive their schema");
+        let restored = restore(4)?;
+        assert!(restored.inherited_file_cap(&docs, Version(5)).is_some());
+        assert_eq!(restored.inherited_file_cap(&ledger, Version(5)), None, "a row above the cut stays");
+
+        let child = DbHead::fork_child(&head, PARENT, CHILD, 5, Some(timed(4, 400)), lineage(5), HeadLimits::default())?;
+        let first = child.fork_line_start(Lsn(1))?;
+        let branch = child.without_exempt_rows()?;
+        let inventory = crate::catalog::roots::base_inventory();
+        for branch in [branch.clone(), DbHead::restore(&branch.snapshots()?, &inventory)?] {
+            assert!(branch.rewind_exempt(&ledger));
+            assert_eq!(branch.table(&ledger).map(|table| table.generation), Some(first.0));
+            assert_eq!(branch.table(&docs).map(|table| table.generation), Some(2));
+        }
+        assert_eq!(child.table(&ledger).map(|table| table.generation), Some(3), "a successor after a declared loss keeps the rows");
         Ok(())
     }
 

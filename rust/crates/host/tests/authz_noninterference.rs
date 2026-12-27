@@ -498,6 +498,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     }
 }
 

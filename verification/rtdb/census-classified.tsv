@@ -13636,6 +13636,7 @@ rust/crates/fold-persisted/src/head.rs	with_statistics_of	shell	thin head-state 
 rust/crates/fold-persisted/src/head.rs	with_tail_statistics	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	without_masks	shell	makes the same change on a copy: `with_snapshot`, `snapshot`, `without_masks` with its own arguments
 rust/crates/fold-persisted/src/head.rs	without_pending_sketches	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
+rust/crates/fold-persisted/src/head.rs	without_exempt_rows	shell	drops the exempt tables from the census of a branch
 rust/crates/fold-persisted/src/head/frontier.rs	frontier	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/head/rewritten.rs	covered	shell	Projects batch time membership and the rebuild_gap of each live table into rebuilt for the same database and cut.
 rust/crates/fold-persisted/src/head/rewritten.rs	oldest_missing	shell	Reserves set_bytes, projects header positions through rebuild_row, and feeds the lazy file and mask observations from asks_file and oldest_lacking to oldest_lost.
@@ -13849,6 +13850,10 @@ rust/crates/fold-persisted/src/history/definitions.rs	ordered_declaration	shell	
 rust/crates/fold-persisted/src/history/definitions.rs	redefined_as_dropped	shell	definition_step::is_redefined finds the entry of each table
 rust/crates/fold-persisted/src/history/definitions.rs	shown_from	shell	line::shown_from decides, and definition_step::shown_since where there is no history
 rust/crates/fold-persisted/src/history/definitions.rs	tables	shell	definition_step::stands decides for each table
+rust/crates/fold-persisted/src/history/definitions.rs	rewind_exempt	shell	reads the flag of the newest definition
+rust/crates/fold-persisted/src/history/definitions.rs	rewind_exempt_tables	shell	lists the tables whose newest definition has the flag
+rust/crates/fold-persisted/src/history/definitions.rs	require_exempt_defined_by	shell	compares the newest definition of each exempt table with the cap
+rust/crates/fold-persisted/src/history/definitions.rs	empty_exempt_tables	shell	sets the generation of each definition of an exempt table
 rust/crates/fold-persisted/src/history/edits.rs	command	shell	one command for each kind of change
 rust/crates/fold-persisted/src/history/edits.rs	encode	shell	Projects definition and hold fields in stored order and serializes the corresponding protobuf message.
 rust/crates/fold-persisted/src/history/edits.rs	resolve	shell	Resolves retain addresses through the carrying catalog and copies release identities.
@@ -13944,6 +13949,7 @@ rust/crates/fold-persisted/src/history/fork_child.rs	inherited_through	shell	giv
 rust/crates/fold-persisted/src/history/fork_child.rs	rebase_fork_birth	shell	rewrites carried basis identities and resets the typed cache
 rust/crates/fold-persisted/src/history/fork_child.rs	starts_below_root	shell	asks for the version of the root and a cut below it; a shell rule holds both
 rust/crates/fold-persisted/src/history/fork_child.rs	with_birth_cap	shell	clones the head and installs a previously absent cap
+rust/crates/fold-persisted/src/history/fork_child.rs	without_exempt_rows	shell	hands the first own version to Definitions::empty_exempt_tables
 rust/crates/fold-persisted/src/history/generation_floors.rs	encode	shell	checks register emptiness and serializes each protection with the minimum from checkpoint::write
 rust/crates/fold-persisted/src/history/generation_floors.rs	try_decode	shell	reads fixed-width protections in SNAPSHOT.ascending order and passes checkpoint::read floors to the register
 rust/crates/fold-persisted/src/history/generation_floors.rs	with_generation_floors	shell	makes the same change on a copy: `index_mut`, `join` with its own arguments
@@ -14938,6 +14944,8 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	with_edited_census	shell	thin D
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_filtered_birth_census	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_instant_series	shell	gives a copy whose `instant_series` is the argument
 rust/crates/fold-persisted/src/meta/fold_meta.rs	with_table_definitions	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/meta/fold_meta.rs	outlives_restore	shell	survives_restore or the declared flag
+rust/crates/fold-persisted/src/meta/fold_meta.rs	rewind_exempt	shell	thin wrapper of Definitions::rewind_exempt
 rust/crates/fold-persisted/src/partition.rs	absorb	shell	installs the absorbed live index with its capture cleared by sealed
 rust/crates/fold-persisted/src/partition.rs	apply	shell	builds outside the lock and follows unchanged and publish under the lock
 rust/crates/fold-persisted/src/partition.rs	apply_locked	shell	serializes live apply and table registration before swapping the value
@@ -15520,7 +15528,7 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	above	shell	one answer
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	add_labels	shell	files each label under the changes since it was first written
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	add_rows	shell	collects the changes and labels of each row; add_labels files them
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	arm_rows	shell	keeps_deadlines and standing_slots decide for each row
-rust/crates/fold-persisted/src/persisted/read_set/scan.rs	at	shell	counts_table and survives_restore decide
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	at	shell	counts_table and outlives_restore decide
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	consumed_row_keys	shell	copies what rows_at_cut_of found of each row
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_in	shell	counted rows go to the census as the answer of row says
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_rows_erased_after	shell	count_in counts the rows of each table that rows_erased_above names
@@ -34902,6 +34910,8 @@ rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding she
 rust/crates/typed-memory/src/memory.rs	witness_gap	shell	checks the witness and passes on the span of the gap
 rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	forget	shell	drops the carries of the named tables
+rust/crates/typed-memory/src/memory.rs	replace_from	shell	copies the carries of the named tables
 rust/crates/typed-memory/src/memory/ancestry.rs	after	shell	derives the next value from the bytes of the position
 rust/crates/typed-memory/src/memory/ancestry.rs	bytes	shell	tag decides the first byte; copies what the step names
 rust/crates/typed-memory/src/memory/ancestry.rs	taken	shell	names what took the position
@@ -35797,6 +35807,12 @@ rust/crates/typed-memory/src/memory/state.rs	inherit_expiries	shell	Filters both
 rust/crates/typed-memory/src/memory/state.rs	inherited_table	shell	Rebuilds row, place, version and unit indexes from the rows admitted by the fork filter
 rust/crates/typed-memory/src/memory/state.rs	keep_surviving	shell	Copies surviving tables and selects the source of each restored section through state_step
 rust/crates/typed-memory/src/memory/state.rs	prepare_settlement	shell	Projects put and delete writes into ledger changes and rejects other operations
+rust/crates/typed-memory/src/memory/state.rs	keep_exempt_carries	shell	takes the carries of the tables that the head declares exempt
+rust/crates/typed-memory/src/memory/state.rs	has_exempt_tables	shell	asks each definition for its flag
+rust/crates/typed-memory/src/memory/state.rs	exempt_tables	shell	lists the tables whose definition has the flag
+rust/crates/typed-memory/src/memory/state.rs	rewind_exempt	shell	reads the flag of the live or the dropped table
+rust/crates/typed-memory/src/memory/state.rs	require_exempt_defined_by	shell	compares the newest definition of each exempt table with the cap
+rust/crates/typed-memory/src/memory/state.rs	empty_exempt_tables	shell	puts an empty table in place of each exempt one
 rust/crates/typed-memory/src/memory/stats.rs	clear_untracked	shell	empties the statistics
 rust/crates/typed-memory/src/memory/stats.rs	count_of	shell	reads a count, or zero where there is none
 rust/crates/typed-memory/src/memory/stats.rs	decode_full_snapshot	shell	reads what encode_full_snapshot wrote; an unknown tag is refused
@@ -37295,6 +37311,7 @@ rust/crates/typed/src/model.rs	validate_secondary_index	shell	thin typed-model s
 rust/crates/typed/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	vector_options_valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed/src/model.rs	validate_rewind_exempt	shell	refuses the features whose state a restore takes back
 rust/crates/typed/src/optimizer.rs	admits_ranges	shell	ranges_after decides; keeps what is left
 rust/crates/typed/src/optimizer.rs	begin	shell	ceiling decides; sets it on the budget of the read
 rust/crates/typed/src/optimizer.rs	default	shell	opens the two fixed allowances

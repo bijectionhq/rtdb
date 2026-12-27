@@ -1366,6 +1366,10 @@ rule RecordInPlaceRestore {
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
     -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
     -- A restore rewinds every row except those of the tables that survive it, rtdb$receipts and sys.held with its index tables, whose rows stay in place.
+    -- The rows of a table declared rewind_exempt stay too, with every definition of it, across any number of restores.
+    -- A restore whose cut lies below the newest define or drop of such a table is refused restore-exempt-definition before anything is written, because its rows would outlive their schema.
+    -- A fork starts with the definition of such a table and without a row of it, at every inherited version: each definition shows rows from the fork's own first version on.
+    -- A successor after a declared loss goes on with the database, so it keeps those rows.
     -- The copies under a legal hold stay because the erase that made them stays applied (erasure.allium, Legal holds and HOLD(lineage)).
     -- The census at the marker counts every row of those tables that the head reads, and of any other table the rows at the cut.
     -- The receipts stay because until a bounded key's horizon is reached the row is the only evidence that its key was used, and no cap of a restore covers a file of that table in a read or a rewrite.

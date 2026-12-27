@@ -87,7 +87,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Independent database checkpoint | `RTDBKPR1` | `typed-memory` `LocalDatabase::open` |
 | Embedded image root, sealed image | `rtdb/embedded/root/v1`, `rtdb/embedded/image/v1`, as the bound context of the seal | `embedded` `images.rs` |
 | Embedded segment opening | `rtdb/embedded/opening/v1` | `embedded` `record.rs` |
-| Memory snapshot | `RTDBTMEM` 18, `RTDBTFUL` 19 | `typed-memory` `snapshot.rs` |
+| Memory snapshot | `RTDBTMEM` 21, `RTDBTFUL` 22 | `typed-memory` `snapshot.rs` |
 | Linked family image | `RTDBFAMS` 15 | `typed-memory` `Families::from_full_snapshot_bytes` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |

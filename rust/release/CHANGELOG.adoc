@@ -126,6 +126,14 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A table can be exempt from restores
+
+`TableDef.rewind_exempt` is new and required: say `false` for a table that a restore takes back like any other.
+An in-place restore leaves the rows of an exempt table as they are, and a fork starts with the table and none of its rows.
+A restore to a time before the newest define or drop of such a table is refused with `rtdb/restore-exempt-definition`.
+The first define of a name decides it for good, and an exempt table can have no lifetime, row deadline, instant series, bounded total, or text, vector or spatial index.
+Stored definitions carry the field too, so databases and embedded snapshots of an earlier build do not open.
+
 === A database has a lineage policy, not a class
 
 `DatabaseClass` is gone. `CreateRequest.lineage_policy` and `ServingScopeReply.lineage_policy` are `LINEAGE_POLICY_MUTABLE` or `LINEAGE_POLICY_IMMUTABLE`.

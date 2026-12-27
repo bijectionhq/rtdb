@@ -96,7 +96,7 @@ pub fn definition(table: TableName) -> TableDef {
                 on_expire: Default::default(), bound: None,
             }),
         ],
-        valid_mode: valid_mode.into(), expires, place_by: None, domain: None,
+        valid_mode: valid_mode.into(), expires, place_by: None, domain: None, rewind_exempt: false,
     }
 }
 

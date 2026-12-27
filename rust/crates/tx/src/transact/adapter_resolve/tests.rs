@@ -435,6 +435,7 @@ fn placed_def() -> TableDef {
         table: placed_table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true,
         place_by: Some(typed::PlaceBy::place()),
         domain: None,
+        rewind_exempt: false,
     }
 }
 
@@ -787,7 +788,7 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
 #[test]
 fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
     let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
-    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None };
+    let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false };
     let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new(), bounds: Default::default() };
     let registry = cells::definitions();
     let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
@@ -804,6 +805,7 @@ fn a_typed_visibility_declaration_lowers_to_the_native_catalog_effect() {
         table: table(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let writes = [adapter::Write::Define {
         def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()), uncovered_fields: Default::default(),
@@ -824,6 +826,7 @@ fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_ent
         expires: false,
         place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
     let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
@@ -950,7 +953,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None, bound_debits: Default::default(),
     } };
     let define = Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
     });
     for (at, op) in [(1, define), (2, put(10, 40)), (3, put(50, 60))] {
         let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
@@ -1042,7 +1045,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
         valid_from: None, valid_to: None, expires: Some(Instant::At(expires)), bound_debits: Default::default(),
     } };
     let define = Mutation::Define(TableDef {
-        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None, rewind_exempt: false,
     });
     // The basis is the third commit, at 60, and the guards ask at 80 and around it.
     let soon: Vec<(u8, i64)> = [60, 61, 79, 80, 81].into_iter().chain((0..40).map(|row| 41 + row * 37 % 60))
@@ -1134,7 +1137,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     let mut state = TransactState::new(head, Arc::clone(&memory));
     let mut def = TableDef {
         table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(),
-        expires: false, place_by: None, domain: None,
+        expires: false, place_by: None, domain: None, rewind_exempt: false,
     };
     commit(&mut state, &buffers, 1, vec![Mutation::Define(def.clone())]).await?;
     commit(&mut state, &buffers, 2, vec![put(b"here", 1, 10, 40), put(b"away", 2, 70, 90), put(b"chosen", 4, 10, 40)]).await?;
@@ -1389,7 +1392,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
         let op = match any(8) {
             _ if at == DROPPED => { carried.clear(); Mutation::DropTable { table: table(), permit: [7; 32] } }
             _ if at == 1 || at == DROPPED + 1 => Mutation::Define(TableDef {
-                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+                table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
             }),
             _ if at == LAST => delete(9),
             0 if at < LAST - 1 => delete(id),

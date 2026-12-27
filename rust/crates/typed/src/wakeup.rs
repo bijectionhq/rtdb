@@ -34,6 +34,7 @@ pub fn definition(table: TableName) -> TableDef {
         expires: false,
         place_by: Some(PlaceBy::place()),
         domain: None,
+        rewind_exempt: false,
     }
 }
 

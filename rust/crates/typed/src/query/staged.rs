@@ -158,7 +158,7 @@ fn series_staging_checks_table_and_place_before_selection() {
     let table = TableName::new("app", "samples").unwrap();
     let def = TableDef {
         table: table.clone(), valid_mode: crate::model::ValidMode::Instant, expires: false,
-        indexes: vec![], domain: None, place_by: None,
+        indexes: vec![], domain: None, rewind_exempt: false, place_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(),

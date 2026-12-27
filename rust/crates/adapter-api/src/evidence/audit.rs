@@ -407,6 +407,7 @@ mod tests {
             indexes: Vec::new(),
             place_by: None,
             domain: None,
+            rewind_exempt: false,
         }
     }
 

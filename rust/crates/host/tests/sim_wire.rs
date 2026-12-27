@@ -1798,6 +1798,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 expires: false,
                 place_by: None,
                 domain: None,
+                rewind_exempt: false,
             })
         };
 

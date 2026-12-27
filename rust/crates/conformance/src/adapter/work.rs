@@ -170,6 +170,7 @@ impl Adapter {
             columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
+            rewind_exempt: false,
         };
         let batch = Batch {
             at: super::now(), retry: 1, guards: Vec::new(), alternative: None, within: None, generation_lease: None,

@@ -179,6 +179,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         } }],
         valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
+        rewind_exempt: false,
     };
     let filter = Filter::Not(Box::new(Filter::Compare {
         column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(2),

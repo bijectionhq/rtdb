@@ -955,6 +955,7 @@ mod tests {
         let def = TableDef {
             table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
             domain: None,
+            rewind_exempt: false,
         };
         let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 2 };
         let second = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 4 };

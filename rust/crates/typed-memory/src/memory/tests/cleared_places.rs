@@ -14,7 +14,7 @@ fn grants() -> TableName { TableName::new("app", "grants").unwrap() }
 fn defined() -> Mutation {
     Mutation::Define(TableDef {
         table: grants(), columns: vec![ColumnDef { name: SPAN.into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None, rewind_exempt: false,
     })
 }
 

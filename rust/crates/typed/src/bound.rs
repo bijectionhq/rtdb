@@ -76,7 +76,7 @@ fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: 
 fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
 
 fn def(name: &str, columns: Vec<ColumnDef>) -> TableDef {
-    TableDef { table: table(name), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None }
+    TableDef { table: table(name), columns, indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None, rewind_exempt: false }
 }
 
 /// The parents of every bound.
@@ -650,6 +650,7 @@ mod tests {
         let with = |bound: Option<TotalBound>| TableDef {
             table: seats.clone(), columns: Vec::new(), indexes: vec![total(bound)], valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
+            rewind_exempt: false,
         };
         let bound = |max, scope: &[&str]| Some(TotalBound::new(String::new(), max, scope.iter().map(|name| (*name).to_owned()).collect()));
         let committed = with(bound(10, &["label"]));

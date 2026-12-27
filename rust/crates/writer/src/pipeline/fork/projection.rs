@@ -60,9 +60,9 @@ struct Birth<'h> {
 fn read_point(cut: Cut) -> (u64, Timestamp) { (cut.basis.position(), cut.system_time) }
 
 /// The tables that a birth writes, of all `tables` of its source.
-fn written_tables(mut tables: BTreeSet<rtdb_value::id::TableRef>, filtered: bool) -> BTreeSet<rtdb_value::id::TableRef> {
+fn written_tables(head: &HeadState, mut tables: BTreeSet<rtdb_value::id::TableRef>, filtered: bool) -> BTreeSet<rtdb_value::id::TableRef> {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
-    tables.retain(|table| !projection_step::is_omitted(*table == receipts, filtered));
+    tables.retain(|table| !projection_step::is_omitted(*table == receipts || head.meta.rewind_exempt(table), filtered));
     tables
 }
 
@@ -142,7 +142,7 @@ impl<'a> Projection<'a> {
         let (position, time) = read_point(cut);
         let batches = batches_table();
         let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();
-        let tables = written_tables(tables, filter.is_some());
+        let tables = written_tables(head, tables, filter.is_some());
         // An index table follows the table it indexes, so the places of the selected rows are known when their entries are read.
         let mut places = SelectedPlaces::default();
         let definitions = self.definitions(head, &tables, filter, cut).await?;

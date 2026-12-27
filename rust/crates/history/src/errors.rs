@@ -19,6 +19,8 @@ pub const INVALID_ENTRY: Code = Code::new("rtdb.history/invalid-entry", Kind::In
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_RESTORE: Code = Code { name: "rtdb.history/invalid-restore", kind: Kind::Fault(FaultKind::Internal) };
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.history/missing-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+/// The cut lies below the newest definition of a table whose rows outlive a restore. The rows would outlive their schema.
+pub const RESTORE_EXEMPT_DEFINITION: Code = Code::new("rtdb/restore-exempt-definition", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const FRAME_HEADER: Code = Code { name: "rtdb.adapter/frame-header", kind: Kind::Fault(FaultKind::Internal) };

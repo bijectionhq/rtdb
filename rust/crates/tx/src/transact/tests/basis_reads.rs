@@ -113,7 +113,7 @@ fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
 fn definition() -> TableDef {
     TableDef {
         table: table(), columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None, rewind_exempt: false,
     }
 }
 

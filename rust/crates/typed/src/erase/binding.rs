@@ -208,6 +208,7 @@ pub fn definition() -> TableDef {
         expires: false,
         place_by: Some(PlaceBy::place()),
         domain: None,
+        rewind_exempt: false,
     }
 }
 

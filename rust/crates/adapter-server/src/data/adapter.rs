@@ -2246,6 +2246,7 @@ mod tests {
                 } }],
                 valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
+                rewind_exempt: false,
             });
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
@@ -2337,12 +2338,14 @@ mod tests {
                 } }],
                 valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
+                rewind_exempt: false,
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
                 valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
+                rewind_exempt: false,
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
@@ -2611,6 +2614,7 @@ mod tests {
                 valid_mode: false.into(), expires: false,
                 place_by: None,
                 domain: None,
+                rewind_exempt: false,
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
@@ -2728,6 +2732,7 @@ mod tests {
                 valid_mode: false.into(), expires: false,
                 place_by: None,
                 domain: None,
+                rewind_exempt: false,
             });
             decide(1, define(None)).await;
             let query = proto::Query {
@@ -3127,6 +3132,7 @@ mod tests {
             let define = |table| typed::Mutation::Define(TableDef {
                 table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
+                rewind_exempt: false,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
             let port = feed(&writer).await;

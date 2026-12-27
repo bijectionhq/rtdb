@@ -231,7 +231,7 @@ impl Batches {
         TableDef {
             table: Self::table(), columns, indexes,
             valid_mode: self.has(Feature::Period).into(), expires: self.expires(),
-            place_by: self.has(Feature::Placed).then(PlaceBy::place), domain: None,
+            place_by: self.has(Feature::Placed).then(PlaceBy::place), domain: None, rewind_exempt: false,
         }
     }
 
@@ -250,7 +250,7 @@ impl Batches {
         let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
         let series = Mutation::Define(TableDef {
             table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
-            expires: true, place_by: None, domain: None,
+            expires: true, place_by: None, domain: None, rewind_exempt: false,
         });
         [binding::definition(), binding::attachment_definition()].into_iter()
             .map(|def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } })

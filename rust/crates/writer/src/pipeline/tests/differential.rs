@@ -187,7 +187,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed::submit::Submit {
         Typed::Define => Mutation::Define(TableDef {
             table: table.clone(), columns: vec![column("value", ColumnType::Utf8), column("count", ColumnType::Int64)],
             indexes: vec![IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
-            valid_mode: true.into(), expires: false, place_by: None, domain: None,
+            valid_mode: true.into(), expires: false, place_by: None, domain: None, rewind_exempt: false,
         }),
         Typed::Put { id, value, unit, valid } => Mutation::Put {
             table: table.clone(),

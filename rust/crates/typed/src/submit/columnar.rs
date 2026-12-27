@@ -93,6 +93,7 @@ impl ColumnarSubmitBatch {
             expires: true,
             place_by: None,
             domain: None,
+            rewind_exempt: false,
         })
     }
 
