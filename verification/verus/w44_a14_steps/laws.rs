@@ -1,5 +1,6 @@
 //! An expiry scan cannot spend its allowance twice or reopen a completed run.
 
+use crate::answer_step::{debited, progress, scans};
 use vstd::prelude::*;
 
 verus! {

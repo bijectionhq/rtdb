@@ -1,5 +1,6 @@
 //! Application and uncertainty about prior use are mutually exclusive.
 
+use crate::submit_step::{EvidenceKind, applied, uncertain};
 use vstd::prelude::*;
 
 verus! {

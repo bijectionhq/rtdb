@@ -135203,7 +135203,9 @@
         "rtdb_typed_model::submit::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::delete_coverage": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::fence_lineage_matches": "rust/crates/typed-model/src/submit/submit_step.rs",
+        "rtdb_typed_model::submit::submit_step::is_applied": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::is_fence_only": "rust/crates/typed-model/src/submit/submit_step.rs",
+        "rtdb_typed_model::submit::submit_step::prior_use_unknown": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::requires_actor": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs",
@@ -140169,6 +140171,18 @@
           "find": "        Value::Int64(_) | Value::Decimal { .. } => Kind::Exact,",
           "replace": "        Value::Int64(_) => Kind::Exact,\n        Value::Decimal { .. } => Kind::Float,"
         },
+        "w44_a15_is_applied": {
+          "function": "rtdb_typed_model::submit::submit_step::is_applied",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "find": "matches!(kind, EvidenceKind::Applied)",
+          "replace": "matches!(kind, EvidenceKind::Applied | EvidenceKind::Validated)"
+        },
+        "w44_a15_prior_use_unknown": {
+          "function": "rtdb_typed_model::submit::submit_step::prior_use_unknown",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
+          "find": "EvidenceKind::IncarnationChanged | EvidenceKind::FencesUnenrolled",
+          "replace": "EvidenceKind::IncarnationChanged"
+        },
         "w7_bound_credit_limit_off_by_one": {
           "function": "rtdb_typed_model::bound::bound_step::parent_credit_within_limit",
           "file": "rust/crates/typed-model/src/bound/bound_step.rs",
@@ -141597,11 +141611,15 @@
         "rtdb_typed_engine::read::analytics::analytics_step::triple": "rust/crates/typed-engine/src/read/analytics_step.rs",
         "rtdb_typed_engine::read::analytics::analytics_step::widest": "rust/crates/typed-engine/src/read/analytics_step.rs",
         "rtdb_typed_engine::read::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::can_resume": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::cells_left": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::charge": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::column_admits": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::first_live": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::ignores_routers": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::is_narrowed": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::may_order": "rust/crates/typed-engine/src/read/answer_step.rs",
+        "rtdb_typed_engine::read::answer_step::needs_batch": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::points_at_fact": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::registry_matches": "rust/crates/typed-engine/src/read/answer_step.rs",
         "rtdb_typed_engine::read::answer_step::reported": "rust/crates/typed-engine/src/read/answer_step.rs",
@@ -145890,6 +145908,30 @@
           "find": "RowTime::Cut => Some(cut),\n        RowTime::At(at) => Some(at),",
           "replace": "RowTime::Cut => Some(cut),\n        RowTime::At(_) => Some(cut),",
           "defect": "Replaces the explicit expiry instant with the current cut."
+        },
+        "w44_a14_can_resume": {
+          "function": "rtdb_typed_engine::read::answer_step::can_resume",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "    examined != 0 && inside",
+          "replace": "    inside"
+        },
+        "w44_a14_charge": {
+          "function": "rtdb_typed_engine::read::answer_step::charge",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "left.checked_sub(examined)",
+          "replace": "Some(left.saturating_sub(examined))"
+        },
+        "w44_a14_first_live": {
+          "function": "rtdb_typed_engine::read::answer_step::first_live",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "cut.checked_add(1)",
+          "replace": "Some(cut)"
+        },
+        "w44_a14_needs_batch": {
+          "function": "rtdb_typed_engine::read::answer_step::needs_batch",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+          "find": "held - start <= limit",
+          "replace": "held - start < limit"
         },
         "w9_seek_agg_summary_ignores_id_filter": {
           "function": "rtdb_typed_engine::seek::seek_step::aggregate_summary_needs_id",

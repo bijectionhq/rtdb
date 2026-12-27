@@ -139,3 +139,67 @@ pub(super) fn may_order(unit: bool, unstaged: bool, expiry: bool) -> bool {
 pub(super) fn registry_matches(arity: usize, columns: usize, same_section: bool) -> bool {
     same_section && columns == arity
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn progress(examined: usize, inside: bool) -> bool {
+    examined > 0 && inside
+}
+
+pub(super) open spec fn debited(left: usize, examined: usize) -> Option<usize> {
+    if examined <= left { Some((left - examined) as usize) } else { None }
+}
+
+pub(super) open spec fn scans(is_open: bool, held: usize, start: usize, limit: usize) -> bool {
+    is_open && start <= held <= start + limit
+}
+}
+
+/// A nonterminal expiry window must have spent work and left its cursor inside the current range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == progress(examined, inside)))]
+pub(super) fn can_resume(examined: usize, inside: bool) -> bool {
+    examined != 0 && inside
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == debited(left, examined)))]
+pub(super) fn charge(left: usize, examined: usize) -> Option<usize> {
+    left.checked_sub(examined)
+}
+
+/// An expiry at the cut is already dead.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> cut < i64::MAX,
+    out matches Some(first) ==> first == cut + 1,
+))]
+pub(super) fn first_live(cut: i64) -> Option<i64> {
+    cut.checked_add(1)
+}
+
+/// Read one lookahead beyond the requested rows of this run.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == scans(is_open, held, start, limit)))]
+pub(super) fn needs_batch(is_open: bool, held: usize, start: usize, limit: usize) -> bool {
+    is_open && start <= held && held - start <= limit
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::{can_resume, charge, first_live, needs_batch};
+
+    #[test]
+    fn only_a_charged_window_inside_the_range_can_resume() {
+        assert_eq!(charge(3, 3), Some(0));
+        assert_eq!(charge(2, 3), None);
+        assert!(can_resume(1, true));
+        assert!(!can_resume(0, true));
+        assert!(!can_resume(1, false));
+    }
+
+    #[test]
+    fn the_live_cut_and_the_page_lookahead_are_strict() {
+        assert_eq!(first_live(-1), Some(0));
+        assert_eq!(first_live(i64::MAX), None);
+        assert!(needs_batch(true, 7, 4, 3));
+        assert!(!needs_batch(true, 8, 4, 3));
+        assert!(!needs_batch(false, 7, 4, 3));
+    }
+}

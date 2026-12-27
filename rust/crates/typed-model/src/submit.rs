@@ -1512,8 +1512,21 @@ mod evidence;
 pub use evidence::Evidence;
 
 impl Evidence {
+    fn evidence_kind(&self) -> submit_step::EvidenceKind {
+        use submit_step::EvidenceKind;
+
+        match self {
+            Self::Applied { .. } => EvidenceKind::Applied,
+            Self::Validated { .. } => EvidenceKind::Validated,
+            Self::Refused(_) => EvidenceKind::Refused,
+            Self::Unrecorded(Refusal::IncarnationChanged) => EvidenceKind::IncarnationChanged,
+            Self::Unrecorded(Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })) => EvidenceKind::FencesUnenrolled,
+            Self::Unrecorded(_) => EvidenceKind::OtherUnrecorded,
+        }
+    }
+
     pub fn applied(&self) -> bool {
-        matches!(self, Self::Applied { .. })
+        submit_step::is_applied(self.evidence_kind())
     }
 
     /// Whether the kept receipt of an erasing `submit` tells its holder nothing but where it was applied. The receipt holds
@@ -1532,8 +1545,7 @@ impl Evidence {
 
     /// An unrecorded stale-order refusal leaves prior use of the key indeterminate.
     pub fn prior_use_unknown(&self) -> bool {
-        matches!(self, Self::Unrecorded(refusal) if matches!(refusal,
-            Refusal::IncarnationChanged | Refusal::Fence(crate::fence::FenceRefusal::FencesUnenrolled { .. })))
+        submit_step::prior_use_unknown(self.evidence_kind())
     }
 
     /// The enclosing receipt supplies the original head, never the retry's

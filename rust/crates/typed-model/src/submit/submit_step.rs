@@ -98,3 +98,51 @@ pub fn requires_actor(has_fence_lineage: bool, adds_owner_counters: bool) -> boo
 pub fn admits_stage_expiry(alone: bool, stamp_matches: bool) -> bool {
     alone && stamp_matches
 }
+
+/// Only an unrecorded refusal can leave prior use of the retry key undecided.
+#[derive(Clone, Copy)]
+pub(super) enum EvidenceKind {
+    Applied,
+    Validated,
+    Refused,
+    IncarnationChanged,
+    FencesUnenrolled,
+    OtherUnrecorded,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn applied(kind: EvidenceKind) -> bool {
+    kind is Applied
+}
+
+pub(super) open spec fn uncertain(kind: EvidenceKind) -> bool {
+    kind is IncarnationChanged || kind is FencesUnenrolled
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == applied(kind)))]
+pub(super) fn is_applied(kind: EvidenceKind) -> bool {
+    matches!(kind, EvidenceKind::Applied)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == uncertain(kind)))]
+pub(super) fn prior_use_unknown(kind: EvidenceKind) -> bool {
+    matches!(kind, EvidenceKind::IncarnationChanged | EvidenceKind::FencesUnenrolled)
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::{EvidenceKind::*, is_applied, prior_use_unknown};
+
+    #[test]
+    fn application_and_prior_use_are_distinct() {
+        for (kind, applied, unknown) in [
+            (Applied, true, false), (Validated, false, false), (Refused, false, false),
+            (IncarnationChanged, false, true), (FencesUnenrolled, false, true), (OtherUnrecorded, false, false),
+        ] {
+            assert_eq!(is_applied(kind), applied);
+            assert_eq!(prior_use_unknown(kind), unknown);
+        }
+    }
+}

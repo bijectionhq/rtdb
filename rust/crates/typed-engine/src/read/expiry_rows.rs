@@ -39,7 +39,7 @@ pub(super) async fn page<S: SectionSource>(
     for place in places {
         let mut range = seek::expiring_at(place, bounds.0, bounds.1);
         if let Some(at) = time.live_at(clock) {
-            let Some(first) = at.0.checked_add(1) else { break };
+            let Some(first) = answer_step::first_live(at.0) else { break };
             range.0 = range.0.max(seek::expires_key(place, first, &[]));
         }
         // Keep the cursor's own posting for valid-time pieces or a later place tied on id.
@@ -48,11 +48,11 @@ pub(super) async fn page<S: SectionSource>(
         }
         let start = rows.len();
         // Each run contributes at most one page and its lookahead to the ordinary keyset merge.
-        while KeySpan::of(&range).is_open() && rows.len() - start <= limit {
+        while answer_step::needs_batch(KeySpan::of(&range).is_open(), rows.len(), start, limit) {
             let wanted = NonZeroUsize::new(answer_step::batch_rows(limit, rows.len() - start, remaining))
                 .ok_or_else(|| primary::unbounded("The expiry index exceeds one ordered page window"))?;
             let window = source.expiries(&predicate.table, &range, wanted, budget).await?;
-            remaining = remaining.checked_sub(window.examined).ok_or_else(corrupt)?;
+            remaining = answer_step::charge(remaining, window.examined).ok_or_else(corrupt)?;
             if let Some(report) = work.as_deref_mut() { report.examined(window.examined as u64, true); }
             let mut points = BTreeMap::<Vec<u8>, BTreeSet<i64>>::new();
             for entry in &window.entries {
@@ -76,7 +76,7 @@ pub(super) async fn page<S: SectionSource>(
             }
             if window.exhausted { break; }
             let mut last = window.last.ok_or_else(corrupt)?;
-            if window.examined == 0 || !KeySpan::of(&range).holds(&last) { return Err(corrupt()); }
+            if !answer_step::can_resume(window.examined, KeySpan::of(&range).holds(&last)) { return Err(corrupt()); }
             last.push(0);
             range.0 = last;
         }
