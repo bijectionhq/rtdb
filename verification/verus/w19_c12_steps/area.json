@@ -722,12 +722,12 @@
       ]
     },
     "w19_c12_operand_refusal": {
-      "defect": "Blames a held unit for an impossible id.",
+      "defect": "Confuses a null-test refusal with a key refusal.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/operand_step.rs",
-          "find": "    if null_test { Refusal::Null } else if held && units { Refusal::HeldUnit } else { Refusal::Key }\n",
-          "replace": "    if null_test { Refusal::Null } else if held { Refusal::HeldUnit } else { Refusal::Key }\n"
+          "find": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Null } else { Refusal::Key }",
+          "replace": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Key } else { Refusal::Null }"
         }
       ],
       "expect": [

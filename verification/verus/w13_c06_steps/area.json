@@ -787,12 +787,12 @@
       ]
     },
     "w13_c06_predicate_allowed": {
-      "defect": "Break the predicate allowed rule by returning all_times && membership && !retention_hold.",
+      "defect": "A ranked seed accepts a predicate that needs membership resolution.",
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_seed_step.rs",
-          "find": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && !membership && !retention_hold\n}",
-          "replace": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && membership && !retention_hold\n}"
+          "find": "fn predicate_allowed(all_times: bool, membership: bool) -> bool {\n    all_times && !membership",
+          "replace": "fn predicate_allowed(all_times: bool, membership: bool) -> bool {\n    all_times"
         }
       ],
       "expect": [

@@ -840,13 +840,13 @@
         }
       ]
     },
-    "w9_rec_count_erasure_allows_retention_hold": {
-      "defect": "Reuses count erasure even on legal-hold tables.",
+    "w9_rec_count_erasure_ignores_staging": {
+      "defect": "Reuses a count erasure while staged edits may change the result.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-          "find": "    is_count_shape\n        && has_closed_places\n        && !is_retention_hold\n        && staged_empty",
-          "replace": "    is_count_shape\n        && has_closed_places\n        && staged_empty"
+          "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
+          "replace": "    is_count_shape\n        && has_closed_places"
         }
       ],
       "expect": [
@@ -1282,13 +1282,13 @@
         }
       ]
     },
-    "w9_prim_columnar_allows_retention_hold": {
-      "defect": "Admits columnar fast path on legal-hold tables.",
+    "w9_prim_columnar_allows_membership": {
+      "defect": "Admits a membership query on a columnar path that skips membership.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    staged_empty && !has_membership && !is_retention_hold\n}",
-          "replace": ") -> bool {\n    staged_empty && !has_membership\n}"
+          "find": ") -> bool {\n    staged_empty && !has_membership\n}",
+          "replace": ") -> bool {\n    staged_empty\n}"
         }
       ],
       "expect": [
@@ -1435,13 +1435,13 @@
         }
       ]
     },
-    "w9_prim_vec_contains_allows_retention_hold": {
-      "defect": "Admits vectorized Contains on legal-hold tables.",
+    "w9_prim_vec_contains_allows_nonbinary": {
+      "defect": "Accepts a nonbinary value for vectorized unit containment.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    is_units_col && value_is_binary && !is_retention_hold\n}",
-          "replace": ") -> bool {\n    is_units_col && value_is_binary\n}"
+          "find": ") -> bool {\n    is_units_col && value_is_binary\n}",
+          "replace": ") -> bool {\n    is_units_col\n}"
         }
       ],
       "expect": [

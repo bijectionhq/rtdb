@@ -681,8 +681,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
-          "find": "Owner::Hold | Owner::Typed | Owner::Untyped => true,",
-          "replace": "Owner::Hold | Owner::Typed | Owner::Untyped => false,"
+          "find": "Owner::Typed | Owner::Untyped => true,",
+          "replace": "Owner::Typed | Owner::Untyped => false,"
         }
       ],
       "expect": [

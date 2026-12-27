@@ -128306,7 +128306,7 @@
         "an_erase_waits_for_no_round": {
           "function": "rtdb_typed_model::submit::sorts::answers",
           "file": "rust/crates/typed-model/src/submit/sorts.rs",
-          "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase { .. } | Sort::SettleCounter),",
+          "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),",
           "replace": "Ask::Round => matches!(sort, Sort::Bound | Sort::SettleCounter),"
         },
         "an_erasure_id_is_read_as_zeros": {
@@ -130482,8 +130482,8 @@
         "w19_c12_operand_refusal": {
           "function": "rtdb_typed_model::filter::operand::operand_step::refusal",
           "file": "rust/crates/typed-model/src/filter/operand_step.rs",
-          "find": "    if null_test { Refusal::Null } else if held && units { Refusal::HeldUnit } else { Refusal::Key }\n",
-          "replace": "    if null_test { Refusal::Null } else if held { Refusal::HeldUnit } else { Refusal::Key }\n"
+          "find": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Null } else { Refusal::Key }",
+          "replace": "fn refusal(null_test: bool) -> Refusal {\n    if null_test { Refusal::Key } else { Refusal::Null }"
         },
         "w19_c12_operand_system_holds_null": {
           "function": "rtdb_typed_model::filter::operand::operand_step::system_holds_null",
@@ -132689,8 +132689,8 @@
         "w41-c10-client-write-is-versioned": {
           "function": "rtdb_typed_model::client_write::client_write_w41_step::is_versioned",
           "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
-          "find": "Owner::Hold | Owner::Typed | Owner::Untyped => true,",
-          "replace": "Owner::Hold | Owner::Typed | Owner::Untyped => false,",
+          "find": "Owner::Typed | Owner::Untyped => true,",
+          "replace": "Owner::Typed | Owner::Untyped => false,",
           "defect": "Keeps no version for the tables of clients."
         },
         "w43-a16-operand-declared-kind": {
@@ -133169,11 +133169,11 @@
           "find": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::PlaceSeek\n    }",
           "replace": "    } else if every_place {\n        PrimaryAccessPathKind::WholeTable\n    } else {\n        PrimaryAccessPathKind::WholeTable\n    }"
         },
-        "w9_prim_columnar_allows_retention_hold": {
+        "w9_prim_columnar_allows_membership": {
           "function": "rtdb_typed_model::read::primary::primary_step::columnar_plan_precheck",
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    staged_empty && !has_membership && !is_retention_hold\n}",
-          "replace": ") -> bool {\n    staged_empty && !has_membership\n}"
+          "find": ") -> bool {\n    staged_empty && !has_membership\n}",
+          "replace": ") -> bool {\n    staged_empty\n}"
         },
         "w9_prim_cross_place_ignores_early_end": {
           "function": "rtdb_typed_model::read::primary::primary_step::cross_place_order_within_window",
@@ -133235,11 +133235,11 @@
           "find": "    if window_charge >= kept {\n        window_charge - kept\n    } else {",
           "replace": "    if window_charge >= kept {\n        window_charge\n    } else {"
         },
-        "w9_prim_vec_contains_allows_retention_hold": {
+        "w9_prim_vec_contains_allows_nonbinary": {
           "function": "rtdb_typed_model::read::primary::primary_step::vectorized_contains_admitted",
           "file": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    is_units_col && value_is_binary && !is_retention_hold\n}",
-          "replace": ") -> bool {\n    is_units_col && value_is_binary\n}"
+          "find": ") -> bool {\n    is_units_col && value_is_binary\n}",
+          "replace": ") -> bool {\n    is_units_col\n}"
         },
         "w9_prim_vec_operand_rejects_null": {
           "function": "rtdb_typed_model::read::primary::primary_step::vectorized_operand_admitted",
@@ -133349,11 +133349,11 @@
           "find": "    } else if has_live_summary {\n        BodyTagKind::LiveAggregate\n    } else {",
           "replace": "    } else if has_live_summary {\n        BodyTagKind::Ordinary\n    } else {"
         },
-        "w9_rec_count_erasure_allows_retention_hold": {
+        "w9_rec_count_erasure_ignores_staging": {
           "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::can_reuse_count_erasure",
           "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-          "find": "    is_count_shape\n        && has_closed_places\n        && !is_retention_hold\n        && staged_empty",
-          "replace": "    is_count_shape\n        && has_closed_places\n        && staged_empty"
+          "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
+          "replace": "    is_count_shape\n        && has_closed_places"
         },
         "w9_rec_erasure_intersects_drops_versions": {
           "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::erasure_intersects_check",
@@ -135824,8 +135824,8 @@
         "w13_c06_predicate_allowed": {
           "function": "rtdb_typed_engine::maintained::ranked_state::ranked_seed_step::predicate_allowed",
           "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_seed_step.rs",
-          "find": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && !membership && !retention_hold\n}",
-          "replace": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && membership && !retention_hold\n}"
+          "find": "fn predicate_allowed(all_times: bool, membership: bool) -> bool {\n    all_times && !membership",
+          "replace": "fn predicate_allowed(all_times: bool, membership: bool) -> bool {\n    all_times"
         },
         "w13_c06_prefix_length": {
           "function": "rtdb_typed_engine::text::text_step::prefix_length",

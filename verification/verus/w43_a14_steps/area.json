@@ -37,12 +37,12 @@
       ]
     },
     "w43-a14-answers": {
-      "defect": "A plain operation counts as an interest edit.",
+      "defect": "A fence with no issuer counts as an issued fence.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/sorts.rs",
-          "find": "Ask::Interest => matches!(sort, Sort::Interest),",
-          "replace": "Ask::Interest => matches!(sort, Sort::Interest | Sort::Plain),"
+          "find": "Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),",
+          "replace": "Ask::IssuedFence => matches!(sort, Sort::Fence { .. }),"
         }
       ],
       "expect": [
