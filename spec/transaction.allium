@@ -1,7 +1,7 @@
 -- allium: 3
 -- Submissions with a common retry identity, conflicting access or unbounded scope retain their order.
 -- A second exact read consumes a hedge credit and cannot replace a definitive refusal with a retry.
--- An inline request without epoch expectations takes the batch envelope.
+-- An inline request without an expectation of versions takes the batch envelope.
 -- An epoch-guarded request takes the smaller submission envelope.
 -- A cursor checkpoint preserves grants through the warning interval, closures and end-of-commit acknowledgements.
 -- Installing the retained register or its next decision never creates or renews a grant.
@@ -174,7 +174,7 @@
 -- A keyed literal write sequence preserves order and multiplicity after range admission through the actual predecessor, including intervening controls.
 -- A conservative range projection must cover each conflicting image, sweep and schema edit, with separate evidence for checked scope and clock-only expiry.
 -- Unchanged also conflicts on a selected insertion removed before ordering.
--- A write outside the selection can leave both judgments clear while advancing an independently required whole-domain epoch.
+-- A write outside the selection can leave both judgments clear while advancing an independently required version of the table.
 -- An ordered Witnessed guard judges the exact signed index range from the answering cut through the predecessor.
 -- A later matching occurrence invalidates the guard even if another commit has removed it.
 -- Ordered and live witnesses retain the earliest router or corpus epoch change within the judged prefix.
@@ -1750,18 +1750,18 @@ entity TypedSubmitSession {
     }
 }
 
--- Clients require `typed.submit-epochs` before replacing guards with a structural epoch expectation.
--- An expectation names what was recorded and nothing of the time that passed, so it is weaker than the guard `Unchanged` in one way: `Unchanged` also fails where a row that was live at since has expired by the commit's time, and the epochs stand until a sweep deletes that row.
--- In place of `Unchanged` over a table that declares a domain, the expectation names erasure and the whole domain, or erasure, the bucket of each selected value and the key bucket of every returned row, all observed at the cut that since names.
+-- Clients require `typed.table-versions` before replacing guards with an expectation of table versions.
+-- An expectation names what was recorded and nothing of the time that passed, so it is weaker than the guard `Unchanged` in one way: `Unchanged` also fails where a row that was live at since has expired by the commit's time, and the versions stand until a sweep deletes that row.
+-- In place of `Unchanged` over a table, the expectation names erasure and the table, both observed at the cut that since names.
 -- It then refuses every batch whose predicate changed its answer, if the predicate selects no row that can expire and is no present selection.
--- It refuses more, because a bucket or a domain also moves for rows that the predicate does not select, and it needs no history back to since.
+-- It refuses more, because the version of a table also moves for rows that the predicate does not select, and it needs no history back to since.
 -- The guard stays for a predicate that can select a row with an expiry, because that row can end without a record (RTDB.Read.EpochSlice.Controls.expiry_is_not_covered).
 -- The guard stays for a present selection, because the answer at the commit's time can differ from the one at the read's instant without a record.
--- The guard stays in a database with ancestors, where an erasure expectation is Unsupported and a domain alone does not tell an ancestor's erase.
+-- The guard stays in a database with ancestors, where an erasure expectation is Unsupported and the version of a table alone does not tell an ancestor's erase.
 -- The guard stays where its failure is to select the alternative arm, because a mismatch refuses the whole Submit and selects no arm.
 -- A Submit can carry both, and each is checked: the expectation before the decision takes a position, and the guard inside it.
 -- Between the last check of an expectation and the staging of its decision the writer records nothing, so the decision is made over the head that was checked.
--- A Submit may carry `expect_epochs` (spec/writer.allium `StructuralEpochs`), which travels in the request body through every relay to the serving writer.
+-- A Submit may carry `expect_versions` (spec/writer.allium `TableVersions`), which travels in the request body through every relay to the serving writer.
 -- Only ordered Submit carries this premise.
 -- Lowering to a bare transaction or a publication part refuses it rather than silently dropping it.
 -- The authenticated slot is resolved before any fresh check, including after a same-key join.
@@ -1770,13 +1770,13 @@ entity TypedSubmitSession {
 -- A fresh hosted decision needs the bound serving writer and its staged predecessor, never a departed writer's durable prefix.
 -- A parallel wave stops before a later conditional member so earlier staged changes reach its comparison.
 -- Embedded admission needs the open family and the local head under exclusive order.
--- Checked coordinates need complete support, including independent erasure when named.
--- Observe-only entries do not test equality, but a declared domain must have the requested shape.
--- An expectation names at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once.
--- Unsupported and EpochMismatch take no transaction position, record no receipt and spend no dedicated turn.
+-- Checked versions need complete support, including independent erasure when named.
+-- Observe-only entries do not test equality.
+-- An expectation names at least one entry, at most 256 tables and each table at most once.
+-- Unsupported and VersionMismatch take no transaction position, record no receipt and spend no dedicated turn.
 -- Independent pin settlement can still fence an armed key.
 -- A mismatch reports exactly the differing checked entries and the observations at that predecessor.
--- The adapter reports Internal if those observations omit or add a domain or fail to reproduce the claimed nonempty change in request order.
+-- The adapter reports Internal if those observations omit or add a table or fail to reproduce the claimed nonempty change in request order.
 
 entity AppendWithEpoch {
     -- One ordering attempt, before any subsequent disclosure failure.
@@ -1788,7 +1788,7 @@ entity AppendWithEpoch {
     epochs_match_decision_head: Boolean
     replayed: Boolean
     refused_unsupported_epoch: Boolean
-    refused_epoch_mismatch: Boolean
+    refused_version_mismatch: Boolean
     spent_turn: Boolean
     took_position: Boolean
     recorded_receipt: Boolean
@@ -1802,7 +1802,7 @@ entity AppendWithEpoch {
     }
 
     invariant OnlyFreshSupportedComparisonsReportMismatch {
-        refused_epoch_mismatch == (fresh_authorized and supported and not epochs_match_decision_head)
+        refused_version_mismatch == (fresh_authorized and supported and not epochs_match_decision_head)
     }
 
     invariant PartialSupportCannotSupplyAnEpoch {
@@ -2341,7 +2341,7 @@ rule DefineTypedTable {
 
 rule RefuseDropOfOwnPut {
     -- A dropped table's next generation begins at the position of the drop, and a row belongs to the generation of its position.
-    -- The next table of the name keeps the placement, the domain, the visibility column and the rule of a single label per transaction. A native one is erasable only if it declares so again.
+    -- The next table of the name keeps the placement, the visibility column and the rule of a single label per transaction. A native one is erasable only if it declares so again.
     -- An enrolled wakeup names its table by name. One that no declared column keys outlives the drop, a drop alone wakes nothing, and the rows of the next table wake it.
     -- The row counts and column sketches that steer a plan still include the rows of the earlier table until a rewrite removes them. They change no answer.
     -- A rebuilt expiry index can name rows of an earlier table. The sweep judges the stored rows of the current one, so it ends none of them early.
@@ -2698,6 +2698,6 @@ invariant MeetingSubmissionsGoInTurn {
 -- A handle that requires features names them on every call, and never names a build. A process that lacks one refuses before the work.
 -- A client that holds the certificate authority of the cell takes no decision without a valid record: it answers unknown, and settles nothing.
 -- What it verified it hands on as a conclusion without the proof. A page says so only if the caller asked, and only of its cut, never of its rows.
--- A page tells the structural epochs that the read expected, or the read fails with those that differ. A page with epochs that nobody asked for, or without one that was checked, is refused.
+-- A page tells the versions that the read expected, or the read fails with those that differ. A page with versions that nobody asked for, or without one that was checked, is refused.
 -- The place of a submission in the order can be told before it is durable. It is no decision, can be withdrawn, and can be told again by a repeat.
 -- A page that states a loss is never shown either. The caller hears that it has to read again, at the end of that page or later.

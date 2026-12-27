@@ -231,7 +231,7 @@ mod tests {
         let mut defined = Defined::fresh(TableDef {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![column("born", true, Some(Typed::Int64(1))), column("late", nullable, Some(Typed::Int64(7))), column("bare", true, None)],
-            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         });
         defined.added = [("late".to_owned(), added), ("bare".to_owned(), added)].into();
         defined

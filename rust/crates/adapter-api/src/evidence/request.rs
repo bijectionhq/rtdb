@@ -68,7 +68,7 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         report_work: request_step::unsigned_flag(),
         generation_lease: request_step::unsigned_lease().into(),
         require_keeper_quorum: request_step::unsigned_flag(),
-        expect_epochs: Default::default(),
+        expect_versions: Default::default(),
     };
     rtdb_value::domain_hash::of(SUBMIT, &signed.encode_to_vec())
 }
@@ -93,7 +93,7 @@ mod tests {
             |request| request.report_work = true,
             |request| request.require_keeper_quorum = true,
             |request| request.generation_lease = Bytes::from_static(b"lease"),
-            |request| request.expect_epochs = Some(Default::default()),
+            |request| request.expect_versions = Some(Default::default()),
         ];
         for attempt in attempts {
             let mut retried = request.clone();

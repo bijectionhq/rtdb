@@ -23,12 +23,11 @@ pub struct SubmitScope {
     pub pool: Option<String>,
 }
 
-/// The structural epoch values a typed submit's or read's expectation speaks (spec/writer.allium `StructuralEpochs`).
+/// The versions that the expectation of a typed submit or read speaks of (spec/writer.allium `TableVersions`).
 pub use rtdb_fold_persisted::history::{
-    DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs, StructuralEpochView,
-    StructuralEpochs, StructuralMask,
+    ObservedVersions, TableExpectation, TableVersionView, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch,
+    VersionRefusal,
 };
-pub use rtdb_value::domain::{DomainBucket, DomainName};
 
 /// What a fresh decision of a typed submit requires of the head it is decided over. A retained receipt answers an
 /// exact retry before any premise is checked, so a retry recovers its receipt after a premise lapsed.
@@ -36,13 +35,13 @@ pub use rtdb_value::domain::{DomainBucket, DomainName};
 pub struct FreshPremises<'a> {
     /// The live speculative generation the decision must be made in.
     pub generation: Option<rtdb_value::coord::SpeculativeGeneration>,
-    /// The structural epochs the head the decision is made over must carry (spec/writer.allium `StructuralEpochs`).
-    pub epochs: Option<&'a EpochExpectation>,
+    /// The versions that the head the decision is made over must carry (spec/writer.allium `TableVersions`).
+    pub versions: Option<&'a VersionExpectation>,
 }
 
 impl FreshPremises<'_> {
     /// No premise: every fresh decision is admitted.
-    pub const NONE: Self = Self { generation: None, epochs: None };
+    pub const NONE: Self = Self { generation: None, versions: None };
 }
 
 /// Whether the writer has decided an append of one exchange's write. Every copy of the request shares it.
@@ -73,8 +72,8 @@ pub struct AdapterSubmitOptions {
     /// request field.
     pub fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
-    /// The structural epochs a fresh decision requires; an exact retry replays its retained receipt first.
-    pub epochs: Option<EpochExpectation>,
+    /// The versions a fresh decision requires; an exact retry replays its retained receipt first.
+    pub versions: Option<VersionExpectation>,
     /// The digest of the wire request (`rtdb_adapter_api::evidence::request`). With one, the recorded decision signs a
     /// commitment that a reply can open. An in-process caller has no wire request and gets no such evidence.
     pub request: Option<rtdb_value::hash::Digest>,
@@ -84,7 +83,7 @@ pub struct AdapterSubmitOptions {
 
 impl AdapterSubmitOptions {
     /// The premises a fresh decision of this submit requires.
-    pub fn premises(&self) -> FreshPremises<'_> { FreshPremises { generation: self.basis_generation, epochs: self.epochs.as_ref() } }
+    pub fn premises(&self) -> FreshPremises<'_> { FreshPremises { generation: self.basis_generation, versions: self.versions.as_ref() } }
 }
 
 const _: () = assert!(

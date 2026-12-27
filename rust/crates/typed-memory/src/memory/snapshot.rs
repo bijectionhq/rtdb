@@ -4,7 +4,7 @@
 use super::{*, ended_rows::{Cuts, EndedRows, first_told}};
 use rtdb_index::section::{SignedEntry, WideSummary};
 use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant::Sample};
-use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
+use rtdb_value::{id::TableRef, retry_identity::RetryIdentity, table_versions::TableVersions};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_step;
@@ -16,9 +16,9 @@ mod snapshot_w32_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 20;
+const FORMAT: u16 = 22;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 21;
+const FULL_FORMAT: u16 = 23;
 
 struct SnapshotDigest;
 
@@ -687,7 +687,7 @@ fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
 fn encode_entry_with_mode(entry: &Entry, out: &mut impl std::io::Write, mode: SnapshotMode) -> Result<()> {
     let state = &entry.state;
     encode_state(state, out)?;
-    encode_epochs(&state.epochs, out)?;
+    encode_versions(&state.table_versions, out)?;
     encode_carries(&state.carries, out)?;
     snapshot_write!(out, state.instant_series.len());
     for (key, series) in &state.instant_series {
@@ -712,12 +712,8 @@ fn encode_state(state: &State, out: &mut impl std::io::Write) -> Result<()> {
     Ok(())
 }
 
-fn encode_epochs(epochs: &StructuralEpochs, out: &mut impl std::io::Write) -> Result<()> {
-    let domains: Vec<_> = epochs.domains().map(|(name, epoch)| (name, match epoch {
-        DomainEpoch::Whole(value) => std::slice::from_ref(value),
-        DomainEpoch::Partitioned(values) => values.as_slice(),
-    })).collect();
-    snapshot_write!(out, (epochs.catalog, epochs.erasure, domains));
+fn encode_versions(versions: &TableVersions, out: &mut impl std::io::Write) -> Result<()> {
+    snapshot_write!(out, (versions.catalog, versions.erasure, versions.tables().collect::<Vec<_>>()));
     Ok(())
 }
 
@@ -820,7 +816,7 @@ fn decode_entry_with_mode(
     input: &mut &[u8], at: u64, closed: &BTreeSet<KeyId>, epoch: usize, mode: SnapshotMode,
 ) -> Result<Entry> {
     let (mut state, definitions) = decode_state(input, at)?;
-    state.epochs = Arc::new(decode_epochs(input)?);
+    state.table_versions = Arc::new(decode_versions(input)?);
     state.carries = Arc::new(decode_carries(input, epoch)?);
     decode_instant_series(input, &mut state, at, closed)?;
     for def in definitions { decode_defined(input, &mut state, def, at, closed, mode)?; }
@@ -860,17 +856,13 @@ fn raise_addresses(state: &mut State, floors: BTreeMap<[u8; 32], GenerationFloor
     }
 }
 
-fn decode_epochs(input: &mut &[u8]) -> Result<StructuralEpochs> {
-    let (catalog_epoch, erasure, domains): (u64, u64, Vec<(DomainName, Vec<u64>)>) = snapshot_read!(input);
-    let mut epochs = BTreeMap::new();
-    for (name, values) in domains {
-        let epoch = match values.as_slice() {
-            [whole] => DomainEpoch::Whole(*whole),
-            _ => DomainEpoch::Partitioned(values.into_boxed_slice().try_into().map_err(|_| invalid())?),
-        };
-        if epochs.insert(name, epoch).is_some() { return Err(invalid()); }
+fn decode_versions(input: &mut &[u8]) -> Result<TableVersions> {
+    let (catalog, erasure, entries): (u64, u64, Vec<(TableRef, u64)>) = snapshot_read!(input);
+    let mut tables = BTreeMap::new();
+    for (table, version) in entries {
+        if version == 0 || tables.insert(table, version).is_some() { return Err(invalid()); }
     }
-    Ok(StructuralEpochs::new(catalog_epoch, erasure, epochs))
+    Ok(TableVersions::new(catalog, erasure, tables))
 }
 
 fn decode_carries(input: &mut &[u8], epoch: usize) -> Result<CarryBook> {
@@ -907,10 +899,6 @@ fn decode_defined(
     let name = def.def.table.clone();
     def.def.validate().map_err(|_| invalid())?;
     if !snapshot_step::table_unnamed(state.tables.contains_key(&name), state.dropped.contains_key(&name)) { return Err(invalid()); }
-    if let Some(domain) = &def.def.domain
-        && state.epochs.domain(&domain.name).is_none_or(|epoch| epoch.shape() != domain.shape()) {
-        return Err(invalid());
-    }
     state.insert_table(name, decode_table_with_mode(input, def, at, closed, mode)?);
     Ok(())
 }

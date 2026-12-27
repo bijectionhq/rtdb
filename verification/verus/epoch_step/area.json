@@ -1,66 +1,40 @@
 {
-  "summary": "What one entry of a committed record advances: the catalog, the erasure epoch, and of its table's domain the whole or the buckets of the row's key and of the values that the row is left with. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged and slice_unchanged say what an epoch that stood still tells a reader. A restore advances every epoch of each domain, by the same step. compare_step says whether an epoch that a caller expects is still in force; one that a record moved since never holds again.",
+  "summary": "What one entry of a committed record advances: the catalog, the erasure version, and the version of its table. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged says what a version that stood still tells a reader. A restore advances the version of every table, by the same step. compare_step says whether a version that a caller expects is still in force; one that a record moved since never holds again.",
   "caller_sources": [
-    "rust/crates/value/src/epochs.rs",
+    "rust/crates/value/src/table_versions.rs",
     "rust/crates/tx/src/record_effect.rs",
-    "rust/crates/typed-memory/src/memory/epochs.rs"
+    "rust/crates/typed-memory/src/memory/table_versions.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::compare_step::compare": "rust/crates/value/src/epochs/compare_step.rs",
-    "proof::compare_step::all_hold": "rust/crates/value/src/epochs/compare_step.rs",
-    "proof::laws::one_moved_epoch_refuses_them_all": "verification/verus/epoch_step/laws.rs",
-    "proof::laws::an_epoch_that_a_record_moved_never_holds": "verification/verus/epoch_step/laws.rs",
-    "proof::laws::an_epoch_that_stood_still_holds": "verification/verus/epoch_step/laws.rs",
-    "proof::advance_step::holds": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::joined": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::beyond": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::single": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::row_buckets": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::moves_catalog": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::moves_erasure": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::domain_advance": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::next_epoch": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::laws::a_whole_domain_misses_no_row": "verification/verus/epoch_step/laws.rs",
-    "proof::laws::a_put_reaches_its_key_and_its_values": "verification/verus/epoch_step/laws.rs",
+    "proof::compare_step::compare": "rust/crates/value/src/table_versions/compare_step.rs",
+    "proof::compare_step::all_hold": "rust/crates/value/src/table_versions/compare_step.rs",
+    "proof::laws::one_moved_version_refuses_them_all": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::a_version_that_a_record_moved_never_holds": "verification/verus/epoch_step/laws.rs",
+    "proof::laws::a_version_that_stood_still_holds": "verification/verus/epoch_step/laws.rs",
+    "proof::advance_step::moves_catalog": "rust/crates/value/src/table_versions/advance_step.rs",
+    "proof::advance_step::moves_erasure": "rust/crates/value/src/table_versions/advance_step.rs",
+    "proof::advance_step::next_version": "rust/crates/value/src/table_versions/advance_step.rs",
     "proof::laws::a_closure_is_told": "verification/verus/epoch_step/laws.rs",
-    "proof::laws::a_moved_epoch_differs": "verification/verus/epoch_step/laws.rs",
-    "proof::advance_step::every": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::advance_step::advance_buckets": "rust/crates/value/src/epochs/advance_step.rs",
-    "proof::laws::a_restore_moves_every_bucket": "verification/verus/epoch_step/laws.rs"
+    "proof::laws::a_moved_version_differs": "verification/verus/epoch_step/laws.rs",
+    "proof::advance_step::moves_table": "rust/crates/value/src/table_versions/advance_step.rs",
+    "proof::laws::a_written_row_moves_its_table": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
-    "a_restore_moves_no_bucket": {
-      "defect": "A restore moves the epoch of no bucket.",
-      "mutate": [
-        {
-          "file": "verification/verus/epoch_step/laws.rs",
-          "find": "advance_buckets(epochs, buckets);",
-          "replace": "advance_buckets(epochs, 0);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/epoch_step/laws.rs",
-          "function": "a_restore_moves_every_bucket",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_moved_entry_is_passed_over": {
       "defect": "An entry that does not hold is skipped, so an expectation passes on its other entries.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "find": "            Ok(false) => all = false,",
           "replace": "            Ok(false) => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "function": "all_hold",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -70,14 +44,14 @@
       "defect": "An epoch that a record moved since passes as the expected one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "find": "CutSelection::Admitted => Compared::Holds,\n        CutSelection::Retired | CutSelection::Ahead => Compared::Moved,",
           "replace": "CutSelection::Admitted | CutSelection::Ahead => Compared::Holds,\n        CutSelection::Retired => Compared::Moved,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
@@ -87,105 +61,32 @@
       "defect": "An epoch that cannot rise passes, though records after the expectation left it where it was.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "find": "    if observed == u64::MAX { return Compared::Exhausted; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/compare_step.rs",
+          "file": "rust/crates/value/src/table_versions/compare_step.rs",
           "function": "compare",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "an_erase_is_not_told_to_the_domain": {
-      "defect": "An erased row leaves its domain where it was.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "        Entry::Places | Entry::Closes | Entry::Keeps => None,\n        Entry::Row | Entry::Erases =>",
-          "replace": "        Entry::Places | Entry::Closes | Entry::Keeps | Entry::Erases => None,\n        Entry::Row =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "domain_advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_value_is_dropped": {
-      "defect": "The values that a put leaves do not advance their buckets.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "if let Some(bucket) = values[next] { buckets = joined(buckets, single(bucket)); }",
-          "replace": "if let Some(bucket) = values[next] { buckets = joined(buckets, single(key)); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "row_buckets",
-          "category": "invariant not satisfied at end of loop body"
-        },
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "row_buckets",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
     "a_closure_is_not_told": {
-      "defect": "A closed unit leaves the erasure epoch where it was.",
+      "defect": "A closed unit leaves the erasure version where it was.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
           "find": "        Entry::Erases | Entry::Closes => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Keeps => false,",
           "replace": "        Entry::Erases => true,\n        Entry::Row | Entry::Unnamed => gates,\n        Entry::Defines | Entry::Places | Entry::Closes | Entry::Keeps => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
           "function": "moves_erasure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_restore_skips_a_bucket": {
-      "defect": "The last bucket of a partitioned domain keeps its epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "    while at < 64 {\n        let bucket",
-          "replace": "    while at < 63 {\n        let bucket"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "advance_buckets",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "holds_inverts_buckets_at_u64_1_1": {
-      "defect": "`holds` compares `(buckets >> (at as u64)) & 1 == 1` with `!=` in place of `==`.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "pub fn holds(buckets: u64, at: u8) -> bool { (buckets >> (at as u64)) & 1 == 1 }",
-          "replace": "pub fn holds(buckets: u64, at: u8) -> bool { (buckets >> (at as u64)) & 1 != 1 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]
@@ -194,100 +95,66 @@
       "defect": "`moves_catalog` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
           "find": "pub fn moves_catalog(entry: Entry) -> bool { matches!(entry, Entry::Defines | Entry::Places) }",
           "replace": "pub fn moves_catalog(entry: Entry) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
           "function": "moves_catalog",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "next_epoch_always_0": {
-      "defect": "`next_epoch` always ends with the answer `0`.",
+    "a_row_moves_no_table": {
+      "defect": "A written row leaves the version of its table.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "pub fn next_epoch(epoch: u64, moved: bool) -> u64 { if moved && epoch < u64::MAX { epoch + 1 } else { epoch } }",
-          "replace": "pub fn next_epoch(epoch: u64, moved: bool) -> u64 { 0 }"
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "find": "pub fn moves_table(entry: Entry) -> bool {",
+          "replace": "pub fn moves_table(entry: Entry) -> bool {\n    if matches!(entry, Entry::Row) { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "next_epoch",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "function": "moves_table",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "joined_always_0": {
-      "defect": "`joined` always ends with the answer `0`.",
+    "an_erase_is_not_told_to_the_table": {
+      "defect": "An erase leaves the version of the table whose row it takes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "left | right\n}",
-          "replace": "0\n}"
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "find": "        Entry::Defines | Entry::Row | Entry::Unnamed | Entry::Erases => true,\n        Entry::Places | Entry::Closes | Entry::Keeps => false,",
+          "replace": "        Entry::Defines | Entry::Row | Entry::Unnamed => true,\n        Entry::Erases | Entry::Places | Entry::Closes | Entry::Keeps => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "joined",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "function": "moves_table",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "beyond_inverts_left_right": {
-      "defect": "`beyond` takes `left & !right` without its negation.",
+    "a_moved_version_stays": {
+      "defect": "A version that a record moves keeps its number.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "left & !right\n}",
-          "replace": "left & right\n}"
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "find": "-> u64 { if moved && version < u64::MAX { version + 1 } else { version } }",
+          "replace": "-> u64 { let _ = moved; version }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "beyond",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "single_always_0": {
-      "defect": "`single` always ends with the answer `0`.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "1u64 << (bucket as u64)\n}",
-          "replace": "0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "single",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "every_omits_partitioned": {
-      "defect": "`every` never takes the branch of `partitioned`.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "find": "if partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }",
-          "replace": "if false && partitioned { DomainAdvance::Partitioned { buckets: u64::MAX } } else { DomainAdvance::Whole }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/epochs/advance_step.rs",
-          "function": "every",
+          "file": "rust/crates/value/src/table_versions/advance_step.rs",
+          "function": "next_version",
           "category": "postcondition not satisfied"
         }
       ]

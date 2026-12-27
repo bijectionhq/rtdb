@@ -231,7 +231,7 @@ where
     ///         within: Some(HistoryWindow::between(None, Some(0))),
     ///         guards: Vec::new(),
     ///         alternative: None,
-    ///         expect_epochs: None,
+    ///         expect_versions: None,
     ///         basis_generation: None,
     ///         ..original.clone()
     ///     }

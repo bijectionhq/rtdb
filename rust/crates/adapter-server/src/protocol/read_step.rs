@@ -34,7 +34,7 @@ pub(crate) struct ReadAsks {
     pub(crate) resumed: bool,
     /// A query answers for every row, or for the absence of one.
     pub(crate) complete: bool,
-    pub(crate) epochs: bool,
+    pub(crate) versions: bool,
     /// The answers are recorded, to be presented by their handles.
     pub(crate) recorded: bool,
     /// The caller presents no witness of the read.
@@ -47,7 +47,7 @@ pub(crate) struct ReadAsks {
 pub(crate) enum ReadFault {
     ScanNeedsOneCommittedQuery,
     SpeculationProvesNothing,
-    EpochsOfSpeculation,
+    VersionsOfSpeculation,
     ProofOfUnwitnessed,
 }
 
@@ -56,7 +56,7 @@ pub(crate) enum ReadFault {
     ensures
         out is Ok == ((asks.strict_scan ==> asks.one_query && !(cut is Speculative))
             && (cut is Speculative ==> !asks.cut_evidence && !asks.signed_cut && !asks.staged
-                && !asks.resumed && !asks.complete && !asks.epochs)
+                && !asks.resumed && !asks.complete && !asks.versions)
             && (asks.unwitnessed ==> !asks.strict_scan && !asks.recorded)),
         out matches Ok(evidence) ==> evidence == (asks.strict_scan || asks.cut_evidence || (cut is Exact && !asks.unwitnessed)),
 ))]
@@ -68,8 +68,8 @@ pub(crate) fn judge(cut: ReadCut, asks: ReadAsks) -> Result<bool, ReadFault> {
     if speculative && (asks.cut_evidence || asks.signed_cut || asks.staged || asks.resumed || asks.complete) {
         return Err(ReadFault::SpeculationProvesNothing);
     }
-    if speculative && asks.epochs {
-        return Err(ReadFault::EpochsOfSpeculation);
+    if speculative && asks.versions {
+        return Err(ReadFault::VersionsOfSpeculation);
     }
     if asks.unwitnessed && (asks.strict_scan || asks.recorded) {
         return Err(ReadFault::ProofOfUnwitnessed);

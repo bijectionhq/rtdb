@@ -4717,7 +4717,6 @@ mod columnar_read_tests {
             valid_mode: true.into(),
             expires: true,
             place_by: None,
-            domain: None,
         };
         def.columns.push(ColumnDef {
             name: "tier".into(),
@@ -5017,7 +5016,6 @@ mod columnar_read_tests {
             valid_mode: true.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -5484,7 +5482,6 @@ mod covering_scan_tests {
             valid_mode: true.into(),
             expires: true,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -6499,7 +6496,6 @@ mod covering_scan_tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -6825,7 +6821,6 @@ mod covering_scan_tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -7238,7 +7233,6 @@ mod covering_scan_tests {
                 valid_mode: valid_time.into(),
                 expires: false,
                 place_by: None,
-                domain: None,
             })
         };
         let defs = BTreeMap::from([
@@ -7452,7 +7446,6 @@ mod covering_scan_tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();
@@ -8131,7 +8124,6 @@ mod covering_scan_tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let defined = Defined::fresh(def.clone());
         let table = def.table.table_ref();

@@ -378,14 +378,8 @@ message SubmitRequest {
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
   // Ordered generation admission evidence. Empty means absent.
   bytes generation_lease = 33;
-  reserved 34;
-  reserved "fence_lineage";
-  // Checked at the deciding head after retained receipt lookup. Equal epochs prove that no record changed the named domains.
-  // They prove nothing about time: a row that expired since the epochs were observed changes no epoch until it is swept. Keep
-  // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
-  // ancestors, which refuses an erasure epoch, and where a failed guard is to select the alternative. A mismatch refuses the
-  // whole submit.
-  EpochExpectation expect_epochs = 35;
+  reserved 34, 35;
+  reserved "fence_lineage", "expect_epochs";
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
   // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
   // request under it is decided afresh, whether it is the same request or another.
@@ -404,6 +398,13 @@ message SubmitRequest {
   // This affects the reply only. Missing evidence leaves the attempt unsettled, even if it applied.
   // Verify the votes independently before accepting. A removed answer remains AnswerErased.
   bool require_keeper_quorum = 41;
+  // Checked at the deciding head after retained receipt lookup. Equal versions prove that no record changed the named tables.
+  // They prove nothing about time: a row that expired since the versions were observed changes none until it is swept. Keep
+  // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
+  // ancestors, which refuses an erasure version, and where a failed guard is to select the alternative. They prove nothing
+  // about the rows that a closed unit took and no record named: expect the erasure version too where that matters. A mismatch
+  // refuses the whole submit.
+  VersionExpectation expect_versions = 42;
 }
 
 message Applied {

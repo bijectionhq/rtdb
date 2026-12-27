@@ -1202,7 +1202,7 @@ mod tests {
         index.register_scoped(5, numbered(Value::Utf8("one".into())), ScopeFilter::Unrestricted, None).unwrap();
         let n = ColumnDef { name: "n".into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
         let def = TableDef {
-            table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            table: table("items"), columns: vec![n], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         };
         let refused = index.unanswerable(&table("items"), &def);
         assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_)), (4, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");

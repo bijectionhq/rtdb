@@ -20,7 +20,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             // The key, or the publication it names.
             Reason::KeyConflict(_) | Reason::RetryBirthRebound(_) | Reason::PublicationWrongDatabase(_)
             // The request against the head.
-            | Reason::Conflict(_) | Reason::AssertFailed(_) | Reason::EpochMismatch(_) | Reason::HeadMoved(_)
+            | Reason::Conflict(_) | Reason::AssertFailed(_) | Reason::VersionMismatch(_) | Reason::HeadMoved(_)
             | Reason::ScopedEvidenceMoved(_) | Reason::Duplicate(_) | Reason::CounterBound(_) | Reason::CounterType(_)
             | Reason::CapacityExceeded(_) | Reason::RowAbsent(_) | Reason::Expired(_) | Reason::Erased(_)
             | Reason::NotAfterPredecessor(_) | Reason::OutOfWindow(_) | Reason::OutsideWindow(_) | Reason::LeadsTooFar(_)

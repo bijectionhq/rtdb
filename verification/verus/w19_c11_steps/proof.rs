@@ -10,8 +10,8 @@ mod space_step;
 mod wakeup_debt_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/router/router_step.rs"]
 mod router_step;
-#[path = "../../../rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"]
-mod structural_epochs_step;
+#[path = "../../../rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"]
+mod table_versions_step;
 
 mod laws;
 

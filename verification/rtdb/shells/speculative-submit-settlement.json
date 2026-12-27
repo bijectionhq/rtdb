@@ -14,27 +14,27 @@
       ],
       "require": {
         "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal": "async fn resolve_serial_transaction\\([^)]*\\) -> Result<SerialReceipt> \\{\\s*let refreshed = if request\\.validates_only\\(\\) \\{ self\\.refresh\\(\\)\\.await \\} else \\{ self\\.refresh_for_write\\(\\)\\.await \\};\\s*refreshed\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, premises, None\\)\\.await\\? \\{\\s*return Ok\\(self\\.finish_transaction_replay\\(receipt\\)\\.await\\?\\);",
-        "later epoch checks cannot share the wave predecessor": "if index != 0 && input\\.premises\\.epochs\\.is_some\\(\\) \\{ break; \\}",
+        "later version checks cannot share the wave predecessor": "if index != 0 && input\\.premises\\.versions\\.is_some\\(\\) \\{ break; \\}",
         "the fresh typed order checks its serving scope": "TransactionOrder::Typed \\{ epoch, grant, scope, require_dedicated_turn \\} => \\{\\s*if let Some\\(scope\\) = scope \\{\\s*Box::pin\\(self\\.require_scope_in_pool\\(scope\\.epoch, scope\\.pool\\.as_deref\\(\\)\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/value/src/epochs.rs"
+        "rust/crates/value/src/table_versions.rs"
       ],
       "require": {
-        "an expectation holds only where each epoch that it names holds": "let catalog = Self::held\\(expected\\.catalog, self\\.catalog\\)\\?;\\s*let erasure = Self::held\\(expected\\.erasure, self\\.erasure\\)\\?;\\s*let domains = all_hold\\(&expected\\.domains, \\|entry\\| self\\.coordinate\\(entry\\)\\.map\\(\\|\\(_, held\\)\\| held\\)\\)\\?;\\s*Ok\\(catalog && erasure && domains\\)[\\s\\S]*?Ok\\(\\(Some\\(epoch\\), Self::held\\(entry\\.epoch, epoch\\)\\?\\)\\)",
-        "requiring and checking epochs give one verdict": "pub fn require\\([^)]*\\) -> Result<\\(\\), EpochRefusal> \\{\\s*if self\\.holds\\(expected, complete_erasure\\)\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ self\\.check\\(expected, complete_erasure\\)\\.map\\(drop\\) \\}\\s*\\}[\\s\\S]*?let holds = self\\.holds\\(expected, complete_erasure\\)\\?;[\\s\\S]*?if holds \\{ return Ok\\(observed\\); \\}[\\s\\S]*?Err\\(EpochRefusal::Mismatch\\(EpochMismatch \\{ observed, changed \\}\\)\\)",
-        "a restore and a birth advance the catalog, the erasure epoch and every domain that is held": "pub fn all_of\\(epochs: &StructuralEpochs\\) -> Self \\{\\s*Self \\{\\s*catalog: true,\\s*erasure: true,\\s*domains: epochs\\.domains\\.iter\\(\\)\\.map\\(\\|\\(name, epoch\\)\\| \\(name\\.clone\\(\\), DomainAdvance::all\\(epoch\\.shape\\(\\)\\)\\)\\)\\.collect\\(\\),\\s*\\}\\s*\\}",
-        "each epoch that a change names goes up by the one step": "self\\.catalog = next_epoch\\(self\\.catalog, mask\\.catalog\\);\\s*self\\.erasure = next_epoch\\(self\\.erasure, mask\\.erasure\\);\\s*for \\(name, advance\\) in &mask\\.domains \\{\\s*self\\.domains\\.entry\\(name\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| DomainEpoch::zero\\(advance\\.shape\\(\\)\\)\\)\\.advance\\(\\*advance\\);"
+        "an expectation holds only where each version that it names holds": "let catalog = Self::held\\(expected\\.catalog, self\\.catalog\\)\\?;\\s*let erasure = Self::held\\(expected\\.erasure, self\\.erasure\\)\\?;\\s*let tables = all_hold\\(&expected\\.tables, \\|entry\\| Self::held\\(entry\\.version, self\\.table\\(&entry\\.table\\)\\)\\)\\?;\\s*Ok\\(catalog && erasure && tables\\)",
+        "requiring and checking versions give one verdict": "pub fn require\\([^)]*\\) -> Result<\\(\\), VersionRefusal> \\{\\s*if self\\.holds\\(expected, complete_erasure\\)\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ self\\.check\\(expected, complete_erasure\\)\\.map\\(drop\\) \\}\\s*\\}[\\s\\S]*?let holds = self\\.holds\\(expected, complete_erasure\\)\\?;[\\s\\S]*?if holds \\{ return Ok\\(observed\\); \\}[\\s\\S]*?Err\\(VersionRefusal::Mismatch\\(VersionMismatch \\{ observed, changed \\}\\)\\)",
+        "a restore and a birth advance the catalog, the erasure version and that of every table that is held": "pub fn all_of\\(versions: &TableVersions\\) -> Self \\{\\s*Self \\{ catalog: true, erasure: true, tables: versions\\.tables\\.keys\\(\\)\\.cloned\\(\\)\\.collect\\(\\) \\}\\s*\\}",
+        "each version that a change names goes up by the one step": "self\\.catalog = next_version\\(self\\.catalog, mask\\.catalog\\);\\s*self\\.erasure = next_version\\(self\\.erasure, mask\\.erasure\\);\\s*for table in &mask\\.tables \\{\\s*let version = self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_insert\\(0\\);\\s*\\*version = next_version\\(\\*version, true\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+        "rust/crates/fold-persisted/src/history/table_versions.rs"
       ],
       "require": {
-        "a restore of the persisted fold advances every epoch that its head holds": "pub\\(crate\\) fn advance_all\\(&mut self, version: Version\\) \\{\\s*let mask = StructuralMask::all_of\\(self\\.head\\(\\)\\);\\s*self\\.advance\\(version, mask\\);\\s*\\}"
+        "a restore of the persisted fold advances every version that its head holds": "pub\\(crate\\) fn advance_all\\(&mut self, version: Version\\) \\{\\s*let mask = VersionMask::all_of\\(self\\.head\\(\\)\\);\\s*self\\.advance\\(version, mask\\);\\s*\\}"
       }
     },
     {
@@ -42,7 +42,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a branch is born with every epoch of its parent's head advanced": "structural_epochs: super::StructuralEpochHistory::inherited\\(structural_epochs\\.head\\(\\)\\.advanced_all\\(\\)\\),"
+        "a branch is born with every epoch of its parent's head advanced": "table_versions: super::TableVersionHistory::inherited\\(table_versions\\.head\\(\\)\\.advanced_all\\(\\)\\),"
       }
     },
     {
@@ -50,7 +50,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "a branch and a restore of the embedded engine advance every epoch of its head": "Arc::make_mut\\(&mut state\\)\\.epochs = Arc::new\\(self\\.state\\.epochs\\.advanced_all\\(\\)\\);[\\s\\S]*?state\\.epochs = Arc::new\\(self\\.state\\.epochs\\.advanced_all\\(\\)\\);"
+        "a branch and a restore of the embedded engine advance every version of its head": "Arc::make_mut\\(&mut state\\)\\.table_versions = Arc::new\\(self\\.state\\.table_versions\\.advanced_all\\(\\)\\);[\\s\\S]*?state\\.table_versions = Arc::new\\(self\\.state\\.table_versions\\.advanced_all\\(\\)\\);"
       }
     },
     {
@@ -58,7 +58,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "fresh epochs require the serving pipeline predecessor": "if let Some\\(expected\\) = premises\\.epochs \\{\\s*(?://[^\\n]*\\n\\s*)*let writer = self\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(\\|\\| no_writer\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?;\\s*writer\\.pipeline\\.meta\\(\\)\\.index\\(\\)\\.check_structural_epochs\\(expected\\)\\s*\\.map_err\\(rtdb_fold_persisted::history::EpochRefusal::into_anomaly\\)\\?;",
+        "fresh versions require the serving pipeline predecessor": "if let Some\\(expected\\) = premises\\.versions \\{\\s*(?://[^\\n]*\\n\\s*)*let writer = self\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(\\|\\| no_writer\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?;\\s*writer\\.pipeline\\.meta\\(\\)\\.index\\(\\)\\.check_table_versions\\(expected\\)\\s*\\.map_err\\(rtdb_fold_persisted::history::VersionRefusal::into_anomaly\\)\\?;",
         "an ended basis preserves the typed reason with an indeterminate key effect": "(?s)fn require_fresh_premises\\(.*?return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),\\s*\"The speculative basis generation ended\"\\)\\.with_prior_use_unknown\\(\\)\\);"
       }
     },

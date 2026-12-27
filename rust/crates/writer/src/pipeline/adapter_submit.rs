@@ -27,8 +27,8 @@ pub fn not_seat() -> Anomaly {
 
 impl super::WriterCore {
     /// Requires the fresh premises before deciding fresh work, after settling the authenticated key: a live basis
-    /// generation, and the expected structural epochs at the head the next decision is made over: an undeclared domain is
-    /// refused Unsupported and a mismatch `EpochMismatch`, and neither takes a position or records a receipt.
+    /// generation, and the expected versions at the head the next decision is made over. A mismatch is refused
+    /// `VersionMismatch`. It takes no position and records no receipt.
     pub(super) fn require_fresh_premises(&self, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
         if let Some(basis) = premises.generation
             && submit_step::generation_ended(told(basis), self.seat.phase.serving().map(|writer| told(writer.pipeline.generation())))
@@ -36,11 +36,11 @@ impl super::WriterCore {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
                 "The speculative basis generation ended").with_prior_use_unknown());
         }
-        if let Some(expected) = premises.epochs {
+        if let Some(expected) = premises.versions {
             // Only the serving pipeline has a deciding predecessor, including the staged suffix.
             let writer = self.seat.phase.serving().ok_or_else(|| no_writer().with_prior_use_unknown())?;
-            writer.pipeline.meta().index().check_structural_epochs(expected)
-                .map_err(rtdb_fold_persisted::history::EpochRefusal::into_anomaly)?;
+            writer.pipeline.meta().index().check_table_versions(expected)
+                .map_err(rtdb_fold_persisted::history::VersionRefusal::into_anomaly)?;
         }
         Ok(())
     }

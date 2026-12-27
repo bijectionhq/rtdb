@@ -32,7 +32,7 @@ impl BoundRow {
 /// An operation of a typed batch that changes no row of an indexed table: none of them can name one.
 pub(in crate::transact) enum EngineOp {
     Catalog(CatalogEffect),
-    TypedStorage { table: TableRef, columns: StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl> },
+    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
     /// Records a table's definition in the registry.
     Define { id: Vec<u8>, cells: StructFields<Value> },
     /// Ends a table's definition in the registry.
@@ -77,11 +77,7 @@ impl IntoIterator for Lowered {
 pub(in crate::transact) enum LoweredOp {
     Catalog(CatalogEffect),
     /// A typed table's row or index storage uses binary keys and its own definition registry.
-    TypedStorage {
-        table: TableRef, columns: StructFields<LogicalType>,
-        /// The dependency domain the typed definition declares, for its row table; its index tables declare none.
-        domain: Option<rtdb_value::domain::DomainDecl>,
-    },
+    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
     Put { table: TableRef, id: EntityId, valid: Option<ValidTime>, cells: StructFields<Value> },
     Row(RowEffect),
     /// Ends one row, named with the locality value that places it, over `valid`. The removal depends on `units`.
@@ -156,14 +152,14 @@ pub(super) fn lower_onto<'a>(
                 }
                 if def.place_by.is_some() { defined_placed.insert(table.clone()); }
                 let places_entries = names_place(placed(&table), def.place_by.is_some());
-                batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema(), domain: def.domain.clone() });
+                batch = batch.other(EngineOp::TypedStorage { table: table.clone(), columns: system_schema() });
                 if let Some(visibility) = visibility {
                     batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare {
                         table, change: Declaration::Visibility(visibility.clone()),
                     }));
                 }
                 for kind in Index::ALL {
-                    batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries), domain: None });
+                    batch = batch.other(EngineOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
@@ -267,7 +263,7 @@ fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> Lowe
 fn engine_op(op: EngineOp) -> LoweredOp {
     match op {
         EngineOp::Catalog(effect) => LoweredOp::Catalog(effect),
-        EngineOp::TypedStorage { table, columns, domain } => LoweredOp::TypedStorage { table, columns, domain },
+        EngineOp::TypedStorage { table, columns } => LoweredOp::TypedStorage { table, columns },
         EngineOp::Define { id, cells } => LoweredOp::Put { table: cells::definitions(), id: entity_id(&id), valid: None, cells },
         EngineOp::Undefine { id } =>
             LoweredOp::Row(RowEffect::Delete { table: cells::definitions(), ids: vec![entity_id(&id)], valid: None }),

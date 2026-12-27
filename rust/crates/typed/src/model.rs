@@ -760,11 +760,6 @@ pub struct TableDef {
     /// ([`TableDef::evolution`]). A definition stored before placement existed holds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_by: Option<PlaceBy>,
-    /// The dependency domain the table's rows belong to (`rtdb_value::domain`), whose epoch each committed write of them
-    /// advances; absent, they advance no domain. A definition keeps the domain it was made with: a later define that
-    /// adds, changes or drops it is refused ([`TableDef::evolution`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub domain: Option<rtdb_value::domain::DomainDecl>,
 }
 
 impl TableDef {
@@ -781,10 +776,10 @@ impl TableDef {
 
     pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
 
-    /// Whether a reader of the rows sees the same under either definition of the table. An index, a placement and a
-    /// dependency domain change how rows are stored and found, and no row that a reader is shown.
+    /// Whether a reader of the rows sees the same under either definition of the table. An index and a
+    /// placement change how rows are stored and found, and no row that a reader is shown.
     pub fn shows_rows_as(&self, other: &TableDef) -> bool {
-        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _, domain: _ } = self;
+        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _ } = self;
         *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
     }
 
@@ -799,13 +794,11 @@ impl TableDef {
             current.expires,
             self.expires,
             true,
-            self.domain == current.domain,
         ) {
             model_step::EvolutionHeaderVerdict::Ok | model_step::EvolutionHeaderVerdict::PlacementChanged => Ok(()),
             model_step::EvolutionHeaderVerdict::DifferentTable => Err(format!("Table {table} cannot evolve {}", current.table)),
             model_step::EvolutionHeaderVerdict::ValidModeChanged => Err(format!("Table {table} cannot change valid-time mode")),
             model_step::EvolutionHeaderVerdict::LifetimeRemoved => Err(format!("Table {table} cannot remove its lifetime")),
-            model_step::EvolutionHeaderVerdict::DomainChanged => Err(format!("Table {table} cannot change its dependency domain")),
         }
     }
 
@@ -902,7 +895,7 @@ impl TableDef {
         let accepted_ok = self.has_instant_column("accepted_micros", ColumnType::Int64, true);
         let samples_ok = self.has_instant_column("value", ColumnType::Binary, false)
             && self.has_instant_column("label", ColumnType::Binary, false);
-        if !model_step::instant_series_schema_valid(self.columns.len(), accepted_ok, samples_ok, self.indexes.is_empty(), self.domain.is_some()) {
+        if !model_step::instant_series_schema_valid(self.columns.len(), accepted_ok, samples_ok, self.indexes.is_empty()) {
             return Err(format!("Instant series {} has a fixed sample schema", self.table));
         }
         Ok(())
@@ -931,21 +924,6 @@ impl TableDef {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
         }
         self.validate_column_types()
-    }
-
-    fn is_partition_column(&self, name: &str) -> bool {
-        name == PLACE || self.column(name).is_some_and(|column| {
-            matches!(column.ty, ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Int64)
-        })
-    }
-
-    fn validate_domain(&self) -> Result<(), String> {
-        let Some(domain) = &self.domain else { return Ok(()); };
-        domain.validate().map_err(|error| format!("Table {}: {}", self.table, error.message.unwrap_or_default()))?;
-        if let Some(column) = domain.partition_columns().iter().find(|name| !self.is_partition_column(name)) {
-            return Err(format!("Table {} partitions its domain by {column}, which is not a UTF-8, binary, id or integer column", self.table));
-        }
-        Ok(())
     }
 
     fn column_fits(&self, name: &str, admits: fn(&ColumnType) -> bool) -> bool {
@@ -1020,7 +998,6 @@ impl TableDef {
     pub fn validate(&self) -> Result<(), String> {
         self.validate_instant_series()?;
         self.validate_columns_and_names()?;
-        self.validate_domain()?;
         for index in &self.indexes {
             self.validate_index(index)?;
         }
@@ -1104,19 +1081,6 @@ pub struct Row {
 impl Row {
     /// The row's storage key, from its place and id.
     pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
-
-    /// The value this row holds in the partition column `column` of a dependency domain, as its stored cell reads: the
-    /// place, or a UTF-8, binary, id or integer column; `None` for null.
-    pub fn partition_value(&self, column: &str) -> Option<rtdb_value::domain::PartitionValue<'_>> {
-        use rtdb_value::domain::PartitionValue;
-        if column == PLACE { return Some(PartitionValue::Binary(&self.place)); }
-        match self.columns.get(column)? {
-            Value::Utf8(text) => Some(PartitionValue::Utf8(text)),
-            Value::Binary(bytes) | Value::Id(bytes) => Some(PartitionValue::Binary(bytes)),
-            Value::Int64(value) => Some(PartitionValue::Int64(*value)),
-            _ => None,
-        }
-    }
 
     /// The logical label of this row under a checked visibility declaration.
     pub fn scope_label(&self, column: &str) -> Option<&[u8]> {
@@ -1260,7 +1224,6 @@ pub fn retention_hold_definition() -> TableDef {
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     }
 }
 
@@ -1333,29 +1296,6 @@ mod tests {
         assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
         assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
         assert!(placed(None).evolution(&placed_by_place).is_err(), "a placement cannot be dropped");
-    }
-
-    fn in_domain(partition: Option<&[&str]>) -> TableDef {
-        let mut def = backfilled(None);
-        def.columns.push(ColumnDef { name: "holder".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-        def.domain = Some(rtdb_value::domain::DomainDecl {
-            name: rtdb_value::domain::DomainName::new("grants").unwrap(),
-            partition: partition.map(|columns| columns.iter().map(|column| (*column).to_owned()).collect()),
-        });
-        def
-    }
-
-    #[test]
-    fn a_define_keeps_its_dependency_domain_and_partitions_only_by_key_like_columns() {
-        let whole = in_domain(None);
-        assert_eq!(whole.evolution(&whole).unwrap(), whole, "repeating the domain changes nothing");
-        assert!(in_domain(Some(&["holder"])).evolution(&whole).is_err(), "a domain cannot change its partitioning");
-        assert!(backfilled(None).evolution(&whole).is_err(), "a domain cannot be dropped");
-        assert!(whole.evolution(&backfilled(None)).is_err(), "a domain cannot be added");
-        assert!(in_domain(Some(&["holder", PLACE])).validate().is_ok());
-        assert!(in_domain(Some(&["count"])).validate().is_ok(), "an integer column partitions");
-        assert!(in_domain(Some(&["missing"])).validate().is_err());
-        assert!(in_domain(Some(&["holder", "holder"])).validate().is_err());
     }
 
     #[test]

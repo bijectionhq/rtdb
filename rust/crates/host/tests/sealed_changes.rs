@@ -128,7 +128,6 @@ fn define() -> adapter::Mutation {
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     })
 }
 
@@ -1576,7 +1575,6 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![IndexDef { name: "members".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     })]).await;
     let opening = write(2, vec![grant(old)]).await;
     let first = write(3, vec![data(b"first", old)]).await;

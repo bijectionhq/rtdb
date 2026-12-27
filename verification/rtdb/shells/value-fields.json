@@ -55,16 +55,6 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/domain.rs"],
-      "require": {
-        "domain refusals use the domain invalid code": "fn invalid\\([^{}]+\\{ Anomaly::from_code\\(crate::errors::DOMAIN_INVALID, message\\) \\}",
-        "domain name admission receives the original wording": "fn new\\([^{}]+\\{\\s*domain_step::admit_name\\(name\\.worded\\(\\)\\)\\.map_err\\(\\|fault\\| invalid\\(fault\\.text\\(\\)\\)\\)\\s*\\}",
-        "string conversion passes through domain name admission": "fn try_from\\(name: String\\) -> Result<Self> \\{ Self::new\\(name\\) \\}",
-        "column validation translates the original fault": "fn validate\\([^{}]+\\{\\s*domain_step::validate_columns\\(self\\)\\.map_err\\(\\|fault\\| invalid\\(fault\\.text\\(\\)\\)\\)\\s*\\}",
-        "bucket calculation uses this column and projected cell": "fn of_value\\([^{}]+\\{ domain_step::cell_bucket\\(column, PartitionValue::of\\(value\\)\\) \\}"
-      }
-    },
-    {
       "paths": ["rust/crates/value/src/decimal_float.rs"],
       "require": {
         "binary32 parses the signed decimal directly once": "fn decimal_bytes_to_f32\\([^{}]+\\{\\s*let text = format!\\(\"\\{\\}e\\{\\}\", BigInt::from_signed_bytes_be\\(coefficient\\), decimal_float_step::exponent\\(scale\\)\\);\\s*text\\.parse\\(\\)\\.expect\\(\"an integer with an exponent is a number\"\\)\\s*\\}",

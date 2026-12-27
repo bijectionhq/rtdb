@@ -87,7 +87,7 @@ theorem longer_head {floor head head' position : Nat} (le : head ≤ head')
   omega
 
 /-- An epoch expectation is a cut view whose coordinate is the epoch
-(`select_epoch_spec`, `rtdb_value::epochs::StructuralEpochs::check`): the
+(`select_epoch_spec`, `rtdb_value::table_versions::TableVersions::check`): the
 expected epoch is both its floor and its head, and its position is the epoch in
 force at the read's cut. -/
 def epochSelect (expected observed : Nat) : Selection := select expected expected observed

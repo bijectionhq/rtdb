@@ -31,7 +31,7 @@ impl Database for Pages {
         self.asked.lock().unwrap().push(request.clone());
         let answer = self.answers.lock().unwrap().pop_front().unwrap();
         Ok(ReadPage {
-            cut: TimedCut { basis: Cut::new(ID.0, 4), system_time: Timestamp(9) }, order_time: None, epochs: None, verified: None,
+            cut: TimedCut { basis: Cut::new(ID.0, 4), system_time: Timestamp(9) }, order_time: None, versions: None, verified: None,
             answers: vec![Answered { def: self.def.clone(), answer, observation: None }],
         })
     }
@@ -54,7 +54,7 @@ fn table() -> TableSchema {
         def: TableDef {
             table: TableName::new("app", "notes").unwrap(),
             columns: vec![ColumnDef { name: "at".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         },
         visibility: None,
     }
@@ -68,7 +68,7 @@ fn request() -> ViewRequest {
     let selected = Predicate {
         table: table().def.table, places: [b"one".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
     };
-    ViewRequest { at: ReadAt::Head, view: view(), selected, scope: vec![], expect_epochs: None, verify: Verify::No }
+    ViewRequest { at: ReadAt::Head, view: view(), selected, scope: vec![], expect_versions: None, verify: Verify::No }
 }
 
 fn row(id: u8) -> AdapterRow {

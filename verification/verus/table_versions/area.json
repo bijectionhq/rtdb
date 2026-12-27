@@ -1,0 +1,519 @@
+{
+  "summary": "The versions of the tables. Which entries of an expectation differ from what was observed, and that a refusal names exactly those: a version that was expected and not observed is no change, and one at its limit certifies nothing. A mask answers by the names of a table whether a commit advances it: a second advance of one table changes nothing, and no other table changes. A mask is empty exactly when it advances nothing. The order of the tables rests on the trusted sentence of rtdb_scalar::text_order. Which entry of a record advances what is proved in area epoch_step.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/table_versions.rs",
+    "rust/crates/value/src/table_versions.rs",
+    "rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+    "proof::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+    "proof::mismatch_step::changed": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+    "proof::laws::mismatch_fields_round_trip": "verification/verus/table_versions/laws.rs",
+    "proof::laws::moved_table_survives_refusal": "verification/verus/table_versions/laws.rs",
+    "proof::frame_step::same_count": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+    "proof::frame_step::cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+    "proof::expected::in_force": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::differs": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::VersionExpectation::tables": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::VersionExpectation::changes": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::VersionExpectation::checks": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::VersionExpectation::answerable": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::expected::VersionChange::is_empty": "rust/crates/value/src/table_versions/expected.rs",
+    "proof::laws::a_moved_entry_is_named": "verification/verus/table_versions/laws.rs",
+    "proof::frame_step::exact_frame": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+    "proof::laws::observation_frame_round_trip": "verification/verus/table_versions/laws.rs",
+    "proof::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+    "proof::laws::emitted_change_is_nonempty": "verification/verus/table_versions/laws.rs",
+    "proof::frame_step::write_cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+    "proof::laws::cut_time_round_trip": "verification/verus/table_versions/laws.rs",
+    "proof::laws::accepted_cut_time_reencodes": "verification/verus/table_versions/laws.rs",
+    "proof::mask::VersionMask::new": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::mask::VersionMask::table": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::mask::VersionMask::add": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::mask::VersionMask::is_empty": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::mask::VersionMask::catalog": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::mask::VersionMask::erasure": "rust/crates/value/src/table_versions/mask.rs",
+    "proof::laws::both_tables_are_advanced": "verification/verus/table_versions/laws.rs",
+    "proof::laws::a_table_is_something": "verification/verus/table_versions/laws.rs"
+  },
+  "controls": {
+    "epoch_forgets_history": {
+      "defect": "Omits a false truncation bit on the refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "find": "    (Some(expected), Some(observed), cut, Some(truncated))",
+          "replace": "    (Some(expected), Some(observed), cut, if truncated { Some(true) } else { None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "function": "write_mismatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_input_priority": {
+      "defect": "Reports a missing observation before checking the expectation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "find": "(None, _) => Err(InputProblem::MissingExpectation),",
+          "replace": "(None, _) => Err(InputProblem::MissingObservation),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "function": "read_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_accepts_unchanged": {
+      "defect": "Accepts a refusal with no changed coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "find": "if change.is_empty()",
+          "replace": "if !change.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_drops_optional_cut": {
+      "defect": "Readback loses the cut at which the mismatch was evaluated.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "fields.1), fields.2, fields.3",
+          "replace": "fields.1), None, fields.3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "mismatch_fields_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_moved_domain": {
+      "defect": "A complete observation with a changed table is treated as incomplete.",
+      "mutate": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "find": "    changed(changes)",
+          "replace": "    changed(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "moved_table_survives_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_short_observation": {
+      "defect": "An observation omitting the last checked table is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "    observed == expected\n",
+          "replace": "    observed <= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "function": "same_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_missing_time": {
+      "defect": "An undated commit acquires the genesis timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "(_, None) => Err(TimeProblem::UndatedCommit)",
+          "replace": "(_, None) => Ok(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exhausted_epoch_holds": {
+      "defect": "A version at its limit certifies freshness.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "Compared::Exhausted => None,",
+          "replace": "Compared::Exhausted => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unseen_epoch_stands_still": {
+      "defect": "A version that nobody observed is taken as unmoved.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "let Some(have) = observed else { return None; };",
+          "replace": "let Some(have) = observed else { return Some(false); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_entry_is_not_listed": {
+      "defect": "An entry that moved is not listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "                tables.push(at as u32);\n",
+          "replace": "                if at != 0 { tables.push(at as u32); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "changes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_intrinsic_epochs_are_checked": {
+      "defect": "An expectation of tables alone counts as an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "            if self.tables[at].version.is_some() {",
+          "replace": "            if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "checks",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_ancestor_answers_an_erasure_epoch": {
+      "defect": "A database with ancestors answers an erasure expectation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "if self.erasure.is_none() || complete_erasure { Some(()) } else { None }",
+          "replace": "Some(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "answerable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_domain_is_no_change": {
+      "defect": "A change of tables alone counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "{ !self.catalog && !self.erasure && self.tables.is_empty() }",
+          "replace": "{ !self.catalog && !self.erasure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_list_may_leave_out_an_entry": {
+      "defect": "The rule lets a change leave out an entry that moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "    &&& forall|i: int| 0 <= i < upto && #[trigger] entry_moved(entries, observed, i) ==> listed.contains(i as u32)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "changes",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "a_moved_entry_is_named",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "moved_table_survives_refusal",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "changes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_expectation_shows_no_entry": {
+      "defect": "An expectation shows no entry of a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "find": "{ self.tables.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/expected.rs",
+          "function": "tables",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_discards_excess": {
+      "defect": "Accepts an excess table observation at the zip.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "if same_count(entries.len(), observations.len()) {",
+          "replace": "if entries.len() <= observations.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "function": "exact_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_changed_index": {
+      "defect": "Accepts a changed entry at a different position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "find": "if left[i] != right[i] { return false; }",
+          "replace": "if left[i] != right[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "function": "same_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_erasure_flag": {
+      "defect": "Accepts a claimed erasure change that the observation cannot reproduce.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
+          "replace": "if decoded.catalog != claimed.catalog {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+          "function": "same_claim",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "epoch_omits_zero_clock": {
+      "defect": "A real commit at the epoch loses its timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "find": "if position == 0 { None } else { Some(time) }",
+          "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+          "function": "write_cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_mask_forgets_the_catalog": {
+      "defect": "A mask is built without its catalog advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "{ Self { catalog, erasure, tables } }",
+          "replace": "{ let _ = catalog; Self { catalog: false, erasure, domains } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_advance_of_a_domain_moves_the_catalog": {
+      "defect": "The advance of one table moves the catalog version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "Self { catalog: false, erasure: false, tables }",
+          "replace": "Self { catalog: true, erasure: false, tables }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_of_domains_is_empty": {
+      "defect": "A mask that names only tables is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "!self.catalog && !self.erasure && self.tables.is_empty()\n",
+          "replace": "!self.catalog && !self.erasure\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_catalog_is_read_as_erasure": {
+      "defect": "The catalog advance is read from the erasure advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "pub fn catalog(&self) -> bool { self.catalog }",
+          "replace": "pub fn catalog(&self) -> bool { self.erasure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erasure_is_read_as_catalog": {
+      "defect": "The erasure advance is read from the catalog advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "pub fn erasure(&self) -> bool { self.erasure }",
+          "replace": "pub fn erasure(&self) -> bool { self.catalog }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_table_may_change": {
+      "defect": "The rule does not say that the other tables stay.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "            forall|other: TableRef| #[trigger] final(self).advances(other)\n                == (old(self).advances(other) || one_table(*table, other)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "both_tables_are_advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_advance_may_be_lost": {
+      "defect": "The rule does not say that the mask of one table advances it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "        forall|other: TableRef| #[trigger] out.advances(other) == one_table(table, other),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/table_versions/laws.rs",
+          "function": "a_table_is_something",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_second_table_is_lost": {
+      "defect": "A table is not added to a mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "find": "if !self.tables.contains(table) { let _added = self.tables.insert(table.clone()); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/table_versions/mask.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

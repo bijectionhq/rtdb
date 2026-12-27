@@ -1353,7 +1353,6 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     let definition = TableDef {
         table: selection.table.clone(), columns: Vec::new(), indexes: Vec::new(),
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     let mut interests = InterestIndex::default();
     for id in [1, 2] {
@@ -2304,7 +2303,6 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
         valid_mode: true.into(),
         expires: true,
         place_by: None,
-        domain: None,
     };
     let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
         id: (index as u64).to_be_bytes().to_vec(),

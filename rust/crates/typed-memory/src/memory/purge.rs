@@ -862,7 +862,7 @@ impl Family {
 }
 
 impl Event {
-    /// Domain invalidation and local refunds use the same event set.
+    /// The advance of the versions and local refunds use the same event set.
     /// Only look up a unit mask when the previous observation leaves the event eligible.
     pub(super) fn excluded_from_purge(
         &self, owner: [u8; 16], units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>,
@@ -1152,7 +1152,7 @@ impl MemoryDatabase {
             state.deadlines = staged.deadlines;
             state.wakeup_progress = staged.wakeup_progress;
         }
-        Arc::make_mut(&mut state.epochs).advance(&advance);
+        Arc::make_mut(&mut state.table_versions).advance(&advance);
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
         state.apply_settlement(self.id, refunds, position, observed, &family.closed_units(own), &mut effects);

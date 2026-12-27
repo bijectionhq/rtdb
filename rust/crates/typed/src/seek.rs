@@ -1108,7 +1108,7 @@ mod tests {
             table: TableName::new("app", "t").unwrap(),
             columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }],
-            valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            valid_mode: false.into(), expires: false, place_by: None,
         };
         let field = || Column::Field("n".into());
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
@@ -1353,7 +1353,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }
     }
 

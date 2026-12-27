@@ -40,6 +40,16 @@ pub fn owner(schema: &str, name: &str) -> Owner {
     })
 }
 
+/// Whether the commits that write `table` advance a version of it (spec/writer.allium `TableVersions`). The tables that only the
+/// database writes have none: those of the engine, the registry of the typed definitions, the ledgers of the bounds and the
+/// bindings of the units. An index table has none either, because its entries follow the rows of its table.
+pub fn keeps_version(table: &TableRef) -> bool {
+    match owner(&table.schema, &table.table) {
+        Owner::Hold | Owner::Typed | Owner::Untyped => true,
+        Owner::Engine | Owner::Registry | Owner::Index | Owner::Bounds | Owner::Bindings => false,
+    }
+}
+
 fn unit_name(unit: &[u8]) -> UnitName {
     if names_receipt_dependency(unit) { return UnitName::Receipt; }
     if BoundUnit::from_bytes(unit).is_some() { return UnitName::Binding; }
@@ -160,6 +170,7 @@ mod tests {
             assert_eq!(owner(schema, name), expected, "{schema}.{name}");
             let table = TableRef::new(schema, name);
             assert_eq!(clear_untyped([&table]).is_some(), expected == Owner::Untyped, "{schema}.{name}");
+            assert_eq!(keeps_version(&table), matches!(expected, Owner::Hold | Owner::Typed | Owner::Untyped), "{schema}.{name}");
         }
     }
 

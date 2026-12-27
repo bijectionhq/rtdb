@@ -207,7 +207,6 @@ pub fn definition() -> TableDef {
         valid_mode: false.into(),
         expires: false,
         place_by: Some(PlaceBy::place()),
-        domain: None,
     }
 }
 

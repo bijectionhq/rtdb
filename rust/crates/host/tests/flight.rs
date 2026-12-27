@@ -262,7 +262,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     } };
     let define = Mutation::Define(TableDef {
         table: table.clone(), columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None,
     });
     for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
         let submit = Submit {
@@ -302,7 +302,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let table = TableName::new("app", "notes").unwrap();
     let column = |name: &str, nullable, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable, backfill };
     let define = |columns| Mutation::Define(TableDef {
-        table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        table: table.clone(), columns, indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
     });
     let put = |id: &[u8], cells: &[(&str, Value)]| Mutation::Put { table: table.clone(), row: PutRow {
         bound_debits: Default::default(), id: id.to_vec(), place: b"home".to_vec(), units: Default::default(),

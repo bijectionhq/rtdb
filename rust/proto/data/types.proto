@@ -342,9 +342,8 @@ message TableDef {
   // Fields outside unit coverage for kept summaries, fixed by the first define.
   // Omission on a redefine preserves the original declaration.
   repeated string uncovered_fields = 8;
-  // The dependency domain the table's rows belong to, fixed with the definition like place_by: a define that adds,
-  // changes or drops it is refused. Omission: the table's writes advance no domain.
-  DomainDecl domain = 9;
+  reserved 9;
+  reserved "domain";
   reserved 10;
   reserved "instant_series";
 }
@@ -379,23 +378,6 @@ message InstantSeriesEdit {
   }
   bytes key_payload = 7;
   bytes label = 8;
-}
-
-// A table's dependency domain: every committed write of the table's rows advances the domain's epoch (StructuralEpochs).
-// The database names no domain of its own; every table declaring one name declares it with one shape, and a database
-// declares at most 64 names.
-message DomainDecl {
-  // The rows of a partitioned domain advance one of 64 buckets per hashed input: the row's key, and the value of each
-  // partition column in the image a write puts (64-bit FNV-1a, see rtdb_value::domain::DomainBucket).
-  message Partition {
-    // At most 4 distinct columns, each `_place` or a declared UTF-8, binary, id or 64-bit integer column; empty
-    // partitions by the row's key alone.
-    repeated string columns = 1;
-  }
-  // 1 to 64 bytes of [a-z0-9_.-], starting with a lowercase letter.
-  string name = 1;
-  // Absent: the domain is whole, one epoch.
-  Partition partition = 2;
 }
 
 message Column {
@@ -577,46 +559,42 @@ message TableRows {
   bytes arrow_ipc = 2;
 }
 
-// The monotonic structural epochs of a database's committed head at one cut, as a request's expectation named them.
-// They persist with the head, so they never restart on a reopen, a failover or a follower.
-message StructuralEpochs {
-  // Intrinsic: table definitions, drops and placement classes. Required: 0 is the epoch before the first definition.
+// The versions in force at one cut: one of the catalog, one of the erases, and one of each table that an expectation named.
+// Each commit advances by one the versions of what it changed. A restore and a fork's birth advance every one, so none ever
+// stands for two contents. They persist with the head, so they never restart on a reopen, a failover or a follower.
+message TableVersions {
+  // Table definitions, drops and placement classes. Required: 0 is the version before the first definition.
   optional uint64 catalog = 1;
-  // Intrinsic: erases and lineage masks. Absent on a database with ancestors, whose erasure epoch an ancestor's mask
-  // can change without a local commit: observe no erasure epoch there, and expect none (refused Unsupported).
+  // Erases and lineage masks. Absent on a database with ancestors, whose erases an ancestor's mask can change without a local
+  // commit: observe no erasure version there, and expect none (refused Unsupported).
   optional uint64 erasure = 2;
-  // One per entry of the expectation's domains, in its order.
-  repeated DomainEpoch domains = 3;
+  // One per entry of the expectation's tables, in its order.
+  repeated TableVersion tables = 3;
 }
 
-// The epoch of a declared dependency domain (TableDef.domain): a whole domain's, or one bucket's of a partitioned one.
-message DomainEpoch {
-  string domain = 1;
-  // Present exactly for a partitioned domain; below 64.
-  optional uint32 bucket = 2;
-  // Absent only for an observe-only entry naming a domain no table declares at the cut: no epoch is observed, which a
-  // client must not cache or later expect. A checked entry naming such a domain is refused Unsupported instead.
-  optional uint64 epoch = 3;
+// The version of one table. A commit that defines or drops the table, or puts, deletes or erases a row or a sample of it,
+// advances the version by one, however many rows it writes. No declaration asks for it. A drop keeps the version.
+message TableVersion {
+  Table table = 1;
+  // Required: 0 is the version of a table that no commit wrote.
+  optional uint64 version = 2;
 }
 
-// One domain a read or a fresh write decision depends on, with a bucket exactly when it is partitioned
-// (rtdb_value::domain::DomainBucket hashes a row's key or a partition value), else refused Unsupported
-// (`rtdb.epochs/undeclared-domain`). A checked entry must name a domain declared at the checked cut, else it is refused
-// Unsupported and nothing is applied; an observe-only entry naming an undeclared domain answers a DomainEpoch without
-// an epoch. No domain is ever defaulted.
-message DomainExpectation {
-  string domain = 1;
-  optional uint32 bucket = 2;
-  // Absent: observe the epoch without checking it.
-  optional uint64 epoch = 3;
+// One table that a read or a fresh write decision depends on.
+message TableVersionExpectation {
+  // Not a table that only the database writes: those of the schema `rtdb` but `rtdb.held`, and the index tables. None of them
+  // has a version, so an expectation that names one is refused InvalidRequest.
+  Table table = 1;
+  // Absent: observe the version without checking it. 0 holds for a table that no commit wrote.
+  optional uint64 version = 2;
 }
 
-// The structural epochs a read or a fresh write decision requires: each present epoch must equal the epoch in force.
-// It names at least one entry, at most 256 domain entries, and each domain and bucket at most once.
-message EpochExpectation {
+// The versions that a read or a fresh write decision requires: each present version must equal the one in force. It names at
+// least one entry, at most 256 tables, and each table at most once.
+message VersionExpectation {
   optional uint64 catalog = 1;
   optional uint64 erasure = 2;
-  repeated DomainExpectation domains = 3;
+  repeated TableVersionExpectation tables = 3;
 }
 
 // An opaque incarnation and its generation counter. Both fields must be passed back unchanged.

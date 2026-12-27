@@ -228,8 +228,8 @@ fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
 }
 
 /// What the whole request may hold. A batch under an epoch premise is never divided.
-pub fn limits(expects_epochs: bool) -> SubmitEnvelope {
-    SubmitEnvelope::limits(expects_epochs)
+pub fn limits(expects_versions: bool) -> SubmitEnvelope {
+    SubmitEnvelope::limits(expects_versions)
 }
 
 /// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
@@ -323,7 +323,7 @@ pub fn framing(
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
-    let envelope = limits(request.expect_epochs.is_some());
+    let envelope = limits(request.expect_versions.is_some());
     if !records.within(envelope) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
@@ -480,7 +480,7 @@ pub fn decode_rows(
     append_bytes: usize,
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
-    let charged = charge_named_rows(request, &rows, append_bytes, limits(request.expect_epochs.is_some()))?;
+    let charged = charge_named_rows(request, &rows, append_bytes, limits(request.expect_versions.is_some()))?;
     Ok((rows, charged))
 }
 
@@ -491,7 +491,7 @@ pub fn decode_rows_columnar(
     memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
     let rows = submit_rows_columnar(&request.rows, memory)?;
-    let charged = charge_named_rows_columnar(request, &rows, append_bytes, limits(request.expect_epochs.is_some()))?;
+    let charged = charge_named_rows_columnar(request, &rows, append_bytes, limits(request.expect_versions.is_some()))?;
     Ok((rows, charged))
 }
 
@@ -700,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_is_whole_unless_it_expects_epochs() {
+    fn a_batch_is_whole_unless_it_expects_versions() {
         let request = proto::SubmitRequest {
             incarnation: Some(proto::submit_request::Incarnation::of(None)),
             ..Default::default()
@@ -711,7 +711,7 @@ mod tests {
             matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
         assert_eq!(framing(&request, batch).unwrap().bytes, batch);
         assert!(exceeded(&request, batch + 1));
-        let bound = proto::SubmitRequest { expect_epochs: Some(Default::default()), ..request };
+        let bound = proto::SubmitRequest { expect_versions: Some(Default::default()), ..request };
         assert!(!exceeded(&bound, piece));
         assert!(exceeded(&bound, piece + 1));
     }

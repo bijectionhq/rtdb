@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. A nonempty batch of whole-place ranges yields exactly the distinct places, while one partial range refuses the batch.",
+  "summary": "Pure decisions for founder authority, wall time, owner counters, family erase retries and place selectors. A nonempty batch of whole-place ranges yields exactly the distinct places, while one partial range refuses the batch.",
   "caller_sources": [
     "rust/crates/tx/src/founder_authority.rs",
-    "rust/crates/value/src/domain.rs",
     "rust/crates/effects/src/lib.rs",
     "rust/crates/effects/src/panics.rs",
     "rust/crates/effects/src/act.rs",
@@ -27,14 +26,6 @@
     "proof::founder_authority_step::signing_capacity": "rust/crates/tx/src/founder_authority_step.rs",
     "proof::founder_authority_step::signing_prefix": "rust/crates/tx/src/founder_authority_step.rs",
     "proof::founder_authority_step::signed_body": "rust/crates/tx/src/founder_authority_step.rs",
-    "proof::domain_step::admit_name": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::owned_name": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::display_name": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::validate_columns": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::text_cell": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::binary_cell": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::integer_cell": "rust/crates/value/src/domain_step.rs",
-    "proof::domain_step::cell_bucket": "rust/crates/value/src/domain_step.rs",
     "proof::effects_step::expiry": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
@@ -100,8 +91,6 @@
     "proof::place_step::append_field": "rust/crates/value/src/place_step.rs",
     "proof::laws::bounds_round_trip": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::no_declaration_is_distinct_from_declared_zero": "verification/verus/w24_c16_steps/laws.rs",
-    "proof::laws::a_domain_name_fits_the_column_length": "verification/verus/w24_c16_steps/laws.rs",
-    "proof::laws::a_repeated_column_is_never_admissible": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::wall_labels_recover_the_reading": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::query_labels_have_a_unique_second": "verification/verus/w24_c16_steps/laws.rs",
     "proof::laws::a_new_counter_is_first_due_after_the_add": "verification/verus/w24_c16_steps/laws.rs",
@@ -114,242 +103,326 @@
   "controls": {
     "a_dynamic_panic_is_reported_as_a_constant": {
       "defect": "A nonliteral panic loses the fixed withholding message.",
-      "mutate": [{"file": "rust/crates/effects/src/effects_step.rs", "find": "None => \"the text is withheld because it can quote data\",", "replace": "None => \"unknown failure\","}],
-      "expect": [{"file": "rust/crates/effects/src/effects_step.rs", "function": "panic_text", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "None => \"the text is withheld because it can quote data\",",
+          "replace": "None => \"unknown failure\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "function": "panic_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_family_claims_to_be_a_list": {
       "defect": "The family field follows a header naming zero explicit places.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "let mut bytes = place_step::digest_header(None);",
-        "replace": "let mut bytes = place_step::digest_header(Some(0));"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "digest_bytes",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "let mut bytes = place_step::digest_header(None);",
+          "replace": "let mut bytes = place_step::digest_header(Some(0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "digest_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "place_bytes_are_discarded": {
       "defect": "Each set member contributes an empty field regardless of its bytes.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "place_step::append_field(&mut bytes, place.as_slice());",
-        "replace": "place_step::append_field(&mut bytes, &[]);"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "digest_bytes",
-        "category": "invariant not satisfied at end of loop body"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "place_step::append_field(&mut bytes, place.as_slice());",
+          "replace": "place_step::append_field(&mut bytes, &[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "digest_bytes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "family_includes_the_member": {
       "defect": "The family keeps the separator and every member byte.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "    }\n    family\n}",
-        "replace": "    }\n    place\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "family_of",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "    }\n    family\n}",
+          "replace": "    }\n    place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "family_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "shared_place_is_missed": {
       "defect": "The first successful lookup makes two intersecting sets appear disjoint.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "if held {\n            return true;",
-        "replace": "if held {\n            return false;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "share_a_place",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "if held {\n            return true;",
+          "replace": "if held {\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "share_a_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_member_is_missed": {
       "defect": "A member with the matching family fails the intersection test.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "if member {\n            return true;",
-        "replace": "if member {\n            return false;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "has_a_member",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "if member {\n            return true;",
+          "replace": "if member {\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "has_a_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sixty_five_places_are_accepted": {
       "defect": "The first oversized selector passes admission.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "count > MAX_SELECTOR_PLACES",
-        "replace": "count > MAX_SELECTOR_PLACES + 1"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "check",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "count > MAX_SELECTOR_PLACES",
+          "replace": "count > MAX_SELECTOR_PLACES + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_on_the_left_is_ignored": {
       "defect": "A family conflicts with a set only when the set is on the left.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "find": "let out = has_a_member(right, family.as_slice());",
-        "replace": "let out = false;"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/selector.rs",
-        "function": "overlaps",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "let out = has_a_member(right, family.as_slice());",
+          "replace": "let out = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/selector.rs",
+          "function": "overlaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_partial_range_yields_the_decoded_prefix": {
       "defect": "A feed is restricted to the places before the first malformed range.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "proof! { assert(!complete(ranges@[at as int])); }\n            return None;",
-        "replace": "proof! { assert(!complete(ranges@[at as int])); }\n            return Some(places);"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "places_of_ranges",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "proof! { assert(!complete(ranges@[at as int])); }\n            return None;",
+          "replace": "proof! { assert(!complete(ranges@[at as int])); }\n            return Some(places);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "places_of_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_set_gets_the_start_key_as_its_place": {
       "defect": "The stored place includes the two length bytes from its storage key.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "key.extend_from_slice(place);",
-        "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "places_of_ranges",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "key.extend_from_slice(place);",
+          "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "places_of_ranges",
+          "category": "assertion failed"
+        }
+      ]
     },
     "an_accepted_range_names_no_member": {
       "defect": "The caller treats an accepted place as absent from the returned set.",
-      "mutate": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "find": "assert(places.deep_view().contains(place@));",
-        "replace": "assert(!places.deep_view().contains(place@));"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "function": "every_accepted_range_names_a_member",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "find": "assert(places.deep_view().contains(place@));",
+          "replace": "assert(!places.deep_view().contains(place@));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "function": "every_accepted_range_names_a_member",
+          "category": "assertion failed"
+        }
+      ]
     },
     "the_expected_end_witnesses_itself": {
       "defect": "The reader skips the upper bound supplied by the caller.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "place_step::ends_at_successor(expected, given)",
-        "replace": "place_step::ends_at_successor(expected, expected)"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "place_of_range",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "place_step::ends_at_successor(expected, given)",
+          "replace": "place_step::ends_at_successor(expected, expected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "place_of_range",
+          "category": "assertion failed"
+        }
+      ]
     },
     "the_range_prefix_accepts_an_id": {
       "defect": "A proper suffix of a place has the same successor but omits some of its keys.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "place_step::starts_at_place(id.len())",
-        "replace": "place_step::starts_at_place(0)"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "place_of_range",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "place_step::starts_at_place(id.len())",
+          "replace": "place_step::starts_at_place(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "place_of_range",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_whole_place_is_unrecognizable": {
       "defect": "Even the writer's own range fails to identify its place.",
-      "mutate": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "find": "assert(found matches Some(named) && named@ == place@);",
-        "replace": "assert(found is None);"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "function": "a_whole_place_round_trips",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "find": "assert(found matches Some(named) && named@ == place@);",
+          "replace": "assert(found is None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "function": "a_whole_place_round_trips",
+          "category": "assertion failed"
+        }
+      ]
     },
     "an_unbounded_range_has_an_empty_end": {
       "defect": "An unbounded place ends at an explicit empty byte string.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "    Some(range)\n}",
-        "replace": "    Some((range.0, Some(Vec::new())))\n}"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "place_key_range",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "    Some(range)\n}",
+          "replace": "    Some((range.0, Some(Vec::new())))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "place_key_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_longest_place_is_refused": {
       "defect": "The last length that fits the two bytes loses all its rows.",
-      "mutate": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "find": "if place.len() > 65535 { return None; }",
-        "replace": "if place.len() >= 65535 { return None; }"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/place/range.rs",
-        "function": "place_key_range",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "find": "if place.len() > 65535 { return None; }",
+          "replace": "if place.len() >= 65535 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/place/range.rs",
+          "function": "place_key_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_range_also_selects_equal_length_neighbors": {
       "defect": "A reader accepts any place of the requested length.",
-      "mutate": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "find": "assert(holds(range, key@) == (place@ == other@));",
-        "replace": "assert(holds(range, key@) == (place@.len() == other@.len()));"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "function": "a_range_selects_exactly_its_place",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "find": "assert(holds(range, key@) == (place@ == other@));",
+          "replace": "assert(holds(range, key@) == (place@.len() == other@.len()));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "function": "a_range_selects_exactly_its_place",
+          "category": "assertion failed"
+        }
+      ]
     },
     "effects_wall_label_loses_its_reading": {
       "defect": "The caller labels every query at the epoch.",
-      "mutate": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "find": "effects_step::query_parts(micros)",
-        "replace": "effects_step::query_parts(0)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "function": "query_labels_have_a_unique_second",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "find": "effects_step::query_parts(micros)",
+          "replace": "effects_step::query_parts(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "function": "query_labels_have_a_unique_second",
+          "category": "assertion failed"
+        }
+      ]
     },
     "effects_wall_label_accepts_a_full_second_as_the_fraction": {
       "defect": "Two representations of the same instant are treated as canonical.",
-      "mutate": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "find": "other_nanos < 1_000_000_000",
-        "replace": "other_nanos <= 1_000_000_000"
-      }],
-      "expect": [{
-        "file": "verification/verus/w24_c16_steps/laws.rs",
-        "function": "query_labels_have_a_unique_second",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "find": "other_nanos < 1_000_000_000",
+          "replace": "other_nanos <= 1_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w24_c16_steps/laws.rs",
+          "function": "query_labels_have_a_unique_second",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w24_c16_founder_authority_bound_field": {
       "defect": "Signs an undeclared bound as an explicit zero.",
@@ -487,142 +560,6 @@
         }
       ]
     },
-    "w24_c16_domain_admit_name": {
-      "defect": "Refuses well-formed domain identifiers.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    DomainName::admitted(name)\n",
-          "replace": "    Err(DomainFault::Name)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "admit_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_owned_name": {
-      "defect": "Drops the persistent name on conversion.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    name.into_text()\n",
-          "replace": "    String::new()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "owned_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_display_name": {
-      "defect": "Displays an empty identifier.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    name.as_str()\n",
-          "replace": "    \"\"\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "display_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_validate_columns": {
-      "defect": "Accepts repeated and excess partition columns.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    decl.well_partitioned()\n",
-          "replace": "    Ok(())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "validate_columns",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_text_cell": {
-      "defect": "Treats a text cell as null.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Utf8(text))\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "text_cell",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_binary_cell": {
-      "defect": "Omits binary partition values.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Binary(bytes))\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "binary_cell",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_integer_cell": {
-      "defect": "Maps every integer to the zero partition input.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Int64(number))\n",
-          "replace": "    Some(PartitionValue::Int64(0))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "integer_cell",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c16_domain_cell_bucket": {
-      "defect": "Skips hashing every supported cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "        Some(value) => DomainBucket::of_partition(column, value),\n",
-          "replace": "        Some(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain_step.rs",
-          "function": "cell_bucket",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w24_c16_effects_expiry": {
       "defect": "Expires every certificate at the minimum clock reading.",
       "mutate": [
@@ -727,13 +664,37 @@
     },
     "an_idle_act_times_out": {
       "defect": "A timer runs even after every outstanding reservation has been dropped.",
-      "mutate": [{"file":"rust/crates/effects/src/effects_step.rs","find":"waiting != 0 && !(first_only && acquired)","replace":"!(first_only && acquired)"}],
-      "expect": [{"file":"rust/crates/effects/src/effects_step.rs","function":"timed_wait","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "waiting != 0 && !(first_only && acquired)",
+          "replace": "!(first_only && acquired)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "function": "timed_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_acquired_turn_exempts_every_wait": {
       "defect": "An act waiting for another turn escapes the each-turn limit.",
-      "mutate": [{"file":"rust/crates/effects/src/effects_step.rs","find":"!(first_only && acquired)","replace":"!acquired"}],
-      "expect": [{"file":"rust/crates/effects/src/effects_step.rs","function":"timed_wait","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "find": "!(first_only && acquired)",
+          "replace": "!acquired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/effects_step.rs",
+          "function": "timed_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c16_effects_stop_message": {
       "defect": "Interchanges panic and cancellation refusals.",

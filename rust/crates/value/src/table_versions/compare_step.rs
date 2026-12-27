@@ -1,7 +1,7 @@
-//! Whether an epoch that a caller derived something from is still the one in force.
+//! Whether a version that a caller derived something from is still the one in force.
 //!
-//! Every epoch of an expectation is compared here, for a read and for a write that is about to be ordered. An epoch at its limit
-//! cannot rise ([`super::advance_step::next_epoch`]), so it tells nothing of a further record and no expectation of it holds.
+//! Every version of an expectation is compared here, for a read and for a write that is about to be ordered. One at its limit
+//! cannot rise ([`super::advance_step::next_version`]), so it tells nothing of a further record and no expectation of it holds.
 //! `verification/verus/epoch_step` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -10,19 +10,19 @@ use crate::cut_selection::{CutSelection, select_epoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// One epoch of an expectation beside the one in force.
+/// One version of an expectation beside the one in force.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Compared {
-    /// It is the epoch in force, or the caller names none.
+    /// It is the version in force, or the caller names none.
     Holds,
     Moved,
-    /// The epoch in force is at its limit.
+    /// The version in force is at its limit.
     Exhausted,
 }
 
-/// Compares the epoch that a caller expects with the one in force.
+/// Compares the version that a caller expects with the one in force.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Holds <==> expected is None || (expected == Some(observed) && observed < u64::MAX),
     out is Exhausted <==> expected is Some && observed == u64::MAX,

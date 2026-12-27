@@ -2412,30 +2412,30 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 }
 
 #[tokio::test]
-async fn fresh_epochs_use_the_staged_catalog_and_never_a_departed_writers_prefix() {
-    use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, FreshPremises};
+async fn fresh_versions_use_the_staged_catalog_and_never_a_departed_writers_prefix() {
+    use rtdb_tx::adapter::{VersionExpectation, VersionMismatch, FreshPremises};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let catalog = writer.head().meta.index().structural_epochs().catalog;
-    let expected = EpochExpectation::new(Some(catalog), None, vec![]).unwrap();
-    let premises = FreshPremises { generation: None, epochs: Some(&expected) };
+    let catalog = writer.head().meta.index().table_versions().catalog;
+    let expected = VersionExpectation::new(Some(catalog), None, vec![]).unwrap();
+    let premises = FreshPremises { generation: None, versions: Some(&expected) };
     let declaration = submission(&cell, &writer, 1, vec![], vec![define()]);
     let next = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"v")]));
     let first = stage_local(&mut writer, GuardedWrite::adapter(PRINCIPAL, declaration)).await;
-    assert_eq!(writer.head().meta.index().structural_epochs().catalog, catalog);
+    assert_eq!(writer.head().meta.index().table_versions().catalog, catalog);
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let error = writer.writes().decide_one(&next, TransactionOrder::Bound { epoch }, &claims, None, premises)
         .await.err().unwrap();
-    assert_eq!(EpochMismatch::of_anomaly(&error).unwrap().observed.catalog, catalog + 1);
+    assert_eq!(VersionMismatch::of_anomaly(&error).unwrap().observed.catalog, catalog + 1);
     let authority = writer.authority().unwrap();
     writer.writes().commit_one(authority, first).await.unwrap();
     let error = writer.writes().decide_one(&next, TransactionOrder::Bound { epoch: epoch + 1 }, &claims, None, premises)
         .await.err().unwrap();
     assert!(error.prior_use_unknown());
-    assert!(EpochMismatch::of_anomaly(&error).is_none());
+    assert!(VersionMismatch::of_anomaly(&error).is_none());
     writer.writes().withdraw_writer();
     assert!(writer.require_fresh_premises(premises).unwrap_err().prior_use_unknown());
 }
@@ -3561,25 +3561,27 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 }
 
 #[tokio::test]
-async fn structural_epochs_advance_with_commits_and_survive_a_writer_reopen() {
+async fn table_versions_advance_with_commits_and_survive_a_writer_reopen() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let defined = writer.head().meta.index().structural_epochs().clone();
+    let defined = writer.head().meta.index().table_versions().clone();
     assert!(defined.catalog >= 1, "{defined:?}");
     let subject = submission(&cell, &writer, 3, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
     submit(&mut writer, epoch, subject).await;
-    assert_eq!(writer.head().meta.index().structural_epochs(), &defined);
+    let written = writer.head().meta.index().table_versions().clone();
+    let table = adapter_table().table_ref();
+    assert_eq!((written.catalog, written.erasure, written.table(&table)), (defined.catalog, defined.erasure, defined.table(&table) + 1));
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     let erased_at = submit(&mut writer, epoch, erase).await.basis.version();
-    let erased = writer.head().meta.index().structural_epochs().clone();
-    assert_eq!((erased.catalog, erased.erasure), (defined.catalog, defined.erasure + 1));
+    let erased = writer.head().meta.index().table_versions().clone();
+    assert_eq!((erased.catalog, erased.erasure, erased.table(&table)), (written.catalog, written.erasure + 1, written.table(&table) + 1));
     drop(writer);
 
     let reopened = cell.writer(DATABASE, 2).await;
-    assert_eq!(reopened.head().meta.index().structural_epochs(), &erased);
+    assert_eq!(reopened.head().meta.index().table_versions(), &erased);
     let before_erase = rtdb_value::coord::Version(erased_at.0 - 1);
-    assert_eq!(reopened.head().meta.index().structural_epochs_at(before_erase).unwrap(), defined);
+    assert_eq!(reopened.head().meta.index().table_versions_at(before_erase).unwrap(), written);
 }
 
 #[tokio::test]
@@ -5450,32 +5452,29 @@ async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
         "a row of the basis ended: {ended:?}");
 }
 
-/// Epochs tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
+/// Versions tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
 #[tokio::test]
-async fn an_expired_row_refuses_the_guard_and_leaves_an_epoch_expectation_met() {
-    use rtdb_tx::adapter::{DomainExpectation, EpochExpectation, FreshPremises};
-    use rtdb_value::domain::{DomainDecl, DomainName};
+async fn an_expired_row_refuses_the_guard_and_leaves_an_expectation_of_versions_met() {
+    use rtdb_tx::adapter::{TableExpectation, VersionExpectation, FreshPremises};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
-    let domain = DomainName::new("watched").unwrap();
     let mut definition = adapter_definition();
     definition.expires = true;
-    definition.domain = Some(DomainDecl { name: domain.clone(), partition: None });
     let write = submission(&cell, &writer, 1, vec![], vec![
         adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"soon", 5_000),
     ]);
     let basis = submit(&mut writer, epoch, write).await;
     assert!(matches!(basis.adapter, Some(Evidence::Applied { .. })));
 
-    let observing = |epoch| DomainExpectation { domain: domain.clone(), bucket: None, epoch };
-    let any = EpochExpectation::new(None, None, vec![observing(None)]).unwrap();
-    let observed = writer.head().meta.index().structural_epochs().check(&any, true).unwrap();
-    let expected = EpochExpectation::new(Some(observed.catalog), observed.erasure, vec![observing(observed.domains[0])]).unwrap();
-    assert!(observed.erasure.is_some() && observed.domains[0].is_some());
+    let observing = |version| TableExpectation { table: adapter_table().table_ref(), version };
+    let any = VersionExpectation::new(None, None, vec![observing(None)]).unwrap();
+    let observed = writer.head().meta.index().table_versions().check(&any, true).unwrap();
+    let expected = VersionExpectation::new(Some(observed.catalog), observed.erasure, vec![observing(Some(observed.tables[0]))]).unwrap();
+    assert!(observed.erasure.is_some() && observed.tables[0] > 0);
 
     cell.at(10_000);
     let guard = Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: basis.basis.position() };
@@ -5487,9 +5486,9 @@ async fn an_expired_row_refuses_the_guard_and_leaves_an_epoch_expectation_met() 
 
     let unguarded = submission(&cell, &writer, 3, vec![], vec![put_value(b"zx", b"x")]);
     let request = GuardedWrite::adapter_admitted(PRINCIPAL, unguarded, DecisionScope::unrestricted());
-    let premises = FreshPremises { generation: None, epochs: Some(&expected) };
+    let premises = FreshPremises { generation: None, versions: Some(&expected) };
     let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, premises).await.unwrap().into_receipt();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "no record changed the domain: {applied:?}");
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "no record changed the table: {applied:?}");
 }
 
 /// The ledger tells an erase only once its entry is written. A guard that is decided behind an erase in the same queue reads
@@ -11820,7 +11819,7 @@ async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_n
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None,
     });
     let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
     let sample = followed.write(vec![adapter::Mutation::InstantSeries(Edit {
@@ -11904,7 +11903,7 @@ async fn a_wakeup_on_an_instant_series_wakes_and_its_firing_passes_until_an_eras
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None,
     });
     let edit = |place: &[u8], op| vec![adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: place.to_vec(), series_id: b"s".to_vec(), label: place.to_vec(), key_payload: vec![], op,
@@ -11948,7 +11947,7 @@ async fn an_erase_of_a_consumed_sample_wakes_the_wakeup_and_the_next_firing_pass
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None,
     });
     let put = |at_micros| vec![adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: b"s".to_vec(), label: ADAPTER_PLACE.to_vec(), key_payload: vec![],
@@ -11980,7 +11979,7 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
         table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None,
     });
     let put = |series: &[u8], label: &[u8], unit: &[u8]| adapter::Mutation::InstantSeries(Edit {
         table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: series.to_vec(), label: label.to_vec(), key_payload: vec![],

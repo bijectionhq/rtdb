@@ -188,7 +188,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FencesEnrolled>().expect("unique schema family");
     inventory.add_lazy::<crate::history::WakeupRetirements>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::StructuralEpochHistory>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::TableVersionHistory>().expect("unique schema family");
     inventory.add_lazy::<crate::history::ColdArchiveIndex>().expect("unique schema family");
     inventory.add_lazy::<crate::history::InstantSeriesManifest>().expect("unique schema family");
     inventory.add_lazy::<crate::history::InstantSeriesDelta>().expect("unique schema family");
@@ -710,56 +710,50 @@ mod tests {
     }
 
     #[test]
-    fn structural_epochs_survive_a_checkpoint_and_restores_advance_every_epoch() -> Result<()> {
-        use crate::{BaseHead, history::{DomainAdvance, DomainEpoch, RestoreRecord, StructuralEpochHistory, StructuralMask}};
-        use rtdb_value::{coord::{Cut as Basis, TimedCut}, domain::{DomainBucket, DomainName}, schema::Schema, timestamp::Timestamp};
+    fn table_versions_survive_a_checkpoint_and_restores_advance_every_one() -> Result<()> {
+        use crate::{BaseHead, history::{RestoreRecord, TableVersionHistory, VersionMask}};
+        use rtdb_value::{coord::{Cut as Basis, TimedCut}, id::TableRef, schema::Schema, timestamp::Timestamp};
 
         let inventory = base_inventory();
         let cut = |position: u64| TimedCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64 * 10) };
-        let (grants, control) = (DomainName::new("grants")?, DomainName::new("control")?);
+        let (grants, control) = (TableRef::new("app", "grants"), TableRef::new("app", "control"));
         let fresh = DbHead::genesis([1; 16]);
-        assert!(BaseHead.checkpoint(&fresh, &inventory)?.section(StructuralEpochHistory::NAME).is_none());
-        let alice = DomainBucket::of_row(b"alice");
+        assert!(BaseHead.checkpoint(&fresh, &inventory)?.section(TableVersionHistory::NAME).is_none());
         let head = fresh
-            .advance(cut(1))?.with_structural_change(StructuralMask::CATALOG_ONLY)
-            .advance(cut(2))?.with_structural_change(StructuralMask::domain(grants.clone(), DomainAdvance::bucket(alice))
-                .union(&StructuralMask::domain(control.clone(), DomainAdvance::Whole)))
-            .advance(cut(3))?.with_structural_change(StructuralMask::default());
-        let epochs = head.index().structural_epochs().clone();
-        let domain = |epochs: &crate::history::StructuralEpochs, name: &DomainName| epochs.domain(name).cloned();
-        assert_eq!(epochs.catalog, 1);
-        assert_eq!(domain(&epochs, &control), Some(DomainEpoch::Whole(1)));
-        assert_eq!(domain(&epochs, &grants).and_then(|epoch| epoch.bucket(alice)), Some(1));
+            .advance(cut(1))?.with_version_change(VersionMask::CATALOG_ONLY)
+            .advance(cut(2))?.with_version_change(VersionMask::table(grants.clone()))
+            .advance(cut(3))?.with_version_change(VersionMask::table(control.clone()));
+        let versions = head.index().table_versions().clone();
+        assert_eq!((versions.catalog, versions.table(&grants), versions.table(&control)), (1, 1, 1));
 
         let reopened = BaseHead.open(&BaseHead.checkpoint(&head, &inventory)?, &inventory, Version(0))?;
-        assert_eq!(reopened.index().structural_epochs(), &epochs);
-        assert_eq!(reopened.index().structural_epochs_at(Version(1))?.catalog, 1);
-        assert_eq!(domain(&reopened.index().structural_epochs_at(Version(1))?, &control), None, "declared from its first change");
+        assert_eq!(reopened.index().table_versions(), &versions);
+        assert_eq!(reopened.index().table_versions_at(Version(1))?.catalog, 1);
+        assert_eq!(reopened.index().table_versions_at(Version(2))?.table(&control), 0, "before its first write");
 
         let restored = reopened.restored(RestoreRecord {
             position: 1, cap: Timestamp(10), marker_commit: Some(Timestamp(100)), at: 4, through: 3, root: [9; 32],
             kept: None, scope_change: None, previous_marker: None,
         })?.advance(cut(4))?;
-        let after = restored.index().structural_epochs().clone();
+        let after = restored.index().table_versions().clone();
         assert_eq!((after.catalog, after.erasure), (2, 1));
-        assert_eq!(domain(&after, &control), Some(DomainEpoch::Whole(2)));
-        assert_eq!(domain(&after, &grants).and_then(|epoch| epoch.bucket(alice)), Some(2));
-        assert_eq!(restored.index().structural_epochs_at(Version(3))?, epochs);
+        assert_eq!((after.table(&grants), after.table(&control)), (2, 2), "the undone interval wrote both tables, and both advance");
+        assert_eq!(restored.index().table_versions_at(Version(3))?, versions);
 
-        use crate::history::EpochExpectation;
-        let erasure = EpochExpectation::new(None, Some(0), Vec::new()).unwrap();
-        let catalog = EpochExpectation::new(Some(0), None, Vec::new()).unwrap();
+        use crate::history::VersionExpectation;
+        let erasure = VersionExpectation::new(None, Some(0), Vec::new()).unwrap();
+        let catalog = VersionExpectation::new(Some(0), None, Vec::new()).unwrap();
         let child = DbHead::genesis([2; 16]).with_ancestors([1; 16], 3, &head);
-        let check = |head: &DbHead, expected: &EpochExpectation| {
-            head.index().structural_epoch_view().check_at(head.index().cut().basis.version(), expected)
+        let check = |head: &DbHead, expected: &VersionExpectation| {
+            head.index().table_version_view().check_at(head.index().cut().basis.version(), expected)
         };
-        assert_eq!(check(&head, &erasure).unwrap().unwrap().erasure, Some(head.index().structural_epochs().erasure));
-        let Err(crate::history::EpochRefusal::Refused(refusal)) = check(&child, &erasure) else {
+        assert_eq!(check(&head, &erasure).unwrap().unwrap().erasure, Some(head.index().table_versions().erasure));
+        let Err(crate::history::VersionRefusal::Refused(refusal)) = check(&child, &erasure) else {
             panic!("an erasure expectation on a database with ancestors is refused")
         };
-        assert_eq!(refusal.code, rtdb_value::errors::STRUCTURAL_EPOCHS_ANCESTRY);
+        assert_eq!(refusal.code, rtdb_value::errors::TABLE_VERSIONS_ANCESTRY);
         let observed = check(&child, &catalog).unwrap_or_else(|refusal| panic!("{refusal:?}")).unwrap();
-        assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure epoch");
+        assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure version");
         Ok(())
     }
 
@@ -1136,7 +1130,7 @@ mod tests {
     /// Two heads of one log stand on one published root: an attempt that was never published, and the writer after it. (Unrun.)
     #[tokio::test]
     async fn a_root_goes_past_the_pages_of_an_attempt_that_was_never_published() {
-        use crate::history::StructuralMask;
+        use crate::history::VersionMask;
 
         let catalogs = Catalogs { store: rtdb_unit_store::memory::writer_for(PARENT), ..catalogs() };
         let before = BoundedCatalog::empty(
@@ -1144,7 +1138,7 @@ mod tests {
             catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
         );
         let given_up = catalogs.checkpoint(&before, &parent_meta()).unwrap();
-        let meta = parent_meta().with_structural_change(StructuralMask::ERASURE_ONLY);
+        let meta = parent_meta().with_version_change(VersionMask::ERASURE_ONLY);
         let image = catalogs.checkpoint(&before, &meta).unwrap();
         let children = |image: &BoundedCatalog| {
             let mut objects = image.write_delta(&before, Lsn(7)).unwrap().objects().unwrap();
@@ -1163,7 +1157,7 @@ mod tests {
                 catalogs.head_extension,
             ).await.unwrap();
             let head = catalogs.open_image(&opened).unwrap().unwrap();
-            assert_eq!(head.index().structural_epochs(), meta.index().structural_epochs(), "each root reads its own pages");
+            assert_eq!(head.index().table_versions(), meta.index().table_versions(), "each root reads its own pages");
         }
     }
 

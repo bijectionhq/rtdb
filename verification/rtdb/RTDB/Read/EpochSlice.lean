@@ -5,27 +5,22 @@ set_option autoImplicit false
 /-!
 # RTDB.Read.EpochSlice
 
-What a reader may conclude from structural epochs that stood still between two cuts
-(`spec/writer.allium` "Structural epochs"). `value/src/epochs/advance_step.rs` decides what one entry of a record advances,
-for the persisted fold and for the embedded engine, and the link area `epoch_step` binds it to `advancesCatalog`,
-`advancesErasure`, `advancesDomain` and `raise` here.
+What a reader may conclude from the versions of a table and of erasure that stood still between two cuts
+(`spec/writer.allium` "Table versions"). An epoch here is such a version.
+`value/src/table_versions/advance_step.rs` decides what one entry of a record advances, for the persisted fold and for the
+embedded engine, and the link area `epoch_step` binds it to `advancesCatalog`, `advancesErasure`, `advancesTable` and `raise`
+here.
 
-* `whole_unchanged`: where a table declares a whole domain, and neither the domain's epoch nor the erasure epoch advanced,
-  the table is the same at both cuts, so every read of it has the same answer at every time (`whole_answers`).
-* `slice_unchanged`: where the domain is partitioned, the rows that a column value selects are the same at one time `t` if the
-  value's bucket, the key bucket of every row that the reader was returned at `t`, and the erasure epoch did not advance.
+* `whole_unchanged`: where neither the table's version nor the erasure version advanced, the table is the same at both cuts, so
+  every read of it has the same answer at every time (`whole_answers`).
 
-A table is what each key shows at each time, so valid time and expiry are the argument `t` and no entry. The whole domain
-settles every time at once. A partitioned slice settles only the time that it was read at: a row that shows later was not
-returned, so its key was not checked, and it can be gone (`later_row_is_not_covered`). Nothing here compares two times: a
-row that expires between them changes the answer and no epoch (`expiry_is_not_covered`). A row that leaves the value advances
-its key's bucket alone, so the value's bucket does not suffice (`departure_needs_its_key`).
+A table is what each key shows at each time, so valid time and expiry are the argument `t` and no entry. Nothing here compares
+two times: a row that expires between them changes the answer and no version (`expiry_is_not_covered`).
 
 Premises. `Steps` is that the entries of the records are the only changes and land as `lands` says. `RTDB.Read.EpochFold`
-proves the statement about a whole domain from the fold's own step instead. `covers` is that a record
-advances at least what its entries advance, which `StructuralMask::record_row` and `add` give. The epochs are below their
-limit, since a checked epoch at the limit is refused. A database with ancestors answers no erasure epoch, so these
-statements hold for an independent root.
+proves the statement from the fold's own step instead. `covers` is that a record advances at least what its entries advance,
+which `VersionMask::record` gives. The versions are below their limit, since a checked version at the limit is refused. A
+database with ancestors answers no erasure version, so these statements say nothing there.
 -/
 
 namespace RTDB.Read.EpochSlice
@@ -57,7 +52,7 @@ theorem row_erasure_quiet (hold : Bool) (binding : Option Bool) :
   | none => simp [advancesErasure, gatesErasure]
   | some live => cases live <;> simp [advancesErasure, gatesErasure]
 
-/-- A row version affects its local domain and the local refund only once. -/
+/-- A row version affects the version of its table and the local refund only once. -/
 def excludedFromPurge (owned touched closed : Bool) : Prop :=
   ¬ (owned = true ∧ touched = true ∧ closed = false)
 
@@ -68,37 +63,10 @@ theorem purge_iff_new_local_mask (owned touched closed : Bool) :
       owned = true ∧ closed = false ∧ (closed || touched) = true := by
   cases owned <;> cases touched <;> cases closed <;> simp [excludedFromPurge]
 
-/-- One coordinate of the table's domain: `keyed` where it is the bucket of the row's key, `valued` where it is that of a
-value which the row is left with. -/
-def advancesDomain (partitioned keyed valued : Bool) : Entry → Bool
-  | .defines | .unnamed => true
-  | .row | .erases => !partitioned || keyed || valued
+/-- Whether the entry advances the version of the table that it names. -/
+def advancesTable : Entry → Bool
+  | .defines | .row | .unnamed | .erases => true
   | .places | .closes | .keeps => false
-
-/-- Whether expiry permits a put to contribute a partition value at its first valid instant. -/
-def arrives (expires : Option Int) (start : Int) : Prop :=
-  match expires with
-  | none => True
-  | some deadline => start < deadline
-
-/-- No instant of a live row can be missed by testing just the start.
-The key bucket still advances separately when this test fails. -/
-theorem arrives_iff_live_instant (expires : Option Int) (start : Int) :
-    arrives expires start ↔ ∃ instant : Int, start ≤ instant ∧
-      ∀ deadline, expires = some deadline → instant < deadline := by
-  cases expires with
-  | none => exact ⟨fun _ => ⟨start, Int.le_refl start, fun _ h => by cases h⟩, fun _ => True.intro⟩
-  | some stop =>
-    constructor
-    · intro before
-      refine ⟨start, Int.le_refl start, ?_⟩
-      intro deadline same
-      cases same
-      exact before
-    · rintro ⟨instant, begins, live⟩
-      change start < stop
-      have before := live stop rfl
-      omega
 
 /-- An epoch saturates here, and a checked epoch at this value is refused. -/
 def limit : Nat := 18446744073709551615
@@ -172,7 +140,7 @@ end Epochs
 
 /-! ## What the entries of a record do to one table -/
 
-variable {K P T B : Type}
+variable {K P T : Type}
 
 /-- An entry as one table sees it. An entry of another table, a count, a binding and expired events folded into a kept total
 are `keeps`. A restore in place defines every table at once. -/
@@ -220,19 +188,19 @@ def entryOf : Change K P → Entry
 /-- Erasure, of a table whose own rows gate no erase. -/
 def touchesErasure (c : Change K P) : Bool := advancesErasure false (entryOf c)
 
-/-- The one epoch of a whole domain. -/
-def touchesWhole (c : Change K P) : Bool := advancesDomain false false false (entryOf c)
+/-- The version of the table. -/
+def touchesWhole (c : Change K P) : Bool := advancesTable (entryOf c)
 
-/-! ## A whole domain -/
+/-! ## A table whose version stood still -/
 
 theorem lands_whole (c : Change K P) (s m : Table K P T) (step : lands c s m)
-    (domain : touchesWhole c = false) (erasure : touchesErasure c = false) : m = s := by
+    (table : touchesWhole c = false) (erasure : touchesErasure c = false) : m = s := by
   cases c with
-  | defines => simp [touchesWhole, entryOf, advancesDomain] at domain
-  | unnamed => simp [touchesWhole, entryOf, advancesDomain] at domain
-  | put k p => simp [touchesWhole, entryOf, advancesDomain] at domain
-  | remove k => simp [touchesWhole, entryOf, advancesDomain] at domain
-  | erase k => simp [touchesWhole, entryOf, advancesDomain] at domain
+  | defines => simp [touchesWhole, entryOf, advancesTable] at table
+  | unnamed => simp [touchesWhole, entryOf, advancesTable] at table
+  | put k p => simp [touchesWhole, entryOf, advancesTable] at table
+  | remove k => simp [touchesWhole, entryOf, advancesTable] at table
+  | erase k => simp [touchesWhole, entryOf, advancesTable] at table
   | closes => simp [touchesErasure, entryOf, advancesErasure] at erasure
   | places => exact step
   | keeps => exact step
@@ -242,211 +210,36 @@ theorem steps_whole {changes : List (Change K P)} {s e : Table K P T} (run : Ste
   induction run with
   | nil s => intro _ _; rfl
   | cons c rest s m e first tail ih =>
-    intro domain erasure
-    have later := ih (fun q mem => domain q (List.mem_cons.mpr (Or.inr mem)))
+    intro table erasure
+    have later := ih (fun q mem => table q (List.mem_cons.mpr (Or.inr mem)))
       (fun q mem => erasure q (List.mem_cons.mpr (Or.inr mem)))
-    have here := lands_whole c s m first (domain c (List.mem_cons.mpr (Or.inl rfl)))
+    have here := lands_whole c s m first (table c (List.mem_cons.mpr (Or.inl rfl)))
       (erasure c (List.mem_cons.mpr (Or.inl rfl)))
     rw [later, here]
 
-/-- **A whole domain.** If neither the epoch of a table's whole domain nor the erasure epoch advanced between two cuts, no
+/-- **A table whose version stood still.** If neither the version of a table nor the erasure version advanced between two cuts, no
 record between them changed the table: every key shows the same at every time. -/
 theorem whole_unchanged (log : List (List (Change K P))) (s e : Table K P T) (run : Steps log.flatten s e)
-    (domainMoved erasureMoved : List (Change K P) → Bool)
-    (domainCovers : ∀ r ∈ log, ∀ c ∈ r, touchesWhole c = true → domainMoved r = true)
+    (tableMoved erasureMoved : List (Change K P) → Bool)
+    (tableCovers : ∀ r ∈ log, ∀ c ∈ r, touchesWhole c = true → tableMoved r = true)
     (erasureCovers : ∀ r ∈ log, ∀ c ∈ r, touchesErasure c = true → erasureMoved r = true)
-    (domainEpoch erasureEpoch : Nat) (domainBelow : domainEpoch < limit) (erasureBelow : erasureEpoch < limit)
-    (domainStill : after domainMoved domainEpoch log = domainEpoch)
+    (tableEpoch erasureEpoch : Nat) (tableBelow : tableEpoch < limit) (erasureBelow : erasureEpoch < limit)
+    (tableStill : after tableMoved tableEpoch log = tableEpoch)
     (erasureStill : after erasureMoved erasureEpoch log = erasureEpoch) : e = s :=
-  steps_whole run (quiet touchesWhole domainMoved log domainCovers domainEpoch domainBelow domainStill)
+  steps_whole run (quiet touchesWhole tableMoved log tableCovers tableEpoch tableBelow tableStill)
     (quiet touchesErasure erasureMoved log erasureCovers erasureEpoch erasureBelow erasureStill)
 
 /-- Any read of the table, a filter, an order, a join side or a total, then answers at a time what it answered at that time
 before. Two times may differ, and that difference is the passage of time. -/
 theorem whole_answers {A : Type} (read : Table K P T → T → A) (log : List (List (Change K P))) (s e : Table K P T)
-    (run : Steps log.flatten s e) (domainMoved erasureMoved : List (Change K P) → Bool)
-    (domainCovers : ∀ r ∈ log, ∀ c ∈ r, touchesWhole c = true → domainMoved r = true)
+    (run : Steps log.flatten s e) (tableMoved erasureMoved : List (Change K P) → Bool)
+    (tableCovers : ∀ r ∈ log, ∀ c ∈ r, touchesWhole c = true → tableMoved r = true)
     (erasureCovers : ∀ r ∈ log, ∀ c ∈ r, touchesErasure c = true → erasureMoved r = true)
-    (domainEpoch erasureEpoch : Nat) (domainBelow : domainEpoch < limit) (erasureBelow : erasureEpoch < limit)
-    (domainStill : after domainMoved domainEpoch log = domainEpoch)
+    (tableEpoch erasureEpoch : Nat) (tableBelow : tableEpoch < limit) (erasureBelow : erasureEpoch < limit)
+    (tableStill : after tableMoved tableEpoch log = tableEpoch)
     (erasureStill : after erasureMoved erasureEpoch log = erasureEpoch) (t : T) : read e t = read s t := by
-  rw [whole_unchanged log s e run domainMoved erasureMoved domainCovers erasureCovers domainEpoch erasureEpoch
-    domainBelow erasureBelow domainStill erasureStill]
-
-/-! ## A partitioned domain -/
-
-section Partitioned
-
-variable [DecidableEq B]
-
-/-- Bucket `b` of a partitioned domain. `bucketOf` is the bucket of a key, and `values` are those of an image's partition
-columns. -/
-def touchesBucket (bucketOf : K → B) (values : P → List B) (b : B) : Change K P → Bool
-  | .put k p => advancesDomain true (decide (bucketOf k = b)) (decide (b ∈ values p)) .row
-  | .remove k => advancesDomain true (decide (bucketOf k = b)) false .row
-  | .erase k => advancesDomain true (decide (bucketOf k = b)) false .erases
-  | .defines => advancesDomain true false false .defines
-  | .unnamed => advancesDomain true false false .unnamed
-  | .closes => advancesDomain true false false .closes
-  | .places => advancesDomain true false false .places
-  | .keeps => advancesDomain true false false .keeps
-
-theorem lands_key (bucketOf : K → B) (values : P → List B) (k : K) (c : Change K P) (s m : Table K P T)
-    (step : lands c s m) (still : touchesBucket bucketOf values (bucketOf k) c = false)
-    (erasure : touchesErasure c = false) : m k = s k := by
-  cases c with
-  | defines => simp [touchesBucket, advancesDomain] at still
-  | unnamed => simp [touchesBucket, advancesDomain] at still
-  | put j p =>
-    by_cases h : j = k
-    · subst h; simp [touchesBucket, advancesDomain] at still
-    · obtain ⟨others, _⟩ := step
-      exact others k (fun same => h same.symm)
-  | remove j =>
-    by_cases h : j = k
-    · subst h; simp [touchesBucket, advancesDomain] at still
-    · obtain ⟨others, _⟩ := step
-      exact others k (fun same => h same.symm)
-  | erase j =>
-    by_cases h : j = k
-    · subst h; simp [touchesBucket, advancesDomain] at still
-    · obtain ⟨others, _⟩ := step
-      exact others k (fun same => h same.symm)
-  | closes => simp [touchesErasure, entryOf, advancesErasure] at erasure
-  | places => exact congrFun step k
-  | keeps => exact congrFun step k
-
-theorem steps_key (bucketOf : K → B) (values : P → List B) (k : K) {changes : List (Change K P)} {s e : Table K P T}
-    (run : Steps changes s e) :
-    (∀ c ∈ changes, touchesBucket bucketOf values (bucketOf k) c = false) →
-      (∀ c ∈ changes, touchesErasure c = false) → e k = s k := by
-  induction run with
-  | nil s => intro _ _; rfl
-  | cons c rest s m e first tail ih =>
-    intro still erasure
-    exact (ih (fun q mem => still q (List.mem_cons.mpr (Or.inr mem)))
-      (fun q mem => erasure q (List.mem_cons.mpr (Or.inr mem)))).trans
-      (lands_key bucketOf values k c s m first (still c (List.mem_cons.mpr (Or.inl rfl)))
-        (erasure c (List.mem_cons.mpr (Or.inl rfl))))
-
-/-- Key `k` shows no row of the slice `sel` at `t`. -/
-def Absent (sel : P → Bool) (s : Table K P T) (t : T) (k : K) : Prop := ∀ p, s k t = some p → sel p = false
-
-theorem absent_of (sel : P → Bool) (s m : Table K P T) (t : T) (k : K) (gone : Absent sel s t k)
-    (shows : m k t = s k t ∨ m k t = none ∨ ∃ p, m k t = some p ∧ sel p = false) : Absent sel m t k := by
-  intro q shown
-  rcases shows with same | blank | ⟨p, new, out⟩
-  · exact gone q (same.symm.trans shown)
-  · rw [blank] at shown; cases shown
-  · rw [new] at shown
-    cases shown
-    exact out
-
-theorem lands_absent (bucketOf : K → B) (values : P → List B) (sel : P → Bool) (b : B)
-    (selected : ∀ p, sel p = true → b ∈ values p) (t : T) (k : K) (c : Change K P) (s m : Table K P T)
-    (step : lands c s m) (still : touchesBucket bucketOf values b c = false) (erasure : touchesErasure c = false)
-    (gone : Absent sel s t k) : Absent sel m t k := by
-  apply absent_of sel s m t k gone
-  cases c with
-  | defines => simp [touchesBucket, advancesDomain] at still
-  | unnamed => simp [touchesBucket, advancesDomain] at still
-  | put j p =>
-    obtain ⟨others, shows⟩ := step
-    by_cases h : k = j
-    · subst h
-      rcases shows t with same | blank | new
-      · exact Or.inl same
-      · exact Or.inr (Or.inl blank)
-      · refine Or.inr (Or.inr ⟨p, new, ?_⟩)
-        cases out : sel p with
-        | false => rfl
-        | true =>
-          have arrives := selected p out
-          simp [touchesBucket, advancesDomain, arrives] at still
-    · exact Or.inl (congrFun (others k h) t)
-  | remove j =>
-    obtain ⟨others, shows⟩ := step
-    by_cases h : k = j
-    · subst h
-      rcases shows t with same | blank
-      · exact Or.inl same
-      · exact Or.inr (Or.inl blank)
-    · exact Or.inl (congrFun (others k h) t)
-  | erase j =>
-    obtain ⟨others, shows⟩ := step
-    by_cases h : k = j
-    · subst h
-      rcases shows t with same | blank
-      · exact Or.inl same
-      · exact Or.inr (Or.inl blank)
-    · exact Or.inl (congrFun (others k h) t)
-  | closes => simp [touchesErasure, entryOf, advancesErasure] at erasure
-  | places => exact Or.inl (congrFun (congrFun step k) t)
-  | keeps => exact Or.inl (congrFun (congrFun step k) t)
-
-theorem steps_absent (bucketOf : K → B) (values : P → List B) (sel : P → Bool) (b : B)
-    (selected : ∀ p, sel p = true → b ∈ values p) (t : T) (k : K) {changes : List (Change K P)} {s e : Table K P T}
-    (run : Steps changes s e) :
-    (∀ c ∈ changes, touchesBucket bucketOf values b c = false) → (∀ c ∈ changes, touchesErasure c = false) →
-      Absent sel s t k → Absent sel e t k := by
-  induction run with
-  | nil s => intro _ _ gone; exact gone
-  | cons c rest s m e first tail ih =>
-    intro still erasure gone
-    exact ih (fun q mem => still q (List.mem_cons.mpr (Or.inr mem)))
-      (fun q mem => erasure q (List.mem_cons.mpr (Or.inr mem)))
-      (lands_absent bucketOf values sel b selected t k c s m first (still c (List.mem_cons.mpr (Or.inl rfl)))
-        (erasure c (List.mem_cons.mpr (Or.inl rfl))) gone)
-
-/-- The rows of the slice at `t`. -/
-def answer (sel : P → Bool) (s : Table K P T) (t : T) (k : K) : Option P :=
-  match s k t with
-  | some p => if sel p = true then some p else none
-  | none => none
-
-theorem answer_absent (sel : P → Bool) (s : Table K P T) (t : T) (k : K) (gone : Absent sel s t k) :
-    answer sel s t k = none := by
-  unfold answer
-  cases h : s k t with
-  | none => rfl
-  | some p => simp [gone p h]
-
-/-- **A partitioned domain.** A reader was returned the slice `sel` at time `t`, whose rows all hold a value of bucket `b`.
-If the bucket `b`, the key bucket of each row that it was returned, and the erasure epoch did not advance between two cuts,
-the slice at `t` is the same at both. -/
-theorem slice_unchanged (bucketOf : K → B) (values : P → List B) (sel : P → Bool) (b : B)
-    (selected : ∀ p, sel p = true → b ∈ values p) (t : T)
-    (log : List (List (Change K P))) (s e : Table K P T) (run : Steps log.flatten s e)
-    (bucketMoved : B → List (Change K P) → Bool) (erasureMoved : List (Change K P) → Bool)
-    (bucketCovers : ∀ a, ∀ r ∈ log, ∀ c ∈ r, touchesBucket bucketOf values a c = true → bucketMoved a r = true)
-    (erasureCovers : ∀ r ∈ log, ∀ c ∈ r, touchesErasure c = true → erasureMoved r = true)
-    (epoch : B → Nat) (erasureEpoch : Nat) (erasureBelow : erasureEpoch < limit)
-    (erasureStill : after erasureMoved erasureEpoch log = erasureEpoch)
-    (valueBelow : epoch b < limit) (valueStill : after (bucketMoved b) (epoch b) log = epoch b)
-    (keysStill : ∀ k p, s k t = some p → sel p = true →
-      epoch (bucketOf k) < limit ∧ after (bucketMoved (bucketOf k)) (epoch (bucketOf k)) log = epoch (bucketOf k)) :
-    ∀ k, answer sel e t k = answer sel s t k := by
-  intro k
-  have closed := quiet touchesErasure erasureMoved log erasureCovers erasureEpoch erasureBelow erasureStill
-  by_cases returned : ∃ p, s k t = some p ∧ sel p = true
-  · obtain ⟨p, shown, chosen⟩ := returned
-    obtain ⟨below, still⟩ := keysStill k p shown chosen
-    have same := steps_key bucketOf values k run
-      (quiet (touchesBucket bucketOf values (bucketOf k)) (bucketMoved (bucketOf k)) log (bucketCovers (bucketOf k))
-        (epoch (bucketOf k)) below still) closed
-    unfold answer
-    rw [same]
-  · have gone : Absent sel s t k := by
-      intro p shown
-      cases chosen : sel p with
-      | false => rfl
-      | true => exact absurd ⟨p, shown, chosen⟩ returned
-    have later := steps_absent bucketOf values sel b selected t k run
-      (quiet (touchesBucket bucketOf values b) (bucketMoved b) log (bucketCovers b) (epoch b) valueBelow valueStill)
-      closed gone
-    rw [answer_absent sel e t k later, answer_absent sel s t k gone]
-
-end Partitioned
+  rw [whole_unchanged log s e run tableMoved erasureMoved tableCovers erasureCovers tableEpoch erasureEpoch
+    tableBelow erasureBelow tableStill erasureStill]
 
 /-! ## What the statements leave out -/
 
@@ -457,28 +250,7 @@ def held : Table Nat Nat Nat := fun k t => if k = 1 ∧ 5 ≤ t then some 7 else
 
 def empty : Table Nat Nat Nat := fun _ _ => none
 
-theorem removal_lands : lands (Change.remove 1) held empty := by
-  show (∀ j, j ≠ 1 → empty j = held j) ∧ ∀ t, empty 1 t = held 1 t ∨ empty 1 t = none
-  refine ⟨fun j other => ?_, fun _ => Or.inr rfl⟩
-  funext t
-  simp [held, empty, other]
-
-/-- Keys have the bucket of their number, and an image that of its value. The removal of key 1 does not advance the bucket
-of the value 7, and the slice of that value lost its row. -/
-theorem departure_needs_its_key :
-    touchesBucket (K := Nat) (P := Nat) id (fun p : Nat => [p]) 7 (Change.remove 1) = false ∧
-      answer (fun p : Nat => p == 7) held 5 1 = some 7 ∧ answer (fun p : Nat => p == 7) empty 5 1 = none := by
-  refine ⟨by decide, by decide, by decide⟩
-
-/-- Read at time 4, the slice returned nothing, so no key was checked. The same removal then changes the answer at time 5,
-though the answer at time 4 stands. -/
-theorem later_row_is_not_covered :
-    (∀ k, answer (fun p : Nat => p == 7) empty 4 k = answer (fun p : Nat => p == 7) held 4 k) ∧
-      answer (fun p : Nat => p == 7) empty 5 1 ≠ answer (fun p : Nat => p == 7) held 5 1 := by
-  refine ⟨fun k => ?_, by decide⟩
-  simp [answer, empty, held]
-
-/-- Without the erasure epoch even a whole domain does not suffice: a closed unit hides rows that its record does not name. -/
+/-- Without the erasure version that of the table does not suffice: a closed unit hides rows that its record does not name. -/
 theorem closure_needs_erasure :
     touchesWhole (Change.closes : Change Nat Nat) = false ∧ lands (Change.closes : Change Nat Nat) held empty ∧
       held 1 5 ≠ empty 1 5 := by
@@ -489,16 +261,15 @@ theorem closure_needs_erasure :
 /-- One row, key 1, whose lifetime ends at time 9. -/
 def expiring : Table Nat Nat Nat := fun k t => if k = 1 ∧ t < 9 then some 7 else none
 
-/-- Equal epochs say nothing of the passage of time. No record at all leaves every epoch and the table as they are, and the
+/-- Equal versions say nothing of the passage of time. No record at all leaves every version and the table as they are, and the
 answer at the time of a later commit still differs from the one that was read. -/
 theorem expiry_is_not_covered :
     Steps ([] : List (Change Nat Nat)) expiring expiring ∧
-      answer (fun p : Nat => p == 7) expiring 5 1 = some 7 ∧ answer (fun p : Nat => p == 7) expiring 9 1 = none := by
+      expiring 1 5 = some 7 ∧ expiring 1 9 = none := by
   refine ⟨Steps.nil expiring, by decide, by decide⟩
 
 end Controls
 
 #print axioms whole_unchanged
-#print axioms slice_unchanged
 
 end RTDB.Read.EpochSlice

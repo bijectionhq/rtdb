@@ -6,7 +6,7 @@
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
-    "rust/crates/typed-memory/src/memory/epochs.rs",
+    "rust/crates/typed-memory/src/memory/table_versions.rs",
     "rust/crates/typed-memory/src/memory/points.rs",
     "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/typed-memory/src/memory/state.rs"
@@ -20,9 +20,7 @@
     "proof::memory_step::point_split_due": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::point_split_moves_one_slot": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::point_split_load_boundary": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::memory_step::epoch_arrival": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::laws::epoch_arrival_covers_live_instants": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::epoch_removal_invalidates_erasure": "verification/verus/typed_engine_steps/laws.rs",
     "proof::census_admission::table_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
@@ -135,123 +133,394 @@
   "controls": {
     "memory_point_first_slot_is_split": {
       "defect": "The first insertion tries to split a nonexistent bucket.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "    if count == 0 {\n        PointGrowth::First", "replace": "    if count == 0 && rows == 0 {\n        PointGrowth::First"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_growth", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    if count == 0 {\n        PointGrowth::First",
+          "replace": "    if count == 0 && rows == 0 {\n        PointGrowth::First"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "point_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "memory_point_skips_a_slot": {
       "defect": "A split skips the first vacant slot and writes past the enlarged vector.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "        PointGrowth::Split(count)", "replace": "        PointGrowth::Split(count + 1)"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_growth", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "        PointGrowth::Split(count)",
+          "replace": "        PointGrowth::Split(count + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "point_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "memory_point_wraps_capacity": {
       "defect": "An unrepresentably large budget is treated as an overloaded index.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if count > usize::MAX / 8 { return false; }", "replace": "if count > usize::MAX / 8 { return true; }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_split_due", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if count > usize::MAX / 8 { return false; }",
+          "replace": "if count > usize::MAX / 8 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "point_split_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "memory_point_opens_slot_too_soon": {
       "defect": "The next slot routes beyond the live vector instead of to its low partner.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if slot < count { slot } else { slot - half }", "replace": "if slot <= count { slot } else { slot - half }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_bucket", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if slot < count { slot } else { slot - half }",
+          "replace": "if slot <= count { slot } else { slot - half }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "point_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "memory_point_splits_at_capacity": {
       "defect": "The index splits with exactly eight rows per bucket.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "    rows > count * 8", "replace": "    rows >= count * 8"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_split_due", "category": "postcondition not satisfied"}]
-    },
-    "memory_epoch_arrival_at_expiry": {
-      "defect": "A put whose expiry equals the first valid instant advances a value bucket.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "Some(deadline) => start < deadline,", "replace": "Some(deadline) => start <= deadline,"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "epoch_arrival", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    rows > count * 8",
+          "replace": "    rows >= count * 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "point_split_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "memory_epoch_binding_creation_gates": {
       "defect": "A live binding creation advances erasure while its deletion leaves erasure unchanged.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "retention_hold || matches!(live_binding, Some(false))", "replace": "retention_hold || matches!(live_binding, Some(true))"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "epoch_gates_erasure", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "retention_hold || matches!(live_binding, Some(false))",
+          "replace": "retention_hold || matches!(live_binding, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "epoch_gates_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_admission_table_admitted": {
       "defect": "A different live generation inherits a witness.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "&& old_generation == sealed && now == sealed,", "replace": "&& old_generation == sealed,"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "table_admitted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "&& old_generation == sealed && now == sealed,",
+          "replace": "&& old_generation == sealed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "table_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_admission_range_admitted": {
       "defect": "A witness above the predecessor is accepted.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "since >= floor && since <= predecessor && table_ok", "replace": "since >= floor && table_ok"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "range_admitted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "since >= floor && since <= predecessor && table_ok",
+          "replace": "since >= floor && table_ok"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "range_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_admission_retained_resume": {
       "defect": "A plain continuation ignores the retained context.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "    same_context && same_cut", "replace": "    same_cut"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "retained_resume", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "    same_context && same_cut",
+          "replace": "    same_cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "retained_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_drops_the_held_cursor": {
       "defect": "A held page with lookahead witnesses the entire remaining range.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "(Some(h), tail) => PageEnd::Held(h, tail)", "replace": "(Some(h), tail) => PageEnd::Held(h, None)"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "page_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "(Some(h), tail) => PageEnd::Held(h, tail)",
+          "replace": "(Some(h), tail) => PageEnd::Held(h, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_skips_the_missing_key": {
       "defect": "Lookahead without an emitted place yields a complete census.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "None => return PageEnd::MissingLast,", "replace": "None => return PageEnd::Complete,"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "page_end", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "None => return PageEnd::MissingLast,",
+          "replace": "None => return PageEnd::Complete,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_admission_held_cut": {
       "defect": "The first page at the lower bound of a live hold is refused.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "current >= lower", "replace": "current > lower"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "held_cut", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "current >= lower",
+          "replace": "current > lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "held_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_publication_uses_first_page": {
       "defect": "Publication compares the first page with the predecessor even when a later page crossed it.",
-      "mutate": [{"file": "verification/verus/typed_engine_steps/laws.rs", "find": "range_admitted(true, lower, page, predecessor, true)", "replace": "range_admitted(true, lower, first, predecessor, true)"}],
-      "expect": [{"file": "verification/verus/typed_engine_steps/laws.rs", "function": "held_page_admission", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/typed_engine_steps/laws.rs",
+          "find": "range_admitted(true, lower, page, predecessor, true)",
+          "replace": "range_admitted(true, lower, first, predecessor, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_engine_steps/laws.rs",
+          "function": "held_page_admission",
+          "category": "assertion failed"
+        }
+      ]
     },
     "census_admission_held_resume": {
       "defect": "A held continuation goes backwards.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "current >= previous && same_context", "replace": "same_context"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "held_resume", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "current >= previous && same_context",
+          "replace": "same_context"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "held_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "census_admission_conflict": {
       "defect": "One new place goes unreported.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "if count > 0 { Some(predecessor) }", "replace": "if count > 1 { Some(predecessor) }"}],
-      "expect": [{"file": "rust/crates/typed/src/place_census/admission.rs", "function": "conflict", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "find": "if count > 0 { Some(predecessor) }",
+          "replace": "if count > 1 { Some(predecessor) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "function": "conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "subject_restarts_attachments": {
       "defect": "A valid continuation of the attachment scan returns to the binding relation.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"    Some(table as usize)\n}","replace":"    Some(0)\n}"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_start","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    Some(table as usize)\n}",
+          "replace": "    Some(0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "subject_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "subject_accepts_extra_part": {
       "defect": "An embedded member accepts a second owner partition.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"table >= 2 || part != 0 || limit == 0","replace":"table >= 2 || limit == 0"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_start","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "table >= 2 || part != 0 || limit == 0",
+          "replace": "table >= 2 || limit == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "subject_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "subject_cursor_crosses_tables": {
       "defect": "An absent binding relation hands its position to the attachment relation.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"if current != start { None } else { after }","replace":"after"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"subject_resume","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if current != start { None } else { after }",
+          "replace": "after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "subject_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "subject_ignores_mask_change": {
       "defect": "The scan releases a page across an advancing erasure epoch.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","find":"    observed == opened\n}","replace":"    observed >= opened\n}"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/memory_step.rs","function":"scan_mask","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    observed == opened\n}",
+          "replace": "    observed >= opened\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "scan_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_missing_requested_table": {
       "defect": "A missing requested table bypasses the route check.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if !present && !requested {", "replace": "if !present || !requested {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "subject_access", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if !present && !requested {",
+          "replace": "if !present || !requested {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "subject_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unrecorded_absence_skips_mask": {
       "defect": "An empty-range read without a staged body can escape a concurrent erase.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if empty_range {", "replace": "if empty_range && pending {"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "publication_check", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if empty_range {",
+          "replace": "if empty_range && pending {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "publication_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "forget_batch_placement": {
       "defect": "A later definition can undo placement just established in this batch.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if placed_in_batch { return requested; }", "replace": "if placed_in_batch { return true; }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "placement_admitted", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "if placed_in_batch { return requested; }",
+          "replace": "if placed_in_batch { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "placement_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "drop_overrides_put": {
       "defect": "A drop bypasses the refusal of first visibility after a put.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "None if put => VisibilityAdmission::Refuse", "replace": "None if put && !dropped => VisibilityAdmission::Refuse"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "visibility_admission", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "None if put => VisibilityAdmission::Refuse",
+          "replace": "None if put && !dropped => VisibilityAdmission::Refuse"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "function": "visibility_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "submit_scoped_address_allows_an_engine_table": {
       "defect": "A table of the engine passes scoped unique address validation.",
@@ -1003,12 +1272,20 @@
     },
     "read_primary_admits_an_unchanged_window": {
       "defect": "A first place with an unchanged window is treated as a restricted primary seek.",
-      "mutate": [{
-        "file": "rust/crates/typed/src/read/read_step.rs",
-        "find": "points || matches!(narrowed, Some(true))",
-        "replace": "points || narrowed.is_some()"
-      }],
-      "expect": [{"file": "rust/crates/typed/src/read/read_step.rs", "function": "restricts_primary", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_step.rs",
+          "find": "points || matches!(narrowed, Some(true))",
+          "replace": "points || narrowed.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_step.rs",
+          "function": "restricts_primary",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "read_ranked_meta_allows_staged": {
       "defect": "A query with staged edits emits RankedPageMeta.",

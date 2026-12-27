@@ -93,7 +93,6 @@
     "proof::snapshots_step::cap_index_u32": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::decimal_bit_width_u16": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::definition_history_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-    "proof::snapshots_step::domain_partition_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::kept_count_has_unsupported_origin": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::kept_count_rows_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
     "proof::snapshots_step::raised_floor_fields_state": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
@@ -1415,23 +1414,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
           "function": "definition_history_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_snap_domain_part_and": {
-      "defect": "Refuses partitioned domains with partition columns.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-          "find": "    partitioned || columns_empty\n}",
-          "replace": "    partitioned && columns_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-          "function": "domain_partition_valid",
           "category": "postcondition not satisfied"
         }
       ]

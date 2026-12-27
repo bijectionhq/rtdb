@@ -928,7 +928,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         Mutation::Define(TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         }),
         Mutation::Put {
             table,

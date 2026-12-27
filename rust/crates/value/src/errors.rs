@@ -62,7 +62,6 @@ pub const NUMBER_FORMAT: Code = Code::new("rtdb.expression/number-format-error",
 pub const ORDER_KEY: Code = Code::new("rtdb/order-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const OVERFLOW_ERROR: Code = Code::new("rtdb.lang/overflow-error", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::id::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
-pub const DOMAIN_INVALID: Code = Code::new(crate::domain::DOMAIN_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROW_PAGE_UNBOUNDED: Code = Code::new(crate::error::ROW_PAGE_UNBOUNDED, Kind::Incorrect(IncorrectKind::RowPageUnbounded));
 pub const QUERY_EXECUTION_FAILED: Code = Code::new(
     "rtdb.query-operators/unknown",
@@ -98,15 +97,12 @@ pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
     "rtdb.format/unresolvable-object-name",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-/// A fresh decision or read whose structural epoch expectation differs from the epochs in force; nothing was applied.
-pub const STRUCTURAL_EPOCHS_MOVED: Code = Code::new("rtdb.epochs/moved", Kind::Conflict(ConflictKind::HeadMoved));
-/// A checked structural coordinate no longer distinguishes successive writes.
-pub const STRUCTURAL_EPOCHS_EXHAUSTED: Code = Code::new("rtdb.epochs/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
-/// An erasure epoch expectation on a database with ancestors, whose masks can change it without a local commit.
-pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
-/// An expectation naming a dependency domain no table declares at the checked cut, or naming it in a shape it does not
-/// take; nothing was applied, and no domain is ever defaulted.
-pub const STRUCTURAL_EPOCHS_UNDECLARED: Code = Code::new("rtdb.epochs/undeclared-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A fresh decision or read whose expected versions differ from those in force; nothing was applied.
+pub const TABLE_VERSIONS_MOVED: Code = Code::new("rtdb.versions/moved", Kind::Conflict(ConflictKind::HeadMoved));
+/// An expected version is at its limit, where it no longer tells successive writes apart.
+pub const TABLE_VERSIONS_EXHAUSTED: Code = Code::new("rtdb.versions/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// An expected erasure version on a database with ancestors, whose masks can change it without a local commit.
+pub const TABLE_VERSIONS_ANCESTRY: Code = Code::new("rtdb.versions/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
 
 /// A vector component that is no finite number.
 pub const VECTOR_COMPONENT: Code = Code::new("rtdb.vector/component", Kind::Incorrect(IncorrectKind::Invalid));

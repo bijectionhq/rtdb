@@ -98,10 +98,10 @@ pub struct Replay<'a> {
 impl Replay<'_> {
     /// A replay uses the same bound body, with its original physical ordinals.
     pub fn answer<R>(
-        self, expects_epochs: bool, cover: Option<u64>,
+        self, expects_versions: bool, cover: Option<u64>,
         project: impl FnOnce(&PreparedSubmission<'_>, SubmitOrder) -> R,
     ) -> Option<R> {
-        let prepared = self.request.prepare_local(expects_epochs, true)?;
+        let prepared = self.request.prepare_local(expects_versions, true)?;
         let answer = self.db.replay_ordered(prepared.request(), self.principal, cover);
         Some(project(&prepared, answer))
     }
@@ -120,7 +120,7 @@ pub struct FamilyOrder<'a> {
 pub struct DecisionPolicy<'a> {
     pub visibility: &'a DecisionScope,
     pub lease: Option<&'a GenerationLease>,
-    pub epochs: Option<&'a rtdb_value::epochs::EpochExpectation>,
+    pub versions: Option<&'a rtdb_value::table_versions::VersionExpectation>,
     pub cover: Option<u64>,
 }
 
@@ -148,12 +148,12 @@ impl FamilyOrder<'_> {
     ) -> Result<R, OrderError> {
         let opens = opens(self.request.within);
         let stamp = self.clock.fresh_stamp(self.previous, self.latest, opens).map_err(OrderError::Stamp)?;
-        let prepared = self.request.prepare_local(policy.epochs.is_some(), false).ok_or(OrderError::Envelope)?;
+        let prepared = self.request.prepare_local(policy.versions.is_some(), false).ok_or(OrderError::Envelope)?;
         Ok(install(LocalSubmission {
             authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: self.principal, visibility: policy.visibility,
             stamp, witness: self.clock.witness(Some(stamp)), cover: policy.cover,
-            lease: policy.lease, epochs: policy.epochs,
+            lease: policy.lease, versions: policy.versions,
         }))
     }
 }
@@ -181,7 +181,7 @@ impl<'a> FamilyIssuer<'a> for MemoryDatabase {
     fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
         if order.authority.require(self).is_err() { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
         if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
-        let policy = DecisionPolicy { visibility, lease: None, epochs: None, cover: None };
+        let policy = DecisionPolicy { visibility, lease: None, versions: None, cover: None };
         match order.prepare(policy, |submission| submitted(self, submission)) {
             Ok(answer) => Ok(answer),
             Err(OrderError::Stamp(error)) => Err(error),

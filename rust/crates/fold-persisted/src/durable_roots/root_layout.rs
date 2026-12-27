@@ -12,7 +12,7 @@
 use vstd::prelude::*;
 use rtdb_value::big_endian;
 
-pub(super) const FORMAT: u8 = 25;
+pub(super) const FORMAT: u8 = 26;
 pub(super) const STAMPED_BIRTH: u8 = 4;
 pub(super) const WITNESSED_FLOOR: u8 = 7;
 

@@ -61,15 +61,6 @@ pub fn point_split_load_boundary(count: usize)
     assert(!full && over);
 }
 
-/// No visible instant escapes the arrival charge. Expiry at the start is already too late.
-pub fn epoch_arrival_covers_live_instants(start: i64, instant: i64, end: i64)
-    requires start <= instant < end,
-{
-    let charged = crate::memory_step::epoch_arrival(Some(end), start);
-    let ended = crate::memory_step::epoch_arrival(Some(start), start);
-    assert(charged && !ended);
-}
-
 /// A deletion of a binding and every edit to legal hold storage invalidate erasure.
 pub fn epoch_removal_invalidates_erasure(live: Option<bool>) {
     let deletion = crate::memory_step::epoch_gates_erasure(false, Some(false));

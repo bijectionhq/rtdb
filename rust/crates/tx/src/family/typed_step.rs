@@ -1,6 +1,6 @@
 //! Pure verified validation and classification steps carved from `tx/src/family/typed.rs`.
 //!
-//! Covers index-option consistency, domain partitioning, membership selector exclusivity,
+//! Covers index-option consistency, membership selector exclusivity,
 //! place-set union selector classification, stage owner & global key bounds, mutation & write
 //! wire-shape gates, scoped uniqueness awaiting detection, and folded expiry bounds.
 //!
@@ -78,15 +78,6 @@ pub fn index_options_consistent(
     } else {
         IndexOptionsVerdict::Valid
     }
-}
-
-/// A whole (unpartitioned) domain must name no partition columns.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (partitioned || partition_columns_empty),
-))]
-pub fn domain_partition_valid(partitioned: bool, partition_columns_empty: bool) -> bool {
-    partitioned || partition_columns_empty
 }
 
 /// A membership group cannot accompany an ordered selector (prefix or range).

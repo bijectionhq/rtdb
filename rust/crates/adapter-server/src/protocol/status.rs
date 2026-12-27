@@ -248,7 +248,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
         | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
-        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::EpochMismatch(_) => Class::StateForbids,
+        | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::VersionMismatch(_) => Class::StateForbids,
     }
 }
 

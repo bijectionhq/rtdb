@@ -1400,31 +1400,31 @@ impl DataService {
         };
         let reading = Arc::new(reading);
         let release = Arc::clone(&reading);
-        let epoch_status = Arc::new(Mutex::new(None::<Status>));
-        let published_epoch_status = Arc::clone(&epoch_status);
+        let version_status = Arc::new(Mutex::new(None::<Status>));
+        let published_version_status = Arc::clone(&version_status);
         let mut replies = Box::pin(verbs::read(
             bound,
             move |request| async move {
                 let read = match reading.checked_read_outcome(request).await {
                     Ok(read) => read,
                     Err(super::adapter::CheckedReadFailure::Reason(reason)) => return Err(reason),
-                    Err(super::adapter::CheckedReadFailure::EpochMismatch(mismatch)) => {
-                        *published_epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
-                            settled_refusal(Reason::EpochMismatch(mismatch.clone())),
-                            "The structural epochs at the read's cut differ from its expectation",
+                    Err(super::adapter::CheckedReadFailure::VersionMismatch(mismatch)) => {
+                        *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
+                            settled_refusal(Reason::VersionMismatch(mismatch.clone())),
+                            "The versions at the read's cut differ from its expectation",
                         ));
-                        return Err(Reason::EpochMismatch(mismatch));
+                        return Err(Reason::VersionMismatch(mismatch));
                     }
-                    Err(super::adapter::CheckedReadFailure::EpochRefused { cut, refusal }) => {
+                    Err(super::adapter::CheckedReadFailure::VersionRefused { cut, refusal }) => {
                         let status = if refusal.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
                             status_from_refusal(
                                 settled_refusal(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
-                                refusal.message.unwrap_or_else(|| "The structural epoch history no longer reaches back to this cut".into()),
+                                refusal.message.unwrap_or_else(|| "The history of versions no longer reaches back to this cut".into()),
                             )
                         } else {
                             pre(refusal)
                         };
-                        *published_epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+                        *published_version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
                         return Err(Reason::Unavailable(proto::Empty {}));
                     }
                 };
@@ -1441,7 +1441,7 @@ impl DataService {
         )?);
         let mut first = next_until(&admitted, self.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await?
             .ok_or_else(|| internal_status("Missing adapter read reply", RefusalEffect::NotApplied))?;
-        if let Some(status) = epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        if let Some(status) = version_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             return Err(status);
         }
         let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
@@ -2536,7 +2536,7 @@ mod tests {
     #[test]
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_HEADER, "typed.describe, typed.stage-lease, typed.speculative-read, typed.submit-epochs".parse().unwrap());
+        metadata.append(REQUIRE_HEADER, "typed.describe, typed.stage-lease, typed.speculative-read, typed.table-versions".parse().unwrap());
         metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
         require_features(&metadata, true, false).unwrap();
         metadata.append(REQUIRE_HEADER, "typed.total-frame, typed.future".parse().unwrap());
@@ -2908,7 +2908,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn structural_epochs_at_read_and_submit_cuts() {
+    async fn table_versions_at_read_and_submit_cuts() {
         use std::{
             collections::BTreeMap,
             convert::Infallible,
@@ -3034,33 +3034,27 @@ mod tests {
         router.register_admitted(admission.admit(service));
         let mut client = DataClient::new(LocalGrpcChannel { router });
 
-        // `app.grants` declares the partitioned domain `grants`, by its rows' keys and their `holder` values.
         const PLACE: &[u8] = b"p";
         let grants_table = TableName::new("app", "grants").unwrap();
-        let holder_bucket = |holder: &str| rtdb_tx::adapter::DomainBucket::of_value("holder", &rtdb_value::value::Value::Utf8(holder.into()))
-            .unwrap().index() as u32;
-        let row_bucket = |id: &[u8]| rtdb_tx::adapter::DomainBucket::of_row(&rtdb_value::place::row_key(PLACE, id)).index() as u32;
-        let alice = holder_bucket("alice");
-        let bob = (0u32..500).map(|n| holder_bucket(&format!("bob-{n}")))
-            .find(|bucket| *bucket != alice && *bucket != row_bucket(b"g1"))
-            .unwrap();
-        let expect = |catalog: Option<u64>, domains: &[(u32, Option<u64>)]| proto::EpochExpectation {
+        let expect = |catalog: Option<u64>, tables: &[(&str, Option<u64>)]| proto::VersionExpectation {
             catalog,
             erasure: None,
-            domains: domains.iter().map(|&(bucket, epoch)| proto::DomainExpectation { domain: "grants".into(), bucket: Some(bucket), epoch }).collect(),
+            tables: tables.iter().map(|&(name, version)| proto::TableVersionExpectation {
+                table: Some(proto::Table { schema: "app".into(), name: name.into() }), version,
+            }).collect(),
         };
-        let read = |at: Option<u64>, expect_epochs: proto::EpochExpectation| Request::new(proto::ReadRequest {
+        let read = |at: Option<u64>, expect_versions: proto::VersionExpectation| Request::new(proto::ReadRequest {
             database: "orders".into(),
             identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             selector: at.map(proto::read_request::Selector::At),
-            expect_epochs: Some(expect_epochs),
+            expect_versions: Some(expect_versions),
             ..Default::default()
         });
         let mismatch_of = |refusal: proto::Refusal| {
             assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
             match refusal.reason {
-                Some(proto::refusal::Reason::EpochMismatch(mismatch)) => mismatch,
-                other => panic!("expected an epoch mismatch, got {other:?}"),
+                Some(proto::refusal::Reason::VersionMismatch(mismatch)) => mismatch,
+                other => panic!("expected a version mismatch, got {other:?}"),
             }
         };
         let refused = |status: Status| {
@@ -3108,50 +3102,41 @@ mod tests {
             rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "orders", None, None).unwrap()
         };
 
-        // A guessed expectation learns the intrinsic epochs in one round trip, naming exactly the entry that differed.
+        // A guessed expectation learns the versions in one round trip, naming exactly the entry that differed.
         let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
         assert_eq!(
-            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&learned).unwrap().mismatch.changed,
-            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![] },
+            rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&learned).unwrap().mismatch.changed,
+            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![] },
         );
         assert_eq!(learned.cut.as_ref().map(|cut| cut.database_id.as_ref()), Some(db_id.0.as_slice()));
         assert!(!learned.history_truncated);
         let base = learned.observed.unwrap();
 
-        // No table declares `grants` yet: observing it answers no epoch, and expecting one is refused Unsupported; neither
-        // answers a default epoch.
-        let observed = first_page(client.read(read(None, expect(None, &[(alice, None)]))).await.unwrap()).await;
+        // A table that nothing has written has version 0, whether or not it is defined, and an expected 0 holds for it.
+        let observed = first_page(client.read(read(None, expect(None, &[("grants", None), ("notes", Some(0))]))).await.unwrap()).await;
         assert_eq!(learned.cut, observed.cut);
         assert!(observed.witnessed_hi_micros.is_some_and(|hi| hi >= 100));
         assert!(observed.witnessed_lo_micros.is_some() && observed.witnessed_lo_micros <= observed.witnessed_hi_micros);
-        assert_eq!(observed.epochs.unwrap().domains[0].epoch, None);
-        let undeclared = client.read(read(None, expect(None, &[(alice, Some(0))]))).await.err().unwrap();
-        assert_eq!(undeclared.code(), tonic::Code::Unimplemented);
-        let refusal = crate::protocol::status::decode_status_refusal(&undeclared).unwrap();
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Unsupported(_))), "{refusal:?}");
+        assert_eq!(observed.versions.unwrap().tables.iter().map(|table| table.version).collect::<Vec<_>>(), vec![Some(0), Some(0)]);
 
-        // Declaring the domain advances the catalog and every bucket of the domain once.
+        // A definition advances the catalog and the table that it defines once.
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
-            domain: Some(rtdb_value::domain::DomainDecl {
-                name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: Some(vec!["holder".into()]),
-            }),
         });
         match submitted(&mut client, body(&submit(1, vec![definition]))).await {
             proto::submit_reply::Outcome::Applied(_) => {}
-            other => panic!("the declaring submit applies, got {other:?}"),
+            other => panic!("the defining submit applies, got {other:?}"),
         }
-        let declared = first_page(client.read(read(None, expect(Some(base.catalog.unwrap() + 1), &[(alice, None), (bob, None)]))).await.unwrap()).await;
-        assert_eq!(declared.epochs.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(1)]);
+        let declared = first_page(client.read(read(None, expect(Some(base.catalog.unwrap() + 1), &[("grants", None), ("notes", None)]))).await.unwrap()).await;
+        assert_eq!(declared.versions.as_ref().unwrap().tables.iter().map(|table| table.version).collect::<Vec<_>>(), vec![Some(1), Some(0)]);
         let before = declared.cut.unwrap().position.unwrap();
-        let current = expect(None, &[(alice, Some(1))]);
+        let current = expect(None, &[("grants", Some(1))]);
 
-        // A put advances the bucket of its row and of its holder alice.
+        // A put advances the table of its row.
         let guarded = |retry| SubmitRequest {
-            expect_epochs: Some(current.clone()),
+            expect_versions: Some(current.clone()),
             ..body(&submit(retry, vec![put(b"g1", "alice")]))
         };
         let applied = match submitted(&mut client, guarded(2)).await {
@@ -3159,50 +3144,50 @@ mod tests {
             other => panic!("the put applies, got {other:?}"),
         };
 
-        // A stale read is refused with the observed epochs, its evaluated cut, and exactly alice's entry as changed.
+        // A stale read is refused with the observed versions, its evaluated cut, and exactly the entry of the table as changed.
         let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
         assert_eq!(
-            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&stale).unwrap().mismatch.changed,
-            rtdb_value::epochs::EpochChange { catalog: false, erasure: false, domains: vec![0] },
+            rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&stale).unwrap().mismatch.changed,
+            rtdb_value::table_versions::VersionChange { catalog: false, erasure: false, tables: vec![0] },
         );
         assert_eq!(stale.expected.as_ref(), Some(&current));
         assert_eq!(stale.cut, applied.cut);
         assert!(!stale.history_truncated);
         let after = stale.observed.unwrap();
-        assert_eq!(after.domains[0].epoch, Some(2));
+        assert_eq!(after.tables[0].version, Some(2));
 
-        // Bob's bucket is isolated from alice's grant, and a read at the earlier cut checks that cut's epochs.
-        let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
-        assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
+        // The other table does not move, and a read at the earlier cut checks that cut's versions.
+        let isolated = first_page(client.read(read(None, expect(None, &[("notes", Some(0))]))).await.unwrap()).await;
+        assert_eq!(isolated.versions.unwrap().tables[0].version, Some(0));
         match submitted(&mut client, guarded(2)).await {
             proto::submit_reply::Outcome::Applied(replayed) => assert_eq!((&replayed.cut, applied.replayed, replayed.replayed), (&applied.cut, false, true)),
             other => panic!("expected receipt replay, got {other:?}"),
         }
         let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, guarded(3)).await else {
-            panic!("a stale grant bucket must refuse the fresh submit");
+            panic!("a stale version of the table must refuse the fresh submit");
         };
         let mismatch = mismatch_of(refusal);
         assert_eq!(mismatch.observed, Some(after));
-        assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed.domains, vec![0]);
+        assert_eq!(rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&mismatch).unwrap().mismatch.changed.tables, vec![0]);
         let mut partial = guarded(3);
-        partial.expect_epochs = Some(expect(base.catalog, &[(alice, Some(1)), (bob, None)]));
+        partial.expect_versions = Some(expect(base.catalog, &[("grants", Some(1)), ("notes", None)]));
         let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, partial).await else {
             panic!("a partial expectation cannot omit a checked mismatch");
         };
         let mismatch = mismatch_of(refusal);
-        assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
-            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] });
-        assert_eq!(mismatch.observed.unwrap().domains[1].epoch, Some(1));
+        assert_eq!(rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
+            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] });
+        assert_eq!(mismatch.observed.unwrap().tables[1].version, Some(0));
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.witnessed_hi_micros, None);
-        assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
+        assert_eq!(historical.versions.unwrap().tables[0].version, Some(1));
 
         // The refreshed expectation hits at the applied cut.
-        let refreshed = first_page(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.unwrap()).await;
+        let refreshed = first_page(client.read(read(None, expect(None, &[("grants", Some(2))]))).await.unwrap()).await;
         let answered = refreshed.cut.unwrap().position.unwrap();
         assert_eq!(answered, applied.cut.unwrap().position.unwrap());
 
-        // A head read that 129 later advances overtake before its epochs are checked: the head that answered it still
+        // A head read that 129 later advances overtake before its versions are checked: the head that answered it still
         // knows them, while a new read at that now historical cut finds them retired.
         let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
             .with_attachment_access(AttachmentAccess::Open)
@@ -3217,22 +3202,22 @@ mod tests {
                 other => panic!("the put applies, got {other:?}"),
             }
         }
-        let checked = crate::protocol::epochs::expectation(Some(&expect(None, &[(alice, Some(2))]))).unwrap().unwrap();
-        let kept = overtaken.epochs.check_at(rtdb_value::coord::Version(answered), &checked).unwrap().unwrap();
-        assert_eq!(kept.domains, vec![Some(2)]);
-        let retired = client.read(read(Some(answered), expect(None, &[(alice, Some(2))]))).await.err().unwrap();
+        let checked = crate::protocol::table_versions::expectation(Some(&expect(None, &[("grants", Some(2))]))).unwrap().unwrap();
+        let kept = overtaken.versions.check_at(rtdb_value::coord::Version(answered), &checked).unwrap().unwrap();
+        assert_eq!(kept.tables, vec![2]);
+        let retired = client.read(read(Some(answered), expect(None, &[("grants", Some(2))]))).await.err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&retired).unwrap();
         assert!(matches!(refusal.reason, Some(proto::refusal::Reason::CutRetired(_))), "{refusal:?}");
-        let observing = first_page(client.read(read(Some(answered), expect(None, &[(alice, None)]))).await.unwrap()).await;
-        assert_eq!((observing.cut.unwrap().position.unwrap(), observing.epochs), (answered, None));
-        let truncated_mismatch = refused(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.err().unwrap());
+        let observing = first_page(client.read(read(Some(answered), expect(None, &[("grants", None)]))).await.unwrap()).await;
+        assert_eq!((observing.cut.unwrap().position.unwrap(), observing.versions), (answered, None));
+        let truncated_mismatch = refused(client.read(read(None, expect(None, &[("grants", Some(2))]))).await.err().unwrap());
         assert!(truncated_mismatch.history_truncated);
         assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > Some(answered)));
         drop(seat);
     }
 
     #[tokio::test]
-    async fn a_read_epoch_mismatch_short_circuits_before_query_scan_and_page_io() {
+    async fn a_read_version_mismatch_short_circuits_before_query_scan_and_page_io() {
         use std::{
             collections::BTreeMap,
             convert::Infallible,
@@ -3396,9 +3381,6 @@ mod tests {
             table: grants_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
-            domain: Some(rtdb_value::domain::DomainDecl {
-                name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: None,
-            }),
         });
         let put = Mutation::Put {
             table: grants_table.clone(),
@@ -3411,8 +3393,8 @@ mod tests {
         let applied = submitted(&mut client, body(&submit(1, vec![definition, put]))).await;
         let expected_cut = applied.cut.clone().unwrap();
 
-        // A query naming an unknown table fails with EpochMismatch (NOT UnknownTable) when epochs mismatch,
-        // proving the epoch check short-circuits before query planning or table/section opening.
+        // A query naming an unknown table fails with VersionMismatch (NOT UnknownTable) when versions mismatch,
+        // proving the version check short-circuits before query planning or table/section opening.
         let missing_query = Query {
             predicate: Predicate {
                 table: missing_table,
@@ -3425,35 +3407,36 @@ mod tests {
             staged: Default::default(),
             section_after: None,
         };
-        let stale_wire = proto::EpochExpectation {
+        let grants_wire = proto::Table { schema: "app".into(), name: "grants".into() };
+        let stale_wire = proto::VersionExpectation {
             catalog: Some(0),
             erasure: None,
-            domains: vec![proto::DomainExpectation { domain: "grants".into(), bucket: None, epoch: Some(0) }],
+            tables: vec![proto::TableVersionExpectation { table: Some(grants_wire.clone()), version: Some(0) }],
         };
         let status = client.read(Request::new(proto::ReadRequest {
             database: "orders".into(),
             identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&missing_query, None).unwrap()],
-            expect_epochs: Some(stale_wire.clone()),
+            expect_versions: Some(stale_wire.clone()),
             report_work: true,
             ..Default::default()
         })).await.err().unwrap();
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        let Some(proto::refusal::Reason::EpochMismatch(mismatch)) = refusal.reason else {
-            panic!("expected EpochMismatch before table lookup, got {refusal:?}");
+        let Some(proto::refusal::Reason::VersionMismatch(mismatch)) = refusal.reason else {
+            panic!("expected VersionMismatch before table lookup, got {refusal:?}");
         };
         assert_eq!(mismatch.cut, Some(expected_cut.clone()));
         assert_eq!(
-            rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
-            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] },
+            rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
+            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] },
         );
         let observed = mismatch.observed.unwrap();
         assert!(observed.catalog.unwrap() >= 1);
-        assert!(observed.domains[0].epoch.unwrap() >= 1);
+        assert!(observed.tables[0].version.unwrap() >= 1);
 
         // Direct HostedDatabase pre-scan check on a real table scan records zero query work on mismatch,
-        // and executes the scan with observed epochs on match.
+        // and executes the scan with the observed versions on a match.
         let real_query = Query {
             predicate: Predicate {
                 table: grants_table,
@@ -3466,7 +3449,7 @@ mod tests {
             staged: Default::default(),
             section_after: None,
         };
-        let stale_typed = crate::protocol::epochs::expectation(Some(&stale_wire)).unwrap().unwrap();
+        let stale_typed = crate::protocol::table_versions::expectation(Some(&stale_wire)).unwrap().unwrap();
         let mismatch_report = rtdb_typed::read::ReadReport::from(true);
         let outcome = direct.adapter_read_columnar_bounded(
             vec![real_query.clone()],
@@ -3480,34 +3463,34 @@ mod tests {
             true,
         ).await.unwrap();
         match outcome {
-            CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, .. } => {
+            CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, .. } => {
                 assert_eq!(Some(cut.basis.position()), expected_cut.position);
                 assert!(mismatch.changed.catalog);
-                assert_eq!(mismatch.changed.domains, vec![0]);
+                assert_eq!(mismatch.changed.tables, vec![0]);
                 assert!(!history_truncated);
             }
-            _ => panic!("expected pre-scan EpochMismatch"),
+            _ => panic!("expected pre-scan VersionMismatch"),
         }
         assert!(mismatch_report.evidence().cover.is_none(), "pre-scan mismatch must execute zero query scans");
 
-        let fresh_wire = proto::EpochExpectation {
+        let fresh_wire = proto::VersionExpectation {
             catalog: observed.catalog,
             erasure: None,
-            domains: vec![proto::DomainExpectation { domain: "grants".into(), bucket: None, epoch: observed.domains[0].epoch }],
+            tables: vec![proto::TableVersionExpectation { table: Some(grants_wire), version: observed.tables[0].version }],
         };
         let fresh_reply = client.read(Request::new(proto::ReadRequest {
             database: "orders".into(),
             identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&real_query, None).unwrap()],
-            expect_epochs: Some(fresh_wire),
+            expect_versions: Some(fresh_wire),
             report_work: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
         let Some(proto::read_reply::Outcome::Page(page)) = fresh_reply.outcome else {
-            panic!("expected ReadPage on matching epochs");
+            panic!("expected ReadPage on matching versions");
         };
         assert_eq!(page.cut, Some(expected_cut));
-        assert_eq!(page.epochs.as_ref().map(|e| e.catalog), Some(observed.catalog));
+        assert_eq!(page.versions.as_ref().map(|e| e.catalog), Some(observed.catalog));
         assert_eq!(page.work.len(), 1);
         drop(seat);
     }
@@ -3663,7 +3646,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         let ops = vec![
             definition,

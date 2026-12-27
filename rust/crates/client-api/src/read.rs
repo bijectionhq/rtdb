@@ -9,7 +9,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::{TimedCut, Version},
-    epochs::{EpochExpectation, ObservedEpochs},
+    table_versions::{ObservedVersions, VersionExpectation},
     timestamp::Timestamp,
 };
 
@@ -54,9 +54,9 @@ pub struct ReadRequest {
     pub max_page_bytes: Option<u64>,
     /// Records each answer, so that a later submission can be guarded by it. A read that does not ask writes nothing.
     pub record: bool,
-    /// The structural epochs that must be in force at the cut. Where one differs, the read fails before it reads a row, and
-    /// `EpochMismatch::of_anomaly` gives the difference back. An entry without an epoch is only observed.
-    pub expect_epochs: Option<EpochExpectation>,
+    /// The versions that must be in force at the cut. Where one differs, the read fails before it reads a row, and
+    /// `VersionMismatch::of_anomaly` gives the difference back. An entry without a version is only observed.
+    pub expect_versions: Option<VersionExpectation>,
     /// Fails the read unless the record at the cut was verified as asked. The page then carries [`ReadPage::verified`]. A handle
     /// that believes no such writer refuses it as unsupported.
     pub verify: Verify,
@@ -68,9 +68,9 @@ pub struct ReadPage {
     pub cut: TimedCut,
     /// The time at which the caller judges expiry over the answers, where the database has decided anything.
     pub order_time: Option<Timestamp>,
-    /// The epochs in force at the cut, in the order of the expectation. `None` for a read that expected nothing, and for one that
-    /// only observes, where the history of the epochs no longer reaches back to the cut.
-    pub epochs: Option<ObservedEpochs>,
+    /// The versions in force at the cut, in the order of the expectation. `None` for a read that expected nothing, and for one that
+    /// only observes, where the history of the versions no longer reaches back to the cut.
+    pub versions: Option<ObservedVersions>,
     /// Present exactly if the read asked to verify.
     pub verified: Option<VerifiedCut>,
     pub answers: Vec<Answered>,
@@ -92,14 +92,14 @@ pub struct JoinRequest {
     /// Name the cut of the first page to read the pages after it.
     pub at: ReadAt,
     pub join: JoinQuery,
-    /// As [`ReadRequest::expect_epochs`].
-    pub expect_epochs: Option<EpochExpectation>,
+    /// As [`ReadRequest::expect_versions`].
+    pub expect_versions: Option<VersionExpectation>,
     /// As [`ReadRequest::verify`].
     pub verify: Verify,
 }
 
 impl JoinRequest {
-    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_epochs: None, verify: Verify::No } }
+    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_versions: None, verify: Verify::No } }
 }
 
 /// The rows of a join and the cut at which every table of it was read. Its other fields are those of a [`ReadPage`].
@@ -107,7 +107,7 @@ impl JoinRequest {
 pub struct JoinedPage {
     pub cut: TimedCut,
     pub order_time: Option<Timestamp>,
-    pub epochs: Option<ObservedEpochs>,
+    pub versions: Option<ObservedVersions>,
     pub verified: Option<VerifiedCut>,
     pub answer: JoinAnswer,
 }

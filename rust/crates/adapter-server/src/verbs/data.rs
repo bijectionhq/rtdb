@@ -119,7 +119,7 @@ pub(crate) fn read_refusal(
             cut
         }
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
-        Reason::EpochMismatch(mismatch) => match mismatch.cut.as_ref() {
+        Reason::VersionMismatch(mismatch) => match mismatch.cut.as_ref() {
             Some(cut) => cut,
             None => return Ok(()),
         },

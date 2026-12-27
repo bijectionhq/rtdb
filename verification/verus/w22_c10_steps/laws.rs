@@ -2,7 +2,7 @@
 
 use crate::{
     allocation, canonical_step as layout, copy_input_step as copy, coverage_step as cover,
-    epoch_step, pages_step, placer_step as placer,
+    frame_step, pages_step, placer_step as placer,
 };
 use vstd::prelude::*;
 
@@ -16,39 +16,23 @@ fn a_hint_for_an_absent_table_requires_a_definition(parent: bool, defined: bool)
 
 /// A cut that is past the empty one is never taken for it, whatever it says of its time.
 fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>) {
-    let decoded = epoch_step::cut_time(position, time);
+    let decoded = frame_step::cut_time(position, time);
     proof {
         match decoded {
             Ok(_) => {},
-            Err(epoch_step::TimeProblem::DatedGenesis) => {},
-            Err(epoch_step::TimeProblem::UndatedCommit) => {},
+            Err(frame_step::TimeProblem::DatedGenesis) => {},
+            Err(frame_step::TimeProblem::UndatedCommit) => {},
         }
     }
     match time {
         None => {
             assert(decoded == Ok(0) <==> position == 0);
-            assert(decoded == Err(epoch_step::TimeProblem::UndatedCommit) <==> position > 0);
+            assert(decoded == Err(frame_step::TimeProblem::UndatedCommit) <==> position > 0);
         },
         Some(value) => {
             assert(decoded == Ok(value) <==> position > 0);
-            assert(decoded == Err(epoch_step::TimeProblem::DatedGenesis) <==> position == 0);
+            assert(decoded == Err(frame_step::TimeProblem::DatedGenesis) <==> position == 0);
         },
-    }
-}
-
-/// A matching entry cannot excuse an extra or missing observation.
-fn epoch_observations_align(
-    expected: usize, received: usize, wanted: &crate::domain::DomainName, seen: &crate::domain::DomainName,
-    bucket: Option<crate::domain::DomainBucket>, wire: Option<u32>,
-) {
-    let count = epoch_step::same_count(expected, received);
-    let key = epoch_step::write_bucket(bucket);
-    match epoch_step::read_bucket(wire) {
-        Ok(observed) => {
-            let aligned = epoch_step::aligned(wanted, bucket, seen, observed);
-            assert((count && aligned) <==> (expected == received && wanted.text() == seen.text() && key == wire));
-        },
-        Err(_) => assert(key != wire),
     }
 }
 

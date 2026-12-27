@@ -77,7 +77,6 @@ mod decided_step;
 mod ended_rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod engine_step;
-mod epochs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_turn;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -110,6 +109,7 @@ mod stats;
 mod submissions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submissions_step;
+mod table_versions;
 mod source;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod source_step;
@@ -122,6 +122,7 @@ pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use memory_w29_step::GapTouch;
+use table_versions::version_change;
 use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
@@ -461,8 +462,8 @@ struct State {
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
     carries: Arc<CarryBook>,
-    /// The structural epochs in force at this cut ([`epochs`]).
-    epochs: Arc<rtdb_value::epochs::StructuralEpochs>,
+    /// The versions in force at this cut ([`table_versions`]).
+    table_versions: Arc<rtdb_value::table_versions::TableVersions>,
 }
 
 impl State {
@@ -1704,7 +1705,7 @@ impl MemoryDatabase {
     fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare<'_>) -> Result<Arc<State>> {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
-        Arc::make_mut(&mut state).epochs = Arc::new(self.state.epochs.advanced_all());
+        Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());
         if state.generation_floors != self.state.generation_floors {
             Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
         }
@@ -1836,8 +1837,8 @@ impl MemoryDatabase {
         state.end_shown_erased(time, &erased);
         state.time = Some(time);
         state.incarnation = engine_step::next_incarnation(self.state.incarnation);
-        // The epochs never rewind with the state: every one advances from the head's, so none a client observed recurs.
-        state.epochs = Arc::new(self.state.epochs.advanced_all());
+        // The versions never rewind with the state: every one advances from the head's, so none a client observed recurs.
+        state.table_versions = Arc::new(self.state.table_versions.advanced_all());
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();

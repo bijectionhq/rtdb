@@ -406,7 +406,6 @@ mod tests {
             expires: true,
             indexes: Vec::new(),
             place_by: None,
-            domain: None,
         }
     }
 

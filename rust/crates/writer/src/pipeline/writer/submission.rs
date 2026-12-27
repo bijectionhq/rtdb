@@ -2559,7 +2559,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_concurrent_retry_with_stale_epochs_joins_the_original_and_a_distinct_key_refuses() {
-        use rtdb_tx::adapter::{EpochExpectation, EpochMismatch};
+        use rtdb_tx::adapter::{VersionExpectation, VersionMismatch};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2573,7 +2573,7 @@ mod tests {
         let (mut fresh, refused) = work(put(2, 2, "other"), epoch, generation);
         for pending in [&mut retry, &mut fresh] {
             let Origin::Typed { options, .. } = &mut pending.origin else { unreachable!() };
-            options.epochs = EpochExpectation::new(Some(u64::MAX - 1), None, vec![]);
+            options.versions = VersionExpectation::new(Some(u64::MAX - 1), None, vec![]);
         }
         writer.enqueue_ready_writes([
             (first.request, first.origin), (retry.request, retry.origin), (fresh.request, fresh.origin),
@@ -2582,26 +2582,26 @@ mod tests {
         let replay = joined.await.unwrap().unwrap().0;
         assert!(replay.replayed);
         assert_eq!(replay.basis, receipt.basis);
-        assert!(EpochMismatch::of_anomaly(&refused.await.unwrap().err().unwrap()).unwrap().changed.catalog);
+        assert!(VersionMismatch::of_anomaly(&refused.await.unwrap().err().unwrap()).unwrap().changed.catalog);
         writer.shutdown().await.unwrap();
     }
 
     #[tokio::test]
-    async fn structural_epoch_refusal_leaves_the_key_fresh() {
-        use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, FreshPremises};
+    async fn a_version_mismatch_leaves_the_key_fresh() {
+        use rtdb_tx::adapter::{VersionExpectation, VersionMismatch, FreshPremises};
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let generation = writer.seat.phase.serving().unwrap().pipeline.generation();
         let (first, _) = work(put(1, 1, "same"), epoch, generation);
-        let stale = EpochExpectation::new(Some(u64::MAX), None, vec![]).unwrap();
-        let premises = |epochs| FreshPremises { generation: Some(generation), epochs: Some(epochs) };
+        let stale = VersionExpectation::new(Some(u64::MAX), None, vec![]).unwrap();
+        let premises = |versions| FreshPremises { generation: Some(generation), versions: Some(versions) };
         let error = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale))
             .await.err().unwrap();
-        let mismatch = EpochMismatch::of_anomaly(&error).unwrap();
+        let mismatch = VersionMismatch::of_anomaly(&error).unwrap();
         assert!(mismatch.changed.catalog);
-        let fresh = EpochExpectation::new(Some(mismatch.observed.catalog), None, vec![]).unwrap();
+        let fresh = VersionExpectation::new(Some(mismatch.observed.catalog), None, vec![]).unwrap();
         let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&fresh)).await.unwrap().into_receipt();
         let replay = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale)).await.unwrap().into_receipt();
         assert_eq!(receipt.basis, replay.basis);
@@ -2617,7 +2617,7 @@ mod tests {
         let (first, _) = work(put(1, 1, "same"), epoch, generation);
         let (other, _) = work(put(2, 1, "same"), epoch, generation);
         let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch },
-            rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().into_receipt();
+            rtdb_tx::adapter::FreshPremises { generation: Some(generation), versions: None }).await.unwrap().into_receipt();
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
         let group = |rows| Published::fixture(writer.database_id(), (at.0, at.0 + 1), rows);

@@ -1,6 +1,6 @@
 //! Composition laws for the register, typed values, clocks and resolution records.
 
-use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
+use crate::{effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
 use crate::{key::{is_at, one_row, row_key_spec}, range::{complete, holds, place_key_range, place_of_range, places_of_ranges, selected, whole_range}};
 use crate::selector::{Selector, digest_prefix, lists};
 use std::collections::BTreeSet;
@@ -23,18 +23,6 @@ proof fn bounds_round_trip(bound: founder_authority_step::StaleWorkBound)
 
 proof fn no_declaration_is_distinct_from_declared_zero()
     ensures founder_authority_step::opened(None) != founder_authority_step::opened(Some(0u64)),
-{
-}
-
-proof fn a_domain_name_fits_the_column_length(name: Seq<u8>)
-    requires declared::well_formed(name),
-    ensures domain_step::bucketable(name, true), !domain_step::bucketable(name, false),
-{
-}
-
-proof fn a_repeated_column_is_never_admissible(columns: Vec<String>, first: int, second: int)
-    requires 0 <= first < second < columns@.len(), columns@[first]@ == columns@[second]@,
-    ensures !domain_step::permitted(Some(columns)),
 {
 }
 

@@ -465,12 +465,12 @@ pub(crate) struct AdapterRead {
     pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
 }
 
-/// Failure of a checked read, distinguishing pre-scan structural epoch refusals (which `DataService::read`
+/// Failure of a checked read, distinguishing pre-scan version refusals (which `DataService::read`
 /// surfaces as gRPC statuses with typed refusal details) from in-stream `ReadReply::Refusal` reasons.
 pub(crate) enum CheckedReadFailure {
     Reason(Reason),
-    EpochMismatch(proto::refusal::EpochMismatch),
-    EpochRefused { cut: proto::Cut, refusal: Anomaly },
+    VersionMismatch(proto::refusal::VersionMismatch),
+    VersionRefused { cut: proto::Cut, refusal: Anomaly },
 }
 
 impl From<Reason> for CheckedReadFailure {
@@ -559,7 +559,7 @@ impl ReadCall {
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
     /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
-    /// lineage's erase ledgers apply as they do to every read. When the request carries a structural epoch expectation,
+    /// lineage's erase ledgers apply as they do to every read. When the request carries an expectation of versions,
     /// it is checked at the selected cut before executing any query scan or page I/O. Unchecked: a read is served only
     /// through [`ReadCall::checked_read`] or [`ReadCall::checked_read_outcome`].
     async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {
@@ -579,7 +579,7 @@ impl ReadCall {
         ) {
             return Err(Reason::Unauthorized(Default::default()).into());
         }
-        let expect_epochs = request.epochs;
+        let expect_versions = request.versions;
         let (queries, join) = (request.queries?, request.join?);
         if queries.iter().any(|query| query.query.is_describe()) {
             self.admit_describe()?;
@@ -617,7 +617,7 @@ impl ReadCall {
         let record_answers = request.witness == AnswerWitness::Recorded;
         let unwitnessed = request.witness == AnswerWitness::Unasked;
         let queries = join.map_or_else(|| ReadBody::Queries(queries), |join| ReadBody::Join(Box::new(join)));
-        let (read, view, observed_epochs, speculative) = match (&self.database, at) {
+        let (read, view, observed_versions, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
                 let queries = queries.into_queries()
@@ -633,23 +633,23 @@ impl ReadCall {
             (Reading::Replica { attachment, read, .. }, _) => {
                 match attachment.adapter_read_replica_bounded(
                     queries, *read, until, read_evidence, &scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
-                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
+                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
+                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochMismatch(
-                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                        return Err(CheckedReadFailure::VersionMismatch(
+                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
                             ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
-                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
                     }
                 }
             }
@@ -657,46 +657,46 @@ impl ReadCall {
                 let min_cut = MinCut { position, until };
                 match self.attachment().adapter_read_at_least_columnar_bounded(
                     queries, min_cut, read_evidence, &scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
-                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
+                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
+                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochMismatch(
-                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                        return Err(CheckedReadFailure::VersionMismatch(
+                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
                             ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
-                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
                     }
                 }
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
                 match self.attachment().adapter_read_columnar_bounded(
                     queries, at.exact(), read_evidence, &scope, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
+                    request.work.clone(), request.max_page_bytes, expect_versions.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
-                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
-                    CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
+                    CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_versions, None),
+                    CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                        let expected = expect_epochs.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
+                        let expected = expect_versions.as_ref().ok_or(Reason::Internal(proto::Empty {}))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochMismatch(
-                            rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
+                        return Err(CheckedReadFailure::VersionMismatch(
+                            rtdb_adapter_api::typed::table_versions::version_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
                             ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
-                    CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
+                    CommittedReadOutcome::VersionRefused { cut, refusal, delivery } => {
                         delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
                         let wire_cut = crate::protocol::pages::timed_cut_to_wire(database, cut)?;
-                        return Err(CheckedReadFailure::EpochRefused { cut: wire_cut, refusal });
+                        return Err(CheckedReadFailure::VersionRefused { cut: wire_cut, refusal });
                     }
                 }
             }
@@ -857,10 +857,10 @@ impl ReadCall {
                     page.signed_cut = self.signed_cut(at).await.map(|signed| held.without_held(signed));
                 }
             }
-            page.epochs = expect_epochs
+            page.versions = expect_versions
                 .as_ref()
-                .zip(observed_epochs.as_ref())
-                .map(|(expected, observed)| crate::protocol::epochs::epochs_to_wire(expected, observed))
+                .zip(observed_versions.as_ref())
+                .map(|(expected, observed)| crate::protocol::table_versions::versions_to_wire(expected, observed))
                 .transpose()?;
             page.speculative = speculative;
             Ok(page)
@@ -886,7 +886,7 @@ impl ReadCall {
 
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
     /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
-    /// delivered. Preserves pre-scan structural epoch refusal kinds for `DataService::read`.
+    /// delivered. Preserves pre-scan version refusal kinds for `DataService::read`.
     pub(crate) async fn checked_read_outcome(
         self: Arc<Self>, request: DecodedRead,
     ) -> std::result::Result<AdapterRead, CheckedReadFailure> {
@@ -931,8 +931,8 @@ impl ReadCall {
     pub(crate) async fn checked_read(self: Arc<Self>, request: DecodedRead) -> Outcome<AdapterRead> {
         self.checked_read_outcome(request).await.map_err(|failure| match failure {
             CheckedReadFailure::Reason(reason) => reason,
-            CheckedReadFailure::EpochMismatch(mismatch) => Reason::EpochMismatch(mismatch),
-            CheckedReadFailure::EpochRefused { cut, refusal } => {
+            CheckedReadFailure::VersionMismatch(mismatch) => Reason::VersionMismatch(mismatch),
+            CheckedReadFailure::VersionRefused { cut, refusal } => {
                 if refusal.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
                     Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })
                 } else {
@@ -1110,7 +1110,7 @@ impl WriteCall {
         use authority_step::SubmitFailure;
 
         let basis_generation = order.basis;
-        let expected_epochs = order.epochs;
+        let expected_versions = order.versions;
         let admit = || -> Outcome<_> {
             let mut transaction = order.transaction.map_err(DataSubmitError::reason)?;
             let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
@@ -1147,7 +1147,7 @@ impl WriteCall {
             span,
             request: Some(order.request),
             commit_requirement: order.commit_requirement,
-            epochs: expected_epochs.clone(),
+            versions: expected_versions.clone(),
             append,
         };
         let principal = self.receipt_principal();
@@ -1167,10 +1167,10 @@ impl WriteCall {
                     SubmitFailure::Unsettled => return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error))),
                     SubmitFailure::Refusal => {}
                 }
-                if let Some((expected, mismatch)) = expected_epochs.as_ref()
-                    .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
+                if let Some((expected, mismatch)) = expected_versions.as_ref()
+                    .zip(rtdb_tx::adapter::VersionMismatch::of_anomaly(&error))
                 {
-                    return Err(WriteRefused::of(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false), &error));
+                    return Err(WriteRefused::of(crate::protocol::table_versions::mismatch_reason(expected, &mismatch, None, false), &error));
                 }
                 return Err(write_refused(&error));
             }
@@ -2189,7 +2189,6 @@ mod tests {
                     column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
                 valid_mode: false.into(), expires: false, place_by: None,
-                domain: None,
             });
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
@@ -2280,13 +2279,11 @@ mod tests {
                     column: "category".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
                 valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
-                domain: None,
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
                 valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
-                domain: None,
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
@@ -2554,7 +2551,6 @@ mod tests {
                 }],
                 valid_mode: false.into(), expires: false,
                 place_by: None,
-                domain: None,
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {
@@ -2671,7 +2667,6 @@ mod tests {
                 }],
                 valid_mode: false.into(), expires: false,
                 place_by: None,
-                domain: None,
             });
             decide(1, define(None)).await;
             let query = proto::Query {
@@ -3070,7 +3065,6 @@ mod tests {
             };
             let define = |table| typed::Mutation::Define(TableDef {
                 table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
-                domain: None,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;
             let port = feed(&writer).await;

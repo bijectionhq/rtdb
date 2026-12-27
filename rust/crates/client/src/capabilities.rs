@@ -55,9 +55,9 @@ mod tests {
 
     #[test]
     fn a_missing_feature_is_named_and_a_near_match_does_not_stand_in_for_it() {
-        let offered = Capabilities::new(["typed.describe", "typed.submit-epochs.v2"]).unwrap();
-        let required = Capabilities::new(["typed.describe", "typed.submit-epochs"]).unwrap();
-        assert_eq!(offered.missing(&required).collect::<Vec<_>>(), ["typed.submit-epochs"]);
+        let offered = Capabilities::new(["typed.describe", "typed.table-versions.v2"]).unwrap();
+        let required = Capabilities::new(["typed.describe", "typed.table-versions"]).unwrap();
+        assert_eq!(offered.missing(&required).collect::<Vec<_>>(), ["typed.table-versions"]);
         assert_eq!(offered.missing(&offered).count(), 0);
     }
 

@@ -247,7 +247,7 @@ pub fn lower_data_submit(
     use native_step::DataFrame;
     let frame = submit(request, wire_bytes)?;
     let ordered = native_step::ordered_frame(
-        frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_epochs.is_some(), request.require_keeper_quorum,
+        frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_versions.is_some(), request.require_keeper_quorum,
     );
     let append_bytes = match native_step::data_frame(frame.append_bytes, ordered, frame.database.0, writer.database.0) {
         DataFrame::EnvelopeExceeded => return Err(DataSubmitError::EnvelopeExceeded),
@@ -275,8 +275,8 @@ pub struct SubmitOrder {
     pub custody_edep: Option<u64>,
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
-    /// The structural epochs a fresh decision requires.
-    pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
+    /// The versions a fresh decision requires.
+    pub versions: Option<rtdb_tx::adapter::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
     pub request: rtdb_value::hash::Digest,
 }
@@ -285,7 +285,7 @@ impl DecodedSubmit {
     pub fn decode(request: &proto::SubmitRequest, wire_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
         let frame = submit(request, wire_bytes)?;
         let custody_edep = request.custody_edep;
-        let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
+        let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes, memory),
             basis: frame.basis,
@@ -294,7 +294,7 @@ impl DecodedSubmit {
             custody_edep,
             client_admission_tag: frame.client_admission_tag,
             generation_lease: frame.generation_lease,
-            epochs,
+            versions,
             request: rtdb_adapter_api::evidence::request::submit_digest(request),
         });
         Ok(Self { database: frame.database, order })
@@ -906,7 +906,6 @@ mod tests {
         let another = TableName::new("app", "other").unwrap();
         let def = TableDef {
             table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
-            domain: None,
         };
         let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 2 };
         let second = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 4 };
@@ -1040,12 +1039,12 @@ mod tests {
             assert_eq!(order.commit_requirement, rtdb_history::commit_proof::CommitRequirement::KeeperQuorum);
             assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
             let guarded = proto::SubmitRequest {
-                expect_epochs: Some(proto::EpochExpectation { catalog: Some(7), ..Default::default() }),
+                expect_versions: Some(proto::VersionExpectation { catalog: Some(7), ..Default::default() }),
                 ..wire
             };
             let bytes = guarded.encoded_len();
             let order = DecodedSubmit::decode(&guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().order.unwrap();
-            assert_eq!(order.epochs.unwrap().catalog, Some(7));
+            assert_eq!(order.versions.unwrap().catalog, Some(7));
             assert!(matches!(lower_data_submit(&binding, &guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::RequiresOrderedControl)));
         }
     }

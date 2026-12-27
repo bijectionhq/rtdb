@@ -1359,12 +1359,7 @@ impl ReboundAppend {
         let TransactionRecord::Tx(tx) = self.judged.record();
         let cut = tx.receipt.timed_cut();
         let next_meta = db_writer::advanced(meta, cut, tx.census_moment, tx.is_expiry_sweep()?)?;
-        let structural = crate::record_effect::structural_change(
-            &[],
-            &tx.effects,
-            &|table| next_meta.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()),
-        );
-        let mut next_meta = next_meta.with_structural_change(structural);
+        let mut next_meta = next_meta.with_version_change(crate::record_effect::version_change(&[], &tx.effects, tx.metadata.instant_edits()));
         let census = next_meta.census_fold_mut();
         for op in self.census_ops {
             let mark = EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal: op.ordinal };

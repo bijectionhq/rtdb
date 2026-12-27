@@ -357,13 +357,13 @@
         }
       ]
     },
-    "w7_model_instant_series_allows_domain": {
-      "defect": "Allows instant-series table to declare a dependency domain.",
+    "w7_model_instant_series_allows_an_index": {
+      "defect": "Allows an instant-series table to declare an index.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/model/model_step.rs",
-          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty\n        && !has_domain",
-          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty"
+          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty",
+          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok"
         }
       ],
       "expect": [

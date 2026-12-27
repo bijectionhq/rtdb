@@ -67,7 +67,7 @@ message Capabilities {
 }
 
 // What one Submit may hold. No caller divides a batch that fits. The erases of one batch
-// and a batch with expect_epochs have a smaller limit: 2048 guards, 2048 mutations and 4 MiB.
+// and a batch with expect_versions have a smaller limit: 2048 guards, 2048 mutations and 4 MiB.
 message AppendEnvelope {
   // Counts include both mutation arms and every member of an alternative
   // condition group. An asserting condition is a guard; an add is a mutation.
@@ -610,9 +610,8 @@ message ReadRequest {
   // Refused: a read that sets it is answered with Unsupported and the feature `data.audited-read`, NOT_APPLIED, before
   // anything else of it is looked at. No commit binds the rows that it writes, so no proof of a returned row can hold.
   bool require_audit_proof = 16;
-  // When present, the read requires these structural epochs at the cut it answers at, which a historical cut checks
-  // against its own epochs; a mismatch is refused EpochMismatch, and a hit returns them in ReadPage.epochs.
-  EpochExpectation expect_epochs = 17;
+  reserved 17;
+  reserved "expect_epochs";
   // Optional caller byte ceiling on each materialized output page (rows plus side metadata).
   // Must be positive when present; zero is refused InvalidRequest.
   // Does not cap internal corpus index scanning; an indivisible hit or page metadata exceeding
@@ -635,13 +634,16 @@ message ReadRequest {
   // witness cannot be made. The cut's frame and Exact seal prove the position and not the answers. An unwitnessed read
   // carries them only if require_cut_evidence is set, and is then refused SealUnavailable or CutUnsealable if the frame
   // cannot be opened. A read at a named position without this field carries them always, as before. Erasure, labels,
-  // epochs and the history window are checked as in every read. Refused InvalidRequest together with record_answers and
+  // versions and the history window are checked as in every read. Refused InvalidRequest together with record_answers and
   // with a strict scan, whose answer is a proof. Requires typed.unwitnessed-read: an older server ignores the field.
   bool unwitnessed = 22;
   // One join of several tables, answered in ReadPage.join. The read then names no query, and is unwitnessed. Refused
   // InvalidRequest together with a query, record_answers, report_work, max_page_bytes or the speculative selector.
   // Requires typed.join.
   Join join = 24;
+  // When present, the read requires these versions at the cut it answers at, which a historical cut checks against its own;
+  // a mismatch is refused VersionMismatch, and a hit returns them in ReadPage.versions.
+  VersionExpectation expect_versions = 25;
 }
 
 // Two to eight tables joined by equality at the cut of the read, and answered as rows or as groups. The server runs the

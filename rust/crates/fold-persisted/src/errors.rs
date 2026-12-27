@@ -137,8 +137,8 @@ pub const SCHEMA_SIZE: Code =
 pub const SCHEMA_TYPE: Code = Code::new("rtdb/schema-type", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
-/// A read at a cut older than the structural epoch history keeps.
-pub const STRUCTURAL_EPOCHS_RETIRED: Code = Code::new("rtdb.epochs/retired", Kind::NotFound(NotFoundKind::CutRetired));
+/// A read at a cut older than the history of the table versions keeps.
+pub const TABLE_VERSIONS_RETIRED: Code = Code::new("rtdb.versions/retired", Kind::NotFound(NotFoundKind::CutRetired));
 pub const SKETCH_READ_BOUND: Code =
     Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));

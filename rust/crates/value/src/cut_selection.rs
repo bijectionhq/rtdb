@@ -4,9 +4,9 @@
 //! read admission, `rtdb-history`'s basis selection, `rtdb-fold-persisted`'s raised history floor), so a head selector
 //! changes only which `head` it is given, never the rule.
 //!
-//! Freshness is the same decision in another coordinate: an epoch expectation is a cut view whose coordinate is the
-//! epoch, its floor and its head the expected epoch and its position the epoch in force at the read's cut
-//! ([`select_epoch`]; `rtdb_value::epochs::StructuralEpochs::check` judges every epoch through it). Below the floor the
+//! Freshness is the same decision in another coordinate: an expected version is a cut view whose coordinate is the
+//! version, its floor and its head the expected one and its position the one in force at the read's cut
+//! ([`select_epoch`]; `rtdb_value::table_versions::TableVersions::check` judges every version through it). Below the floor the
 //! cut is older than what the caller derived from; past the head a change advanced it since.
 //!
 //! Lean: `RTDB.Read.CutView.select` and `RTDB.Read.CutView.epochSelect` (RTDB Link area `cut_view`), an instance of
@@ -139,7 +139,7 @@ pub fn select_cut(floor: u64, head: u64, position: u64) -> CutSelection {
     }
 }
 
-/// An epoch expectation as a cut view whose coordinate is the epoch: admitted exactly when the epoch `observed` at the
+/// An expected version as a cut view whose coordinate is the version: admitted exactly when the one `observed` at the
 /// read's cut is the `expected` one, retired when it is older, ahead when a change advanced it since.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == select_epoch_spec(expected, observed)))]
 pub fn select_epoch(expected: u64, observed: u64) -> CutSelection {

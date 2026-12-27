@@ -2,7 +2,7 @@
 //!
 //! Covers fork-cap index narrowing and restore partition validation, raised-floor field pairing,
 //! reflected ancestor erase ordering, kept-count validation, definition history monotonicity,
-//! domain partitioning rules, staged side-index owner bounds, and decimal/time bit-width narrowing.
+//! staged side-index owner bounds, and decimal/time bit-width narrowing.
 //!
 //! `verification/verus/w12_fcfvi_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
 
@@ -111,14 +111,6 @@ pub fn kept_count_rows_valid(rows: u64, was_duplicate: bool) -> bool {
 ))]
 pub fn definition_history_valid(is_empty: bool, is_sorted: bool) -> bool {
     !is_empty && is_sorted
-}
-
-/// Whether a domain declaration's partitioning flag agrees with its partition columns list.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (partitioned || columns_empty),
-))]
-pub fn domain_partition_valid(partitioned: bool, columns_empty: bool) -> bool {
-    partitioned || columns_empty
 }
 
 /// Whether a staged side-index lease owner fits within the maximum owner byte budget.

@@ -86,7 +86,6 @@ mod tests {
         let definition = TableDef {
             table, columns: vec![ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_mode: true.into(), expires: false, place_by: None,
-            domain: None,
         };
         let key = DeclaredWakeupKey::bind(&definition, "queue").unwrap();
         let row = |queue: &str, body: &str| Row {

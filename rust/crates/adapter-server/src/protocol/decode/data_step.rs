@@ -130,7 +130,7 @@ pub struct ArchiveReadAsks {
     pub describes: bool,
     pub at_epoch: bool,
     pub signed_cut: bool,
-    pub epochs: bool,
+    pub versions: bool,
     /// The answers come with the page, and the server neither records them nor leaves their witness out.
     pub inline: bool,
 }
@@ -138,10 +138,10 @@ pub struct ArchiveReadAsks {
 /// Whether the archive of a sealed database can answer the read. It has rows and no writer.
 #[cfg_attr(verus_keep_ghost, verus_spec(answers =>
     ensures
-        answers == (asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs),
+        answers == (asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.versions),
 ))]
 pub fn archive_answers(asks: ArchiveReadAsks) -> bool {
-    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs
+    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.versions
 }
 
 /// Selects the answer-witness mode for a decoded read request (`unwitnessed` takes precedence).

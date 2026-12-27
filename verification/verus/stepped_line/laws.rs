@@ -1,4 +1,4 @@
-// What the owner of a register with a bounded history rests on (`history/structural_epochs.rs`): it applies each new change
+// What the owner of a register with a bounded history rests on (`history/table_versions.rs`): it applies each new change
 // to the head, and each change that leaves the line to the base.
 use crate::coord::Version;
 use crate::stepped_line::{stepped, upto, Changes, SteppedLine};

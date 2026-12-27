@@ -129,7 +129,7 @@ impl DbHead {
             fence_floors: _, // the admissions were dropped above, the floors stay
             live: _, // kept
             limits: _, // kept: the opener sets its own
-            structural_epochs: _, // kept
+            table_versions: _, // kept
             decided_through: _, // kept: versions go on in the source's line
             index_rows: _, // kept: the image ships every row and every index entry that the source has
             cold_index: _, // kept: the projection reads the archive, whose objects the image must ship
@@ -269,7 +269,7 @@ impl DbHead {
             limits: _, // (2)
             decided_through: _, // (2): the child has decided nothing after its birth cut
             index_rows: _, // (3): the child shares the parent's index tables, and lacks the entries that those lack
-            structural_epochs, // (1): the child starts above every epoch the parent published, advanced in full
+            table_versions, // (1): the child starts above every version the parent published, advanced in full
             cold_index, // (1): zero-copy inheritance of compact cold-manifest pointers; ForkCap clips inherited runs
             instant_series, // (1): zero-copy inheritance of RTDBTS04 block descriptors capped at the fork cut
         } = &**index;
@@ -355,7 +355,7 @@ impl DbHead {
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
             live: live.clone(),
-            structural_epochs: super::StructuralEpochHistory::inherited(structural_epochs.head().advanced_all()),
+            table_versions: super::TableVersionHistory::inherited(table_versions.head().advanced_all()),
             index_rows: super::IndexRows::inherited(parent.index_rows_whole()),
             cold_index: cold_index.clone(),
             row_addresses: row_addresses.born(Version(census_cutoff))?,

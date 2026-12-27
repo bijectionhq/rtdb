@@ -2054,7 +2054,6 @@ mod tests {
             valid_mode: valid_time.into(),
             expires,
             place_by: None,
-            domain: None,
         }
     }
 
@@ -2067,7 +2066,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }
     }
 

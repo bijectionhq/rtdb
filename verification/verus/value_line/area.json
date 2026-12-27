@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/history/global_generations.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/owner_counters/wire.rs",
-    "rust/crates/fold-persisted/src/history/structural_epochs.rs",
+    "rust/crates/fold-persisted/src/history/table_versions.rs",
     "rust/crates/fold-persisted/src/history/stepped_line.rs"
   ],
   "flags": [

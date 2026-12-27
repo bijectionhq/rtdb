@@ -4072,7 +4072,7 @@ class HistoryShellTests(ShellCase):
             ("instant_series.rewind(rtdb_value::coord::Version(position))?;\n        Ok(())",
              ("Ok(())", "instant_series.rewind(rtdb_value::coord::Version(position))?;\n        self.erasure = Default::default();\n        Ok(())")),
             ("retention.end_undone_claims(database, position, cap);", ("",)),
-            ("structural_epochs.advance_all(rtdb_value::coord::Version(at));", ("",)),
+            ("table_versions.advance_all(rtdb_value::coord::Version(at));", ("",)),
         ):
             self.check_rejected_replacements(shell, "restore adds its cap and rewinds versioned subfolds", original, mutants)
         self.check_rejected_replacements(

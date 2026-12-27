@@ -16,7 +16,6 @@
   ],
   "required_functions": {
     "proof::family_typed_step::index_options_consistent": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::domain_partition_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::union_selector_verdict": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::stage_owner_len_valid": "rust/crates/tx/src/family/typed_step.rs",
@@ -133,23 +132,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "index_options_consistent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_domain_partition_valid_breaks_postcondition": {
-      "defect": "Unpartitioned domain accepts partition columns.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    partitioned || partition_columns_empty\n}",
-          "replace": "    partitioned || !partition_columns_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "domain_partition_valid",
           "category": "postcondition not satisfied"
         }
       ]

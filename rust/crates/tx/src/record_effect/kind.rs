@@ -2,11 +2,11 @@
 //!
 //! Each question about an effect that its kind alone answers is one total match here, so a new effect needs an answer to
 //! each. [`super::Effect::kind`] gives the kind. The Verus area `effect_kind` mounts this file, and the link area `epoch_step`
-//! binds what an effect tells the structural epochs to Lean `RTDB.Read.EpochFold`, beside what it does to the rows.
+//! binds what an effect tells the versions to Lean `RTDB.Read.EpochFold`, beside what it does to the rows.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::epochs::Entry;
+use rtdb_value::table_versions::Entry;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -110,7 +110,7 @@ pub open spec fn ledger_of(kind: EffectKind, marks: bool) -> LedgerPart {
     }
 }
 
-/// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, `keyed` that a key of
+/// What the versions hear of it. `marks` says that a put writes the marker of a closed unit, `keyed` that a key of
 /// its row can be read.
 // lean-link: epoch_step = RTDB.Read.EpochFold.entryOf
 pub open spec fn entry_of(kind: EffectKind, marks: bool, keyed: bool) -> Entry {
@@ -168,13 +168,13 @@ impl EffectKind {
         }
     }
 
-    /// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, and `keyed` that a
+    /// What the versions hear of it. `marks` says that a put writes the marker of a closed unit, and `keyed` that a
     /// key of its row can be read.
     ///
     /// Expired events that fold into a kept total change no row: each one had ended with its own time. A marker is the closure
     /// of its unit, and so is a family's erase, whose reached rows the record names beside it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry_of(self, marks, keyed)))]
-    pub fn epoch_entry(self, marks: bool, keyed: bool) -> Entry {
+    pub fn version_entry(self, marks: bool, keyed: bool) -> Entry {
         match self {
             Self::Put => if marks { Entry::Closes } else if keyed { Entry::Row } else { Entry::Unnamed },
             Self::Delete | Self::DeletePlaced => Entry::Row,

@@ -350,7 +350,7 @@
 -- Maintained relational byte admission replaces the charge for changed join buckets and changed distinct or extremum postings.
 -- A surviving duplicate retains its posting charge until the last copy leaves.
 -- Charge temporary join keys against the fanout allowance and refuse when the workspace cannot hold them.
--- Live delivery of any host-maintained relational or ranked answer requires scope-bound admission evidence validated against the admitted plan's bound scope, three-way structural epoch equality across cut, live head and view, cut coverage, erasure unit exclusion, monotonic clock and temporal bounds, valid-time mode, covering predicate completeness and standing window before realization or group-plan selection succeeds.
+-- Live delivery of any host-maintained relational or ranked answer requires scope-bound admission evidence validated against the admitted plan's bound scope, three-way equality of the table versions across cut, live head and view, cut coverage, erasure unit exclusion, monotonic clock and temporal bounds, valid-time mode, covering predicate completeness and standing window before realization or group-plan selection succeeds.
 -- Realizing runtime delivery against an admitted plan refuses any execution outcome that violates requested exactness, forbidden continuation or fast-path admissibility.
 -- A bag union preserves componentwise-OR disclosure, clock, erasure and weakest approximation properties across every branch and refuses unexpanded counted-bag inputs.
 -- When a grouped equality join or partitioned window aligns with an order-preserving leading prefix of the base index and no overflowing measure, fallible scalar evaluation, or global bound requires the whole input first, pages stream by partition seek (non-null partitions before any null partition) instead of refolding earlier partitions.
@@ -898,7 +898,7 @@ entity TypedRead {
     -- At this row limit a common sequence of admitted fresh reads needs only the delivered boundary and the more bit to resume the same recipe.
     -- Replacing the held cut preserves a finite enumeration exactly when every requested page reached at the original cut passes exact replay.
     -- Even an unchanged first lookahead can hide a later insertion beyond the first witness.
-    -- A whole-domain epoch hit alone does not exclude expiry between cuts or replace attachment custody.
+    -- A hit on the version of a table alone does not exclude expiry between cuts or replace attachment custody.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
     -- The same budget funds the groups a read folds and the copies a row, ranked or fused page keeps, so concurrent operator state adds up.
     -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.
@@ -968,7 +968,7 @@ entity TypedRead {
     -- If intermediate covers still exceed the limit, the sealer tries covering each candidate place while preserving section identities, read authority and exact text statistics.
     -- The unsealed whole-place dependency is used only when the broadened evidence still exceeds the limit.
     -- An exhausted empty ordered page still depends on the selected suffix across all matching IDs.
-    -- For a fixed point without expiry, a checked whole domain covering every put can conservatively reject an unchanged page.
+    -- For a fixed point without expiry, a checked version of every table that a put can reach can conservatively reject an unchanged page.
     -- Its equality alone cannot redeem a witness under a different scope.
     -- A witnessed guard sends the sealed dependency unchanged.
     -- A guard token states its format version before the sealed premise. A token of another version is refused as an invalid witness, and no caller reads or builds one.
@@ -1397,7 +1397,7 @@ entity TypedRead {
 entity SealedSnapshotRead {
     -- A typed read (rtdb.data.v1 Read) at one exact cut of a terminally sealed database, a range split's sealed parent included (round-30 J8b).
     -- The call names the database by its id. It comes here when no live placement serves it, and the refusal of the live placement stands where the caller has no such archive.
-    -- A read that names a writer epoch, a signed cut or structural epochs, that records its answers or leaves their witness out, or that describes a table, does not come here.
+    -- A read that names a writer epoch, a signed cut or table versions, that records its answers or leaves their witness out, or that describes a table, does not come here.
     -- It answers the queries a live read answers, over the sealed parent's frozen head, so a Capture snapshot epoch taken before a split finishes on the parent.
     -- The adapter decodes the database and typed queries once before opening the sealed head.
     -- Invalid typed predicates are refused before a history lookup.
@@ -1467,7 +1467,7 @@ entity SealedSnapshotRead {
 -- An image that was written before the newest drop of its table replaces nothing in any feed, typed, SQL or native, and an erase puts it again in no feed.
 -- A commit that defines, redefines or drops a table has one schema event for it in each typed feed that reads the table, hosted or embedded, before the commit's row events of that table.
 -- The event is owed for a change of the columns, a backfill, the row expiry, the valid mode, the key or the visibility, and for a drop, a first definition and a definition after a drop.
--- It is not owed for a change of storage alone: an index, an index stage, a placement, a dependency domain or a column bound.
+-- It is not owed for a change of storage alone: an index, an index stage, a placement or a column bound.
 -- Where the history no longer holds the definition before the commit, or an owner archive holds no table registry, the event is given.
 -- The event carries the commit's receipt and the table, and no place, row identifier or image.
 -- A follower reads the table again on a definition that adds a column with a backfill: rows written before the definition show the backfill from it on, no event names them, and the schema event does not carry the value.
@@ -2314,7 +2314,7 @@ entity PoolRead {
     -- If that catalog does not establish a selected table's identity at the cut, or the pool cannot sign, the read refuses.
     -- An epoch-bound exact read may use the requested prefix of the live writer's certified tip.
     -- The peer checks the same database and refuses a future prefix.
-    -- A minimum with an epoch stays on the writer, as do reads comparing attachment-local structural epochs.
+    -- A minimum with an epoch stays on the writer, as do reads comparing attachment-local table versions.
     -- Catalog-only reads and SQL sessions run on the database's writer attachment.
     writer_epoch_bound: Boolean
     names_min_cut: Boolean
@@ -3008,48 +3008,46 @@ entity CertifiedOwnerPage {
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
 -- Grouped answers, fused ranked hits and staged query overlays stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
--- Freshness has one primitive, the structural epochs (spec/writer.allium `StructuralEpochs`); no request header carries an epoch and no committed position stands in for one.
--- A `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).
--- A domain entry without an epoch observes the domain without checking it, and a domain not declared at the cut observes no epoch.
--- The read checks the expectation against the persisted structural epochs in force at the cut immediately after head capture and cut admission, before executing any query plan or data page I/O, while preserving authorization, delivery-fence and writer-scope fencing precedence.
--- A read at a historical cut checks against that cut's epochs, which the bounded epoch history of the head that answered it keeps, not against the epochs at the head.
--- The epochs are taken from the head that answered the read, so no number of later commits retires the epochs of a head read.
--- A cut older than that history keeps refuses an expectation that checks an epoch CutRetired without executing any query scan.
--- An expectation that only observes answers such a cut without epochs, since nothing it named can refuse its read.
--- On a hit the first page carries the intrinsic epochs and the epoch of every domain entry, in order, in force at its cut.
--- When sending observed epochs the adapter refuses an internal short or excess domain vector as Internal before releasing the page or mismatch.
--- A checked domain the cut does not declare, or one named in a shape it does not take, is refused Unsupported with effect NOT_APPLIED before any query scan or page release.
--- On a mismatch the read short-circuits before any query scan or page I/O and is refused EpochMismatch with effect NOT_APPLIED, carrying the expectation, the epochs observed at the cut, the evaluated cut and whether the bounded epoch history had truncated earlier transitions, so the caller refreshes in one round trip.
+-- Freshness has one primitive, the table versions (spec/writer.allium `TableVersions`); no request header carries a version and no committed position stands in for one.
+-- A `Read` may carry `expect_versions` in its body, naming the versions of the catalog and of erasure and those of any tables (spec/writer.allium `TableVersions`).
+-- An entry without a version observes the table without checking it, and a table that no commit wrote by the cut has version 0.
+-- The read checks the expectation against the persisted versions in force at the cut immediately after head capture and cut admission, before executing any query plan or data page I/O, while preserving authorization, delivery-fence and writer-scope fencing precedence.
+-- A read at a historical cut checks against that cut's versions, which the bounded version history of the head that answered it keeps, not against the versions at the head.
+-- The versions are taken from the head that answered the read, so no number of later commits retires the versions of a head read.
+-- A cut older than that history keeps refuses an expectation that checks a version CutRetired without executing any query scan.
+-- An expectation that only observes answers such a cut without versions, since nothing it named can refuse its read.
+-- On a hit the first page carries the versions of the catalog and of erasure and that of every table entry, in order, in force at its cut.
+-- When sending observed versions the adapter refuses an internal short or excess vector as Internal before releasing the page or mismatch.
+-- On a mismatch the read short-circuits before any query scan or page I/O and is refused VersionMismatch with effect NOT_APPLIED, carrying the expectation, the versions observed at the cut, the evaluated cut and whether the bounded version history had truncated earlier transitions, so the caller refreshes in one round trip.
 -- The expectation and aligned observation determine the exact changed entries in request order.
 -- The adapter refuses a mismatch as Internal if the receiver could not reconstruct exactly the claimed nonempty change from those inputs.
--- A receiver derives them by equality on checked coordinates only and refuses an empty difference or any missing checked coordinate.
--- An absent observe-only domain remains absent in the refresh vector.
--- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once, and a speculative read carries none.
--- Only an independent root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with ancestors is refused Unsupported.
+-- A receiver derives them by equality on checked versions only and refuses an empty difference or a missing checked version.
+-- An expectation must name at least one entry, at most 256 tables and each table at most once, and a speculative read carries none.
+-- Only an independent root has a complete local erasure version, since an ancestor's mask can change it without a local commit, so an expectation naming erasure on a database with ancestors is refused Unsupported.
 -- A relayed read carries its expectation in the request body, and the node that answers it checks it.
 
-entity ReadWithEpoch {
-    -- One committed read that carried an epoch expectation.
+entity ReadWithVersions {
+    -- One committed read that carried an expectation of versions.
     answered_cut: history/Version
-    epochs_at_cut_match: Boolean
+    versions_at_cut_match: Boolean
     scanned_pages: Integer
     released_pages: Integer
-    refused_epoch_mismatch: Boolean
+    refused_version_mismatch: Boolean
     -- The bounded history of the head that answered the read reaches back to answered_cut.
-    epochs_known_at_cut: Boolean
-    checks_an_epoch: Boolean
+    versions_known_at_cut: Boolean
+    checks_a_version: Boolean
     refused_cut_retired: Boolean
 
-    invariant OnlyACheckedEpochRetires {
-        refused_cut_retired implies (checks_an_epoch and not epochs_known_at_cut)
+    invariant OnlyACheckedVersionRetires {
+        refused_cut_retired implies (checks_a_version and not versions_known_at_cut)
     }
 
     invariant AMismatchReleasesNoPage {
-        refused_epoch_mismatch implies (scanned_pages == 0 and released_pages == 0)
+        refused_version_mismatch implies (scanned_pages == 0 and released_pages == 0)
     }
 
-    invariant OnlyTheCutEpochsDecide {
-        refused_epoch_mismatch == (epochs_known_at_cut and not epochs_at_cut_match)
+    invariant OnlyTheCutVersionsDecide {
+        refused_version_mismatch == (versions_known_at_cut and not versions_at_cut_match)
     }
 }
 

@@ -320,20 +320,20 @@ class ProtocolsShellTests(ShellCase):
         layout = "The same scoped layout supplies the released cut generation count and witness"
         for law, original, mutant in (
             ("Cut encoding keeps the position and delegates timestamp presence to the same cut",
-             "epoch_step::write_cut_time(position, cut.system_time.0)", "Some(cut.system_time.0)"),
+             "frame_step::write_cut_time(position, cut.system_time.0)", "Some(cut.system_time.0)"),
             ("The layout lookup binds the writer read to the supplied database and wakeup",
              "WriterRead::LookupWakeupLayout, request,", "WriterRead::LookupWakeupLane, request,"),
-            (layout, "Some(rtdb_adapter_api::typed::epochs::cut_to_wire(read.cut))", "None"),
+            (layout, "Some(rtdb_adapter_api::typed::table_versions::cut_to_wire(read.cut))", "None"),
             (layout, "witness: read.witness.into(),", "witness: Default::default(),"),
             (layout, "NoErasable::WakeupLayout), release", "NoErasable::WakeupLayout), other"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
-    def test_epoch_observations_cannot_be_truncated_or_relabelled(self):
+    def test_version_observations_cannot_be_truncated_or_relabelled(self):
         self.check_rejected_replacements(
-            "adapter-evidence", "Both epoch directions zip the full admitted frame",
-            "epoch_step::exact_frame(expected.domains(), &observed.domains)?",
-            ("(expected.domains(), &observed.domains)",))
+            "adapter-evidence", "Both directions zip the full admitted frame",
+            "frame_step::exact_frame(expected.tables(), &observed.tables)?",
+            ("(expected.tables(), &observed.tables)",))
         self.check_rejected_replacements(
             "adapter-evidence", "A reported mismatch reproduces exactly the receiver's change",
             "if !mismatch_step::same_claim(&changed, &mismatch.changed) { return None; }",
@@ -2855,8 +2855,8 @@ class ProtocolsShellTests(ShellCase):
             ("an exact cut is selected as named and a min cut only on a head that holds it",
              "MinCut { position, until }.admits(head)?;", ("",)),
             ("a replica read answers at its own bound, never at the replica's head",
-             "        let at = self.replica_cut(read, until)?;\n        self.typed_read_with_epochs(",
-             ("        let at = TypedCut::Head;\n        self.typed_read_with_epochs(",)),
+             "        let at = self.replica_cut(read, until)?;\n        self.typed_read_with_versions(",
+             ("        let at = TypedCut::Head;\n        self.typed_read_with_versions(",)),
             ("a replica read keeps its own bound and a certified one names this database",
              "Ok(TypedCut::of_replica(read, until))",
              ("Ok(TypedCut::Head)", "Ok(TypedCut::AtLeast(read.applied_through(), until))")),

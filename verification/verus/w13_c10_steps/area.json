@@ -949,7 +949,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "find": "    tag || lease || epochs || quorum\n}",
+          "find": "    tag || lease || versions || quorum\n}",
           "replace": "    tag || epochs || quorum\n}"
         }
       ],

@@ -199,7 +199,6 @@ fn def() -> TableDef {
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     }
 }
 
@@ -1255,19 +1254,6 @@ fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_orde
 }
 
 #[test]
-fn a_table_of_series_declares_no_domain() {
-    let samples = |domain| Mutation::Define(TableDef {
-        table: TableName::new("app", "samples").unwrap(), valid_mode: rtdb_typed::model::ValidMode::Instant, expires: false,
-        columns: ["value", "label"].map(|name| ColumnDef {
-            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain,
-    });
-    let domain = rtdb_value::domain::DomainDecl { name: rtdb_value::domain::DomainName::new("samples").unwrap(), partition: None };
-    assert_eq!(decide(&defined(), &submit(vec![samples(Some(domain))])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    assert!(decide(&defined(), &submit(vec![samples(None)])).is_ok());
-}
-
-#[test]
 fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_held_unit() {
     use rtdb_typed::{judge::held_copy, model::MAX_ROW_UNITS};
     use rtdb_value::key_id::{held_source, held_unit};
@@ -1365,7 +1351,6 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));

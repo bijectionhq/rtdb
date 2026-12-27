@@ -1,12 +1,12 @@
 {
-  "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and structural epochs.",
+  "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions.",
   "caller_sources": [
     "rust/crates/host/src/metric_export/otlp/mod.rs",
     "rust/crates/value/src/order/placed.rs",
     "rust/crates/catalog/src/page_view.rs",
     "rust/crates/format/src/probe.rs",
     "rust/crates/host/src/metrics/due_failures.rs",
-    "rust/crates/typed-memory/src/memory/epochs.rs"
+    "rust/crates/typed-memory/src/memory/table_versions.rs"
   ],
   "flags": [
     "--edition",
@@ -47,13 +47,12 @@
     "proof::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
     "proof::due_failures_step::series_name": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
     "proof::due_failures_step::tags": "rust/crates/host/src/metrics/due_failures/due_failures_step.rs",
-    "proof::epochs_step::removed_row": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-    "proof::epochs_step::shown_value": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-    "proof::epochs_step::checked_version": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+    "proof::table_versions_step::removed_row": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
+    "proof::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
     "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::a_removed_binding_moves_the_erasure_epoch": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::another_removal_moves_it_only_for_retention_holds": "verification/verus/w27_c06_steps/laws.rs"
+    "proof::laws::another_removal_moves_it_only_for_retention_holds": "verification/verus/w27_c06_steps/laws.rs",
+    "proof::laws::a_removed_binding_moves_the_erasure_version": "verification/verus/w27_c06_steps/laws.rs"
   },
   "controls": {
     "w27_c06_batch_batch_points": {
@@ -349,32 +348,15 @@
       "defect": "A removed binding counts as live.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "find": "    if system { Some(false) } else { None }\n",
           "replace": "    if system { Some(true) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "function": "removed_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c06_epochs_shown_value": {
-      "defect": "A row that ends before it is valid enters its partition.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-          "find": "    if shows { value } else { None }\n}",
-          "replace": "    value\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-          "function": "shown_value",
           "category": "postcondition not satisfied"
         }
       ]
@@ -383,14 +365,14 @@
       "defect": "The head is checked at version zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "find": "        None => head,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "function": "checked_version",
           "category": "postcondition not satisfied"
         }

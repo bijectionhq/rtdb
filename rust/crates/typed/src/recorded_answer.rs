@@ -1441,7 +1441,6 @@ mod tests {
             valid_mode: ValidMode::None,
             expires: false,
             place_by: None,
-            domain: None,
         };
         let query = Query {
             predicate: Predicate {

@@ -698,14 +698,12 @@ rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form
 rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for each side
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
-rust/crates/adapter-api/src/typed/epochs.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
-rust/crates/adapter-api/src/typed/epochs.rs	cut_to_wire	shell	Copies the database and explicit position and delegates presence of the timestamp to write_cut_time
-rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_from_wire	shell	uses read_inputs and changed around the expectation and observation codecs, then cut_from_wire and present for history
-rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_to_wire	shell	Passes the reconstructed difference through changed and same_claim and packs the framed observation, cut and history bit via write_mismatch
-rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optional protobuf entries through DomainName::new, read_bucket and EpochExpectation::new
-rust/crates/adapter-api/src/typed/epochs.rs	expectation_to_wire	shell	projects the expectation in order using write_bucket for each optional coordinate
-rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_from_wire	shell	exact_frame guards the zip, aligned checks each domain after read_bucket and present reads the catalog
-rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_to_wire	shell	Projects the complete slices returned by exact_frame through write_bucket in expectation order
+rust/crates/adapter-api/src/typed/table_versions.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
+rust/crates/adapter-api/src/typed/table_versions.rs	cut_to_wire	shell	Copies the database and explicit position and delegates presence of the timestamp to write_cut_time
+rust/crates/adapter-api/src/typed/table_versions.rs	version_mismatch_from_wire	shell	uses read_inputs and changed around the expectation and observation codecs, then cut_from_wire and present for history
+rust/crates/adapter-api/src/typed/table_versions.rs	version_mismatch_to_wire	shell	Passes the reconstructed difference through changed and same_claim and packs the framed observation, cut and history bit via write_mismatch
+rust/crates/adapter-api/src/typed/table_versions.rs	expectation	shell	names each table through named_table, keeps_version refuses the engine's own, and VersionExpectation::new decides
+rust/crates/adapter-api/src/typed/table_versions.rs	expectation_to_wire	shell	projects the expectation in order
 rust/crates/adapter-api/src/typed/outcome.rs	address	shell	maps the address of a deadline; a missing row or table is refused
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts
 rust/crates/adapter-api/src/typed/outcome.rs	armed	shell	read_event checks the repeated event before conversion to a UUID and maps generation, width and nil errors to tonic
@@ -1902,9 +1900,9 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	try_from	shell	thin reque
 rust/crates/adapter-server/src/protocol/decode/data.rs	validate_read_query_tables	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	with_scratch	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	without_held	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	Encodes the framed observations with observed_epochs_to_wire and maps an inconsistent length to Internal
-rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	Projects epoch_mismatch_to_wire into EpochMismatch and maps inconsistent evidence to Internal
+rust/crates/adapter-server/src/protocol/table_versions.rs	versions_to_wire	shell	encodes the framed observations with observed_to_wire and maps an inconsistent length to Internal
+rust/crates/adapter-server/src/protocol/table_versions.rs	expectation	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/protocol/table_versions.rs	mismatch_reason	shell	Projects version_mismatch_to_wire into VersionMismatch and maps inconsistent evidence to Internal
 rust/crates/adapter-server/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
 rust/crates/adapter-server/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
@@ -9460,7 +9458,7 @@ rust/crates/database/src/serving.rs	check_answer_erasure	shell	thin serving wrap
 rust/crates/database/src/serving.rs	check_attachment	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	check_erased_since	shell	runs the check of the handle, which decides, under the caller's cancellation; open callees: check_erased_since (database/src/read_progress.rs)
 rust/crates/database/src/serving.rs	check_speculative_read_gate	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	check_typed_read_epochs	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	check_typed_read_versions	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	clear_erased_since	shell	check_erased_since decides; its region is the clearance
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -9512,7 +9510,7 @@ rust/crates/database/src/serving.rs	transact	shell	passes the request and the ro
 rust/crates/database/src/serving.rs	tx_status_anchored	shell	passes the key and the route to tx_status_anchored_via; open callees: anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_at	shell	passes the key and the route to tx_status_at_via; open callees: tx_status_at_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	typed_read	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	typed_read_with_epochs	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	typed_read_with_versions	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle
 rust/crates/database/src/serving.rs	wait_for_statement_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	wakeup_lane_for_firing	shell	passes the call to the writer
@@ -13405,13 +13403,13 @@ rust/crates/fold-persisted/src/head_extension.rs	open	shell	refuses a section th
 rust/crates/fold-persisted/src/history.rs	address_coverage	shell	gives back what `coverage`, `signed_from`, `last_reflection` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	admit_schemas	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	admits_row_addresses	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	advance_structural_epochs	shell	gives back what `advance`, `version` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history.rs	advance_table_versions	shell	gives back what `advance`, `version` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	applied_erase_mask	shell	gives back what `applied_erase_mask` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	base_checkpoint_sections	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	base_snapshots	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	changed_tables_after	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	check_feed_resume	shell	gives back what `check_feed_resume` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history.rs	check_structural_epochs	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	check_table_versions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	checkpoint_admissions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	cold_archive	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	contains_keyed_firing_cursor	shell	gives back what `contains_firing_cursor` answers for its own arguments and fields
@@ -13491,8 +13489,8 @@ rust/crates/fold-persisted/src/history.rs	scoped_hold	shell	gives back what `sco
 rust/crates/fold-persisted/src/history.rs	snapshot	shell	hands on the section and names its absence
 rust/crates/fold-persisted/src/history.rs	snapshot_families	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	snapshots	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	structural_epoch_view	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	structural_epochs_at	shell	gives back what `require_at`, `into_owned` answer for its own arguments and fields
+rust/crates/fold-persisted/src/history.rs	table_version_view	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	table_versions_at	shell	gives back what `require_at`, `into_owned` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	table	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	tables	shell	gives back what `tables`, `lookup_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	validate_checkpoint_history	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
@@ -13500,7 +13498,7 @@ rust/crates/fold-persisted/src/history.rs	validate_claims	shell	thin index-head 
 rust/crates/fold-persisted/src/history.rs	validate_fold_entry	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	wait_for_cut	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	with_limits	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	with_structural_change	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	with_version_change	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	witness	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	witnessed	shell	makes the same change on a copy: `witness` with its own arguments
 rust/crates/fold-persisted/src/history/address_history.rs	begun	shell	hands on `signed_line::begun` and names its refusal
@@ -14041,21 +14039,21 @@ rust/crates/fold-persisted/src/history/staging/objects.rs	visit_directory	shell	
 rust/crates/fold-persisted/src/history/staging/objects.rs	visit_part	shell	visits what a part names by its own case until the visitor ends the walk
 rust/crates/fold-persisted/src/history/staging/objects.rs	visit_reachable_objects	shell	visits the directory, the release ledger and the unit custody until the visitor ends the walk
 rust/crates/fold-persisted/src/history/staging/objects.rs	visit_tree_pages	shell	visits each page of a tree until the visitor ends the walk
-rust/crates/fold-persisted/src/history/structural_epochs.rs	advance	shell	joins the newest mask or advances the head and the evicted base
-rust/crates/fold-persisted/src/history/structural_epochs.rs	advance_all	shell	applies the mask of every epoch held by the head
-rust/crates/fold-persisted/src/history/structural_epochs.rs	at	shell	gives back what `select` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/structural_epochs.rs	change_of_wire	shell	validates change_allowed and unique names before constructing the mask
-rust/crates/fold-persisted/src/history/structural_epochs.rs	change_wire	shell	encodes the mask with wire_partition for each domain
-rust/crates/fold-persisted/src/history/structural_epochs.rs	check_at	shell	checks retained epochs or applies erasure precedence before a retirement refusal
-rust/crates/fold-persisted/src/history/structural_epochs.rs	checked_change	shell	checks each decoded advance against the current domain shape
-rust/crates/fold-persisted/src/history/structural_epochs.rs	domain_of_wire	shell	decodes the domain name and delegates bucket shape validation to whole_epoch and bucket_epochs
-rust/crates/fold-persisted/src/history/structural_epochs.rs	encode	shell	encodes the base and its retained changes after excluding genesis
-rust/crates/fold-persisted/src/history/structural_epochs.rs	epochs_of_wire	shell	checks domain bounds and bucket layout before constructing the register
-rust/crates/fold-persisted/src/history/structural_epochs.rs	epochs_wire	shell	encodes each domain using its declared shape
-rust/crates/fold-persisted/src/history/structural_epochs.rs	is_genesis	shell	tests the base and change line with genesis
-rust/crates/fold-persisted/src/history/structural_epochs.rs	require_at	shell	maps a missing cut to the structural retirement anomaly
-rust/crates/fold-persisted/src/history/structural_epochs.rs	select	shell	uses stepped line reach to borrow the head or fold a retained prefix
-rust/crates/fold-persisted/src/history/structural_epochs.rs	try_decode	shell	folds validated changes over the decoded base and restores the bounded line
+rust/crates/fold-persisted/src/history/table_versions.rs	advance	shell	joins the newest mask or advances the head and the evicted base
+rust/crates/fold-persisted/src/history/table_versions.rs	advance_all	shell	applies the mask of every epoch held by the head
+rust/crates/fold-persisted/src/history/table_versions.rs	at	shell	gives back what `select` answers for its own arguments and fields
+rust/crates/fold-persisted/src/history/table_versions.rs	change_of_wire	shell	validates change_allowed and unique names before constructing the mask
+rust/crates/fold-persisted/src/history/table_versions.rs	change_wire	shell	encodes the mask with wire_partition for each domain
+rust/crates/fold-persisted/src/history/table_versions.rs	check_at	shell	checks retained epochs or applies erasure precedence before a retirement refusal
+rust/crates/fold-persisted/src/history/table_versions.rs	checked_change	shell	checks each decoded advance against the current domain shape
+rust/crates/fold-persisted/src/history/table_versions.rs	domain_of_wire	shell	decodes the domain name and delegates bucket shape validation to whole_epoch and bucket_epochs
+rust/crates/fold-persisted/src/history/table_versions.rs	encode	shell	encodes the base and its retained changes after excluding genesis
+rust/crates/fold-persisted/src/history/table_versions.rs	epochs_of_wire	shell	checks domain bounds and bucket layout before constructing the register
+rust/crates/fold-persisted/src/history/table_versions.rs	epochs_wire	shell	encodes each domain using its declared shape
+rust/crates/fold-persisted/src/history/table_versions.rs	is_genesis	shell	tests the base and change line with genesis
+rust/crates/fold-persisted/src/history/table_versions.rs	require_at	shell	maps a missing cut to the structural retirement anomaly
+rust/crates/fold-persisted/src/history/table_versions.rs	select	shell	uses stepped line reach to borrow the head or fold a retained prefix
+rust/crates/fold-persisted/src/history/table_versions.rs	try_decode	shell	folds validated changes over the decoded base and restores the bounded line
 rust/crates/fold-persisted/src/history/text_epochs.rs	admits_text_statistics	shell	thin text-epochs wrapper delegating pure prefix bounds, rewind/validation windows, floor compaction, sample checks, and snapshot guards to text_epochs_step/erase_path
 rust/crates/fold-persisted/src/history/text_epochs.rs	advance_text_epochs	shell	folds the changes at its own head and floor and hands the rows of the same changes, from `changed_rows`, to `insert`; open callees: apply_sources (text-epochs)
 rust/crates/fold-persisted/src/history/text_epochs.rs	append_live_source_versions	shell	thin text-epochs wrapper delegating pure prefix bounds, rewind/validation windows, floor compaction, sample checks, and snapshot guards to text_epochs_step/erase_path
@@ -32641,7 +32639,7 @@ rust/crates/tx/src/record_effect.rs	changed_row	shell	names the row that each ef
 rust/crates/tx/src/record_effect.rs	closed_by	shell	gathers the closed units of each ledger change
 rust/crates/tx/src/record_effect.rs	commits_beyond_erasure	shell	Forwards the recorded kind to EffectKind::commits_beyond_erasure in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	descendant_length	shell	gives the length of the descendant that a row states
-rust/crates/tx/src/record_effect.rs	epoch_entry	shell	epoch_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
+rust/crates/tx/src/record_effect.rs	version_entry	shell	version_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
 rust/crates/tx/src/record_effect.rs	gates_erasure	shell	gates of the verified effect_step decides
 rust/crates/tx/src/record_effect.rs	held_tables	shell	gathers the tables of the held copies
 rust/crates/tx/src/record_effect.rs	is_erase	shell	Forwards the recorded kind to EffectKind::erases in record_effect/kind.rs.
@@ -32657,7 +32655,7 @@ rust/crates/tx/src/record_effect.rs	row_change	shell	Forwards the recorded kind 
 rust/crates/tx/src/record_effect.rs	row_key	shell	names the row of each effect
 rust/crates/tx/src/record_effect.rs	same_image	shell	compares each cell with the one of its name; Value::is_same decides over a cell
 rust/crates/tx/src/record_effect.rs	stages_row	shell	Forwards the recorded kind to EffectKind::stages_row in record_effect/kind.rs.
-rust/crates/tx/src/record_effect.rs	structural_change	shell	epoch_entry of the verified kind and shows of the verified effect_step decide; records each effect once
+rust/crates/tx/src/record_effect.rs	version_change	shell	version_entry of the verified kind and shows of the verified effect_step decide; records each effect once
 rust/crates/tx/src/record_effect.rs	writes_held_copies	shell	names the one step that writes copies ahead
 rust/crates/tx/src/record_effect.rs	written_bucket	shell	gives the bucket of a cell that a put writes
 rust/crates/tx/src/record_effect.rs	written_table	shell	names the table that each effect writes
@@ -34746,15 +34744,10 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	prune_active_candidates	shell	
 rust/crates/typed-memory/src/memory/ended_rows.rs	redact_receipts	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	remove_still_named	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
-rust/crates/typed-memory/src/memory/epochs.rs	check_structural_epochs	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to StructuralEpochs::check
-rust/crates/typed-memory/src/memory/epochs.rs	define	shell	asks admit_domain, then records and keeps the declaration
-rust/crates/typed-memory/src/memory/epochs.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
-rust/crates/typed-memory/src/memory/epochs.rs	held	shell	looks the table up in the batch, then in the retained state
-rust/crates/typed-memory/src/memory/epochs.rs	purge_change	shell	records an erase for each row that excluded_from_purge does not keep
-rust/crates/typed-memory/src/memory/epochs.rs	put	shell	follows epoch_gates_erasure, epoch_arrival and shown_value
-rust/crates/typed-memory/src/memory/epochs.rs	remove	shell	records an entry that leaves no image
-rust/crates/typed-memory/src/memory/epochs.rs	structural_change	shell	folds take over the writes of a batch, after the entry of an erase
-rust/crates/typed-memory/src/memory/epochs.rs	take	shell	routes each kind of write to the entry that it records
+rust/crates/typed-memory/src/memory/table_versions.rs	check_table_versions	shell	opens the requested retained cut or head and forwards the ledger independence flag and expectation to TableVersions::check
+rust/crates/typed-memory/src/memory/table_versions.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
+rust/crates/typed-memory/src/memory/table_versions.rs	purge_change	shell	records an erase for each row that excluded_from_purge does not keep
+rust/crates/typed-memory/src/memory/table_versions.rs	version_change	shell	folds take over the writes of a batch, after the entry of an erase
 rust/crates/typed-memory/src/memory/family.rs	accounts_for	shell	Asks family_w30_step::known_ancestor and family_step::live_ancestor about each ancestor.
 rust/crates/typed-memory/src/memory/family.rs	advance	shell	Moves the place to a member and keeps the position only where the scan already stood there.
 rust/crates/typed-memory/src/memory/family.rs	allows_attach	shell	Gives the witnessed time to the window of the key, or to family_w30_step::unkeyed_attach without one.
@@ -35405,7 +35398,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	decode_changes	shell	reads the c
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_cuts	shell	Projects the retained times for time_agrees, takes the head from complete_cuts and restores keys before assembling the database.
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_defined	shell	validates a definition, asks table_unnamed and reads its table
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_entry_with_mode	shell	reads each part of an entry in its order and asks known_at of its globals
-rust/crates/typed-memory/src/memory/snapshot.rs	decode_epochs	shell	reads the structural epochs and refuses a repeat
+rust/crates/typed-memory/src/memory/snapshot.rs	decode_versions	shell	reads the table versions and refuses a repeat
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_full_body	shell	reads the opening, retention and family of a full snapshot, then its cuts
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_globals	shell	reads the named globals and asks cut_retained of each version
 rust/crates/typed-memory/src/memory/snapshot.rs	decode_history	shell	reads each cut, asks time_regresses and records it
@@ -35429,7 +35422,7 @@ rust/crates/typed-memory/src/memory/snapshot.rs	encode_carries	shell	writes the 
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_changes	shell	writes the changes of an entry
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_entry	shell	encodes an entry in the materialized mode
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_entry_with_mode	shell	writes each part of an entry in its order
-rust/crates/typed-memory/src/memory/snapshot.rs	encode_epochs	shell	writes the structural epochs
+rust/crates/typed-memory/src/memory/snapshot.rs	encode_versions	shell	writes the table versions
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_event	shell	writes an event with the tag of its operation
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_full	shell	writes each part of a full snapshot in its order
 rust/crates/typed-memory/src/memory/snapshot.rs	encode_full_entry	shell	encodes an entry in the full mode
@@ -35564,7 +35557,7 @@ rust/crates/typed-memory/src/memory/submissions.rs	retained_receipt	shell	thin s
 rust/crates/typed-memory/src/memory/submissions.rs	retry_route	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
-rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_epochs	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
+rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_versions	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_erasure	shell	thin submissions shell delegating cut-advance, reservation, envelope and pin-settlement rules to submissions_step
 rust/crates/typed-memory/src/memory/submissions.rs	unticketed	shell	names the evidence or the refusal of each answer without a ticket
 rust/crates/typed-memory/src/memory/transitions.rs	changed_addresses	shell	reads two adjoining entries and collects from the later one
@@ -39641,34 +39634,26 @@ rust/crates/value/src/diagnostics.rs	write_str	shell	diagnostic-forms checks tha
 rust/crates/value/src/diagnostics.rs	write_type	shell	takes the child depth from child_depth and writes each wrapper with its framing
 rust/crates/value/src/diagnostics.rs	write_type_map	shell	diagnostic-forms checks that key and value writers receive the child depth
 rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	diagnostic-forms checks framing and depth across the whole sequence
-rust/crates/value/src/domain.rs	invalid	shell	constructs the typed domain refusal
-rust/crates/value/src/domain.rs	new	shell	words the identifier and translates the admission fault
-rust/crates/value/src/domain.rs	of_value	shell	passes the projected cell to the declared bucket calculation
-rust/crates/value/src/domain.rs	try_from	shell	forwards the string to domain admission
-rust/crates/value/src/domain.rs	validate	shell	maps the column validation fault to the domain refusal
 rust/crates/value/src/end_order.rs	on_statement	shell	digests the statement and two values that may be absent, each as end_order_step states it
 rust/crates/value/src/end_order.rs	recorded	shell	digests a tag and the bytes of the record
 rust/crates/value/src/epoch_timestamp.rs	from_epoch_parts	shell	maps each typed epoch conversion failure to its corresponding anomaly
 rust/crates/value/src/epoch_timestamp.rs	next	shell	delegates to following with the typed refusal at the final chronon
 rust/crates/value/src/epoch_timestamp.rs	no_following_chronon	shell	names the overflow refusal for the final chronon
-rust/crates/value/src/epochs.rs	admit_domain	shell	declares and has_room decide; the shell collects the known domains and words the refusals
-rust/crates/value/src/epochs.rs	advance	shell	next_epoch advances each epoch and DomainEpoch::advance each domain that the mask names
-rust/crates/value/src/epochs.rs	advanced	shell	advances a copy; advance decides
-rust/crates/value/src/epochs.rs	advanced_all	shell	advances by the mask that all_of makes
-rust/crates/value/src/epochs.rs	all_of	shell	names every epoch that is held; DomainAdvance::all makes each advance
-rust/crates/value/src/epochs.rs	check	shell	holds and changes decide; the shell collects what was observed
-rust/crates/value/src/epochs.rs	coordinate	shell	epoch_of and held decide; the shell matches the shape of the entry and words the refusals
-rust/crates/value/src/epochs.rs	held	shell	in_force decides; the shell words the refusal
-rust/crates/value/src/epochs.rs	holds	shell	held and all_hold decide each part, and the answer is their conjunction
-rust/crates/value/src/epochs.rs	into_anomaly	shell	words the refusal and what it carries
-rust/crates/value/src/epochs.rs	new	shell	is_well_formed decides; the shell counts the distinct entries
-rust/crates/value/src/epochs.rs	of_anomaly	shell	carried_epoch and carried_places read what the refusal carries; the shell names its fields
-rust/crates/value/src/epochs.rs	record	shell	passes the entry to record_row without a row
-rust/crates/value/src/epochs.rs	record_row	shell	moves_catalog, moves_erasure, row_bucket and domain_advance decide; the shell reads the values
-rust/crates/value/src/epochs.rs	require	shell	holds decides, and check makes the refusal
-rust/crates/value/src/epochs.rs	require_complete_erasure	shell	answerable decides; the shell words the refusal
-rust/crates/value/src/epochs.rs	union	shell	either joins the flags and add each domain
-rust/crates/value/src/epochs.rs	without	shell	is_fresh decides the flags and DomainAdvance::without each domain
+rust/crates/value/src/table_versions.rs	advance	shell	next_version advances each version that the mask names
+rust/crates/value/src/table_versions.rs	advanced	shell	advances a copy; advance decides
+rust/crates/value/src/table_versions.rs	advanced_all	shell	advances by the mask that all_of makes
+rust/crates/value/src/table_versions.rs	all_of	shell	names every version that is held
+rust/crates/value/src/table_versions.rs	check	shell	holds and changes decide; the shell collects what was observed
+rust/crates/value/src/table_versions.rs	held	shell	in_force decides; the shell words the refusal
+rust/crates/value/src/table_versions.rs	holds	shell	held and all_hold decide each part, and the answer is their conjunction
+rust/crates/value/src/table_versions.rs	into_anomaly	shell	words the refusal and what it carries
+rust/crates/value/src/table_versions.rs	new	shell	is_well_formed decides; the shell counts the distinct entries
+rust/crates/value/src/table_versions.rs	of_anomaly	shell	carried_version and carried_places read what the refusal carries; the shell names its fields
+rust/crates/value/src/table_versions.rs	record	shell	moves_catalog, moves_erasure and moves_table decide; the shell adds the table
+rust/crates/value/src/table_versions.rs	require	shell	holds decides, and check makes the refusal
+rust/crates/value/src/table_versions.rs	require_complete_erasure	shell	answerable decides; the shell words the refusal
+rust/crates/value/src/table_versions.rs	union	shell	either joins the flags; the shell joins the tables
+rust/crates/value/src/table_versions.rs	without	shell	is_fresh decides the flags; the shell takes the tables away
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
 rust/crates/value/src/error.rs	cut_undone	shell	names the code and words of an undone cut
 rust/crates/value/src/error.rs	deserialize	shell	reads the context in the form that context_as_text names
@@ -40732,7 +40717,7 @@ rust/crates/writer/src/pipeline/adapter_submit.rs	not_seat	shell	builds a refusa
 rust/crates/writer/src/pipeline/adapter_submit.rs	opens_frame	shell	reads whether the receipt records a decision or an applied batch
 rust/crates/writer/src/pipeline/adapter_submit.rs	reopen_adapter_frame	shell	reads the durable row; submit_step::claims_other_admission and same_recorded_decision decide
 rust/crates/writer/src/pipeline/adapter_submit.rs	require_adapter_epoch	shell	submit_step::bound_epoch decides
-rust/crates/writer/src/pipeline/adapter_submit.rs	require_fresh_premises	shell	refuses what submit_step::generation_ended and check_structural_epochs find
+rust/crates/writer/src/pipeline/adapter_submit.rs	require_fresh_premises	shell	refuses what submit_step::generation_ended and check_table_versions find
 rust/crates/writer/src/pipeline/adapter_submit.rs	seal_in	shell	asks the writer and then the keepers, and maps each answer
 rust/crates/writer/src/pipeline/adapter_submit.rs	serving_epoch	shell	maps the role to its epoch
 rust/crates/writer/src/pipeline/adapter_submit.rs	submit_seal	shell	asks for the frame that the evidence of the receipt names

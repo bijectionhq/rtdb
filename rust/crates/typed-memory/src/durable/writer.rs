@@ -7,7 +7,7 @@ use rtdb_history::{frame_header::DecisionKind, history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
 use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
 use rtdb_value::{
-    coord::{Cut, DatabaseId, LogId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal}, error::Anomaly, hash::Digest,
+    coord::{Cut, DatabaseId, LogId, TimedCut, Version}, table_versions::{VersionExpectation, VersionRefusal}, error::Anomaly, hash::Digest,
     scope::DecisionScope, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
@@ -48,7 +48,7 @@ pub struct LocalSubmission<'a> {
     pub(crate) witness: Option<WitnessedLower>,
     pub(crate) cover: Option<u64>,
     pub(crate) lease: Option<&'a GenerationLease>,
-    pub(crate) epochs: Option<&'a EpochExpectation>,
+    pub(crate) versions: Option<&'a VersionExpectation>,
 }
 
 impl<'a> LocalSubmission<'a> {
@@ -58,7 +58,7 @@ impl<'a> LocalSubmission<'a> {
     /// The volatile path judges directly against the shared family ledger.
     /// Its projection sees the same checked decision as WAL publication and recovery.
     pub fn volatile(self, db: &mut MemoryDatabase)
-        -> io::Result<Result<(SubmitOrder, Option<(Submission, Transition)>), EpochRefusal>>
+        -> io::Result<Result<(SubmitOrder, Option<(Submission, Transition)>), VersionRefusal>>
     {
         let before = db.cut();
         let ordered = self.order(db);
@@ -78,20 +78,20 @@ impl<'a> LocalSubmission<'a> {
     /// Consume the one-shot handoff. No public constructor or field can
     /// replace its request, time, admission policy or predecessor.
     /// Volatile family members must decide against their shared ledger.
-    pub(crate) fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+    pub(crate) fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), VersionRefusal> {
         if self.authority.require(db).is_err() {
             return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
         }
         self.order_admitted(db)
     }
 
-    fn order_admitted(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+    fn order_admitted(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), VersionRefusal> {
         if db.cut() != self.predecessor {
             return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
         }
         let at = db.submission_time(self.stamp, self.witness);
         db.submit_ordered_recording(
-            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.lease, self.epochs,
+            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.lease, self.versions,
         )
     }
 }
@@ -777,7 +777,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     pub fn submit<T>(
         &mut self, input: LocalSubmission<'_>,
         project: impl FnOnce(&Submission) -> io::Result<Projection<T>>,
-    ) -> io::Result<Result<Published<T>, EpochRefusal>> {
+    ) -> io::Result<Result<Published<T>, VersionRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
         let (principal, prepared, after) = (input.principal, input.prepared, input.witness);
         // The WAL proposal is detached by construction. Check its live
@@ -785,9 +785,9 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         input.authority.require(&self.database).map_err(io::Error::other)?;
         let mut proposal = self.database.fork_snapshot();
         let (answer, record) = match writer_step::judged(input.order_admitted(&mut proposal)) {
-            Judged::Refused(epoch) => {
+            Judged::Refused(refusal) => {
                 self.flush()?;
-                return Ok(Err(epoch));
+                return Ok(Err(refusal));
             }
             Judged::Settled(answer) => {
                 let effect = self.database.journal_refused_pins(&proposal, &principal, &prepared.request().retry_key)

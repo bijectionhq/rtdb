@@ -99,7 +99,7 @@ fn model_validation_and_evolution_invariants_hold(
 ) {
     let bad_mode = model_step::valid_mode_from_i32(3);
     let period = model_step::valid_mode_from_bool(true);
-    let drop_life = model_step::table_evolution_header_verdict(true, true, true, false, true, true);
+    let drop_life = model_step::table_evolution_header_verdict(true, true, true, false, true);
     let kept_bound = model_step::total_index_policy_verdict(false, true, false, true, true, true);
     let null_struct = model_step::struct_field_fits(true, true, true, true);
     assert(bad_mode is None);

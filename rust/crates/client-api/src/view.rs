@@ -8,8 +8,8 @@ use rtdb_typed::{
 };
 use rtdb_value::{
     coord::TimedCut,
-    epochs::{EpochExpectation, ObservedEpochs},
     error::{Anomaly, FaultKind, Kind},
+    table_versions::{ObservedVersions, VersionExpectation},
     timestamp::Timestamp,
 };
 
@@ -24,15 +24,15 @@ pub struct ViewRequest {
     pub selected: Predicate,
     /// A value for each column of the view's scope, in their order.
     pub scope: Vec<Value>,
-    /// As [`ReadRequest::expect_epochs`].
-    pub expect_epochs: Option<EpochExpectation>,
+    /// As [`ReadRequest::expect_versions`].
+    pub expect_versions: Option<VersionExpectation>,
     /// As [`ReadRequest::verify`].
     pub verify: Verify,
 }
 
 impl ViewRequest {
     fn asking(&self, at: ReadAt, ask: Ask) -> ReadRequest {
-        ReadRequest { at, asks: vec![ask], expect_epochs: self.expect_epochs.clone(), verify: self.verify, ..Default::default() }
+        ReadRequest { at, asks: vec![ask], expect_versions: self.expect_versions.clone(), verify: self.verify, ..Default::default() }
     }
 }
 
@@ -43,7 +43,7 @@ type Told = Answer<AdapterRow, Continuation, ()>;
 pub struct ViewPage {
     pub cut: TimedCut,
     pub order_time: Option<Timestamp>,
-    pub epochs: Option<ObservedEpochs>,
+    pub versions: Option<ObservedVersions>,
     pub verified: Option<VerifiedCut>,
     pub content: ViewContent<AdapterRow>,
 }
@@ -63,7 +63,7 @@ pub(crate) async fn read(database: &(impl Database + ?Sized), request: &ViewRequ
         ViewKind::Sum { .. } | ViewKind::Distinct { .. } => answer,
     };
     let content = view.content(answer).ok_or_else(broken)?;
-    Ok(ViewPage { cut: page.cut, order_time: page.order_time, epochs: page.epochs, verified: page.verified, content })
+    Ok(ViewPage { cut: page.cut, order_time: page.order_time, versions: page.versions, verified: page.verified, content })
 }
 
 /// Goes on at the cut of the first page, because a page can end at its work or its bytes before it has every row.

@@ -13,8 +13,8 @@ use rtdb_typed::{
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, WitnessVerdict};
 use rtdb_value::{
     coord::{TimedCut, Version},
-    epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
     scope::{DecisionScope, ScopeFilter},
+    table_versions::{ObservedVersions, VersionExpectation, VersionRefusal},
     timestamp::Timestamp,
 };
 
@@ -38,8 +38,8 @@ impl Reference for Embedded {
         self.0.submit(request, [4; 32], visibility, time).unwrap_or_else(Evidence::Unrecorded)
     }
 
-    fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> Result<ObservedEpochs, EpochRefusal> {
-        self.0.check_structural_epochs(at, expected)
+    fn versions(&self, at: Option<Version>, expected: &VersionExpectation) -> Result<ObservedVersions, VersionRefusal> {
+        self.0.check_table_versions(at, expected)
     }
 
     async fn read(
@@ -116,8 +116,8 @@ fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row() {
 }
 
 #[test]
-fn epochs_are_checked_at_the_requested_cut_before_scanning() {
-    engine_equivalence::epochs_are_checked_at_the_requested_cut_before_scanning::<Embedded>();
+fn versions_are_checked_at_the_requested_cut_before_scanning() {
+    engine_equivalence::versions_are_checked_at_the_requested_cut_before_scanning::<Embedded>();
 }
 
 #[test]

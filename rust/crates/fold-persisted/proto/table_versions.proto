@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The versions of a database's committed head (rtdb_value::table_versions) and the bounded history of their advances.
+// The base point holds the versions in force from its cut.
+// Each later change advances by one every version that its mask names, at its cut.
+message TableVersionHistory {
+  message Table {
+    // A table that a commit wrote, each at most once.
+    string schema = 1;
+    string table = 2;
+    // The version of the table, at least 1. A table that is not listed has version 0.
+    optional uint64 version = 3;
+  }
+  message Versions {
+    optional uint64 catalog = 1;
+    optional uint64 erasure = 2;
+    repeated Table tables = 3;
+  }
+  message ChangedTable {
+    string schema = 1;
+    string table = 2;
+  }
+  message Change {
+    optional uint64 version = 1;
+    optional bool catalog = 2;
+    optional bool erasure = 3;
+    // Each table at most once.
+    repeated ChangedTable tables = 4;
+  }
+  optional uint64 base_version = 1;
+  Versions base = 2;
+  repeated Change changes = 3;
+}

@@ -75,7 +75,7 @@ pub(super) fn early(signs: Signs) -> Early {
 }
 
 /// Whether the caller of a refused conflict may send the same request again: the conflict passes, or the head moved under
-/// an order that had stated nothing wrong. A structural epoch that moved, or a remedy, asks for another request.
+/// an order that had stated nothing wrong. A version that moved, or a remedy, asks for another request.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (passes || (head_moved && !structural && !remedied)),
 ))]

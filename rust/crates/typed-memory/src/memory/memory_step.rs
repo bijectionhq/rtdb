@@ -7,18 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// A value enters a partition only if the row can still be live when its validity starts.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (expires matches Some(end) ==> start < end),
-))]
-// lean-link: memory_epoch = RTDB.Read.EpochSlice.arrives
-pub fn epoch_arrival(expires: Option<i64>, start: i64) -> bool {
-    match expires {
-        Some(deadline) => start < deadline,
-        None => true,
-    }
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -31,7 +31,7 @@ structure Answer where
 /-- `RecordedAnswer::record` names every unit and version the answer derives from. -/
 def Answer.Complete (a : Answer) : Prop := ∀ s ∈ a.reads, s ∈ a.recorded
 
-/-- `typed_read_with_epochs` samples the generation before it opens the mask, and `bind_answers` refuses an answer that
+/-- `typed_read_with_versions` samples the generation before it opens the mask, and `bind_answers` refuses an answer that
 names something the mask closes. -/
 def Answer.Bound (mask : Nat → List Nat) (a : Answer) : Prop :=
   a.admitted ≤ a.opened ∧ ∀ s ∈ a.recorded, s ∉ mask a.opened

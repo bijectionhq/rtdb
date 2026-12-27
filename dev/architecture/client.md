@@ -79,11 +79,11 @@ A submission that was dropped is `Unknown`.
 
 ### What a read can hold a page to
 
-`ReadRequest::expect_epochs` names structural epochs that must be in force at the cut of the page.
-A hit tells every one of them in `ReadPage::epochs`, in the order of the expectation.
-A miss reads no row and fails with an anomaly from which `EpochMismatch::of_anomaly` gives the difference back.
-An entry without an epoch is only observed.
-A page leaves its epochs out only for a read that checks none, where the history of the epochs no longer reaches back to the cut.
+`ReadRequest::expect_versions` names table versions that must be in force at the cut of the page.
+A hit tells every one of them in `ReadPage::versions`, in the order of the expectation.
+A miss reads no row and fails with an anomaly from which `VersionMismatch::of_anomaly` gives the difference back.
+An entry without a version is only observed.
+A page leaves its versions out only for a read that checks none, where the history of the versions no longer reaches back to the cut.
 
 `ReadRequest::verify` fails the read unless the record at the cut was verified, and `ReadPage::verified` then holds a `VerifiedCut`.
 `Verify::Record` takes the record of any writer that the handle believes, and `Verify::Certified` only that of a writer that a cell certified.
@@ -282,7 +282,7 @@ releases its place. The queue controls local dispatch only. The database still d
 A repeat keeps its place, so a later submission never overtakes an earlier one that is still being settled.
 The order is that of the first poll, and ends at the handle: two handles, or another process, are ordered by the database alone.
 
-The adapter uses `typed::append::limits(expects_epochs)` for the whole request. An epoch premise
+The adapter uses `typed::append::limits(expects_versions)` for the whole request. An epoch premise
 takes the smaller indivisible envelope. The meter also checks erases across both arms
 against that envelope and charges the reserved lease and framing before the first send.
 

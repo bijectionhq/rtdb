@@ -178,7 +178,6 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
             columns: vec!["unused".into(), "n".into()],
         } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     let filter = Filter::Not(Box::new(Filter::Compare {
         column: Column::Field("n".into()), op: Compare::Ge, value: Value::Int64(2),

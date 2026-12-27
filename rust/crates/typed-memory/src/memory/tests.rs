@@ -1244,7 +1244,6 @@ fn definition() -> Mutation {
         } }],
         valid_mode: false.into(), expires: false,
         place_by: None,
-        domain: None,
     })
 }
 
@@ -1776,9 +1775,9 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
     let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut child, 3, vec![census_put(b"p3", 3, b"unit/child")]);
     let since = child.head;
-    let local = child.structural_epochs().erasure;
+    let local = child.table_versions().erasure;
     apply(&mut parent, 4, vec![erase_unit(b"unit/ada")]);
-    assert_eq!(child.structural_epochs().erasure, local);
+    assert_eq!(child.table_versions().erasure, local);
     assert_eq!(child.head, since);
     child.purge(Timestamp(5)).unwrap();
     assert!(matches!(unchanged_guard(&mut child, 6, &filtered_at(b"p2", "occupied"), since), Ok(Evidence::Validated { .. })));
@@ -1797,11 +1796,11 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
         ops: Vec::new(), alternative: None, within: None,
     };
     let scope = DecisionScope::unrestricted();
-    let expected = rtdb_value::epochs::EpochExpectation::new(None, Some(local), vec![]).unwrap();
+    let expected = rtdb_value::table_versions::VersionExpectation::new(None, Some(local), vec![]).unwrap();
     let attempt = request(8, vec![affected.clone()]);
-    assert!(matches!(child.submit_ordered_with_epochs(
+    assert!(matches!(child.submit_ordered_with_versions(
         &attempt, [4; 32], &scope, Timestamp(8), &reservation::Order::default(), None, None, Some(&expected),
-    ), Err(rtdb_value::epochs::EpochRefusal::Refused(_))));
+    ), Err(rtdb_value::table_versions::VersionRefusal::Refused(_))));
     assert_eq!(child.retry_route([4; 32], &attempt.retry_key, None), RetryRoute::Fresh);
     assert_eq!(child.submit(&request(8, vec![clear.clone(), future.clone(), affected.clone()]), [4; 32], &scope, Timestamp(8)),
         Err(Refusal::BasisAfterPredecessor { guard: 1, predecessor }));
@@ -2719,7 +2718,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
     apply(&mut db, 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: names.iter().map(|name| ColumnDef { name: name.clone(), ty: ColumnType::Int64, nullable: true, backfill: None }).collect(),
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     })]);
     apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -4792,7 +4791,6 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
         ],
         indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
-        domain: None,
     };
     apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } }]);
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
@@ -6794,7 +6792,6 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
             name: format!("by_{column}"), kind: IndexKind::Ordered { columns: vec![column.into()] },
         }).to_vec(),
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     let row = |id: u8, a: &str, b: &str| Mutation::Put { table: table(), row: PutRow {
         bound_debits: Default::default(),
@@ -6952,7 +6949,6 @@ fn a_column_label_count_holds_only_its_admitted_label_ranges() {
         ],
         indexes: vec![IndexDef { name: "by_label".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "kind".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "label".into() } };
     let row = |label: &[u8], id: u8| Mutation::Put { table: table(), row: PutRow {
@@ -7679,10 +7675,10 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let later_yield = reservation::Order { attempt: Some(&first.ticket) };
     let neither = reservation::Order::default();
     let predecessor = db.cut();
-    let stale = rtdb_value::epochs::EpochExpectation::new(Some(0), None, vec![]).unwrap();
-    assert!(matches!(db.submit_ordered_with_epochs(
+    let stale = rtdb_value::table_versions::VersionExpectation::new(Some(0), None, vec![]).unwrap();
+    assert!(matches!(db.submit_ordered_with_versions(
         &write(7), writer, &visibility, Timestamp(5), &later_yield, None, None, Some(&stale),
-    ), Err(rtdb_value::epochs::EpochRefusal::Mismatch(_))));
+    ), Err(rtdb_value::table_versions::VersionRefusal::Mismatch(_))));
     assert_eq!(db.cut(), predecessor);
     assert_eq!(db.retry_route(writer, &write(7).retry_key, None), RetryRoute::Fresh);
     assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
@@ -7709,14 +7705,14 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let previous = conflict(&mut db, 9);
     let lapsed = db.reserve_after_conflict(previous, Timestamp(9), Timestamp(11)).unwrap();
     let live = reservation::Order { attempt: Some(&lapsed.ticket) };
-    let stale = rtdb_value::epochs::EpochExpectation::new(Some(99), None, Vec::new()).unwrap();
+    let stale = rtdb_value::table_versions::VersionExpectation::new(Some(99), None, Vec::new()).unwrap();
     let changed = Submit { ops: vec![put(1, "other", b"unit/subject")], ..write(5) };
-    assert!(matches!(db.submit_ordered_with_epochs(&write(5), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
+    assert!(matches!(db.submit_ordered_with_versions(&write(5), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
         Ok(SubmitOrder::Settled(replayed)) if replayed == original));
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(10), &live),
         SubmitOrder::Refused(Refusal::KeyConflict)));
-    assert!(matches!(db.submit_ordered_with_epochs(&write(10), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
-        Err(rtdb_value::epochs::EpochRefusal::Mismatch(_))));
+    assert!(matches!(db.submit_ordered_with_versions(&write(10), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
+        Err(rtdb_value::table_versions::VersionRefusal::Mismatch(_))));
     assert!(db.reservations.get(lapsed.ticket.sequence()).is_some());
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
         Err(Refusal::ReservationDeferred { until: Timestamp(11) })));
@@ -7725,7 +7721,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
         SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
     assert_eq!(db.cut(), predecessor);
-    let Ok(SubmitOrder::Settled(replay)) = db.submit_ordered_with_epochs(
+    let Ok(SubmitOrder::Settled(replay)) = db.submit_ordered_with_versions(
         &write(5), writer, &visibility, Timestamp(15), &early_yield, None, None, Some(&stale),
     )
     else { panic!("the settled submission replays after its turn lapses"); };
@@ -10447,7 +10443,6 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let selected = Predicate {
@@ -10491,7 +10486,6 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let member = |number| format!("tenant\0{number:03}").into_bytes();
@@ -10579,7 +10573,6 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
-        domain: None,
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
@@ -10695,7 +10688,6 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         ],
         indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
         valid_mode: true.into(), expires: false, place_by: None,
-        domain: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -10918,7 +10910,6 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         ],
         indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
         valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
         bound_debits: Default::default(),
@@ -11870,7 +11861,6 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     };
     let submit = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
         let mut retry_key = [0u8; 16];
@@ -12000,11 +11990,11 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     );
 }
 
-mod structural_epochs {
+mod table_versions {
     use super::*;
     use rtdb_value::{
-        domain::{DomainBucket, DomainDecl, DomainName, PartitionValue},
-        epochs::{DomainAdvance, DomainExpectation, EpochChange, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralMask},
+        id::TableRef,
+        table_versions::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation, VersionMask, VersionRefusal},
     };
 
     #[test]
@@ -12023,18 +12013,10 @@ mod structural_epochs {
         assert!(event.excluded_from_purge(event.owner, &touched, &closed));
     }
 
-    fn domain(name: &str, partition: Option<&[&str]>) -> DomainDecl {
-        DomainDecl {
-            name: DomainName::new(name).unwrap(),
-            partition: partition.map(|columns| columns.iter().map(|column| (*column).to_owned()).collect()),
-        }
-    }
-
-    fn define(name: &str, domain: Option<DomainDecl>) -> Mutation {
+    fn define(name: &str) -> Mutation {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.table = TableName::new("app", name).unwrap();
         def.indexes.clear();
-        def.domain = domain;
         Mutation::Define(def)
     }
 
@@ -12043,49 +12025,49 @@ mod structural_epochs {
         Mutation::Put { table: TableName::new("app", name).unwrap(), row }
     }
 
-    fn expect(domains: &[(&str, Option<DomainBucket>, Option<u64>)]) -> EpochExpectation {
-        EpochExpectation::new(None, None, domains.iter().map(|&(name, bucket, epoch)| DomainExpectation {
-            domain: DomainName::new(name).unwrap(), bucket, epoch,
-        }).collect()).unwrap()
+    fn named(name: &str) -> TableRef { TableRef::new("app", name) }
+
+    fn expect(tables: &[(&str, Option<u64>)]) -> VersionExpectation {
+        VersionExpectation::new(None, None, tables.iter().map(|&(name, version)| TableExpectation { table: named(name), version }).collect()).unwrap()
     }
 
-    fn observe(db: &MemoryDatabase, version: Option<u64>, domains: &[(&str, Option<DomainBucket>)]) -> ObservedEpochs {
-        let domains: Vec<_> = domains.iter().map(|&(name, bucket)| (name, bucket, None)).collect();
-        db.check_structural_epochs(version.map(Version), &expect(&domains)).unwrap()
+    fn observe(db: &MemoryDatabase, version: Option<u64>, tables: &[&str]) -> ObservedVersions {
+        let tables: Vec<_> = tables.iter().map(|&name| (name, None)).collect();
+        db.check_table_versions(version.map(Version), &expect(&tables)).unwrap()
     }
 
     fn submit_expecting(
-        db: &mut MemoryDatabase, retry: u8, time: u8, ops: Vec<Mutation>, epochs: &EpochExpectation,
-    ) -> Result<SubmitOrder, EpochRefusal> {
+        db: &mut MemoryDatabase, retry: u8, time: u8, ops: Vec<Mutation>, expected: &VersionExpectation,
+    ) -> Result<SubmitOrder, VersionRefusal> {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry),
             guards: Vec::new(), alternative: None, within: None, ops,
         };
-        db.submit_ordered_with_epochs(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)),
-            &reservation::Order::default(), None, None, Some(epochs))
+        db.submit_ordered_with_versions(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)),
+            &reservation::Order::default(), None, None, Some(expected))
     }
 
     #[test]
-    fn writes_advance_the_domain_their_table_declares_and_never_one_its_name_suggests() {
+    fn a_commit_advances_each_table_that_it_writes_once() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("rules", Some(domain("control", None))), define("control", None)]);
-        let before = observe(&db, None, &[("control", None)]);
-        assert_eq!((before.catalog, before.domains.clone()), (1, vec![Some(1)]));
+        apply(&mut db, 1, vec![define("rules"), define("control")]);
+        let before = observe(&db, None, &["control", "rules", "unwritten"]);
+        assert_eq!((before.catalog, before.tables.clone()), (1, vec![1, 1, 0]));
 
-        apply(&mut db, 2, vec![put_in("control", 1, "undeclared")]);
-        assert_eq!(observe(&db, None, &[("control", None)]), before, "an undeclared table advances nothing, whatever its name");
-
-        apply(&mut db, 3, vec![put_in("rules", 1, "a"), put_in("rules", 2, "b")]);
-        assert_eq!(observe(&db, None, &[("control", None)]).domains, vec![Some(2)], "a commit advances each epoch once");
-        assert_eq!(observe(&db, Some(2), &[("control", None)]), before, "a retained cut answers its own epochs");
+        apply(&mut db, 2, vec![put_in("rules", 1, "a"), put_in("rules", 2, "b")]);
+        assert_eq!(observe(&db, None, &["control", "rules"]).tables, [1, 2]);
+        assert_eq!(observe(&db, Some(1), &["control", "rules", "unwritten"]), before, "a retained cut answers its own versions");
+        assert_eq!(db.table_versions().tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [named("control"), named("rules")],
+            "no table that only the database writes has a version");
+        assert!(db.check_table_versions(None, &expect(&[("unwritten", Some(0))])).is_ok());
     }
 
     #[test]
-    fn a_whole_domain_remembers_absence_aba_and_identical_writes() {
+    fn a_version_remembers_absence_aba_and_identical_writes() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("grants", Some(domain("grants", None)))]);
-        let absent = expect(&[("grants", None, Some(1))]);
+        apply(&mut db, 1, vec![define("grants")]);
+        let absent = expect(&[("grants", Some(1))]);
         apply(&mut db, 2, vec![put_in("grants", 1, "alice")]);
         apply(&mut db, 3, vec![put_in("grants", 1, "alice")]);
         apply(&mut db, 4, vec![put_in("grants", 1, "bob")]);
@@ -12094,97 +12076,74 @@ mod structural_epochs {
             table: TableName::new("app", "grants").unwrap(), place: b"one".to_vec(),
             id: vec![1], units: BTreeSet::from([b"fixture/unit".to_vec()]),
         }]);
-        for version in 1..=6 {
-            assert_eq!(observe(&db, Some(version), &[("grants", None)]).domains, vec![Some(version)]);
+        apply(&mut db, 7, vec![Mutation::DropTable { table: TableName::new("app", "grants").unwrap(), permit: [7; 32] }]);
+        for version in 1..=7 {
+            assert_eq!(observe(&db, Some(version), &["grants"]).tables, [version]);
         }
-        assert!(matches!(db.check_structural_epochs(None, &absent), Err(EpochRefusal::Mismatch(_))));
+        assert!(matches!(db.check_table_versions(None, &absent), Err(VersionRefusal::Mismatch(_))));
     }
 
     #[test]
-    fn a_partitioned_domain_advances_the_row_and_the_value_a_put_writes() {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("grants", Some(domain("grants", Some(&["body"]))))]);
-        let holder = |name: &str| DomainBucket::of_partition("body", PartitionValue::Utf8(name)).unwrap();
-        let row = DomainBucket::of_row(&rtdb_value::place::row_key(b"one", &[1]));
-        let alice = holder("alice");
-        let bystander = (0..64).filter_map(DomainBucket::new).find(|bucket| *bucket != alice && *bucket != row).unwrap();
-
-        apply(&mut db, 2, vec![put_in("grants", 1, "alice")]);
-        let watched = [("grants", Some(alice)), ("grants", Some(row)), ("grants", Some(bystander))];
-        assert_eq!(observe(&db, None, &watched).domains, vec![Some(2), Some(2), Some(1)],
-            "a reader that found no grant of alice's depends on the value's bucket");
-        let stale = expect(&[("grants", Some(alice), Some(1))]);
-        assert!(matches!(submit_expecting(&mut db, 3, 3, vec![put_in("grants", 2, "bob")], &stale),
-            Err(EpochRefusal::Mismatch(_))));
-        assert_eq!(db.cut().basis.position(), 2);
-        let isolated = expect(&[("grants", Some(bystander), Some(1))]);
-        assert!(matches!(submit_expecting(&mut db, 3, 3, vec![put_in("grants", 2, "bob")], &isolated),
-            Ok(SubmitOrder::Settled(Evidence::Applied { .. }))));
-    }
-
-    #[test]
-    fn a_put_that_shows_at_no_time_advances_its_keys_bucket_alone() {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("grants", Some(domain("grants", Some(&["body"]))))]);
+    fn a_put_that_shows_at_no_time_advances_its_table() {
         let mask = |expires| {
             let row = Row {
                 id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires,
                 columns: BTreeMap::from([("body".into(), Value::Utf8("alice".into()))]),
             };
-            db.state.structural_change(&[Write::Put { table: TableName::new("app", "grants").unwrap(), row }], false).unwrap()
+            version_change(&[Write::Put { table: TableName::new("app", "grants").unwrap(), row }], false)
         };
-        let (key, value) = (
-            DomainAdvance::bucket(DomainBucket::of_row(&rtdb_value::place::row_key(b"one", &[1]))),
-            DomainAdvance::bucket(DomainBucket::of_partition("body", PartitionValue::Utf8("alice")).unwrap()),
-        );
-        let of = |advances: &[DomainAdvance]| {
-            let mut mask = StructuralMask::default();
-            for advance in advances { mask.add(&DomainName::new("grants").unwrap(), *advance); }
-            mask
+        for expires in [Some(11), Some(10)] { assert_eq!(mask(expires), VersionMask::table(named("grants"))); }
+    }
+
+    #[test]
+    fn a_sample_advances_the_table_of_its_series() {
+        use rtdb_typed::instant::{Edit, Op, Sample};
+
+        let sample = Sample {
+            at_micros: 1, accepted_micros: None, expires_after_micros: None, expires_micros: None,
+            value: b"v".to_vec(), label: b"l".to_vec(), units: BTreeSet::new(),
         };
-        assert_eq!(mask(Some(11)), of(&[key, value]));
-        assert_eq!(mask(Some(10)), of(&[key]), "the persisted fold stores a deletion of the key and no image");
+        let edit = Edit {
+            table: TableName::new("app", "samples").unwrap(), place: b"one".to_vec(), series_id: b"s".to_vec(),
+            op: Op::Put(sample), key_payload: Vec::new(), label: b"l".to_vec(),
+        };
+        assert_eq!(version_change(&[Write::InstantSeries(edit)], false), VersionMask::table(named("samples")));
     }
 
     #[test]
     fn a_stale_expectation_applies_nothing_and_an_applied_submit_replays_past_it() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("rules", Some(domain("control", None))), define("notes", None)]);
-        let current = expect(&[("control", None, Some(1))]);
+        apply(&mut db, 1, vec![define("rules"), define("notes")]);
+        let current = expect(&[("rules", Some(1))]);
 
         let applied = submit_expecting(&mut db, 20, 2, vec![put_in("notes", 1, "first")], &current).unwrap();
         let SubmitOrder::Settled(applied @ Evidence::Applied { .. }) = applied else { panic!("a met expectation decides") };
         apply(&mut db, 3, vec![put_in("rules", 1, "moved")]);
 
-        let Err(EpochRefusal::Mismatch(mismatch)) = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &current)
-            else { panic!("a moved domain refuses a fresh decision") };
-        assert_eq!(mismatch.changed, EpochChange { domains: vec![0], ..EpochChange::default() });
+        let Err(VersionRefusal::Mismatch(mismatch)) = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &current)
+            else { panic!("a moved version refuses a fresh decision") };
+        assert_eq!(mismatch.changed, VersionChange { tables: vec![0], ..VersionChange::default() });
         assert_eq!(db.cut().basis.position(), 3, "a refused expectation takes no position");
 
         let replayed = submit_expecting(&mut db, 20, 4, vec![put_in("notes", 1, "first")], &current).unwrap();
-        assert!(matches!(replayed, SubmitOrder::Settled(evidence) if evidence == applied), "the receipt answers before the epochs");
-        let undeclared = expect(&[("program", None, Some(0))]);
-        assert!(matches!(submit_expecting(&mut db, 20, 4, vec![put_in("notes", 1, "first")], &undeclared), Ok(SubmitOrder::Settled(_))));
-        assert!(matches!(submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &undeclared), Err(EpochRefusal::Refused(_))),
-            "a checked domain no table declares has no default");
-
-        let replanned = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &expect(&[("control", None, Some(2))])).unwrap();
+        assert!(matches!(replayed, SubmitOrder::Settled(evidence) if evidence == applied), "the receipt answers before the versions");
+        let replanned = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &expect(&[("rules", Some(2)), ("unwritten", Some(0))])).unwrap();
         assert!(matches!(replanned, SubmitOrder::Settled(Evidence::Applied { .. })), "the refusal recorded no receipt");
     }
 
-    /// Epochs tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
+    /// Versions tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
     #[test]
-    fn an_expired_row_refuses_the_guard_and_leaves_an_epoch_expectation_met() {
+    fn an_expired_row_refuses_the_guard_and_leaves_a_version_expectation_met() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let Mutation::Define(mut watched) = define("watched", Some(domain("watched", None))) else { unreachable!() };
+        let Mutation::Define(mut watched) = define("watched") else { unreachable!() };
         watched.expires = true;
         let Mutation::Put { table, mut row } = put_in("watched", 1, "soon") else { unreachable!() };
         row.expires = Some(Instant::At(50));
-        apply(&mut db, 1, vec![Mutation::Define(watched), define("notes", None), Mutation::Put { table: table.clone(), row }]);
+        apply(&mut db, 1, vec![Mutation::Define(watched), define("notes"), Mutation::Put { table: table.clone(), row }]);
         let since = db.cut().basis.position();
-        let observed = observe(&db, None, &[("watched", None)]);
-        let expected = EpochExpectation::new(Some(observed.catalog), Some(observed.erasure.unwrap()), vec![DomainExpectation {
-            domain: DomainName::new("watched").unwrap(), bucket: None, epoch: Some(observed.domains[0].unwrap()),
+        let observed = observe(&db, None, &["watched"]);
+        let expected = VersionExpectation::new(Some(observed.catalog), Some(observed.erasure.unwrap()), vec![TableExpectation {
+            table: named("watched"), version: Some(observed.tables[0]),
         }]).unwrap();
 
         let guarded = Submit {
@@ -12198,84 +12157,84 @@ mod structural_epochs {
         let refused = db.submit(&guarded, [4; 32], &DecisionScope::unrestricted(), Timestamp(100));
         assert!(matches!(refused, Err(Refusal::AssertFailed { guard: 0, .. })), "the row of the basis ended: {refused:?}");
         let applied = submit_expecting(&mut db, 3, 100, vec![put_in("notes", 1, "expecting")], &expected).unwrap();
-        assert!(matches!(applied, SubmitOrder::Settled(Evidence::Applied { .. })), "no record changed the domain");
+        assert!(matches!(applied, SubmitOrder::Settled(Evidence::Applied { .. })), "no record wrote the table");
     }
 
     #[test]
     fn a_closed_family_cannot_supply_a_fresh_mismatch() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("notes", None)]);
+        apply(&mut db, 1, vec![define("notes")]);
         db.seal().unwrap();
-        let stale = EpochExpectation::new(Some(0), None, vec![]).unwrap();
+        let stale = VersionExpectation::new(Some(0), None, vec![]).unwrap();
         assert!(matches!(submit_expecting(&mut db, 2, 2, vec![put_in("notes", 1, "late")], &stale),
             Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable))));
     }
 
     #[test]
-    fn a_restore_and_a_fork_reuse_no_epoch_the_database_published() {
+    fn a_restore_and_a_fork_reuse_no_version_the_database_published() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("rules", Some(domain("control", None)))]);
+        apply(&mut db, 1, vec![define("rules")]);
         apply(&mut db, 2, vec![put_in("rules", 1, "a")]);
-        apply(&mut db, 3, vec![put_in("rules", 1, "b")]);
+        apply(&mut db, 3, vec![put_in("rules", 1, "b"), define("late")]);
         let child = db.fork([2; 16], 1, [8; 32], ForkShare::Branch(None)).unwrap();
-        assert_eq!(observe(&child, None, &[("control", None)]).domains, vec![Some(4)], "above the parent's head, not its birth cut");
-        assert_eq!(observe(&child, None, &[("control", None)]).erasure, None, "an ancestor's erase masks it without a commit");
-        let erasure = EpochExpectation::new(None, Some(1), Vec::new()).unwrap();
-        assert!(matches!(child.check_structural_epochs(None, &erasure), Err(EpochRefusal::Refused(_))));
+        assert_eq!(observe(&child, None, &["rules", "late", "unwritten"]).tables, [4, 2, 0], "above the parent's head, not its birth cut");
+        assert_eq!(observe(&child, None, &["rules"]).erasure, None, "an ancestor's erase masks it without a commit");
+        let erasure = VersionExpectation::new(None, Some(1), Vec::new()).unwrap();
+        assert!(matches!(child.check_table_versions(None, &erasure), Err(VersionRefusal::Refused(_))));
 
         db.restore(1, Timestamp(4)).unwrap();
-        assert_eq!(observe(&db, None, &[("control", None)]).domains, vec![Some(4)]);
-        assert!(matches!(db.check_structural_epochs(None, &expect(&[("control", None, Some(1))])), Err(EpochRefusal::Mismatch(_))),
-            "the epoch in force at the restored cut does not return with its rows");
+        assert_eq!(observe(&db, None, &["rules", "late", "unwritten"]).tables, [4, 2, 0], "a table of the undone interval advances too");
+        assert!(matches!(db.check_table_versions(None, &expect(&[("rules", Some(1))])), Err(VersionRefusal::Mismatch(_))),
+            "the version in force at the restored cut does not return with its rows");
     }
 
     #[test]
-    fn erases_and_the_tables_that_gate_them_advance_the_intrinsic_epoch() {
+    fn erases_and_the_tables_that_gate_them_advance_the_erasure_version() {
         use rtdb_typed::erase::binding;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("notes", None), put_in("notes", 1, "covered")]);
-        assert_eq!(db.structural_epochs().erasure, 0);
+        apply(&mut db, 1, vec![define("notes"), put_in("notes", 1, "covered")]);
+        assert_eq!(db.table_versions().erasure, 0);
         apply(&mut db, 2, vec![erase_unit(b"fixture/unit")]);
-        assert_eq!(db.structural_epochs().erasure, 1);
-        let held = db.state.structural_change(&[Write::Delete {
+        assert_eq!(db.table_versions().erasure, 1);
+        let held = version_change(&[Write::Delete {
             table: binding::table(), key: rtdb_value::place::row_key(b"one", &[1]), valid: rtdb_typed::submit::DeleteValidTime::All,
             units: BTreeSet::new(),
-        }], false).unwrap();
-        assert_eq!(held, rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+        }], false);
+        assert_eq!(held, VersionMask::ERASURE_ONLY);
     }
 
     #[test]
-    fn a_member_that_resolves_a_familys_erase_advances_the_domains_of_the_rows_it_wrote() {
+    fn a_member_that_resolves_a_familys_erase_advances_the_tables_of_the_rows_it_wrote() {
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut parent, 1, vec![define("mine", Some(domain("mine", None))), define("theirs", Some(domain("theirs", None)))]);
+        apply(&mut parent, 1, vec![define("mine"), define("theirs")]);
         apply(&mut parent, 2, vec![put_in("theirs", 1, "inherited")]);
         let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
         apply(&mut child, 3, vec![put_in("mine", 1, "own")]);
-        let before = observe(&child, None, &[("mine", None), ("theirs", None)]).domains;
+        let before = observe(&child, None, &["mine", "theirs"]).tables;
 
         apply(&mut parent, 4, vec![erase_unit(b"fixture/unit")]);
         child.purge(Timestamp(5)).unwrap();
 
-        let after = observe(&child, None, &[("mine", None), ("theirs", None)]).domains;
-        assert_eq!(after[0], before[0].map(|epoch| epoch + 1), "its own row ends at a cut of its own");
+        let after = observe(&child, None, &["mine", "theirs"]).tables;
+        assert_eq!(after[0], before[0] + 1, "its own row ends at a cut of its own");
         assert_eq!(after[1], before[1], "the ancestor's row is masked by the ancestor's erase");
     }
 
     #[test]
-    fn put_bound_live_unit_binding_creation_does_not_advance_erasure_epoch() {
+    fn put_bound_live_unit_binding_creation_does_not_advance_the_erasure_version() {
         use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         db.witness_time(Timestamp(0));
         let governed = |def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_place".into() } };
         apply(&mut db, 1, vec![
-            define("notes", Some(domain("notes", None))),
+            define("notes"),
             governed(binding::definition()),
             governed(binding::attachment_definition()),
         ]);
-        assert_eq!(db.structural_epochs().erasure, 0);
-        let notes_before = observe(&db, None, &[("notes", None)]).domains[0];
+        assert_eq!(db.table_versions().erasure, 0);
+        let notes_before = observe(&db, None, &["notes"]).tables[0];
 
         let place = b"tenant:1".to_vec();
         let subject = [7; 32];
@@ -12287,12 +12246,12 @@ mod structural_epochs {
             row,
             bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) }],
         }]);
-        assert_eq!(db.structural_epochs().erasure, 0,
+        assert_eq!(db.table_versions().erasure, 0,
             "creating a live rtdb.unit_bindings row via PutBound must not advance erasure");
-        assert_eq!(observe(&db, None, &[("notes", None)]).domains[0], notes_before.map(|epoch| epoch + 1));
+        assert_eq!(observe(&db, None, &["notes"]).tables[0], notes_before + 1);
 
         // Retention holds, non-live binding writes, and actual erasures still advance erasure immediately.
-        let mask_for = |writes: Vec<Write>| db.state.structural_change(&writes, false).unwrap();
+        let mask_for = |writes: Vec<Write>| version_change(&writes, false);
 
         let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
         let live_row = binding_ref.live_row(unit, 2);
@@ -12301,7 +12260,7 @@ mod structural_epochs {
         let mut bad_row = live_row.clone();
         bad_row.columns.remove(binding::UNIT);
         assert_eq!(mask_for(vec![Write::Put { table: binding::table(), row: bad_row }]),
-            rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+            VersionMask::ERASURE_ONLY);
 
         let attach_ref = BindingRef {
             intent: BindingIntent::Attach { unit, descendant: DatabaseId([2; 16]) },
@@ -12315,52 +12274,17 @@ mod structural_epochs {
         assert_eq!(mask_for(vec![Write::Put {
             table: rtdb_typed::model::retention_hold_definition().table,
             row: live_row,
-        }]), rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+        }]), VersionMask::ERASURE_ONLY.union(&VersionMask::table(rtdb_typed::model::retention_hold_definition().table.table_ref())));
 
         assert_eq!(mask_for(vec![Write::Delete {
             table: binding::table(),
             key: rtdb_value::place::row_key(&place, &subject),
             valid: rtdb_typed::submit::DeleteValidTime::All,
             units: BTreeSet::new(),
-        }]), rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
+        }]), VersionMask::ERASURE_ONLY);
 
         apply(&mut db, 3, vec![erase_unit(&unit.bytes())]);
-        assert_eq!(db.structural_epochs().erasure, 1, "actual erasure must advance erasure epoch");
-    }
-
-    #[test]
-    fn a_domain_keeps_one_shape_and_a_database_bounds_its_domains() {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut db, 1, vec![define("rules", Some(domain("control", None)))]);
-        let refused = |db: &mut MemoryDatabase, ops: Vec<Mutation>| db.submit(&Submit {
-            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
-            guards: Vec::new(), alternative: None, within: None, ops,
-        }, [4; 32], &DecisionScope::unrestricted(), Timestamp(2));
-        let table = |name: &str| TableName::new("app", name).unwrap();
-        assert_eq!(refused(&mut db, vec![define("limits", Some(domain("control", Some(&[]))))]),
-            Err(Refusal::IncompatibleDefinition { mutation: 0, table: table("limits") }));
-        let over = (0..64).map(|index| define(&format!("t{index}"), Some(domain(&format!("d{index}"), None)))).collect();
-        assert_eq!(refused(&mut db, over), Err(Refusal::IncompatibleDefinition { mutation: 63, table: table("t63") }));
-        assert_eq!(db.cut().basis.position(), 1);
-    }
-
-    #[test]
-    fn a_table_of_series_declares_no_domain() {
-        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let samples = |domain| {
-            let Mutation::Define(mut def) = define("samples", domain) else { unreachable!() };
-            def.valid_mode = rtdb_typed::model::ValidMode::Instant;
-            def.columns = ["value", "label"].map(|name| ColumnDef {
-                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-            }).into();
-            Mutation::Define(def)
-        };
-        let refused = db.submit(&Submit {
-            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(1),
-            guards: Vec::new(), alternative: None, within: None, ops: vec![samples(Some(domain("samples", None)))],
-        }, [4; 32], &DecisionScope::unrestricted(), Timestamp(1));
-        assert_eq!(refused, Err(Refusal::InvalidMutation { mutation: 0 }));
-        assert!(matches!(apply(&mut db, 2, vec![samples(None)]), Evidence::Applied { .. }));
+        assert_eq!(db.table_versions().erasure, 1, "actual erasure must advance the erasure version");
     }
 }
 
@@ -12510,7 +12434,7 @@ fn state_definitions_stay_shared_across_data_commits_and_update_on_ddl() {
             def: TableDef {
                 table: governed.clone(),
                 columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
             },
             visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
         },
@@ -12558,12 +12482,12 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let other_def = TableDef {
         table: other.clone(),
         columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     };
     let timed_def = TableDef {
         table: timed.clone(),
         columns: vec![ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None,
     };
     apply(&mut db, 1, vec![definition(), Mutation::Define(other_def), Mutation::Define(timed_def)]);
     apply(&mut db, 2, vec![
@@ -12723,7 +12647,6 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     })]);
 
     for seq in 1..=1_500u64 {
@@ -12832,7 +12755,6 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         valid_mode: true.into(),
         expires: false,
         place_by: None,
-        domain: None,
     })]);
     let hourly = |hour: i64| Mutation::Put {
         table: timeline.clone(),
@@ -12925,7 +12847,6 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         valid_mode: true.into(),
         expires: false,
         place_by: None,
-        domain: None,
     })]);
 
     let mut step = 2u64;
@@ -13061,7 +12982,6 @@ mod costed_join_plan_stats {
             valid_mode: valid_time.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }
     }
 
@@ -13528,7 +13448,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
         table: name.clone(), valid_mode: rtdb_typed::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
-        }).into(), indexes: vec![], place_by: None, domain: None,
+        }).into(), indexes: vec![], place_by: None,
     });
     let sample = |byte, accepted_micros| Mutation::InstantSeries(Edit {
         table: name.clone(), place: vec![1], series_id: vec![2], label: vec![1], key_payload: vec![],
@@ -14559,12 +14479,10 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
 }
 
 #[test]
-fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasure() {
-    use rtdb_value::domain::{DomainDecl, DomainName};
+fn materialized_snapshot_freezes_indexes_versions_and_retry_outcomes_across_erasure() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut other) = definition() else { unreachable!() };
     other.table = TableName::new("app", "other").unwrap();
-    other.domain = Some(DomainDecl { name: DomainName::new("inventory").unwrap(), partition: None });
     let Mutation::Put { row, .. } = put(7, "other", b"unit/other") else { unreachable!() };
     let other_name = other.table.clone();
     apply(&mut db, 1, vec![definition(), Mutation::Define(other), Mutation::Put { table: other_name.clone(), row }]);
@@ -14579,7 +14497,7 @@ fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasur
     assert!(!bytes.windows(10).any(|window| window == b"fox secret"));
     let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &bytes).unwrap();
     assert_eq!(restored.cut(), db.cut());
-    assert_eq!(restored.structural_epochs(), db.structural_epochs());
+    assert_eq!(restored.table_versions(), db.table_versions());
     use rtdb_typed::purge::ErasureState;
     assert!(matches!(db.erase_status(&erasures[0]).unwrap(), ErasureState::Pending { .. }));
     assert!(matches!(restored.erase_status(&erasures[0]).unwrap(), ErasureState::Purged { .. }), "the snapshot is reclaimed to its head");
@@ -14721,7 +14639,6 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
         valid_mode: true.into(),
         expires: false,
         place_by: None,
-        domain: None,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
@@ -14877,7 +14794,7 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     let erase_b = mutate_fork(&mut fork_b);
     assert_eq!(erase_a, erase_b);
     assert_eq!(fork_a.cut(), fork_b.cut());
-    assert_eq!(fork_a.structural_epochs(), fork_b.structural_epochs());
+    assert_eq!(fork_a.table_versions(), fork_b.table_versions());
     assert_eq!(fork_a.retention.floor, fork_b.retention.floor);
     assert_eq!(fork_a.erase_status(&erase_a).unwrap(), fork_b.erase_status(&erase_b).unwrap());
     for cut in [Some(3), Some(4), Some(5), Some(6), None] {
@@ -14923,7 +14840,6 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
         valid_mode: true.into(),
         expires: false,
         place_by: None,
-        domain: None,
     });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let submit_batch = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
@@ -15112,7 +15028,6 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         valid_mode: true.into(),
         expires: false,
         place_by: None,
-        domain: None,
     });
     let put_ledger = |id: u8, text: &str, unit: &[u8], from: i64, to: Option<i64>| Mutation::Put {
         table: ledger.clone(),
@@ -15242,7 +15157,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     assert_eq!(restored.retention.floor, 1);
     assert_eq!(restored.retention.floor, forked.retention.floor);
     assert_eq!(restored.history.len(), forked.history.len());
-    assert_eq!(restored.structural_epochs(), forked.structural_epochs());
+    assert_eq!(restored.table_versions(), forked.table_versions());
     assert_eq!(restored.procedure_epoch(), forked.procedure_epoch());
     assert_eq!(restored.binding_proposal_window, forked.binding_proposal_window);
     assert_eq!(restored.reservation_limits, forked.reservation_limits);
@@ -15357,7 +15272,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     }
     assert_eq!(apply(&mut restored, 12, next_ops.clone()), apply(&mut forked, 12, next_ops));
     assert_eq!(restored.cut(), forked.cut());
-    assert_eq!(restored.structural_epochs(), forked.structural_epochs());
+    assert_eq!(restored.table_versions(), forked.table_versions());
     assert_eq!(restored.state.sections, forked.state.sections);
     assert_eq!(read_table(&restored, &table(), None, ValidSelect::All), read_table(&forked, &table(), None, ValidSelect::All));
     assert_eq!(hits(&restored, None), hits(&forked, None));

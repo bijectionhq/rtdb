@@ -494,8 +494,8 @@ pub struct DecodedRead {
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
     /// The join that a read asks for in place of queries.
     pub join: std::result::Result<Option<rtdb_typed::query::join_read::JoinQuery>, proto::refusal::Reason>,
-    /// The structural epochs the read requires at the cut it answers at.
-    pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
+    /// The versions the read requires at the cut it answers at.
+    pub versions: Option<rtdb_tx::adapter::VersionExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
     pub max_page_bytes: Option<u64>,
     /// What the caller presents of the answers later. Only the answers of a transactional read are recorded and held.
@@ -526,7 +526,7 @@ fn read_fault(fault: ReadFault) -> Status {
     invalid_request_status(match fault {
         ReadFault::ScanNeedsOneCommittedQuery => "a strict scan requires one committed query",
         ReadFault::SpeculationProvesNothing => "a speculative read carries no cut evidence, staged edits or retained section cursor",
-        ReadFault::EpochsOfSpeculation => "an epoch expectation requires a committed read",
+        ReadFault::VersionsOfSpeculation => "an expectation of versions requires a committed read",
         ReadFault::ProofOfUnwitnessed => "an unwitnessed read records no answer and is no strict scan",
     })
 }
@@ -541,7 +541,7 @@ impl DecodedRead {
             describes: self.describes,
             at_epoch: self.writer_epoch.is_some(),
             signed_cut: self.signed_cut.is_some(),
-            epochs: self.epochs.is_some(),
+            versions: self.versions.is_some(),
             inline: self.witness == AnswerWitness::Inline,
         };
         data_step::archive_answers(asks).then_some(DecodedSealedRead {
@@ -630,7 +630,7 @@ fn judge_read_cut_evidence(request: &proto::ReadRequest, at: ReadAt) -> std::res
         staged: request.queries.iter().any(stages),
         resumed: request.queries.iter().any(|query| query.section_after.is_some()),
         complete: request.queries.iter().any(is_complete_query_shape),
-        epochs: request.expect_epochs.is_some(),
+        versions: request.expect_versions.is_some(),
         recorded: request.record_answers,
         unwitnessed: request.unwitnessed,
     }).map_err(read_fault)
@@ -666,7 +666,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let cut_evidence = judge_read_cut_evidence(request, at)?;
         let witness = decode_read_witness(request.unwitnessed, request.record_answers);
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
-        let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
+        let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive")?;
         let wait_ms = data_step::clamp_read_wait_millis(
             request.wait_millis, crate::protocol::fields::MAX_READ_WAIT.as_millis() as u64,
@@ -686,7 +686,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             queries: typed_wire::queries(&request.queries).map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
             join: request.join.as_ref().map(typed_wire::join).transpose()
                 .map_err(|status| proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_status(status))),
-            epochs,
+            versions,
             max_page_bytes: request.max_page_bytes,
             witness,
         })

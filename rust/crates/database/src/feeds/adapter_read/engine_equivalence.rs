@@ -22,8 +22,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::{TimedCut, Version},
     timestamp::Timestamp,
-    domain::{DomainDecl, DomainName},
-    epochs::{DomainExpectation, EpochExpectation, EpochRefusal, ObservedEpochs},
+    table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal},
     error::{ForbiddenKind, Kind, Result},
     scope::{DecisionScope, ScopeFilter},
     retry_identity::RetryIdentity,
@@ -94,7 +93,7 @@ pub trait Reference {
         -> impl Future<Output = rtdb_typed::replication::observation::Observation>;
     fn control(&mut self, cut: TimedCut);
     fn submit(&mut self, request: &Submit, visibility: &DecisionScope, time: Timestamp) -> Evidence;
-    fn epochs(&self, at: Option<Version>, expected: &EpochExpectation) -> std::result::Result<ObservedEpochs, EpochRefusal>;
+    fn versions(&self, at: Option<Version>, expected: &VersionExpectation) -> std::result::Result<ObservedVersions, VersionRefusal>;
     fn read(&self, query: &Query, at: Option<u64>, scope: &ScopeFilter, record: bool, max_bytes: Option<u64>)
         -> impl Future<Output = Result<Page>>;
     /// Restores the database to the commit `cap` by a commit at `time`.
@@ -247,7 +246,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         let mut before = submit(vec![Mutation::Define(TableDef {
             table: table(),
             columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         })]).await;
         for id in 0..ROWS {
             // Bytes that do not compress.
@@ -830,7 +829,7 @@ fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_mode: valid_time.into(), expires: false, place_by: None, domain: None,
+        indexes: vec![], valid_mode: valid_time.into(), expires: false, place_by: None,
     })
 }
 
@@ -1160,24 +1159,23 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
     }
 }
 
-pub fn epochs_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
+pub fn versions_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
-        let Mutation::Define(mut first) = define(false) else { unreachable!() };
-        let domain = DomainName::new("notes").unwrap();
-        first.domain = Some(DomainDecl { name: domain.clone(), partition: None });
-        let first_cut = pair.apply(vec![Mutation::Define(first)]).await;
+        let first_cut = pair.apply(vec![define(false)]).await;
         let Mutation::Define(mut second) = define(false) else { unreachable!() };
         second.table = TableName::new("app", "second").unwrap();
+        let other = second.table.table_ref();
         let second_cut = pair.apply(vec![Mutation::Define(second)]).await;
         let latest = pair.apply(vec![put(1, 1, None)]).await;
-        for (at, catalog, epoch) in [
+        for (at, catalog, version) in [
             (Some(first_cut), 1, 1), (Some(first_cut), 2, 1), (Some(second_cut), 2, 1),
             (None, 1, 2), (None, 2, 1), (None, 2, 2), (Some(latest + 100), 2, 2),
         ] {
-            let expected = EpochExpectation::new(Some(catalog), Some(0), vec![
-                DomainExpectation { domain: domain.clone(), bucket: None, epoch: Some(epoch) },
+            let expected = VersionExpectation::new(Some(catalog), Some(0), vec![
+                TableExpectation { table: table().table_ref(), version: Some(version) },
+                TableExpectation { table: other.clone(), version: None },
             ]).unwrap();
-            let memory = pair.embedded.epochs(at.map(Version), &expected);
+            let memory = pair.embedded.versions(at.map(Version), &expected);
             let invalid = Keyset(vec![Value::Id(vec![])]);
             let query = scan(1, memory.is_err().then_some(invalid), false);
             let hosted = pair.hosted.adapter_read_columnar_bounded(
@@ -1185,11 +1183,11 @@ pub fn epochs_are_checked_at_the_requested_cut_before_scanning<R: Reference>() {
                 &CancellationToken::new(), false, None, Some(&expected), false,
             ).await;
             let (cut, actual) = match hosted {
-                Ok(CommittedReadOutcome::Read(read)) => (read.rows.cut, Ok(read.observed_epochs.unwrap())),
-                Ok(CommittedReadOutcome::EpochMismatch { cut, mismatch, .. }) => (cut, Err(EpochRefusal::Mismatch(mismatch))),
-                Ok(CommittedReadOutcome::EpochRefused { cut, refusal, .. }) => (cut, Err(EpochRefusal::Refused(refusal))),
+                Ok(CommittedReadOutcome::Read(read)) => (read.rows.cut, Ok(read.observed_versions.unwrap())),
+                Ok(CommittedReadOutcome::VersionMismatch { cut, mismatch, .. }) => (cut, Err(VersionRefusal::Mismatch(mismatch))),
+                Ok(CommittedReadOutcome::VersionRefused { cut, refusal, .. }) => (cut, Err(VersionRefusal::Refused(refusal))),
                 Err(error) => {
-                    let Err(EpochRefusal::Refused(reason)) = memory else { panic!("unexpected refusal {error:?}") };
+                    let Err(VersionRefusal::Refused(reason)) = memory else { panic!("unexpected refusal {error:?}") };
                     assert_eq!(at, Some(latest + 100));
                     assert_eq!(error, reason);
                     continue;
@@ -1235,7 +1233,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
         records.indexes = vec![IndexDef { name: "by_seq".into(), kind: IndexKind::Ordered { columns: vec!["seq".into()] } }];
         let samples = TableName::new("app", "samples").unwrap();
         let series = TableDef {
-            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+            table: samples.clone(), valid_mode: ValidMode::Instant, indexes: vec![], place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),
@@ -1537,7 +1535,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let def = TableDef {
-                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+                table: table(), valid_mode: ValidMode::Instant, indexes: vec![], place_by: None, expires: false,
                 columns: ["value", "label"].map(|name| ColumnDef {
                     name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
                 }).into(),
@@ -1741,7 +1739,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None,
         };
         let row = |id, place: &[u8], unit: &[u8]| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -2023,7 +2021,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
             columns: [("seq", ColumnType::Int64), ("member", ColumnType::Binary)].map(|(name, ty)| ColumnDef {
                 name: name.into(), ty, nullable: false, backfill: None,
             }).into(),
-            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![ordered("by_group", &["seq", "member"])], valid_mode: false.into(), expires: false, place_by: None,
         };
         let row = |id: u32, place: &[u8], expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, i64::from(id), None) else { unreachable!() };
@@ -2176,7 +2174,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     run((), async |pair| {
         let key = InstantSeriesKey::new(table().table_ref(), PLACE.to_vec(), vec![7]);
         let def = TableDef {
-            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], place_by: None, expires: false,
             columns: ["value", "label"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
             }).into(),

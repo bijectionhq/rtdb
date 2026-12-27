@@ -7,7 +7,7 @@ mod write;
 
 use std::{fs::File, future::Future, io, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 use parking_lot::Mutex;
-use rtdb_adapter_api::typed::epochs::cut_to_wire;
+use rtdb_adapter_api::typed::table_versions::cut_to_wire;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, WhenAbsent};
 use rtdb_typed_memory::durable::{MAX_IMAGE_LIMIT, SweepFailure};

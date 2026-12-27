@@ -57,7 +57,7 @@ impl<'a> Page<'a> {
         record: bool, unwitnessed: bool, page: &proto::ReadPage,
     ) -> Result<Self, Status> {
         let wire = page.cut.as_ref().ok_or_else(|| invalid("missing read cut"))?;
-        let cut = super::epochs::cut_from_wire(wire)?;
+        let cut = super::table_versions::cut_from_wire(wire)?;
         let position = cut.basis.position();
         if !step::selector(database.0 == cut.basis.database_id(), at.exact(), at.at_least(), position) {
             return Err(invalid("RTDB adapter read changed its admitted cut"));

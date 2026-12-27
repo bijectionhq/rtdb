@@ -1,6 +1,6 @@
 //! Composition laws for production step contracts.
 
-use crate::{digest_step, wakeup_debt_step, router_step, sample_retention_step, space_step, structural_epochs_step};
+use crate::{digest_step, wakeup_debt_step, router_step, sample_retention_step, space_step, table_versions_step};
 use vstd::prelude::*;
 
 verus! {
@@ -67,18 +67,6 @@ proof fn an_upgrade_seeds_even_without_edits(root: u64)
         wakeup_debt_step::seed(Some(root), false) == Some(Some(root)),
         wakeup_debt_step::seed(Some(root), true) is None,
         wakeup_debt_step::tag(false) != wakeup_debt_step::tag(true),
-{
-}
-
-proof fn a_serialized_change_has_the_shape_of_its_mask(bits: Option<u64>)
-    requires bits != Some(0u64),
-    ensures structural_epochs_step::valid_change(bits is Some, bits),
-{
-}
-
-proof fn domain_encodings_are_disjoint(partitioned: bool, buckets: usize, width: usize)
-    ensures !(structural_epochs_step::whole(partitioned, buckets)
-        && structural_epochs_step::partition(partitioned, buckets, width)),
 {
 }
 

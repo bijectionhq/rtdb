@@ -84,10 +84,6 @@ pub mod end_order;
 pub mod ending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod epoch_timestamp;
-// Before `epochs`, whose sets of names use the order of `DomainName`. Where nothing in a body names a specification,
-// Verus takes the functions in this order, and the methods of that type need its specifications first.
-pub mod domain;
-pub mod epochs;
 pub mod schema;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod demand;
@@ -213,6 +209,8 @@ pub mod stretch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod submessage;
+// After `lawful_keys`: a set of tables needs the law of their order first.
+pub mod table_versions;
 pub mod temporal_text;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tighter_limit;

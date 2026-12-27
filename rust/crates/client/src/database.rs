@@ -16,8 +16,8 @@ use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
     coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version},
-    epochs::EpochExpectation,
     error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind},
+    table_versions::VersionExpectation,
     timestamp::Timestamp,
 };
 use rtdb_wire::grpc::pool::target_database;
@@ -179,12 +179,12 @@ impl HostedDatabase {
     }
 
     /// What every read says beside its question.
-    fn read_message(&self, at: ReadAt, expected: Option<&EpochExpectation>, verify: Verify) -> proto::ReadRequest {
+    fn read_message(&self, at: ReadAt, expected: Option<&VersionExpectation>, verify: Verify) -> proto::ReadRequest {
         let verify = verify != Verify::No;
         proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
             database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
-            expect_epochs: expected.map(typed::epochs::expectation_to_wire),
+            expect_versions: expected.map(typed::table_versions::expectation_to_wire),
             require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
             ..Default::default()
         }
@@ -192,7 +192,7 @@ impl HostedDatabase {
 
     /// Sends a read until it is answered or refused. `admit` says what the page answers.
     async fn read_page<T: Send>(
-        &self, at: ReadAt, expected: Option<&EpochExpectation>, message: &proto::ReadRequest,
+        &self, at: ReadAt, expected: Option<&VersionExpectation>, message: &proto::ReadRequest,
         admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
     ) -> Result<T, Anomaly> {
         // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
@@ -213,7 +213,7 @@ impl HostedDatabase {
     }
 
     async fn read_once<T>(
-        &self, expected: Option<&EpochExpectation>, message: &proto::ReadRequest, lane: Lane,
+        &self, expected: Option<&VersionExpectation>, message: &proto::ReadRequest, lane: Lane,
         admit: &(impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Sync),
     ) -> Result<T, Anomaly> {
         self.in_time(async {
@@ -401,9 +401,9 @@ impl Database for HostedDatabase {
         let message = proto::ReadRequest {
             queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?,
             max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record,
-            ..self.read_message(request.at, request.expect_epochs.as_ref(), request.verify)
+            ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
         };
-        self.read_page(request.at, request.expect_epochs.as_ref(), &message, |page| {
+        self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {
             answers::page(self.config.id, request, &message, evidence, page)
         }).await
     }
@@ -414,9 +414,9 @@ impl Database for HostedDatabase {
         let evidence = self.page_evidence(request.verify)?;
         let message = proto::ReadRequest {
             join: Some(typed::join_to_wire(&request.join).map_err(|status| answers::invalid(status.message()))?), unwitnessed: true,
-            ..self.read_message(request.at, request.expect_epochs.as_ref(), request.verify)
+            ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
         };
-        self.read_page(request.at, request.expect_epochs.as_ref(), &message, |page| {
+        self.read_page(request.at, request.expect_versions.as_ref(), &message, |page| {
             answers::joined(self.config.id, request, evidence, page)
         }).await
     }

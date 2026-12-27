@@ -20,7 +20,6 @@ impl Adapter {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let wakeup = Uuid::new_v4();
         let place = b"tenant\0scope".to_vec();

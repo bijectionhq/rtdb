@@ -11,7 +11,6 @@ pub(crate) mod continuation;
 pub(crate) use charge::charge;
 pub mod database;
 pub mod decode;
-pub mod epochs;
 pub mod fields;
 pub mod errors;
 pub mod interests;
@@ -37,6 +36,7 @@ pub(crate) mod requirement;
 mod requirement_step;
 pub mod seal_evidence;
 pub mod status;
+pub mod table_versions;
 pub mod watch;
 
 use rtdb_typed::submit::SUBMIT_BATCH;

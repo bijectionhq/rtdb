@@ -1084,7 +1084,7 @@ impl WriterHandle {
                 serving_scope: options.serving_scope.clone(),
                 require_dedicated_turn: options.require_dedicated_turn,
                 basis_generation: options.basis_generation,
-                epochs: options.epochs.clone(),
+                versions: options.versions.clone(),
                 decided: Some(decided),
                 ..Default::default()
             };

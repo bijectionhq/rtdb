@@ -1,4 +1,4 @@
-//! Which part of a write moves an epoch, and at which cut an expectation is checked.
+//! Which part of a write advances a version, and at which cut an expectation is checked.
 //!
 //! `verification/verus/w27_c06_steps` mounts this file with `memory_step`, whose rule on erasure it feeds.
 
@@ -22,13 +22,7 @@ pub(super) fn removed_row(system: bool) -> Option<bool> {
     if system { Some(false) } else { None }
 }
 
-/// The value that a put shows its partition: none where the row ends before it is valid.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if shows { value } else { None }))]
-pub(super) fn shown_value<T>(value: Option<T>, shows: bool) -> Option<T> {
-    if shows { value } else { None }
-}
-
-/// The version whose epochs answer: the one asked for, or else the head.
+/// The cut whose versions answer: the one asked for, or else the head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match asked { Some(version) => version, None => head },
 ))]

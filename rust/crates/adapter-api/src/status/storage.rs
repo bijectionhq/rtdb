@@ -72,7 +72,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_)
         | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_) | Reason::WakeupFiringNotPending(_)
         | Reason::FusionImageConflict(_) | Reason::LayoutGenerationStale(_)
-        | Reason::WakeupSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::EpochMismatch(_)
+        | Reason::WakeupSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::VersionMismatch(_)
         | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) => Because::GuardConflict,
 
         Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)

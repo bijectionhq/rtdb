@@ -1,12 +1,12 @@
 {
-  "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, wakeup debt, router commits and structural epochs.",
+  "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, wakeup debt, router commits and table versions.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
     "rust/crates/typed/src/lib.rs",
     "rust/crates/writer/src/pipeline/writer/recovery/space.rs",
     "rust/crates/row-deadlines/src/wakeup_debt.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
-    "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+    "rust/crates/fold-persisted/src/history/table_versions.rs"
   ],
   "flags": [
     "--edition",
@@ -86,27 +86,46 @@
     "proof::router_step::standing_table": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::includes_place": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::skip_taint": "rust/crates/tx/src/transact/decide/router/router_step.rs",
-    "proof::structural_epochs_step::truncated": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::genesis": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::fits_domains": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::fits_history": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::whole_epoch": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::bucket_epochs": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::change_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::shape_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::wire_partition": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-    "proof::structural_epochs_step::mask_present": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"
+    "proof::table_versions_step::truncated": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+    "proof::table_versions_step::genesis": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+    "proof::table_versions_step::fits_history": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+    "proof::table_versions_step::mask_present": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+    "proof::table_versions_step::was_written": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"
   },
   "controls": {
     "a_later_block_reuses_an_earlier_mask": {
       "defect": "The cursor treats any earlier block as a cache hit.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","find":"    asked == held\n","replace":"    asked >= held\n"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","function":"same_block","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    asked == held\n",
+          "replace": "    asked >= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "same_block",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_slot_can_start_before_the_named_instant": {
       "defect": "A seek returns an occurrence at an earlier instant under the selected instant's identity.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","find":"if instant != actual { None }","replace":"if instant < actual { None }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","function":"checked_slot","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if instant != actual { None }",
+          "replace": "if instant < actual { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "checked_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c11_sample_retention_step_cache_mask": {
       "defect": "Builds a full mask for a point lookup.",
@@ -1196,171 +1215,69 @@
         }
       ]
     },
-    "w19_c11_structural_epochs_step_truncated": {
+    "w19_c11_table_versions_step_truncated": {
       "defect": "Omits retirement of the genesis cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    first > 0\n}",
           "replace": "    first > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "function": "truncated",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c11_structural_epochs_step_genesis": {
+    "w19_c11_table_versions_step_genesis": {
       "defect": "Omits an inherited base from a snapshot.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    empty_line && empty_base\n}",
           "replace": "    empty_line\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "function": "genesis",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c11_structural_epochs_step_fits_domains": {
-      "defect": "Refuses a full domain register.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    domains <= limit\n}",
-          "replace": "    domains < limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "fits_domains",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_fits_history": {
+    "w19_c11_table_versions_step_fits_history": {
       "defect": "Refuses a full line.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    changes <= capacity\n}",
           "replace": "    changes < capacity\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "function": "fits_history",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c11_structural_epochs_step_whole_epoch": {
-      "defect": "Admits bucket data alongside a whole epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned && buckets == 0\n}",
-          "replace": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "whole_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_bucket_epochs": {
-      "defect": "Ignores the partition flag.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    partitioned && buckets == width\n}",
-          "replace": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    buckets == width\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "bucket_epochs",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_change_allowed": {
-      "defect": "Admits an empty bucket advance.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match bits {\n        Some(mask) => partitioned && mask != 0,\n        None => !partitioned,\n    }\n}",
-          "replace": "    match bits {\n        Some(_) => partitioned,\n        None => !partitioned,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "change_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_shape_allowed": {
-      "defect": "Refuses another change to an existing domain.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match same { Some(equal) => equal, None => true }\n}",
-          "replace": "    same.is_none()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "shape_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_wire_partition": {
-      "defect": "Marks a bucket change as whole.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match bits { None => false, Some(_) => true }\n}",
-          "replace": "    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "function": "wire_partition",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_structural_epochs_step_mask_present": {
+    "w19_c11_table_versions_step_mask_present": {
       "defect": "Discards every nonempty mask.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    !empty\n}",
           "replace": "    empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "function": "mask_present",
           "category": "postcondition not satisfied"
         }

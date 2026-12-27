@@ -1172,12 +1172,12 @@ rule SpeculativeBasis {
         writer.receipts unchanged
 }
 
-rule StructuralEpochsBasis {
-    -- A typed submit's fresh premises are its speculative basis generation and its structural epoch expectation.
+rule TableVersionsBasis {
+    -- A typed submit's fresh premises are its speculative basis generation and its expectation of table versions.
     -- The writer checks both only after the retained receipt comparison, where SpeculativeBasis checks the generation.
-    -- The epochs are those of the speculative head the next decision is made over: the last staged decision's while writes are in flight, else the durable head's.
-    -- A domain the head does not declare is refused Unsupported, and a mismatch returns EpochMismatch with effect NOT_APPLIED, carrying the observed epochs and the changed entries; neither takes a position or records a receipt.
-    when: StructuralEpochsDifferAtDecision(writer, retry_key)
+    -- The versions are those of the speculative head the next decision is made over: the last staged decision's while writes are in flight, else the durable head's.
+    -- A mismatch returns VersionMismatch with effect NOT_APPLIED, carrying the observed versions and the changed entries, and neither takes a position nor records a receipt.
+    when: TableVersionsDifferAtDecision(writer, retry_key)
     requires: writer.active
         and not writer.receipts.contains(retry_key)
     ensures:
@@ -1865,97 +1865,85 @@ entity CensusFencedTenure {
 -- In-place rolls preserve this epoch and must settle every queued verified packet against the first installed predecessor cut.
 -- Recovery of an unknown append withdraws the writer in the same pass when the seat gave up its capability, as when the recovered end disagrees with the unknown claim's settlement by request identity (spec/log.allium UnknownAppendResealsInPlace).
 
----- Structural epochs
+---- Table versions
 
--- A database's committed head carries monotonic structural epochs: the intrinsic catalog and erasure epochs, and one epoch per declared dependency domain.
--- The database names no domain of its own and classifies no table by its name.
--- A table declares a dependency domain with its typed definition (TableDef.domain), fixed for the table's life: a redefinition that adds, changes or drops it is refused.
--- A domain is whole, one epoch, or partitioned into 64 buckets; every table declaring one name declares it in one shape, and a database declares at most 64 names, refused rtdb.domain/invalid at the define.
--- A table of instant series declares no domain, since its edits name samples and no row: both engines refuse the pair at the define as InvalidMutation (TableDef.validate).
--- No table was ever stored with the pair, so a record or a snapshot that carries it is refused as corrupt when it is read, as any definition that validate refuses is.
--- A record that defines or drops a table, or fixes a placement class, advances catalog, and every epoch of the domain the defined or dropped table declares.
+-- A database's committed head carries monotonic versions: one of the catalog, one of the erases and one per table.
+-- No table asks for a version, and none is declared: a version counts the commits that wrote the table.
+-- Each commit that writes at least one row of a table advances that table's version by exactly one, however many rows it writes, and so does a put, a delete, an erase, a definition or a drop.
+-- A table that no commit wrote has version 0, and an expectation of 0 for it holds.
+-- A table that is dropped keeps its version, and a table made later under the name counts on from it.
+-- The tables that only the database writes have no version: the catalogs, the receipts, the index tables, the bounds, the bindings and what else the engine keeps for itself (rtdb_typed::client_write::keeps_version).
+-- An expectation from the wire that names one of these tables is refused InvalidRequest, because an expected 0 would hold whatever its rows are.
+-- A record that defines or drops a table, or fixes a placement class, advances catalog.
 -- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, a write of legal hold storage, or a delete, erase or malformed put of the unit binding or lineage attachment tables.
--- A lineage mask advances erasure once whether its record corrects text statistics or not, so every fold of one log reaches the same epoch.
--- A root that an earlier build wrote over a mask with such corrections holds an erasure epoch that is lower by one for each, and later masks and erases advance it from there.
--- No reader compares the two, because only a database with ancestors holds a lineage mask, and it neither checks nor observes an erasure epoch.
+-- A lineage mask advances erasure once whether its record corrects text statistics or not, so every fold of one log reaches the same version.
 -- Creating a live unit binding or lineage attachment row does not advance erasure.
--- A record that puts, deletes or erases a row of a table declaring a whole domain advances that domain.
--- In a partitioned domain it advances the bucket of the row's key and the bucket of each partition column's value in the image a put writes: 64-bit FNV-1a over a tagged encoding, modulo 64 (rtdb_value::domain::DomainBucket).
--- A put whose image carries no readable row key names no bucket, so it advances every bucket of the domain, never none.
--- A reader that depends on rows it read depends on their keys' buckets, and one that depends on the rows a value selects, including their absence, on that value's bucket; a collision only invalidates more.
--- A departing partition value need not advance its former bucket, so a positive selection needs every returned row key as well as the value bucket for arrivals.
--- If neither a whole domain nor erasure advanced between two cuts, no record between them changed a table that declares the domain, so every read of the table answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
--- With the catalog epoch equal too, that follows from the fold's own step over the effects of each record, for a database without ancestors (RTDB.Read.EpochFold.stored_unchanged).
--- An epoch that is below its limit and equal at two cuts of one database also says that no restore lies between them, and a domain's that no record changed a row of a table in it, apart from a closed unit, which advances erasure (RTDB.Read.EpochFold.equal_epochs_saw_no_change).
--- That holds within one database only: a branch or a loss successor counts on from the epochs of the root that it starts from, so an epoch observed elsewhere can equal one of its own.
--- Requiring and checking an expectation give one verdict (rtdb_value::epochs::StructuralEpochs::holds).
--- A definition advances the domain that it declares, so a reader of a table checks the catalog epoch beside its domain.
--- If erasure, the bucket of a value and the key bucket of every row returned for that value at a time stood still, the rows of that value at that time are the same (RTDB.Read.EpochSlice.slice_unchanged).
--- A reader checks erasure beside the domain, because the closure of a unit hides rows that its record does not name.
--- A put whose lifetime ends at or before its valid time begins leaves no image, so it advances the bucket of its key alone.
+-- The samples of a series are rows of their table for this: a commit that adds or removes a sample by an edit advances the table.
+-- Samples and rows without a readable key that end because their unit is closed advance erasure and not their table.
+-- If neither the version of a table nor erasure advanced between two cuts, no record between them changed the table, so every read of it answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).
+-- With the catalog version equal too, that follows from the fold's own step over the effects of each record, for a database without ancestors (RTDB.Read.EpochFold.stored_unchanged).
+-- A table's version that is above 0, below its limit and equal at two cuts of one database also says that no restore lies between them and that no record changed a row of the table, apart from a closed unit, which advances erasure (RTDB.Read.EpochFold.equal_epochs_saw_no_change).
+-- That holds within one database only: a branch or a loss successor counts on from the versions of the root that it starts from, so a version observed elsewhere can equal one of its own.
+-- Requiring and checking an expectation give one verdict (rtdb_value::table_versions::TableVersions::holds).
+-- A reader checks erasure beside the table, because the closure of a unit hides rows that its record does not name.
 -- The erase of one row, or of some of its versions, advances as a write of that row does, and erasure; expired events that fold into a kept total change no row and advance nothing.
--- An erase of versions that a dropped table left advances the domain that the table declared in the persisted fold, and not in MemoryDatabase, which holds no rows of a dropped table; no table is there to be read, so either answer is sound.
--- A fork child that resolves an ancestor's erase advances erasure and the domain of each row that it wrote itself under an erased unit; a row that the ancestor wrote is masked by the ancestor's erase and advances no domain of the child.
+-- A fork child that resolves an ancestor's erase advances erasure and the table of each row that it wrote itself under an erased unit; a row that the ancestor wrote is masked by the ancestor's erase and advances no table of the child.
 -- Equal images written twice, label changes and A to B to A writes advance by committed record even when the final answer agrees.
--- A record that writes only tables declaring no domain advances no domain.
--- A record advances each epoch at most once, however many of its rows touch it.
--- Each coordinate saturates at 18446744073709551615, including through restore, history replay and successor birth.
--- A checked coordinate at that limit refuses Unsupported even on equality, while observation alone can report the limit.
--- The epochs advance as the head stages each committed record, and the leader's resolve and every replica's apply stage it over the same head and the same declarations, so leaders, followers and recovery agree on every epoch at every version.
--- The head's root images persist the epochs, so they never restart from zero on a reopen, a failover or a follower attach.
--- A restore advances every epoch the head holds, every bucket of each partitioned domain, because the state it rewinds to differs from every state a client observed since.
--- A fork child or loss successor starts with its parent's head epochs advanced in the same way, so no successor can pass on an exhausted coordinate or reuse its immediate parent head as evidence of freshness.
--- A domain the head does not hold has never had a define, a drop or a write, so its contents are empty on both sides of a restore or a fork.
--- A fork child's epoch history starts at its birth: at an inherited cut before it, the child answers its birth epochs, so an expectation formed on the parent at that cut mismatches, which a client treats as a re-plan, never as a pass.
--- A domain is declared at a version when the epochs in force there hold it; a checked expectation naming one they do not hold, or any entry naming a bucket of a whole domain or no bucket of a partitioned one, is refused Unsupported, never answered with a default.
--- An observe-only entry naming a domain they do not hold answers explicitly that no epoch is observed.
--- Only an independent root has a complete local erasure epoch: on a database with ancestors an erasure expectation is refused Unsupported and no erasure epoch is observed.
+-- A record advances each version at most once, however many of its rows touch it.
+-- Each version saturates at 18446744073709551615, including through restore, history replay and successor birth.
+-- A checked version at that limit refuses Unsupported even on equality, while observation alone can report the limit.
+-- The versions advance as the head stages each committed record, and the leader's resolve and every replica's apply stage it over the same head, so leaders, followers and recovery agree on every version at every cut.
+-- The head's root images persist the versions, so they never restart from zero on a reopen, a failover or a follower attach.
+-- A restore advances every version that the head holds, and not only those that the cut held, because the state it rewinds to differs from every state a client observed since.
+-- A fork child or loss successor starts with its parent's head versions advanced in the same way, so no successor can pass on an exhausted version or reuse its immediate parent head as evidence of freshness.
+-- A table that the head holds no version for never had a define, a drop or a write, so it is empty on both sides of a restore or a fork and stays at 0.
+-- A fork child's version history starts at its birth: at an inherited cut before it, the child answers its birth versions, so an expectation formed on the parent at that cut mismatches, which a client treats as a re-plan, never as a pass.
+-- Only an independent root has a complete local erasure version: on a database with ancestors an erasure expectation is refused Unsupported and no erasure version is observed.
 -- Unsupported erasure expectations on descendants take precedence even when the requested cut has retired.
--- For a supported checked coordinate in the same scope, preserving the hit decision for every expected epoch requires preserving the optional epoch at the cut (RTDB.Read.EpochView.substitute_iff).
+-- For a supported checked version in the same scope, preserving the hit decision for every expected version requires preserving the optional version at the cut (RTDB.Read.EpochView.substitute_iff).
 -- A miss for one expectation justifies neither reuse for another expectation nor substitution of its refusal reason.
--- The epochs count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
--- One rule says what an entry of a record advances, for the persisted fold and for MemoryDatabase (rtdb_value::epochs::StructuralMask::record_row; Verus and link area epoch_step).
--- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
--- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
--- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
+-- The versions count committed writes; a reader whose answer depends on the passage of time (valid time, expiry) binds that time itself.
+-- One rule says what an entry of a record advances, for the persisted fold and for MemoryDatabase (rtdb_value::table_versions::VersionMask::record; Verus and link area epoch_step).
+-- MemoryDatabase in rtdb-typed-memory advances and checks the same versions, and each state it retains carries the versions at its own cut, so a cut it answers reads at always answers its versions.
+-- The head keeps a bounded history of its last 128 version advances, so the versions in force at an earlier applied cut are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
 -- At an applied cut at or above the retained base covering every kept advance, the captured head replaces replay for every expectation, including after reopen.
 -- Equal heads alone cannot replace histories for earlier cuts, even if the current observations and refusal reasons agree.
--- The structural epochs are the one freshness primitive: no committed position, request header or second stamp stands in for an epoch.
--- Freshness is a CutView whose coordinate is the epoch: an expectation's epoch is both the view's floor and its head, and the position it selects is the epoch in force at the read's cut, read through the epoch history's own CutView whose floor is the history's base (rtdb_value::cut_selection::{select_epoch, cut_retired}, Lean RTDB.Read.EpochView.fresh_iff, Link and Verus area cut_view).
+-- The table versions are the one freshness primitive: no committed position, request header or second stamp stands in for one.
+-- Freshness is a CutView whose coordinate is the version: an expectation's version is both the view's floor and its head, and the position it selects is the version in force at the read's cut, read through the version history's own CutView whose floor is the history's base (rtdb_value::cut_selection::{select_epoch, cut_retired}, Lean RTDB.Read.EpochView.fresh_iff, Link and Verus area cut_view).
 -- A cold offload claims the immutable manifest and every referenced object at the proposed version before append.
 -- One CatalogPublish commits the retirement and canonical manifest together under the builder's exact ledger mark.
 -- The acknowledged and replayed heads derive the same archive summary even if the caller loses its reply or no checkpoint installs.
 -- A pending flush cut excludes a cold offload until the frozen image has been settled.
 
-value StructuralEpochs {
+value TableVersions {
     catalog: Integer
     erasure: Integer
-    -- Each declared domain's epoch, or its 64 bucket epochs.
-    domains: Set<DomainEpochs>
+    -- One entry for each table that a commit wrote. A table without an entry has version 0.
+    tables: Set<TableVersion>
 }
 
-value DomainEpochs {
+value TableVersion {
+    schema: String
     name: String
-    partitioned: Boolean
-    epochs: List<Integer>
+    version: Integer
 }
 
-entity StructuralEpochAdvance {
-    -- One committed record staged over a head whose epochs were `before`.
-    before: StructuralEpochs
-    after: StructuralEpochs
+entity TableVersionAdvance {
+    -- One committed record staged over a head whose versions were `before`.
+    before: TableVersions
+    after: TableVersions
     advanced_catalog: Boolean
     advanced_erasure: Boolean
-    -- The domains, and the buckets of partitioned ones, the record's actual writes under their tables' declarations advance.
-    advanced_domains: Set<String>
-    wrote_undeclared_tables_only: Boolean
+    -- The tables that the record wrote and that keep a version.
+    advanced_tables: Set<String>
+    wrote_engine_tables_only: Boolean
 
-    invariant StructuralEpochsNeverRegress {
+    invariant TableVersionsNeverRegress {
         after.catalog >= before.catalog
             and after.erasure >= before.erasure
     }
 
-    invariant StructuralEpochsAdvanceUntilExhausted {
+    invariant TableVersionsAdvanceUntilExhausted {
         ((advanced_catalog and before.catalog < 18446744073709551615) implies after.catalog == before.catalog + 1)
             and (before.catalog == 18446744073709551615 implies after.catalog == before.catalog)
             and (not advanced_catalog implies after.catalog == before.catalog)
@@ -1964,8 +1952,8 @@ entity StructuralEpochAdvance {
             and (not advanced_erasure implies after.erasure == before.erasure)
     }
 
-    invariant NoUndeclaredTableAdvancesADomain {
-        wrote_undeclared_tables_only implies advanced_domains.count == 0
+    invariant NoEngineTableAdvancesAVersion {
+        wrote_engine_tables_only implies advanced_tables.count == 0
     }
 }
 -- A logged group retains every physical packet's settlement evidence through apply and evidence publication.

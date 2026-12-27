@@ -1,6 +1,6 @@
 //! Laws that join the production decisions of the six callers.
 
-use crate::{batch_step, epochs_step, memory_step, otlp_step, probe_step};
+use crate::{batch_step, memory_step, otlp_step, probe_step, table_versions_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,15 +18,15 @@ proof fn positions_rise(order: Seq<usize>, one: int, other: int)
 {
 }
 
-/// A removal from a table of bindings always moves the erasure epoch.
-proof fn a_removed_binding_moves_the_erasure_epoch(retention_hold: bool)
-    ensures memory_step::epoch_gates_erasure_spec(retention_hold, epochs_step::removed(true)),
+/// A removal from a table of bindings always moves the erasure version.
+proof fn a_removed_binding_moves_the_erasure_version(retention_hold: bool)
+    ensures memory_step::epoch_gates_erasure_spec(retention_hold, table_versions_step::removed(true)),
 {
 }
 
 /// A removal from any other table moves it exactly where the table holds legal holds.
 proof fn another_removal_moves_it_only_for_retention_holds(retention_hold: bool)
-    ensures memory_step::epoch_gates_erasure_spec(retention_hold, epochs_step::removed(false)) == retention_hold,
+    ensures memory_step::epoch_gates_erasure_spec(retention_hold, table_versions_step::removed(false)) == retention_hold,
 {
 }
 

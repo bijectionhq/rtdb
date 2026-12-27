@@ -277,7 +277,7 @@ mod tests {
                 column("n", ColumnType::Int64), column("name", ColumnType::Utf8), column("f", ColumnType::Float64), column("d", ColumnType::Decimal { precision: 9, scale: 2 }),
                 column("tags", ColumnType::List(Box::new(ColumnType::Utf8))), column("counts", ColumnType::List(Box::new(ColumnType::Int64))),
             ],
-            indexes: vec![], valid_mode: true.into(), expires: true, place_by: None, domain: None,
+            indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
         }
     }
 

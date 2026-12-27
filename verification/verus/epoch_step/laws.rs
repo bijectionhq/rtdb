@@ -1,62 +1,43 @@
-// What a reader of the epochs relies on.
+// What a reader of the versions relies on.
 
-use crate::advance_step::{DomainAdvance, Entry, advance_buckets, domain_advance, every, fits, in_range, leaves, moves_erasure, next_epoch, raise, reaches};
+use crate::advance_step::{Entry, moves_erasure, moves_table, next_version, raise};
 use crate::compare_step::{Compared, all_hold, compare};
-use vstd::{array::array_as_slice, prelude::*};
+use vstd::prelude::*;
 
 verus! {
 
-/// A row write or an erase always advances a whole domain.
-pub fn a_whole_domain_misses_no_row(key: u8)
-    requires key < 64,
-{
-    let values: [Option<u8>; 0] = [];
-    let put = domain_advance(Entry::Row, false, key, array_as_slice(&values));
-    let erased = domain_advance(Entry::Erases, false, key, array_as_slice(&values));
-    proof {
-        assert(reaches(put, key));
-        assert(reaches(erased, key));
-    }
-    assert(put is Some && erased is Some);
+/// A row write or an erase always advances the table of its row.
+pub fn a_written_row_moves_its_table() {
+    let put = moves_table(Entry::Row);
+    let erased = moves_table(Entry::Erases);
+    assert(put && erased);
 }
 
-/// A put advances the bucket of its key and of each value that it leaves, whatever the other values are.
-pub fn a_put_reaches_its_key_and_its_values(key: u8, values: &[Option<u8>], at: Ghost<int>, bucket: Ghost<u8>)
-    requires
-        key < 64, in_range(values@),
-        0 <= at@ < values@.len(), values@[at@] == Some(bucket@), bucket@ < 64,
-{
-    let out = domain_advance(Entry::Row, true, key, values);
-    proof {
-        assert(leaves(values@, bucket@));
-        assert(reaches(out, key) && reaches(out, bucket@));
-    }
-}
-
-/// A closed unit always advances the erasure epoch.
+/// A closed unit always advances the erasure version.
 pub fn a_closure_is_told() {
     let told = moves_erasure(Entry::Closes, false);
     assert(told);
 }
 
-/// An epoch below its limit that a record moved is another epoch.
-pub fn a_moved_epoch_differs(epoch: u64)
-    requires epoch < u64::MAX,
+/// A version below its limit that a record moved is another version. A restore moves each of them, so none that a reader
+/// observed before it recurs.
+pub fn a_moved_version_differs(version: u64)
+    requires version < u64::MAX,
 {
-    let next = next_epoch(epoch, true);
-    assert(next != epoch);
+    let next = next_version(version, true);
+    assert(next != version);
 }
 
-/// Once a record moved the epoch that a caller read, no comparison with it holds, at that record or after any later one.
-pub fn an_epoch_that_a_record_moved_never_holds(read: u64, in_force: u64)
+/// Once a record moved the version that a caller read, no comparison with it holds, at that record or after any later one.
+pub fn a_version_that_a_record_moved_never_holds(read: u64, in_force: u64)
     requires in_force >= raise(read as nat, true),
 {
     let compared = compare(Some(read), in_force);
     assert(!(compared is Holds));
 }
 
-/// One epoch that is no longer in force, or that is at its limit, refuses the whole expectation, wherever it stands in it.
-pub fn one_moved_epoch_refuses_them_all(sent: &[(Option<u64>, u64)], moved: Ghost<int>)
+/// One version that is no longer in force, or that is at its limit, refuses the whole expectation, wherever it stands in it.
+pub fn one_moved_version_refuses_them_all(sent: &[(Option<u64>, u64)], moved: Ghost<int>)
     requires
         0 <= moved@ < sent@.len(),
         sent@[moved@].0 is Some,
@@ -78,25 +59,12 @@ pub fn one_moved_epoch_refuses_them_all(sent: &[(Option<u64>, u64)], moved: Ghos
     assert(out != Ok::<bool, ()>(true));
 }
 
-/// An epoch below its limit that no record moved holds.
-pub fn an_epoch_that_stood_still_holds(read: u64)
+/// A version below its limit that no record moved holds.
+pub fn a_version_that_stood_still_holds(read: u64)
     requires read < u64::MAX,
 {
-    let compared = compare(Some(read), next_epoch(read, false));
+    let compared = compare(Some(read), next_version(read, false));
     assert(compared is Holds);
-}
-
-/// A restore advances every epoch of a partitioned domain, so none that a reader observed before it recurs.
-pub fn a_restore_moves_every_bucket(epochs: &mut [u64; 64], bucket: Ghost<u8>)
-    requires bucket@ < 64, old(epochs)@[bucket@ as int] < u64::MAX,
-    ensures final(epochs)@[bucket@ as int] == old(epochs)@[bucket@ as int] + 1,
-{
-    let advance = every(true);
-    assert(fits(Some(advance), true));
-    if let DomainAdvance::Partitioned { buckets } = advance {
-        proof { assert(reaches(Some(advance), bucket@)); }
-        advance_buckets(epochs, buckets);
-    }
 }
 
 }

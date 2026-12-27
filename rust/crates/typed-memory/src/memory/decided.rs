@@ -7,7 +7,7 @@
 
 use super::{*, ancestry::{Ancestry, Step}, decided_step};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
-use rtdb_value::{epochs::StructuralMask, retry_identity::RetryIdentity};
+use rtdb_value::{retry_identity::RetryIdentity, table_versions::VersionMask};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_w29_step;
@@ -272,7 +272,7 @@ impl MemoryDatabase {
         self.require_erase_turn(&family, time)?;
         let erased = family.closed_units(id);
         let carries = family.reflect(id, &self.state).map_err(unavailable)?;
-        let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(|_| Refusal::EvidenceUnavailable)?;
+        let advance = version_change(decided.applied_writes(), decided.erases());
         let (state, effects) = self.stage(decided, &advance, carries, &erased)?;
         self.commit(decided, state, effects, &mut family, &erased).map_err(older_wakes)?;
         self.settle_pins(&decided.principal, &decided.request.retry_key, decided.branch() == Some(Branch::Primary));
@@ -307,7 +307,7 @@ impl MemoryDatabase {
 
     /// The state `decided` leaves over this head, with nothing published.
     pub(super) fn stage(
-        &self, decided: &DecidedSubmit, advance: &StructuralMask, carries: Cow<'_, CarryBook>, erased: &BTreeSet<KeyId>,
+        &self, decided: &DecidedSubmit, advance: &VersionMask, carries: Cow<'_, CarryBook>, erased: &BTreeSet<KeyId>,
     ) -> Result<(State, Effects), Refusal> {
         let mut state = self.state.as_ref().clone();
         if let Cow::Owned(carries) = carries {
@@ -315,7 +315,7 @@ impl MemoryDatabase {
         }
         if let Some(time) = decided.head().time { state.end_shown_erased(time, erased); }
         state.time = decided.head().time;
-        if !advance.is_empty() { Arc::make_mut(&mut state.epochs).advance(advance); }
+        if !advance.is_empty() { Arc::make_mut(&mut state.table_versions).advance(advance); }
         let mut effects = Effects::default();
         state.apply(self.id, decided, erased, &mut effects)?;
         Ok((state, effects))

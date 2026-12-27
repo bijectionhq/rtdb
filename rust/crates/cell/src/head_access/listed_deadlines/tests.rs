@@ -68,7 +68,7 @@ impl Family {
         let define = Mutation::Define(TableDef {
             table: table(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         let rows = [b"a", b"b"].map(|id| Mutation::Put { table: table(), row: PutRow {
             id: id.to_vec(), place: b"home".to_vec(), units: [unit(id)].into(), bound_debits: Default::default(),

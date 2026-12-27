@@ -1000,10 +1000,7 @@ fn stage_over(
         folded = folded.with_instant_series(series);
         lost = taken;
     }
-    // The domains the record's tables declare as its folded head holds them, a table the record drops included.
-    let structural = crate::record_effect::structural_change(metadata.defines(), effects,
-        &|table| folded.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()));
-    let mut meta = folded.with_structural_change(structural);
+    let mut meta = folded.with_version_change(crate::record_effect::version_change(metadata.defines(), effects, metadata.instant_edits()));
     if let Some(edit) = metadata.staging() {
         let section = rtdb_value::schema::Framed::encode(edit)?;
         meta = meta.fold_control(&section, cut.basis.position())?;
@@ -1564,7 +1561,6 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
             ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
         ],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
-        domain: None,
     };
     let enrollment = WakeupInterest::new_keyed(
         uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),

@@ -20,7 +20,7 @@ pub enum SubmissionPlan {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Admission {
     Retained,
-    Inline { expects_epochs: bool },
+    Inline { expects_versions: bool },
 }
 
 /// The encoded bytes of one guard. A recipe within them is charged to the whole operation.
@@ -78,18 +78,18 @@ pub(crate) open spec fn with_edit(held: Terminal, erase: bool, bytes: usize) -> 
     if erase { Terminal { count: sum(held.count, 1), bytes: sum(held.bytes, bytes) } } else { held }
 }
 
-pub(crate) open spec fn admitted(plan: Option<SubmissionPlan>, expects_epochs: bool) -> Option<Admission> {
+pub(crate) open spec fn admitted(plan: Option<SubmissionPlan>, expects_versions: bool) -> Option<Admission> {
     match plan {
         None => Some(Admission::Retained),
-        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_epochs }),
+        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_versions }),
         Some(SubmissionPlan::Exceeded) => None,
     }
 }
 
-pub(crate) open spec fn takes_fresh(admission: Admission, expects_epochs: bool) -> bool {
+pub(crate) open spec fn takes_fresh(admission: Admission, expects_versions: bool) -> bool {
     match admission {
         Admission::Retained => false,
-        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,
+        Admission::Inline { expects_versions: measured } => measured == expects_versions,
     }
 }
 
@@ -104,23 +104,23 @@ pub(crate) fn records_fit(guards: usize, mutations: usize, max_guards: u32, max_
 
 /// What a request may do under `plan`. A retained one has no plan, and none that is exceeded may be sent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == admitted(plan, expects_epochs),
+    ensures out == admitted(plan, expects_versions),
 ))]
-pub(crate) fn admission(plan: Option<SubmissionPlan>, expects_epochs: bool) -> Option<Admission> {
+pub(crate) fn admission(plan: Option<SubmissionPlan>, expects_versions: bool) -> Option<Admission> {
     match plan {
         None => Some(Admission::Retained),
-        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_epochs }),
+        Some(SubmissionPlan::Inline) => Some(Admission::Inline { expects_versions }),
         Some(SubmissionPlan::Exceeded) => None,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> takes_fresh(admission, expects_epochs),
+    ensures out <==> takes_fresh(admission, expects_versions),
 ))]
-pub(crate) fn admits_fresh(admission: Admission, expects_epochs: bool) -> bool {
+pub(crate) fn admits_fresh(admission: Admission, expects_versions: bool) -> bool {
     match admission {
         Admission::Retained => false,
-        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,
+        Admission::Inline { expects_versions: measured } => measured == expects_versions,
     }
 }
 

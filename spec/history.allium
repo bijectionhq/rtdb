@@ -51,7 +51,7 @@
 -- Live collection caps the requested position at every stored after, linked child and wakeup position, then takes the maximum with the existing floor.
 -- A standalone export uses the head as the request and has no linked children.
 -- Neither collector resamples expiry, and both keep the floor itself including all answer digests there.
--- Each retained cut preserves its winning valid slices, occupancy extents, change evidence and structural epochs.
+-- Each retained cut preserves its winning valid slices, occupancy extents, change evidence and table versions.
 -- Reopening authenticates the complete frame under the original token key before installing any state.
 -- The erase ledger, generation floors, retry outcomes, reservations and pin register survive reopening.
 -- Linked families require coordinated recovery and refuse a standalone checkpoint.

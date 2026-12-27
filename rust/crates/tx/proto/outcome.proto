@@ -995,17 +995,10 @@ message TypedTableDef {
   // Required, false as well: rows are looked for in the place that it says.
   optional bool placed_by_key_place = 8;
   repeated string uncovered_fields = 9;
-  // The table's dependency domain (rtdb_value::domain::DomainDecl), absent for a table that declares none.
-  optional TypedDomainDecl domain = 10;
+  reserved 10;
+  reserved "domain";
   reserved 11;
   reserved "instant_series";
-}
-
-message TypedDomainDecl {
-  optional string name = 1;
-  // True for a partitioned domain, whose partition columns are `partition_columns` (possibly none).
-  optional bool partitioned = 2;
-  repeated string partition_columns = 3;
 }
 
 message TypedColumn {

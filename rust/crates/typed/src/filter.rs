@@ -1047,7 +1047,7 @@ mod tests {
     fn a_selection_an_index_cannot_hold_is_refused() {
         use crate::model::ValidMode;
         let def = |valid_mode| TableDef {
-            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, place_by: None, domain: None,
+            table: TableName::new("app", "t").unwrap(), columns: vec![], indexes: vec![], valid_mode, expires: false, place_by: None,
         };
         let predicate = |valid| Predicate {
             table: TableName::new("app", "t").unwrap(), places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid, filter: None,

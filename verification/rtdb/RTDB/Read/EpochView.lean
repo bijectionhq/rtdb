@@ -10,14 +10,14 @@ set_option autoImplicit false
 
 Freshness is one CutView floor whose coordinate is the epoch (RTDB Phase 21
 lane 19, owner unification 3). RTDB's one freshness primitive is the structural
-epochs (`spec/writer.allium` `StructuralEpochs`, `rtdb_value::epochs`); no
+epochs (`spec/writer.allium` `TableVersions`, `rtdb_value::table_versions`); no
 committed position or request header stands in for an epoch.
 
 A read with an expectation `e` of one epoch composes two catalog CutViews:
 * in the cut coordinate, the epoch history's view: the epoch in force at the
   read's cut is the Fold read of the history's advances at that cut, refused
-  below the history's base (`rtdb_fold_persisted::history::structural_epochs`
-  `StructuralEpochHistory::at`, through `cut_retired`);
+  below the history's base (`rtdb_fold_persisted::history::table_versions`
+  `TableVersionHistory::at`, through `cut_retired`);
 * in the epoch coordinate, the expectation's view `⟨observed, e, e⟩`: the
   expected epoch is both floor and head (`RTDB.Read.CutView.epochSelect`,
   `rtdb_value::cut_selection::select_epoch`, Link `select_epoch_spec`).
@@ -31,14 +31,14 @@ Laws (each through the catalog's stated laws, no CutView unfold):
 * `fresh_iff`: a fresh read is a read admitted by the history view whose
   epoch read is the expected one (`fresh_read_iff`, `read_eq_some_iff`);
 * `fresh_stricter_floor`: a stricter history floor only refuses more;
-* `allFresh_iff`: the structural epochs are one view per named epoch, admitted
+* `allFresh_iff`: the versions of a database are one view per named version, admitted
   when every one admits (the conjunction is the predicate; no vector-clock
-  shape), as `StructuralEpochs::check` refuses when any entry differs;
+  shape), as `TableVersions::check` refuses when any entry differs;
 * `evicted_reads`: a full history folds its oldest change into its base for a
   new one (`Logkeeper.Spending.evict`), and every cut that it still reaches
   reads the same epochs.
 
-`EpochMismatch` is the epoch view's refusal on either side of
+`VersionMismatch` is the epoch view's refusal on either side of
 `read_isSome_iff`: below the floor (`BelowFloor`, as `law::trimmed_read`
 names it: the cut is older than what the caller derived from) and past the
 head (`PastEnd`: a change advanced the epoch since). Both bounds are needed
@@ -91,7 +91,7 @@ theorem fresh_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
     fresh F at_ v e s = true ↔ (v.floor ≤ v.cut ∧ v.cut ≤ v.head) ∧ F.readCut at_ v.cut s = e := by
   rw [fresh_read_iff, Logkeeper.Catalog.CutView.read_eq_some_iff]
 
-/-- At fixed domain, scope and authority, a cache can replace the source
+/-- At fixed table, scope and authority, a cache can replace the source
 for every equality check exactly when it preserves the optional epoch.
 This is about the hit bit alone, not the reason for a miss. -/
 theorem substitute_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
@@ -178,12 +178,12 @@ theorem fresh_stricter_floor {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E
   rw [Logkeeper.Catalog.CutView.stricter_floor F at_ cut head le s h]
 
 /-- The register that a history keeps for a cut: its base, advanced by each kept
-change up to that cut (`StructuralEpochHistory::select`). -/
+change up to that cut (`TableVersionHistory::select`). -/
 def retained {E M : Type} (step : M → E → M) (at_ : E → Nat) (base : M) (cut : Nat) (kept : List E) : M :=
   (kept.filter (fun e => decide (at_ e ≤ cut))).foldl step base
 
 /-- **Eviction loses no answer.** A full history takes a new change in the place
-of its oldest one, which its base takes over (`StructuralEpochHistory::advance`).
+of its oldest one, which its base takes over (`TableVersionHistory::advance`).
 Each cut from the new base on reads what the longer history reads. -/
 theorem evicted_reads {E M : Type} (step : M → E → M) (at_ : E → Nat) (base : M) (n cut : Nat)
     (oldest newest : E) (kept : List E) (full : ¬ (oldest :: kept).length < n) (reached : at_ oldest ≤ cut) :
@@ -201,7 +201,7 @@ theorem evicted_below_base_differs :
     retained Nat.add id 1 0 (Logkeeper.Spending.evict 1 [1] 2) ≠ retained Nat.add id 0 0 [1, 2] := by
   decide
 
-/-- The structural epochs an expectation names, each paired as
+/-- The versions an expectation names, each paired as
 `(expected, observed)`: one epoch view per entry, admitted when all admit. -/
 def allFresh (entries : List (Nat × Nat)) : Bool :=
   entries.all fun p => Logkeeper.Catalog.CutView.admitted ⟨p.2, p.1, p.1⟩
@@ -243,7 +243,7 @@ open RTDB.Core.Resolve.Retained
 variable {A K : Type}
 
 /-- Checked coordinates only. The lookup is partial at the selected predecessor.
-A missing domain, unsupported shape, exhausted coordinate or ancestor-dependent
+An exhausted version or ancestor-dependent
 erasure cannot furnish an equality. Observe-only payloads remain outside this
 projection, which concerns permission to record, not refusal diagnostics. -/
 def commitHit (atHead : K → Option Nat) (expected : List (K × Nat)) : Bool :=
@@ -270,7 +270,7 @@ theorem commitHit_iff (atHead : K → Option Nat) (expected : List (K × Nat)) :
 /-- Specialize the existing ordered turn's fresh result, leaving the slot,
 pending set, receipt read, clock and window untouched. This is the recording
 projection of retry_transaction / require_fresh_premises and
-submit_ordered_with_epochs. A refusal here contributes no transaction. -/
+submit_ordered_with_versions. A refusal here contributes no transaction. -/
 def withEpochs (t : Turn A) (lookup : Predecessor → K → Option Nat)
     (expected : List (K × Nat)) : Turn A :=
   { t with result := if commitHit (lookup t.predecessor) expected then t.result else none }

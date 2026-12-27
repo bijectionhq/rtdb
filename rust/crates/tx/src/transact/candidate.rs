@@ -60,10 +60,10 @@ pub(super) enum NotApplied {
 }
 
 impl NotApplied {
-    /// The cause of a declaration of `table`. A first visibility over rows, another visibility or placement than the
-    /// declared one, and a domain that the head cannot hold are refusals of the definition, and every other error is a failure.
+    /// The cause of a declaration of `table`. A first visibility over rows, and another visibility or placement than the
+    /// declared one, are refusals of the definition, and every other error is a failure.
     fn declaring(table: &TableRef, error: Anomaly) -> Self {
-        let codes = [crate::errors::VISIBILITY_DECLARATION, rtdb_catalog::errors::PLACEMENT_IMMUTABLE, rtdb_value::errors::DOMAIN_INVALID];
+        let codes = [crate::errors::VISIBILITY_DECLARATION, rtdb_catalog::errors::PLACEMENT_IMMUTABLE];
         if codes.contains(&error.code) {
             Self::Definition { table: table.clone(), error }
         } else {
@@ -435,8 +435,8 @@ impl<'a> Candidate<'a> {
                 let CatalogEffect::Declare { table, .. } = &effect;
                 self.execute_catalog(&effect, true).map_err(|error| NotApplied::declaring(table, error))
             }
-            LoweredOp::TypedStorage { table, columns, domain } =>
-                self.define_typed_storage(&table, &columns, domain).map_err(|error| NotApplied::declaring(&table, error)),
+            LoweredOp::TypedStorage { table, columns } =>
+                self.define_typed_storage(&table, &columns).map_err(|error| NotApplied::declaring(&table, error)),
             _ => Err(crate::errors::invalid_record().into()),
         }
     }
@@ -966,33 +966,16 @@ impl<'a> Candidate<'a> {
     }
 
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
-    /// Typed keys and user columns are admitted against their registry row. The table keeps the dependency domain its
-    /// definition declares, which the typed registry holds fixed across redefinitions.
-    fn define_typed_storage(
-        &mut self, table: &TableRef, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
-    ) -> Result<()> {
+    /// Typed keys and user columns are admitted against their registry row.
+    fn define_typed_storage(&mut self, table: &TableRef, columns: &StructFields<LogicalType>) -> Result<()> {
         self.require_unrestricted()?;
         validate_table(table)?;
-        if let Some(domain) = &domain {
-            self.admit_domain(domain)?;
-        }
         self.fold_tallies()?;
         let prior = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        let definition = typed_storage(prior, columns, domain)?;
+        let definition = typed_storage(prior, columns)?;
         self.define(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
-    }
-
-    /// Admits a definition's dependency domain: one shape per name for the life of the database, the shape its epochs
-    /// already hold or another table of this head declares, and at most [`MAX_DOMAINS`] names, so the epochs the head
-    /// persists stay bounded. Refused `rtdb.domain/invalid` before any effect.
-    ///
-    /// [`MAX_DOMAINS`]: rtdb_value::domain::MAX_DOMAINS
-    fn admit_domain(&self, domain: &rtdb_value::domain::DomainDecl) -> Result<()> {
-        self.meta.index().structural_epochs().admit_domain(
-            self.meta.tables(self.cut.basis).filter_map(|(_, definition)| definition.domain.as_ref()), domain,
-        )
     }
 
     fn declare_schema(&self, table: &TableRef, definition: &mut BranchTable, columns: &StructFields<LogicalType>) -> Result<()> {
@@ -1475,15 +1458,12 @@ fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn typed_storage(
-    mut definition: BranchTable, columns: &StructFields<LogicalType>, domain: Option<rtdb_value::domain::DomainDecl>,
-) -> Result<BranchTable> {
+pub(super) fn typed_storage(mut definition: BranchTable, columns: &StructFields<LogicalType>) -> Result<BranchTable> {
     definition.schema.widen(columns)?;
     if std::mem::take(&mut definition.dropped) {
         definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
     }
     definition.erasable = true;
-    definition.domain = domain;
     Ok(definition)
 }
 
@@ -1491,7 +1471,7 @@ pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchT
     BranchTable {
         generation: position, dropped: true, erasable: definition.erasable,
         visibility: definition.visibility, single_scope_per_tx: definition.single_scope_per_tx,
-        history: definition.history, domain: definition.domain,
+        history: definition.history,
         ..BranchTable::default()
     }
 }

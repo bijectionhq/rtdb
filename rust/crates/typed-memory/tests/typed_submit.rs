@@ -27,7 +27,6 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         })],
     };
     let scope = DecisionScope::unrestricted();

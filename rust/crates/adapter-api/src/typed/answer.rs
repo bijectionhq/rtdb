@@ -1001,7 +1001,6 @@ mod tests {
                 valid_mode: false.into(),
                 expires: false,
                 place_by: None,
-                domain: None,
             }.into(),
             answer: Answer::Nearest {
                 page: RankedPage {
@@ -1103,7 +1102,6 @@ mod tests {
             valid_mode: true.into(),
             expires: true,
             place_by: None,
-            domain: None,
         };
         let row = Row {
             id: b"item-1".to_vec(),
@@ -1224,7 +1222,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let footprint = ReadFootprint {
             table: def.table.clone(),

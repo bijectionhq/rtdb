@@ -640,7 +640,7 @@ impl LocalDatabase {
         };
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
-            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, lease, epochs: None,
+            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, lease, versions: None,
         };
         self.publish(input)
     }
@@ -652,9 +652,9 @@ impl LocalDatabase {
                 let retention = crate::memory::RetentionPolicy::Keep;
                 journal.submit(input, |_| {
                     Ok(Projection { retention, checkpoint_host_bytes: 0, metadata: Vec::new(), value: () })
-                })?.map_err(|_| invalid("unrequested epoch refusal"))?.answer
+                })?.map_err(|_| invalid("unrequested version refusal"))?.answer
             }
-            Storage::Memory(db) => input.order(db).map_err(|_| invalid("unrequested epoch refusal"))?.0,
+            Storage::Memory(db) => input.order(db).map_err(|_| invalid("unrequested version refusal"))?.0,
         };
         answer.submitted(prepared.ordinals()).ok_or_else(|| invalid("missing submitted slot"))
     }
@@ -869,7 +869,7 @@ mod tests {
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
                 columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             })],
         }
     }
@@ -1438,14 +1438,14 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: before, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
         };
         let applied = writer.submit(input, |decision| Ok(Projection {
             retention: crate::memory::RetentionPolicy::Keep,
             checkpoint_host_bytes: 0,
             metadata: b"custody".to_vec(),
             value: decision.kind(),
-        }))?.expect("no epoch premise");
+        }))?.expect("no version premise");
         let (kind, _) = applied.projection.expect("first submission");
         assert_eq!(kind, SubmissionKind::Applied { erased: false });
         assert_eq!(applied.transition.before(), before);
@@ -1459,10 +1459,10 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: current, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(17), witness: None, cover: None, lease: None, epochs: None,
+            stamp: Timestamp(17), witness: None, cover: None, lease: None, versions: None,
         };
         let retry = writer.submit::<()>(input, |_| panic!("duplicate projection"))?
-            .expect("no epoch premise");
+            .expect("no version premise");
         assert!(retry.projection.is_none());
         assert_eq!(retry.transition.sequence(), Some(2));
         assert_eq!(retry.transition.before(), current);
@@ -1490,23 +1490,23 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
         };
         let rejected = writer.submit::<()>(input, |_| panic!("unadmitted turn"))?
-            .expect("no epoch premise");
+            .expect("no version premise");
         assert!(matches!(rejected.answer, SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
         assert_eq!(writer.sequence(), 0);
         let fresh = request.prepare_local(false, false).unwrap();
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
         };
         let mut unrelated = MemoryDatabase::create([7; 16], KEY);
         let wrong_predecessor = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
+            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
         };
         let before = unrelated.cut();
         assert!(matches!(wrong_predecessor.order(&mut unrelated),

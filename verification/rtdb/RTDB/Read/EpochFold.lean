@@ -5,19 +5,20 @@ set_option autoImplicit false
 /-!
 # RTDB.Read.EpochFold
 
-The fold's own step under the structural epochs (`spec/writer.allium` "Structural epochs"). `stored_unchanged`: if a table
-declares a whole domain, and the catalog epoch, the erasure epoch and that domain's epoch are below their limit and the same
-at two cuts `c < h`, every stored row of the table, every version erased of it, every closed unit and its definition are the
-same at both. `answers_unchanged`: so is any read of it at one instant. `equal_epochs_saw_no_change`: if the epoch of one domain
-is below its limit and the same at both cuts, no item between them is a restore (`Still.no_restore`) and no record between
-them changed a row of a table of that domain, but for a marker of a closed unit, which moves the erasure epoch
-(`a_row_change_is_told`). A row that expires in between is no change: it moves no epoch until a record sweeps it
+The fold's own step under the versions of the tables (`spec/writer.allium` "Table versions"). An epoch here is the version of
+the catalog, of erasure or of one table. `stored_unchanged`: if a table keeps a version, and the catalog version, the erasure
+version and that of the table are below their limit and the same at two cuts `c < h`, every stored row of the table, every
+version erased of it, every closed unit and its definition are the same at both. `answers_unchanged`: so is any read of it at
+one instant. `equal_epochs_saw_no_change`: if the version of one table is above zero, below its limit and the same at both cuts,
+no item between them is a restore (`Still.no_restore`) and no record between them changed a row of that table, but for a marker
+of a closed unit, which moves the erasure version (`a_row_change_is_told`). A table that nothing has written has version 0, and
+a restore leaves it there. A row that expires in between is no change: it moves no version until a record sweeps it
 (`EpochSlice.Controls.expiry_is_not_covered`).
 
 `Kind`, `changeOf`, `unnamed`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
-its answers disagree. `movesCatalog`, `movesErasure` and `movesDomain` are `record_effect.rs` `structural_change` over a
-record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how an epoch rises.
+its answers disagree. `movesCatalog`, `movesErasure` and `movesTable` are `record_effect.rs` `version_change` over a
+record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how a version rises.
 
 A record defines tables first, then stages its effects in order, then writes tables of the engine's own.
 
@@ -29,22 +30,23 @@ What stays assumed:
   (Verus area `decided_once`) refuses a record unless each effect staged the events that `stagesRow` allows it, in the table
   that it names or, for a group count, in that of the counts (`Appends`). That a table's rows change only by its own events is
   how the buffer keeps them.
-* A table of the engine's own declares no domain: group counts, constraints, deadlines, receipts, held copies and the
-  index tables of a typed table. A record writes some of them without an effect that names them.
+* A table that only the database writes keeps no version (`keeps_version`): group counts, constraints, deadlines, receipts,
+  bounds, bindings, held copies and the index tables of a typed table. A record writes some of them without an effect that names
+  them.
+* The samples of a series are no effect. A record that has a sample names its table to `version_change` apart, by reading.
 * A control entry changes no stored row. A publication removes only versions that no read at or above the history floor shows,
   and a cut below the floor is refused.
 * What a read shows is a function of the four parts of `Stored`, the instant and the reader. The rows that expire are a
   difference of the instant.
-* The database has no ancestors. An ancestor's erase reaches rows without a record here, so the erasure epoch is not answered.
-* The epochs are present at both cuts. The history of changes is bounded, and a cut before it is refused.
-* The entries of one version advance an epoch once between them, and here once each. No cut lies within a version, so an epoch
+* The database has no ancestors. An ancestor's erase reaches rows without a record here, so the erasure version is not answered.
+* The versions are present at both cuts. The history of changes is bounded, and a cut before it is refused.
+* The entries of one commit advance a table's version once between them, and here once each. No cut lies within a commit, so a version
   stands still in both or in neither.
-* A partitioned domain is `EpochSlice.slice_unchanged`, whose premise `Steps` is not derived here.
 -/
 
 namespace RTDB.Read.EpochFold
 
-open RTDB.Read.EpochSlice (Entry advancesCatalog advancesErasure advancesDomain limit raise raise_le)
+open RTDB.Read.EpochSlice (Entry advancesCatalog advancesErasure advancesTable limit raise raise_le)
 
 inductive Kind where
   | put | delete | deletePlaced | erase | eraseIid | eraseVersions | familyErase | rowsOwed | countGroup | censusIndex
@@ -89,7 +91,7 @@ def ledgerPart (marks : Bool) : Kind → LedgerPart
   | .delete | .deletePlaced | .erase | .eraseIid | .countGroup | .censusIndex | .foldExpired | .heldCopies | .bindingPremise
   | .lineageAttach => .keeps
 
-/-- What the epochs hear. `marks`: a put writes the marker of a closed unit. `keyed`: a key of its row can be read. -/
+/-- What the versions hear. `marks`: a put writes the marker of a closed unit. `keyed`: a key of its row can be read. -/
 def entryOf (marks keyed : Bool) : Kind → Entry
   | .put => if marks = true then .closes else if keyed = true then .row else .unnamed
   | .delete | .deletePlaced => .row
@@ -100,7 +102,7 @@ def entryOf (marks keyed : Bool) : Kind → Entry
 
 section Fold
 
-variable {T U R V D N : Type}
+variable {T U R V D : Type}
 
 /-- What a read of the database is answered from: of each table its events, the versions erased of it and its definition, and
 the units that an erase closed. -/
@@ -133,9 +135,9 @@ def Effect.part (e : Effect T) : LedgerPart := ledgerPart e.marks e.kind
 /-- A closed unit hides rows of any table, and a placement moves the keys of its own, so both may do anything. -/
 def Reaches (e : Effect T) : Prop := e.part = .closes ∨ e.part = .places
 
-/-- `t` is where the event of an accepted effect lies. The table of the group counts declares no domain. -/
-def Appends (declares : D → Option N) (e : Effect T) (s : Stored T U R V D) (t : T) : Prop :=
-  stagesRow e.kind = true ∧ (if e.kind = .countGroup then declares (s.definition t) = none else e.table = some t)
+/-- `t` is where the event of an accepted effect lies. The table of the group counts keeps no version. -/
+def Appends (kept : T → Bool) (e : Effect T) (t : T) : Prop :=
+  stagesRow e.kind = true ∧ (if e.kind = .countGroup then kept t = false else e.table = some t)
 
 /-- What an effect that does not reach further leaves of the parts beside the rows. -/
 def Ledgers (e : Effect T) (s m : Stored T U R V D) : Prop :=
@@ -143,16 +145,16 @@ def Ledgers (e : Effect T) (s m : Stored T U R V D) : Prop :=
     ((e.part = .versions ∧ e.table = some t) ∨ m.erased t = s.erased t)
 
 /-- What staging one effect may do. -/
-def Stages (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D) : Prop :=
-  Reaches e ∨ ((∀ t, ¬ Appends declares e s t → m.rows t = s.rows t) ∧ Ledgers e s m)
+def Stages (kept : T → Bool) (e : Effect T) (s m : Stored T U R V D) : Prop :=
+  Reaches e ∨ ((∀ t, ¬ Appends kept e t → m.rows t = s.rows t) ∧ Ledgers e s m)
 
-/-- **Every effect is told.** If the entry of an effect advances neither the catalog, nor erasure, nor the whole domain of
-the table that it names, staging it leaves a table that declares a domain as it was. -/
-theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D) (t : T) (n : N)
-    (step : Stages declares e s m) (declared : declares (s.definition t) = some n)
+/-- **Every effect is told.** If the entry of an effect advances neither the catalog, nor erasure, nor the version of the
+table that it names, staging it leaves a table that keeps a version as it was. -/
+theorem told (kept : T → Bool) (e : Effect T) (s m : Stored T U R V D) (t : T)
+    (step : Stages kept e s m) (keeps : kept t = true)
     (catalog : advancesCatalog e.entry = false) (erasure : advancesErasure e.gates e.entry = false)
-    (domain : e.table = some t → advancesDomain false false false e.entry = false) : SameAt t s m := by
-  unfold Effect.entry at catalog erasure domain
+    (table : e.table = some t → advancesTable e.entry = false) : SameAt t s m := by
+  unfold Effect.entry at catalog erasure table
   rcases step with (closes | places) | ⟨rows, closed, ledgers⟩
   · unfold Effect.part at closes
     cases kind : e.kind <;> cases marks : e.marks <;>
@@ -162,13 +164,13 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
       simp [kind, marks, ledgerPart, entryOf, advancesCatalog] at places catalog
   · have elsewhere (change : RowChange) (changes : changeOf e.kind = some change) : e.table ≠ some t := by
       intro named
-      have still := domain named
+      have still := table named
       cases kind : e.kind <;> cases marks : e.marks <;> cases keyed : e.keyed <;>
-        simp [kind, marks, keyed, changeOf, entryOf, advancesDomain, advancesErasure] at changes still erasure
-    have quiet : ¬ Appends declares e s t := by
+        simp [kind, marks, keyed, changeOf, entryOf, advancesTable, advancesErasure] at changes still erasure
+    have quiet : ¬ Appends kept e t := by
       rintro ⟨stages, own⟩
       by_cases counts : e.kind = .countGroup
-      · rw [ite_eq_left counts, declared] at own
+      · rw [ite_eq_left counts, keeps] at own
         exact absurd own (by simp)
       · rw [ite_eq_right counts] at own
         cases kind : e.kind with
@@ -189,25 +191,24 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
       exact absurd own (elsewhere .versions (by rw [kind]; rfl))
     · exact same
 
-inductive StagesAll (declares : D → Option N) : List (Effect T) → Stored T U R V D → Stored T U R V D → Prop
-  | nil (s : Stored T U R V D) : StagesAll declares [] s s
+inductive StagesAll (kept : T → Bool) : List (Effect T) → Stored T U R V D → Stored T U R V D → Prop
+  | nil (s : Stored T U R V D) : StagesAll kept [] s s
   | cons (e : Effect T) (rest : List (Effect T)) (s m f : Stored T U R V D)
-      (first : Stages declares e s m) (tail : StagesAll declares rest m f) : StagesAll declares (e :: rest) s f
+      (first : Stages kept e s m) (tail : StagesAll kept rest m f) : StagesAll kept (e :: rest) s f
 
-theorem stages_same (declares : D → Option N) {effects : List (Effect T)} {s f : Stored T U R V D}
-    (run : StagesAll declares effects s f) (t : T) (n : N) :
-    declares (s.definition t) = some n → (∀ e ∈ effects, advancesCatalog e.entry = false) →
+theorem stages_same (kept : T → Bool) {effects : List (Effect T)} {s f : Stored T U R V D}
+    (run : StagesAll kept effects s f) (t : T) (keeps : kept t = true) :
+    (∀ e ∈ effects, advancesCatalog e.entry = false) →
       (∀ e ∈ effects, advancesErasure e.gates e.entry = false) →
-      (∀ e ∈ effects, e.table = some t → advancesDomain false false false e.entry = false) → SameAt t s f := by
+      (∀ e ∈ effects, e.table = some t → advancesTable e.entry = false) → SameAt t s f := by
   induction run with
-  | nil s => intro _ _ _ _; exact SameAt.refl t s
+  | nil s => intro _ _ _; exact SameAt.refl t s
   | cons e rest s m f first tail ih =>
-    intro declared catalog erasure domain
-    have here := told declares e s m t n first declared (catalog e (List.mem_cons.mpr (Or.inl rfl)))
-      (erasure e (List.mem_cons.mpr (Or.inl rfl))) (domain e (List.mem_cons.mpr (Or.inl rfl)))
-    have declaredNext : declares (m.definition t) = some n := by rw [here.2.2.1]; exact declared
-    exact here.trans (ih declaredNext (fun q mem => catalog q (List.mem_cons.mpr (Or.inr mem)))
-      (fun q mem => erasure q (List.mem_cons.mpr (Or.inr mem))) (fun q mem => domain q (List.mem_cons.mpr (Or.inr mem))))
+    intro catalog erasure table
+    have here := told kept e s m t first keeps (catalog e (List.mem_cons.mpr (Or.inl rfl)))
+      (erasure e (List.mem_cons.mpr (Or.inl rfl))) (table e (List.mem_cons.mpr (Or.inl rfl)))
+    exact here.trans (ih (fun q mem => catalog q (List.mem_cons.mpr (Or.inr mem)))
+      (fun q mem => erasure q (List.mem_cons.mpr (Or.inr mem))) (fun q mem => table q (List.mem_cons.mpr (Or.inr mem))))
 
 /-! ## A record and its epochs -/
 
@@ -215,28 +216,26 @@ structure Record (T D : Type) where
   defines : List (T × D)
   effects : List (Effect T)
 
-structure Epochs (N : Type) where
+structure Epochs (T : Type) where
   catalog : Nat
   erasure : Nat
-  domains : N → Nat
+  tables : T → Nat
 
-structure State (T U R V D N : Type) where
+structure State (T U R V D : Type) where
   stored : Stored T U R V D
-  epochs : Epochs N
+  epochs : Epochs T
 
 def movesCatalog (r : Record T D) : Bool := !r.defines.isEmpty || r.effects.any fun e => advancesCatalog e.entry
 
 def movesErasure (r : Record T D) : Bool := r.effects.any fun e => advancesErasure e.gates e.entry
 
-/-- `definition` is that of the head which already folds the record's definitions. A definition advances the domain that it
-declares, which need not be the one that the table declared before. -/
-def movesDomain [DecidableEq N] (declares : D → Option N) (definition : T → D) (r : Record T D) (n : N) : Bool :=
-  (r.defines.any fun d => decide (declares d.2 = some n)) ||
-    r.effects.any fun e => decide (e.table.bind (fun t => declares (definition t)) = some n) &&
-      advancesDomain false false false e.entry
+/-- A definition or a drop advances the table, and so does an effect that names it. -/
+def movesTable [DecidableEq T] (kept : T → Bool) (r : Record T D) (t : T) : Bool :=
+  kept t && ((r.defines.any fun d => decide (d.1 = t)) ||
+    r.effects.any fun e => decide (e.table = some t) && advancesTable e.entry)
 
-def advance (catalog erasure : Bool) (domains : N → Bool) (e : Epochs N) : Epochs N :=
-  ⟨raise e.catalog catalog, raise e.erasure erasure, fun n => raise (e.domains n) (domains n)⟩
+def advance (catalog erasure : Bool) (tables : T → Bool) (e : Epochs T) : Epochs T :=
+  ⟨raise e.catalog catalog, raise e.erasure erasure, fun t => raise (e.tables t) (tables t)⟩
 
 /-- What replay takes after a cut. -/
 inductive Item (T D : Type) where
@@ -244,14 +243,15 @@ inductive Item (T D : Type) where
   | restore
   | control
 
-/-- One step of the fold. A restore in place may change everything and advances every epoch. -/
-def Step [DecidableEq N] (declares : D → Option N) : Item T D → State T U R V D N → State T U R V D N → Prop
+/-- One step of the fold. A restore in place may change everything and advances every version that is above
+zero. A table at zero was written by nothing, neither before the cap nor after it. -/
+def Step [DecidableEq T] (kept : T → Bool) : Item T D → State T U R V D → State T U R V D → Prop
   | .record r, s, e => ∃ defined staged : Stored T U R V D,
       (∀ t, (∀ d ∈ r.defines, d.1 ≠ t) → SameAt t s.stored defined) ∧
-      StagesAll declares r.effects defined staged ∧
-      (∀ t n, declares (defined.definition t) = some n → SameAt t staged e.stored) ∧
-      e.epochs = advance (movesCatalog r) (movesErasure r) (movesDomain declares defined.definition r) s.epochs
-  | .restore, s, e => e.epochs = advance true true (fun _ => true) s.epochs
+      StagesAll kept r.effects defined staged ∧
+      (∀ t, kept t = true → SameAt t staged e.stored) ∧
+      e.epochs = advance (movesCatalog r) (movesErasure r) (movesTable kept r) s.epochs
+  | .restore, s, e => e.epochs = advance true true (fun t => decide (0 < s.epochs.tables t)) s.epochs
   | .control, s, e => e = s
 
 theorem raise_still (epoch : Nat) (moved : Bool) (below : epoch < limit) (same : raise epoch moved = epoch) :
@@ -263,13 +263,13 @@ theorem raise_still (epoch : Nat) (moved : Bool) (below : epoch < limit) (same :
     rw [up] at same
     exact absurd same (Nat.succ_ne_self epoch)
 
-variable [DecidableEq N]
+variable [DecidableEq T]
 
-theorem step_same (declares : D → Option N) (i : Item T D) (s e : State T U R V D N) (t : T) (n : N)
-    (step : Step declares i s e) (declared : declares (s.stored.definition t) = some n)
+theorem step_same (kept : T → Bool) (i : Item T D) (s e : State T U R V D) (t : T)
+    (step : Step kept i s e) (keeps : kept t = true)
     (catalogBelow : s.epochs.catalog < limit) (catalogStill : e.epochs.catalog = s.epochs.catalog)
     (erasureBelow : s.epochs.erasure < limit) (erasureStill : e.epochs.erasure = s.epochs.erasure)
-    (domainBelow : s.epochs.domains n < limit) (domainStill : e.epochs.domains n = s.epochs.domains n) :
+    (tableBelow : s.epochs.tables t < limit) (tableStill : e.epochs.tables t = s.epochs.tables t) :
     SameAt t s.stored e.stored := by
   cases i with
   | control =>
@@ -277,21 +277,20 @@ theorem step_same (declares : D → Option N) (i : Item T D) (s e : State T U R 
     rw [same]
     exact SameAt.refl t s.stored
   | restore =>
-    have epochs : e.epochs = advance true true (fun _ => true) s.epochs := step
+    have epochs : e.epochs = advance true true (fun t => decide (0 < s.epochs.tables t)) s.epochs := step
     rw [epochs] at catalogStill
     exact Bool.noConfusion (raise_still s.epochs.catalog true catalogBelow catalogStill)
   | record r =>
     obtain ⟨defined, staged, defines, stages, own, epochs⟩ := step
-    rw [epochs] at catalogStill erasureStill domainStill
+    rw [epochs] at catalogStill erasureStill tableStill
     have catalogQuiet : movesCatalog r = false := raise_still _ _ catalogBelow catalogStill
     have erasureQuiet : movesErasure r = false := raise_still _ _ erasureBelow erasureStill
-    have domainQuiet : movesDomain declares defined.definition r n = false := raise_still _ _ domainBelow domainStill
+    have tableQuiet : movesTable kept r t = false := raise_still _ _ tableBelow tableStill
     have definesNone : r.defines = [] := by
       cases held : r.defines with
       | nil => rfl
       | cons d rest => simp [movesCatalog, held] at catalogQuiet
     have first : SameAt t s.stored defined := defines t (by rw [definesNone]; intro d mem; cases mem)
-    have declaredHere : declares (defined.definition t) = some n := by rw [first.2.2.1]; exact declared
     have catalogEach : ∀ x ∈ r.effects, advancesCatalog x.entry = false := by
       intro x mem
       cases told : advancesCatalog x.entry with
@@ -311,36 +310,36 @@ theorem step_same (declares : D → Option N) (i : Item T D) (s e : State T U R 
         have moved : movesErasure r = true := List.any_eq_true.mpr ⟨x, mem, told⟩
         rw [moved] at erasureQuiet
         exact Bool.noConfusion erasureQuiet
-    have domainEach : ∀ x ∈ r.effects, x.table = some t → advancesDomain false false false x.entry = false := by
+    have tableEach : ∀ x ∈ r.effects, x.table = some t → advancesTable x.entry = false := by
       intro x mem named
-      cases told : advancesDomain false false false x.entry with
+      cases told : advancesTable x.entry with
       | false => rfl
       | true =>
-        have moved : movesDomain declares defined.definition r n = true := by
-          unfold movesDomain
-          rw [Bool.or_eq_true]
-          exact Or.inr (List.any_eq_true.mpr ⟨x, mem, by simp [named, declaredHere, told]⟩)
-        rw [moved] at domainQuiet
-        exact Bool.noConfusion domainQuiet
-    exact first.trans ((stages_same declares stages t n declaredHere catalogEach erasureEach domainEach).trans
-      (own t n declaredHere))
+        have moved : movesTable kept r t = true := by
+          unfold movesTable
+          rw [keeps, Bool.true_and, Bool.or_eq_true]
+          exact Or.inr (List.any_eq_true.mpr ⟨x, mem, by simp [named, told]⟩)
+        rw [moved] at tableQuiet
+        exact Bool.noConfusion tableQuiet
+    exact first.trans ((stages_same kept stages t keeps catalogEach erasureEach tableEach).trans
+      (own t keeps))
 
 /-! ## The records between two cuts -/
 
 /-- `e` follows `s` by the items of a log in order. -/
-inductive Folds (declares : D → Option N) : List (Item T D) → State T U R V D N → State T U R V D N → Prop
-  | nil (s : State T U R V D N) : Folds declares [] s s
-  | cons (i : Item T D) (rest : List (Item T D)) (s m e : State T U R V D N)
-      (first : Step declares i s m) (tail : Folds declares rest m e) : Folds declares (i :: rest) s e
+inductive Folds (kept : T → Bool) : List (Item T D) → State T U R V D → State T U R V D → Prop
+  | nil (s : State T U R V D) : Folds kept [] s s
+  | cons (i : Item T D) (rest : List (Item T D)) (s m e : State T U R V D)
+      (first : Step kept i s m) (tail : Folds kept rest m e) : Folds kept (i :: rest) s e
 
-def Rises (s e : State T U R V D N) : Prop :=
+def Rises (s e : State T U R V D) : Prop :=
   s.epochs.catalog ≤ e.epochs.catalog ∧ s.epochs.erasure ≤ e.epochs.erasure ∧
-    ∀ n, s.epochs.domains n ≤ e.epochs.domains n
+    ∀ t, s.epochs.tables t ≤ e.epochs.tables t
 
-theorem step_rises (declares : D → Option N) (i : Item T D) (s e : State T U R V D N) (step : Step declares i s e) :
+theorem step_rises (kept : T → Bool) (i : Item T D) (s e : State T U R V D) (step : Step kept i s e) :
     Rises s e := by
-  have advanced (catalog erasure : Bool) (domains : N → Bool)
-      (epochs : e.epochs = advance catalog erasure domains s.epochs) : Rises s e := by
+  have advanced (catalog erasure : Bool) (tables : T → Bool)
+      (epochs : e.epochs = advance catalog erasure tables s.epochs) : Rises s e := by
     unfold Rises
     rw [epochs]
     exact ⟨raise_le _ _, raise_le _ _, fun _ => raise_le _ _⟩
@@ -349,102 +348,97 @@ theorem step_rises (declares : D → Option N) (i : Item T D) (s e : State T U R
     have same : e = s := step
     rw [same]
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ => Nat.le_refl _⟩
-  | restore => exact advanced true true (fun _ => true) step
+  | restore => exact advanced true true (fun t => decide (0 < s.epochs.tables t)) step
   | record r =>
     obtain ⟨_, _, _, _, _, epochs⟩ := step
     exact advanced _ _ _ epochs
 
-theorem folds_rise (declares : D → Option N) {log : List (Item T D)} {s e : State T U R V D N}
-    (run : Folds declares log s e) : Rises s e := by
+theorem folds_rise (kept : T → Bool) {log : List (Item T D)} {s e : State T U R V D}
+    (run : Folds kept log s e) : Rises s e := by
   induction run with
   | nil s => exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ => Nat.le_refl _⟩
   | cons i rest s m e first tail ih =>
-    have up := step_rises declares i s m first
-    exact ⟨Nat.le_trans up.1 ih.1, Nat.le_trans up.2.1 ih.2.1, fun n => Nat.le_trans (up.2.2 n) (ih.2.2 n)⟩
+    have up := step_rises kept i s m first
+    exact ⟨Nat.le_trans up.1 ih.1, Nat.le_trans up.2.1 ih.2.1, fun t => Nat.le_trans (up.2.2 t) (ih.2.2 t)⟩
 
 /-- **A table whose epochs stood still.** `log` holds what replay takes in `(c, h]`. -/
-theorem stored_unchanged (declares : D → Option N) {log : List (Item T D)} {c h : State T U R V D N}
-    (run : Folds declares log c h) (t : T) (n : N) :
-    declares (c.stored.definition t) = some n →
+theorem stored_unchanged (kept : T → Bool) {log : List (Item T D)} {c h : State T U R V D}
+    (run : Folds kept log c h) (t : T) (keeps : kept t = true) :
       c.epochs.catalog < limit → h.epochs.catalog = c.epochs.catalog →
       c.epochs.erasure < limit → h.epochs.erasure = c.epochs.erasure →
-      c.epochs.domains n < limit → h.epochs.domains n = c.epochs.domains n → SameAt t c.stored h.stored := by
+      c.epochs.tables t < limit → h.epochs.tables t = c.epochs.tables t → SameAt t c.stored h.stored := by
   induction run with
-  | nil s => intro _ _ _ _ _ _ _; exact SameAt.refl t s.stored
+  | nil s => intro _ _ _ _ _ _; exact SameAt.refl t s.stored
   | cons i rest s m e first tail ih =>
-    intro declared catalogBelow catalogStill erasureBelow erasureStill domainBelow domainStill
-    have up := step_rises declares i s m first
-    have on := folds_rise declares tail
+    intro catalogBelow catalogStill erasureBelow erasureStill tableBelow tableStill
+    have up := step_rises kept i s m first
+    have on := folds_rise kept tail
     have catalogHere : m.epochs.catalog = s.epochs.catalog :=
       Nat.le_antisymm (Nat.le_trans on.1 (Nat.le_of_eq catalogStill)) up.1
     have erasureHere : m.epochs.erasure = s.epochs.erasure :=
       Nat.le_antisymm (Nat.le_trans on.2.1 (Nat.le_of_eq erasureStill)) up.2.1
-    have domainHere : m.epochs.domains n = s.epochs.domains n :=
-      Nat.le_antisymm (Nat.le_trans (on.2.2 n) (Nat.le_of_eq domainStill)) (up.2.2 n)
-    have here := step_same declares i s m t n first declared catalogBelow catalogHere erasureBelow erasureHere
-      domainBelow domainHere
-    exact here.trans (ih (by rw [here.2.2.1]; exact declared)
+    have tableHere : m.epochs.tables t = s.epochs.tables t :=
+      Nat.le_antisymm (Nat.le_trans (on.2.2 t) (Nat.le_of_eq tableStill)) (up.2.2 t)
+    have here := step_same kept i s m t first keeps catalogBelow catalogHere erasureBelow erasureHere
+      tableBelow tableHere
+    exact here.trans (ih
       (by rw [catalogHere]; exact catalogBelow) (catalogStill.trans catalogHere.symm)
       (by rw [erasureHere]; exact erasureBelow) (erasureStill.trans erasureHere.symm)
-      (by rw [domainHere]; exact domainBelow) (domainStill.trans domainHere.symm))
+      (by rw [tableHere]; exact tableBelow) (tableStill.trans tableHere.symm))
 
 /-- Any read of the table at one instant then has one answer at both cuts. `I` is the instant and who reads. -/
-theorem answers_unchanged {A I : Type} (read : R → V → D → U → I → A) (declares : D → Option N)
-    {log : List (Item T D)} {c h : State T U R V D N} (run : Folds declares log c h) (t : T) (n : N)
-    (declared : declares (c.stored.definition t) = some n)
+theorem answers_unchanged {A I : Type} (read : R → V → D → U → I → A) (kept : T → Bool)
+    {log : List (Item T D)} {c h : State T U R V D} (run : Folds kept log c h) (t : T)
+    (keeps : kept t = true)
     (catalogBelow : c.epochs.catalog < limit) (catalogStill : h.epochs.catalog = c.epochs.catalog)
     (erasureBelow : c.epochs.erasure < limit) (erasureStill : h.epochs.erasure = c.epochs.erasure)
-    (domainBelow : c.epochs.domains n < limit) (domainStill : h.epochs.domains n = c.epochs.domains n) (now : I) :
+    (tableBelow : c.epochs.tables t < limit) (tableStill : h.epochs.tables t = c.epochs.tables t) (now : I) :
     read (h.stored.rows t) (h.stored.erased t) (h.stored.definition t) h.stored.closed now =
       read (c.stored.rows t) (c.stored.erased t) (c.stored.definition t) c.stored.closed now := by
-  obtain ⟨rows, erased, definition, closed⟩ := stored_unchanged declares run t n declared catalogBelow catalogStill
-    erasureBelow erasureStill domainBelow domainStill
+  obtain ⟨rows, erased, definition, closed⟩ := stored_unchanged kept run t keeps catalogBelow catalogStill
+    erasureBelow erasureStill tableBelow tableStill
   rw [rows, erased, definition, closed]
 
 /-! What equal epochs say of the log itself: the changes that did not happen, not only the state that came out the same. -/
 
-/-- No item of the run is a restore, and no record of it moved domain `n`. `definition` is that of the head which already folds
-the record's definitions. -/
-inductive Still (declares : D → Option N) (n : N) : List (Item T D) → State T U R V D N → State T U R V D N → Prop
-  | nil (s : State T U R V D N) : Still declares n [] s s
-  | control (rest : List (Item T D)) (s e : State T U R V D N) (tail : Still declares n rest s e) :
-      Still declares n (.control :: rest) s e
-  | record (r : Record T D) (rest : List (Item T D)) (s m e : State T U R V D N) (definition : T → D)
-      (kept : ∀ t, (∀ d ∈ r.defines, d.1 ≠ t) → definition t = s.stored.definition t)
-      (quiet : movesDomain declares definition r n = false) (tail : Still declares n rest m e) :
-      Still declares n (.record r :: rest) s e
+/-- No item of the run is a restore, and no record of it moved the version of table `t`. -/
+inductive Still (kept : T → Bool) (t : T) : List (Item T D) → State T U R V D → State T U R V D → Prop
+  | nil (s : State T U R V D) : Still kept t [] s s
+  | control (rest : List (Item T D)) (s e : State T U R V D) (tail : Still kept t rest s e) :
+      Still kept t (.control :: rest) s e
+  | record (r : Record T D) (rest : List (Item T D)) (s m e : State T U R V D)
+      (quiet : movesTable kept r t = false) (tail : Still kept t rest m e) : Still kept t (.record r :: rest) s e
 
-/-- **A domain whose epoch stood still.** Since `c` there was no restore, and no record that moved the domain. -/
-theorem equal_epochs_saw_no_change (declares : D → Option N) {log : List (Item T D)} {c h : State T U R V D N}
-    (run : Folds declares log c h) (n : N) :
-    c.epochs.domains n < limit → h.epochs.domains n = c.epochs.domains n → Still declares n log c h := by
+/-- **A written table whose version stood still.** Since `c` there was no restore, and no record that moved the table. -/
+theorem equal_epochs_saw_no_change (kept : T → Bool) {log : List (Item T D)} {c h : State T U R V D}
+    (run : Folds kept log c h) (t : T) :
+    0 < c.epochs.tables t → c.epochs.tables t < limit → h.epochs.tables t = c.epochs.tables t → Still kept t log c h := by
   induction run with
-  | nil s => intro _ _; exact Still.nil s
+  | nil s => intro _ _ _; exact Still.nil s
   | cons i rest s m e first tail ih =>
-    intro below still
-    have low : s.epochs.domains n ≤ m.epochs.domains n := (step_rises declares i s m first).2.2 n
-    have high : m.epochs.domains n ≤ e.epochs.domains n := (folds_rise declares tail).2.2 n
-    have here : m.epochs.domains n = s.epochs.domains n := Nat.le_antisymm (by rw [still] at high; exact high) low
-    have later : Still declares n rest m e := ih (by rw [here]; exact below) (still.trans here.symm)
+    intro written below still
+    have low : s.epochs.tables t ≤ m.epochs.tables t := (step_rises kept i s m first).2.2 t
+    have high : m.epochs.tables t ≤ e.epochs.tables t := (folds_rise kept tail).2.2 t
+    have here : m.epochs.tables t = s.epochs.tables t := Nat.le_antisymm (by rw [still] at high; exact high) low
+    have later : Still kept t rest m e := ih (by rw [here]; exact written) (by rw [here]; exact below) (still.trans here.symm)
     cases i with
     | control =>
       have same : m = s := first
       rw [same] at later
       exact Still.control rest s e later
     | restore =>
-      have epochs : m.epochs = advance true true (fun _ => true) s.epochs := first
+      have epochs : m.epochs = advance true true (fun t => decide (0 < s.epochs.tables t)) s.epochs := first
       rw [epochs] at here
-      have moved : true = false := raise_still (s.epochs.domains n) true below here
-      exact absurd moved (by decide)
+      have moved : decide (0 < s.epochs.tables t) = false := raise_still (s.epochs.tables t) _ below here
+      exact absurd written (of_decide_eq_false moved)
     | record r =>
-      obtain ⟨defined, staged, same, _, _, epochs⟩ := first
+      obtain ⟨_, _, _, _, _, epochs⟩ := first
       rw [epochs] at here
-      have quiet : movesDomain declares defined.definition r n = false :=
-        raise_still (s.epochs.domains n) (movesDomain declares defined.definition r n) below here
-      exact Still.record r rest s m e defined.definition (fun t untouched => (same t untouched).2.2.1) quiet later
+      have quiet : movesTable kept r t = false := raise_still (s.epochs.tables t) (movesTable kept r t) below here
+      exact Still.record r rest s m e quiet later
 
-theorem Still.no_restore {declares : D → Option N} {n : N} {log : List (Item T D)} {c h : State T U R V D N}
-    (still : Still declares n log c h) : ∀ i ∈ log, i ≠ Item.restore := by
+theorem Still.no_restore {kept : T → Bool} {t : T} {log : List (Item T D)} {c h : State T U R V D}
+    (still : Still kept t log c h) : ∀ i ∈ log, i ≠ Item.restore := by
   induction still with
   | nil s => intro i mem; cases mem
   | control rest s e tail ih =>
@@ -452,27 +446,29 @@ theorem Still.no_restore {declares : D → Option N} {n : N} {log : List (Item T
     rcases List.mem_cons.mp mem with first | later
     · rw [first]; intro same; cases same
     · exact ih i later
-  | record r rest s m e definition kept quiet tail ih =>
+  | record r rest s m e quiet tail ih =>
     intro i mem
     rcases List.mem_cons.mp mem with first | later
     · rw [first]; intro same; cases same
     · exact ih i later
 
-/-- A record that did not move the domain changed no row of a table in it. A put that writes the marker of a closed unit is
-left out, since it moves the erasure epoch instead. -/
-theorem a_row_change_is_told (declares : D → Option N) (definition : T → D) (r : Record T D) (n : N)
-    (quiet : movesDomain declares definition r n = false) (e : Effect T) (mem : e ∈ r.effects) (t : T)
-    (named : e.table = some t) (declared : declares (definition t) = some n) (row : changeOf e.kind ≠ none) :
+/-- A record that did not move the version of a table changed no row of it. A put that writes the marker of a closed unit is
+left out, since it moves the erasure version instead. -/
+theorem a_row_change_is_told (kept : T → Bool) (r : Record T D) (t : T) (keeps : kept t = true)
+    (quiet : movesTable kept r t = false) (e : Effect T) (mem : e ∈ r.effects)
+    (named : e.table = some t) (row : changeOf e.kind ≠ none) :
     e.part = .closes := by
+  unfold movesTable at quiet
+  rw [keeps, Bool.true_and] at quiet
   have none_ := List.any_eq_false.mp (Bool.or_eq_false_iff.mp quiet).2 e mem
-  have silent : advancesDomain false false false e.entry = false := by
-    cases told : advancesDomain false false false e.entry with
+  have silent : advancesTable e.entry = false := by
+    cases told : advancesTable e.entry with
     | false => rfl
-    | true => exact absurd (by simp [named, declared, told]) none_
+    | true => exact absurd (by simp [named, told]) none_
   unfold Effect.entry at silent
   unfold Effect.part
   cases kind : e.kind <;> cases marks : e.marks <;> cases keyed : e.keyed <;>
-    simp [kind, marks, keyed, ledgerPart, entryOf, advancesDomain, changeOf] at silent row ⊢
+    simp [kind, marks, keyed, ledgerPart, entryOf, advancesTable, changeOf] at silent row ⊢
 
 end Fold
 
@@ -480,16 +476,16 @@ end Fold
 
 namespace Controls
 
-/-- An epoch at its limit does not show a restore, so no comparison at the limit may pass (`compare_step.rs` `compare`). -/
+/-- A version at its limit does not show a restore, so no comparison at the limit may pass (`compare_step.rs` `compare`). -/
 theorem an_epoch_at_its_limit_hides_a_restore :
     (advance true true (fun _ : Nat => true) ⟨limit, limit, fun _ => limit⟩).catalog = limit := by
   simp [advance, raise]
 
-/-- A definition that takes its table out of domain 0 leaves the epoch of that domain where it was. The catalog moves. -/
-theorem a_definition_can_leave_its_domain :
-    movesDomain (T := Unit) (D := Option Nat) (N := Nat) id (fun _ => none) ⟨[((), none)], []⟩ 0 = false ∧
-      movesCatalog (T := Unit) (D := Option Nat) ⟨[((), none)], []⟩ = true :=
-  ⟨rfl, rfl⟩
+/-- A restore leaves the version of a table that nothing has written at zero, so zero does not show a restore. The table is as
+empty after it as before. -/
+theorem zero_hides_a_restore :
+    (advance true true (fun _ : Nat => decide (0 < 0)) ⟨1, 1, fun _ => 0⟩).tables 0 = 0 := by
+  simp [advance, raise]
 
 end Controls
 

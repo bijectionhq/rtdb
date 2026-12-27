@@ -38,7 +38,6 @@ fn schema() -> TableDef {
         valid_mode: true.into(),
         expires: true,
         place_by: None,
-        domain: None,
     }
 }
 
@@ -884,7 +883,6 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         valid_mode: true.into(),
         expires: true,
         place_by: None,
-        domain: None,
     };
 
     let r1 = Row {
@@ -951,7 +949,6 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         valid_mode: true.into(),
         expires: true,
         place_by: None,
-        domain: None,
     };
     let row = Row {
         id: b"row-1".to_vec(),

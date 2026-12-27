@@ -211,7 +211,7 @@ pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) ->
     any_awaiting_live || any_names_keys
 }
 
-/// Whether a row event is excluded from both the local refund and the domain epoch change.
+/// Whether a row event is excluded from both the local refund and the advance of its table's version.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!same_owner || !erased_by_units || erased_by_closed),
 ))]

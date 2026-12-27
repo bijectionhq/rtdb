@@ -1342,7 +1342,7 @@ A routed frame carries a fresh keeper round of the log that the archive keeps (`
 A feed of a sealed range builds the same index as a live feed.
 It decodes those selections once before opening the history and uses the resulting scoped index to check the reply.
 A `Read` at an exact cut of a database named by id falls to the archive when no live placement serves it (`DataService::archived_read`).
-The refusal of the live placement stands where the caller has no such archive, or where the read asks for what only a writer gives: a writer epoch, a signed cut, structural epochs, recorded or unwitnessed answers, or a description (`data_step::archive_answers`).
+The refusal of the live placement stands where the caller has no such archive, or where the read asks for what only a writer gives: a writer epoch, a signed cut, table versions, recorded or unwitnessed answers, or a description (`data_step::archive_answers`).
 The archive answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as a sealed range does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.

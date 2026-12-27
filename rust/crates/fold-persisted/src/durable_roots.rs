@@ -2507,9 +2507,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_root_from_before_named_catalogs_birth_digests_and_positions_from_zero_is_refused() {
-        assert_eq!(FORMAT, 25);
+        assert_eq!(FORMAT, 26);
         for kind in [EMPTY, ROOT, FORK, STAMPED_BIRTH, IMPORTED, OWING, WITNESSED_FLOOR] {
-            for old in [21, 22, 23, 24] {
+            for old in [21, 22, 23, 24, 25] {
                 assert_eq!(ColdRoot::decode(&[old, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
             }
         }

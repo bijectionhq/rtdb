@@ -1,6 +1,6 @@
-//! Required evidence and actual changes in a structural epoch refusal.
+//! Required evidence and actual changes in a refusal of moved versions.
 
-use rtdb_value::epochs::EpochChange;
+use rtdb_value::table_versions::VersionChange;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -41,20 +41,20 @@ pub(super) enum ChangeProblem {
     Unchanged,
 }
 
-/// The value layer reconstructs changed coordinates. No checked observation may be missing,
-/// and at least one intrinsic epoch or named domain must have moved.
+/// The value layer reconstructs the changed entries. No checked observation may be missing,
+/// and at least one version must have moved.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == Err(ChangeProblem::Incomplete) <==> changes is None,
         changes matches Some(change) ==> (
-            out == if change.catalog || change.erasure || change.domains@.len() > 0 {
+            out == if change.catalog || change.erasure || change.tables@.len() > 0 {
                 Ok(change)
             } else {
                 Err(ChangeProblem::Unchanged)
             }
         ),
 ))]
-pub(super) fn changed(changes: Option<EpochChange>) -> Result<EpochChange, ChangeProblem> {
+pub(super) fn changed(changes: Option<VersionChange>) -> Result<VersionChange, ChangeProblem> {
     match changes {
         None => Err(ChangeProblem::Incomplete),
         Some(change) => {
@@ -63,26 +63,26 @@ pub(super) fn changed(changes: Option<EpochChange>) -> Result<EpochChange, Chang
     }
 }
 
-/// A claim names the same intrinsic flags and the same changed entries in request order.
+/// A claim names the same two flags and the same changed tables in request order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (
         decoded.catalog == claimed.catalog && decoded.erasure == claimed.erasure
-        && decoded.domains@ == claimed.domains@
+        && decoded.tables@ == claimed.tables@
     ),
 ))]
 #[allow(clippy::indexing_slicing, reason = "The loop invariant bounds both equal-length lists.")]
-pub(super) fn same_claim(decoded: &EpochChange, claimed: &EpochChange) -> bool {
+pub(super) fn same_claim(decoded: &VersionChange, claimed: &VersionChange) -> bool {
     if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {
         return false;
     }
-    let left = decoded.domains.as_slice();
-    let right = claimed.domains.as_slice();
+    let left = decoded.tables.as_slice();
+    let right = claimed.tables.as_slice();
     if left.len() != right.len() { return false; }
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= left@.len(), left@.len() == right@.len(),
-            left@ == decoded.domains@, right@ == claimed.domains@,
+            left@ == decoded.tables@, right@ == claimed.tables@,
             decoded.catalog == claimed.catalog, decoded.erasure == claimed.erasure,
             forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],
         decreases left@.len() - i,

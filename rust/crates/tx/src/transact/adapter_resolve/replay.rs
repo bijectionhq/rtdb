@@ -397,8 +397,8 @@ pub(in crate::transact) fn check_record(
             for op in lowered {
                 let current = |table: &TableRef| storage.get(table).or_else(|| meta.definition(table, cut.basis));
                 let edit = match &op {
-                    LoweredOp::TypedStorage { table, columns, domain } => Some((table,
-                        super::super::candidate::typed_storage(current(table).cloned().unwrap_or_default(), columns, domain.clone())
+                    LoweredOp::TypedStorage { table, columns } => Some((table,
+                        super::super::candidate::typed_storage(current(table).cloned().unwrap_or_default(), columns)
                             .map_err(|_| invalid_record())?)),
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
                         super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
@@ -1032,9 +1032,9 @@ mod tests {
     fn redeclaration_after_drop_does_not_inherit_the_old_ttl() {
         use super::super::super::candidate::{dropped_storage, typed_storage};
         let prior = BranchTable { ttl_micros: Some(5), ..BranchTable::default() };
-        let evolved = typed_storage(prior, &StructFields::new(), None).unwrap();
+        let evolved = typed_storage(prior, &StructFields::new()).unwrap();
         assert_eq!(evolved.ttl_micros, Some(5));
-        let fresh = typed_storage(dropped_storage(evolved, 9), &StructFields::new(), None).unwrap();
+        let fresh = typed_storage(dropped_storage(evolved, 9), &StructFields::new()).unwrap();
         assert_eq!(fresh.generation, 9);
         assert_eq!(fresh.ttl_micros, None);
         assert!(!fresh.dropped);

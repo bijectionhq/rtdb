@@ -34,7 +34,14 @@ This comes from reading. Nobody opened an old database with the new build.
 | The register of the census (`rtdb.fold.CensusFoldSnapshot`) | the history of declarations is gone, and `filtered_birth` and `persisted` have the numbers 1 and 2 | The persisted pages of an earlier root would not be found |
 | The edit of the register (`rtdb.fold.CensusRegisterEdit`) | gone | A log that holds one is refused as an unknown section |
 
-The root format is 25, the page format 37 and the census snapshot format 5, so an earlier root is refused by its format.
+**The versions of tables.** Dependency domains are gone, and each table has a version that no definition asks for.
+
+| Record | What changed | What would happen without the refusal at the opening |
+|---|---|---|
+| The history of versions (`rtdb.fold.TableVersionHistory`, before `StructuralEpochHistory`), in the head and in a filtered birth | each cut holds the version of each table by name, in place of an epoch for each domain and 64 buckets | A table that was written would answer version 0, so an expectation of 0 would hold for it |
+| A table's definition (`rtdb.tx.TypedTableDef`) | it names no domain | A domain that was declared would be passed over |
+
+The root format is 26, the page format 38 and the census snapshot format 5, so an earlier root is refused by its format.
 
 **Pages of events.** Two later changes of a page's bytes need the reset too. The opening does not tell such a page.
 
@@ -68,7 +75,7 @@ The changes below raised the fold encoder to 15, for the same reason. Encoder 16
 | A grouped constraint (`rtdb.tx.GroupedCount`, `rtdb.fold.GroupedCountEntry`) | `width` says a prefix or `whole_value` in place of `prefix_bytes`, `valid_at` as above, and both are required | The rows of one prefix were counted in many groups, so more of them were let in |
 | The index of the cold archives (`rtdb.fold.ColdArchiveIndex`), encoder 19 | the times, the counts and the two versions of each summary, and the generation of each section, have presence and are required | A summary without its newest version was one that ends at version zero, so every read passed over its runs |
 | The grouped expiries (`rtdb.fold.GroupedExpiryCarries`) and the custody dependencies (`rtdb.fold.CustodyEdepHistory`), encoder 20 | every field that is written has presence and is required | A grouped expiry without its time was one from 1970, so a total at an earlier time counted it and the next compaction dropped it |
-| The series (`rtdb.fold.InstantSeriesManifest`, `InstantSeriesDelta`, `InstantSeriesEdit`), the structural epochs, the owner counters, `EdepHeadRestore`, `WakeupRetirements`, the text records, and in `rtdb.tx` the event of a kept total, the refusal of a full bound and the scale of a decimal, encoder 21 | each field whose zero, false or empty value means something has presence and is required. A partitioned domain states no whole epoch, and a changed whole domain no buckets | A manifest without its retained floor claimed the whole history, a change of the epochs without its erase flag left a reader with rows that an erase took, and a decimal without its scale was another number |
+| The series (`rtdb.fold.InstantSeriesManifest`, `InstantSeriesDelta`, `InstantSeriesEdit`), the structural epochs (now the table versions), the owner counters, `EdepHeadRestore`, `WakeupRetirements`, the text records, and in `rtdb.tx` the event of a kept total, the refusal of a full bound and the scale of a decimal, encoder 21 | each field whose zero, false or empty value means something has presence and is required. A partitioned domain states no whole epoch, and a changed whole domain no buckets | A manifest without its retained floor claimed the whole history, a change of the epochs without its erase flag left a reader with rows that an erase took, and a decimal without its scale was another number |
 | A derived file of a publication (`rtdb.format.trie.ArtefactRecord`), encoder 21 | `scope` is written and required | A file of a group without it was looked for under one trie |
 | The columns of a page of puts, encoder 22 | each is typed by its own cells: null where it holds only nulls, and nullable only where it holds one | A column of nulls was stored as null or as the type that the query declared, by whether the column beside it began with a null, and a later write of another type then made it a union or not |
 | The trie key of a file (`trie_key` of a publication, and the name in the catalog), encoder 22 | `-s<ordinal>` stands before the epoch when it is not zero, and is part of the file's position | A second file of one date and slot had the position of the first, so no reader could open the table after both were live |

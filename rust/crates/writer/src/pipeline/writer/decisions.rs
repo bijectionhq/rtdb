@@ -152,7 +152,7 @@ impl GroupTime {
         prepared: Option<&mut Prefetched>,
     ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
         // A reservation is spent on this attempt, including a cache hit,
-        // an epoch refusal or cancellation during the ordered challenge.
+        // a refusal of the versions or a cancellation during the ordered challenge.
         let reservation = prepared.and_then(|reads| {
             reads.witness.take().map(|stamp| (reads.mark.generation, stamp))
         });
@@ -979,8 +979,8 @@ impl Writes<'_> {
 
         for (index, input) in requests.iter().enumerate() {
             // The wave validates every candidate against one predecessor. A later
-            // epoch check must see the preceding members' staged domain advances.
-            if index != 0 && input.premises.epochs.is_some() { break; }
+            // check of the versions must see what the preceding members have staged.
+            if index != 0 && input.premises.versions.is_some() { break; }
             if !decisions_w29_step::wave_takes(candidates.len(), room, eligible(input)) { break; }
             let request = input.request;
             let Some(prepared) = input.prefetched.as_ref() else { break; };
@@ -2702,7 +2702,6 @@ pub(super) mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }
     }
 

@@ -444,8 +444,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs\n}",
-          "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.epochs\n}"
+          "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.versions\n}",
+          "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.versions\n}"
         }
       ],
       "expect": [

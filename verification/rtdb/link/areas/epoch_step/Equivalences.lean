@@ -1,13 +1,13 @@
 import RTDB.Link.Generated
 import RTDB.Read.EpochFold
 
-/-! What an entry of a committed record advances. `value/src/epochs/advance_step.rs` `advances_catalog`, `advances_erasure`,
-`advances_domain` and `raise` are the contracts of the functions that `StructuralMask::record_row` and
-`StructuralEpochs::advance` call (Verus area `epoch_step`), and here they are the rules under which
-`RTDB.Read.EpochSlice.whole_unchanged` and `slice_unchanged` are proved.
+/-! What an entry of a committed record advances. `value/src/table_versions/advance_step.rs` `advances_catalog`, `advances_erasure`,
+`advances_table` and `raise` are the contracts of the functions that `VersionMask::record` and
+`TableVersions::advance` call (Verus area `epoch_step`), and here they are the rules under which
+`RTDB.Read.EpochSlice.whole_unchanged` is stated.
 
 `tx/src/record_effect/kind.rs` `change_of`, `unnamed`, `stages`, `ledger_of` and `entry_of` are the contracts of
-`EffectKind::row_change`, `ends_unnamed_rows`, `stages_row`, `ledger_part` and `epoch_entry` (Verus area `effect_kind`), and here the rules of `RTDB.Read.EpochFold`. -/
+`EffectKind::row_change`, `ends_unnamed_rows`, `stages_row`, `ledger_part` and `version_entry` (Verus area `effect_kind`), and here the rules of `RTDB.Read.EpochFold`. -/
 
 namespace RTDB.Link.epoch_step
 
@@ -28,11 +28,9 @@ theorem link_advances_erasure (entry : RTDB.Read.EpochSlice.Entry) (gates : Bool
     advances_erasure (entryOf entry) gates ↔ RTDB.Read.EpochSlice.advancesErasure gates entry = true := by
   cases entry <;> simp [advances_erasure, entryOf, RTDB.Read.EpochSlice.advancesErasure]
 
-theorem link_advances_domain (entry : RTDB.Read.EpochSlice.Entry) (partitioned keyed valued : Bool) :
-    advances_domain (entryOf entry) partitioned keyed valued ↔
-      RTDB.Read.EpochSlice.advancesDomain partitioned keyed valued entry = true := by
-  cases entry <;> cases partitioned <;> cases keyed <;> cases valued <;>
-    simp [advances_domain, entryOf, RTDB.Read.EpochSlice.advancesDomain]
+theorem link_advances_table (entry : RTDB.Read.EpochSlice.Entry) :
+    advances_table (entryOf entry) ↔ RTDB.Read.EpochSlice.advancesTable entry = true := by
+  cases entry <;> simp [advances_table, entryOf, RTDB.Read.EpochSlice.advancesTable]
 
 theorem link_raise (epoch : Nat) (moved : Bool) : raise epoch moved = RTDB.Read.EpochSlice.raise epoch moved := by
   cases moved <;> simp [raise, RTDB.Read.EpochSlice.raise, RTDB.Read.EpochSlice.limit]
@@ -108,7 +106,7 @@ theorem link_entry_of (kind : RTDB.Read.EpochFold.Kind) (marks keyed : Bool) :
 
 #print axioms link_advances_catalog
 #print axioms link_advances_erasure
-#print axioms link_advances_domain
+#print axioms link_advances_table
 #print axioms link_raise
 #print axioms link_change_of
 #print axioms link_unnamed

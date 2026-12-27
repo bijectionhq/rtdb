@@ -98,7 +98,7 @@ pub struct MaintainedScopeBinding {
 /// Live database-invariant check inputs supplied at actual maintained lookup.
 ///
 /// Carries no `Default` and no all-true constant; every invariant (scope
-/// equality, 3-way structural epoch equality, cut coverage, monotonic clock &
+/// equality, 3-way equality of the table versions, cut coverage, monotonic clock &
 /// temporal floor/ceiling bounds, RG-964 standing window & deadline, F12-2
 /// unit exclusion, valid-time mode, and covering predicate completeness) is
 /// verified by [`AdmittedPlan::validate_maintained_admission`].
@@ -114,11 +114,11 @@ pub struct MaintainedLiveCheck {
     /// The caller's scope and epoch digest, recomputed
     /// strictly from the candidate view's own stored metadata (no request cut echoed).
     pub view_authority_epoch_digest: [u8; 32],
-    /// Digest of structural epochs observed at the frame's cut.
+    /// Digest of table versions observed at the frame's cut.
     pub cut_epochs_digest: [u8; 32],
-    /// Digest of live Store head structural epochs re-verified at lookup/delivery.
+    /// Digest of live Store head table versions re-verified at lookup/delivery.
     pub live_head_epochs_digest: [u8; 32],
-    /// Digest of structural epochs captured when the candidate view was seeded.
+    /// Digest of table versions captured when the candidate view was seeded.
     pub view_epochs_digest: [u8; 32],
     pub cut_pos: u64,
     pub view_basis_pos: u64,

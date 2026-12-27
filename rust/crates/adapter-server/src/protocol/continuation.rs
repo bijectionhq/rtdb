@@ -56,7 +56,7 @@ fn page_event(reason: &Reason) -> Event {
         | ForkDiscardSelected(_) | ForkIdSpent(_) | BirthEndedUnborn(_) | BirthPoolUncovered(_) | RestoreGivenUp(_)
         | InvalidMutation(_) | IncompatibleDefinition(_) | IndexBuilding(_)
         | Erased(_) | Expired(_) | RowAbsent(_) | Duplicate(_) | CapacityExceeded(_)
-        | PoolNotEmpty(_) | PoolClosed(_) | EpochMismatch(_) => Event::Unrelated,
+        | PoolNotEmpty(_) | PoolClosed(_) | VersionMismatch(_) => Event::Unrelated,
     }
 }
 

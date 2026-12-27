@@ -33,7 +33,7 @@ impl DataService {
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let release = read_release(&admitted, &call).await?;
                 Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::LookupWakeupLayoutReply {
-                    cut: Some(rtdb_adapter_api::typed::epochs::cut_to_wire(read.cut)),
+                    cut: Some(rtdb_adapter_api::typed::table_versions::cut_to_wire(read.cut)),
                     layout_generation: Some(read.layout.generation.0),
                     lane_count: Some(read.layout.count.get()),
                     witness: read.witness.into(),

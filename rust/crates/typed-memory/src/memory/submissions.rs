@@ -42,7 +42,7 @@ enum Fresh<'s> {
     Validated(Evidence),
     Append {
         decided: Box<DecidedSubmit>,
-        advance: rtdb_value::epochs::StructuralMask,
+        advance: rtdb_value::table_versions::VersionMask,
         reflected: Cow<'s, CarryBook>,
         erased: BTreeSet<KeyId>,
     },
@@ -172,38 +172,38 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
-        self.submit_ordered_with_epochs(request, principal, visibility, time, order, cover, lease, None)
-            .expect("an unconditional decision cannot refuse an epoch")
+        self.submit_ordered_with_versions(request, principal, visibility, time, order, cover, lease, None)
+            .expect("an unconditional decision cannot refuse a version")
     }
 
     pub(crate) fn prepare_order<'a>(
-        &self, request: &'a Submit, principal: Digest, at: SubmissionTime, expects_epochs: bool,
+        &self, request: &'a Submit, principal: Digest, at: SubmissionTime, expects_versions: bool,
     ) -> Result<PreparedSubmission<'a>, Refusal> {
         let retained = match self.retry_route(principal, &request.retry_key, Some(at.lower)) {
             RetryRoute::Expired => return Err(Refusal::KeyExpired),
             RetryRoute::Retained => true,
             RetryRoute::Fresh => false,
         };
-        request.prepare_local(expects_epochs, retained)
+        request.prepare_local(expects_versions, retained)
             .ok_or(Refusal::Unsupported { feature: "local submission envelope".into() })
     }
 
     /// The exclusive ordering owner checks a fresh decision before spending a reservation or judging any guard.
-    pub fn submit_ordered_with_epochs(
+    pub fn submit_ordered_with_versions(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
-        epochs: Option<&rtdb_value::epochs::EpochExpectation>,
-    ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
+        expected: Option<&rtdb_value::table_versions::VersionExpectation>,
+    ) -> Result<SubmitOrder, rtdb_value::table_versions::VersionRefusal> {
         if self.publication.require_standalone().is_err() {
             return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         let at = self.submission_time(time, None);
-        let prepared = match self.prepare_order(request, principal, at, epochs.is_some()) {
+        let prepared = match self.prepare_order(request, principal, at, expected.is_some()) {
             Ok(prepared) => prepared,
             Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
         let (answer, _) = self.submit_ordered_recording(
-            &prepared, principal, visibility, at, order, cover, lease, epochs,
+            &prepared, principal, visibility, at, order, cover, lease, expected,
         )?;
         Ok(answer.submitted(prepared.ordinals()).unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable)))
     }
@@ -214,8 +214,8 @@ impl MemoryDatabase {
     pub(crate) fn submit_ordered_recording(
         &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
-        epochs: Option<&rtdb_value::epochs::EpochExpectation>,
-    ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::epochs::EpochRefusal> {
+        expected: Option<&rtdb_value::table_versions::VersionExpectation>,
+    ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::table_versions::VersionRefusal> {
         let unrecorded = |answer| Ok((answer, None));
         if self.check_fault("submit").is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
@@ -232,20 +232,20 @@ impl MemoryDatabase {
             RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),
             RetryRoute::Fresh => {}
         }
-        if !prepared.admits_fresh(epochs.is_some()) {
+        if !prepared.admits_fresh(expected.is_some()) {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         if self.require_submit_scope(request).is_ok() && self.resolve_before_write(time).is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
-        if let Some(expected) = epochs {
+        if let Some(expected) = expected {
             if let Err(reason) = self.require_submit_scope(request) {
                 return unrecorded(SubmitOrder::Refused(reason));
             }
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             if !family.open(id) { return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
-            self.state.epochs.require(expected, family.independent(id))?;
+            self.state.table_versions.require(expected, family.independent(id))?;
         }
         let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
             Ok(turn) => turn,
@@ -465,16 +465,16 @@ impl MemoryDatabase {
         Ok(Verdict { resolution, identity: identity.into_inner(), read_units, folded })
     }
 
-    /// Admits the lanes and the definitions of a decision, and says which epochs it advances.
+    /// Admits the lanes and the definitions of a decision, and says which versions it advances.
     fn admitted_advance(
         &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<KeyId>,
-    ) -> Result<rtdb_value::epochs::StructuralMask, Refusal> {
+    ) -> Result<rtdb_value::table_versions::VersionMask, Refusal> {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };
         self.require_retained_lanes(&decided.arm.wakeups).map_err(|error| Refusal::Wakeup(Box::new(error)))?;
-        self.state.admit_declarations(decided.applied_writes(), erased).map_err(&incompatible)?;
-        self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(&incompatible)
+        self.state.admit_declarations(decided.applied_writes(), erased).map_err(incompatible)?;
+        Ok(version_change(decided.applied_writes(), decided.erases()))
     }
 
     /// Refuses a write with no room after the erases this member owes.

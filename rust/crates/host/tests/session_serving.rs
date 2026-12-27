@@ -2009,7 +2009,6 @@ fn notes_definition() -> rtdb_typed::submit::Mutation {
         valid_mode: false.into(),
         expires: false,
         place_by: None,
-        domain: None,
     })
 }
 

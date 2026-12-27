@@ -22,7 +22,7 @@ use crate::{
 
 pub mod analytical;
 pub mod append;
-pub mod epochs;
+pub mod table_versions;
 pub mod rows;
 pub mod changes;
 pub mod outcome;
@@ -519,7 +519,6 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             Placement::PlaceBy(_) => Some(PlaceBy::place()),
             Placement::Home(_) => None,
         },
-        domain: def.domain.as_ref().map(domain_decl).transpose()?,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
@@ -607,23 +606,6 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
             None => Placement::Home(proto::Empty {}),
         }),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
-        domain: def.domain.as_ref().map(domain_decl_to_wire),
-    }
-}
-
-fn domain_decl(domain: &proto::DomainDecl) -> Result<rtdb_value::domain::DomainDecl, Status> {
-    let decl = rtdb_value::domain::DomainDecl {
-        name: rtdb_value::domain::DomainName::new(domain.name.clone()).map_err(|_| invalid("an invalid dependency domain name"))?,
-        partition: domain.partition.as_ref().map(|partition| partition.columns.clone()),
-    };
-    decl.validate().map_err(|_| invalid("an invalid dependency domain partition"))?;
-    Ok(decl)
-}
-
-fn domain_decl_to_wire(domain: &rtdb_value::domain::DomainDecl) -> proto::DomainDecl {
-    proto::DomainDecl {
-        name: domain.name.as_str().to_owned(),
-        partition: domain.partition.as_ref().map(|columns| proto::domain_decl::Partition { columns: columns.clone() }),
     }
 }
 

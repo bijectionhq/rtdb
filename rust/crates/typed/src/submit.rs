@@ -1015,8 +1015,8 @@ const MAX_SUBMIT_RECORDS: u32 = 4096;
 
 impl SubmitEnvelope {
     /// An epoch premise uses the smaller envelope even for a single operation.
-    pub fn limits(expects_epochs: bool) -> Self {
-        if expects_epochs { SUBMIT_ENVELOPE } else { SUBMIT_BATCH }
+    pub fn limits(expects_versions: bool) -> Self {
+        if expects_versions { SUBMIT_ENVELOPE } else { SUBMIT_BATCH }
     }
 }
 

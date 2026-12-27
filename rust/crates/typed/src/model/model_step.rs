@@ -129,7 +129,6 @@ pub enum EvolutionHeaderVerdict {
     ValidModeChanged,
     LifetimeRemoved,
     PlacementChanged,
-    DomainChanged,
 }
 
 /// Validates immutable table-level attributes across a schema evolution.
@@ -139,8 +138,7 @@ pub enum EvolutionHeaderVerdict {
         out is ValidModeChanged <==> (same_table && !same_valid_mode),
         out is LifetimeRemoved <==> (same_table && same_valid_mode && current_expires && !next_expires),
         out is PlacementChanged <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && !same_place_by),
-        out is DomainChanged <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && same_place_by && !same_domain),
-        out is Ok <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && same_place_by && same_domain),
+        out is Ok <==> (same_table && same_valid_mode && !(current_expires && !next_expires) && same_place_by),
 ))]
 pub fn table_evolution_header_verdict(
     same_table: bool,
@@ -148,7 +146,6 @@ pub fn table_evolution_header_verdict(
     current_expires: bool,
     next_expires: bool,
     same_place_by: bool,
-    same_domain: bool,
 ) -> EvolutionHeaderVerdict {
     if !same_table {
         EvolutionHeaderVerdict::DifferentTable
@@ -158,8 +155,6 @@ pub fn table_evolution_header_verdict(
         EvolutionHeaderVerdict::LifetimeRemoved
     } else if !same_place_by {
         EvolutionHeaderVerdict::PlacementChanged
-    } else if !same_domain {
-        EvolutionHeaderVerdict::DomainChanged
     } else {
         EvolutionHeaderVerdict::Ok
     }
@@ -222,7 +217,6 @@ pub fn added_column_evolution_ok(nullable: bool, has_non_null_backfill: bool) ->
             (col_count == 2usize || (col_count == 3usize && accepted_micros_ok))
             && value_and_label_ok
             && indexes_empty
-            && !has_domain
         ),
 ))]
 pub fn instant_series_schema_valid(
@@ -230,12 +224,10 @@ pub fn instant_series_schema_valid(
     accepted_micros_ok: bool,
     value_and_label_ok: bool,
     indexes_empty: bool,
-    has_domain: bool,
 ) -> bool {
     (col_count == 2 || (col_count == 3 && accepted_micros_ok))
         && value_and_label_ok
         && indexes_empty
-        && !has_domain
 }
 
 /// Checks whether a table's declared column and index counts lie within global limits.

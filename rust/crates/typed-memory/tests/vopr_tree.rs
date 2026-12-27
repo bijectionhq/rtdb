@@ -200,7 +200,6 @@ fn define_tables() -> Vec<Mutation> {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }),
         Mutation::Define(TableDef {
             table: ledger_table().clone(),
@@ -219,7 +218,6 @@ fn define_tables() -> Vec<Mutation> {
             valid_mode: true.into(),
             expires: false,
             place_by: None,
-            domain: None,
         }),
     ]
 }

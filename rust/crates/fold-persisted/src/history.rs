@@ -79,7 +79,7 @@ mod witness;
 mod staging;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stepped_line;
-pub mod structural_epochs;
+pub mod table_versions;
 mod text_epochs;
 mod text_sample;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -96,9 +96,9 @@ pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, masked_text_subjects, record_masked_text_subjects,
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
-pub use structural_epochs::{
-    DomainAdvance, DomainEpoch, DomainExpectation, EpochChange, EpochExpectation, EpochMismatch, EpochRefusal, ObservedEpochs,
-    StructuralEpochHistory, StructuralEpochView, StructuralEpochs, StructuralMask,
+pub use table_versions::{
+    ObservedVersions, TableExpectation, TableVersionHistory, TableVersionView, TableVersions, VersionChange, VersionExpectation, VersionMask,
+    VersionMismatch, VersionRefusal,
 };
 pub use cold_archive::ColdArchiveIndex;
 pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
@@ -190,8 +190,8 @@ pub struct IndexHead {
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
-    /// The monotonic structural epochs and the bounded history of their advances (spec/writer.allium).
-    pub(crate) structural_epochs: StructuralEpochHistory,
+    /// The versions of the catalog, the erases and the tables, and the bounded history of their advances (spec/writer.allium).
+    pub(crate) table_versions: TableVersionHistory,
     /// The newest version whose record can have changed an answer, RTDB's own expiry sweeps aside.
     pub(crate) decided_through: DecidedThrough,
     /// Whether the index tables hold an entry for every inherited row.
@@ -386,7 +386,7 @@ impl IndexHead {
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
         CustodyEdepHistory::NAME,
-        StructuralEpochHistory::NAME,
+        TableVersionHistory::NAME,
         DecidedThrough::NAME,
         IndexRows::NAME,
         ColdArchiveIndex::NAME,
@@ -430,7 +430,7 @@ impl IndexHead {
             revocations: PrincipalRevocationCheckpoint::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
-            structural_epochs: StructuralEpochHistory::default(),
+            table_versions: TableVersionHistory::default(),
             decided_through: DecidedThrough::at(cut.basis.version()),
             index_rows: IndexRows::default(),
             cold_index: ColdArchiveIndex::default(),
@@ -451,32 +451,32 @@ impl IndexHead {
         self.cold_index.get(table)
     }
 
-    /// The structural epochs at this head.
-    pub fn structural_epochs(&self) -> &StructuralEpochs { self.structural_epochs.head() }
+    /// The versions at this head.
+    pub fn table_versions(&self) -> &TableVersions { self.table_versions.head() }
 
-    /// The structural epochs in force at `version`, which the caller's head has applied: those at the head for the
+    /// The versions in force at `version`, which the caller's head has applied: those at the head for the
     /// head's own version or a later control record's, and those its bounded history kept for an earlier one, refused
     /// `CutRetired` once the history no longer reaches back to it.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn structural_epochs_at(&self, version: Version) -> Result<StructuralEpochs> {
-        Ok(self.structural_epochs.require_at(version)?.into_owned())
+    pub fn table_versions_at(&self, version: Version) -> Result<TableVersions> {
+        Ok(self.table_versions.require_at(version)?.into_owned())
     }
 
-    /// The epochs this head answers a read for, at its own cut and at the earlier ones its history reaches.
-    pub fn structural_epoch_view(&self) -> StructuralEpochView {
-        StructuralEpochView::new(self.structural_epochs.clone(), self.ancestors().is_empty())
+    /// The versions this head answers a read for, at its own cut and at the earlier ones its history reaches.
+    pub fn table_version_view(&self) -> TableVersionView {
+        TableVersionView::new(self.table_versions.clone(), self.ancestors().is_empty())
     }
 
-    /// Checks `expected` against the structural epochs at this head ([`StructuralEpochs::check`]). Only an independent
-    /// root has a complete local erasure epoch, since an ancestor's mask can change it without a local commit: on a
-    /// database with ancestors an expectation of erasure is refused Unsupported, and a hit observes no erasure epoch.
-    pub fn check_structural_epochs(&self, expected: &EpochExpectation) -> std::result::Result<(), EpochRefusal> {
-        self.structural_epochs.head().require(expected, self.ancestors().is_empty())
+    /// Checks `expected` against the versions at this head ([`TableVersions::check`]). Only an independent
+    /// root has a complete local erasure version, since an ancestor's mask can change it without a local commit: on a
+    /// database with ancestors an expectation of erasure is refused Unsupported, and a hit observes no erasure version.
+    pub fn check_table_versions(&self, expected: &VersionExpectation) -> std::result::Result<(), VersionRefusal> {
+        self.table_versions.head().require(expected, self.ancestors().is_empty())
     }
 
-    /// Advances the structural epochs `mask` names, by a change committed at this head's version.
-    pub(crate) fn advance_structural_epochs(&mut self, mask: StructuralMask) {
-        self.structural_epochs.advance(self.cut.basis.version(), mask);
+    /// Advances the versions `mask` names, by a change committed at this head's version.
+    pub(crate) fn advance_table_versions(&mut self, mask: VersionMask) {
+        self.table_versions.advance(self.cut.basis.version(), mask);
     }
 
     pub fn row_addresses(&self, versions: std::ops::RangeInclusive<rtdb_value::coord::Version>)
@@ -806,7 +806,7 @@ impl IndexHead {
         self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
         self.text_epochs = TextEpochs::default();
         if !erases.is_empty() {
-            self.advance_structural_epochs(StructuralMask::ERASURE_ONLY);
+            self.advance_table_versions(VersionMask::ERASURE_ONLY);
         }
         Ok(())
     }
@@ -987,9 +987,9 @@ impl IndexHead {
     }
 
     fn push_optional_snapshots_c(&self, sections: &mut Vec<Section>) -> Result<()> {
-        let Self { structural_epochs, decided_through, index_rows, cold_index, instant_series, .. } = self;
-        if *structural_epochs != StructuralEpochHistory::default() {
-            sections.push(Framed::encode(structural_epochs)?);
+        let Self { table_versions, decided_through, index_rows, cold_index, instant_series, .. } = self;
+        if *table_versions != TableVersionHistory::default() {
+            sections.push(Framed::encode(table_versions)?);
         }
         if decided_through.is_known() {
             sections.push(Framed::encode(decided_through)?);
@@ -1012,7 +1012,7 @@ impl IndexHead {
         let Self {
             cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
             row_addresses: _, staging: _, catalog, generation_floors: _, global_generations: _, owner_counters: _,
-            custody_edep: _, revocations: _, fence_floors: _, live, limits: _, structural_epochs: _,
+            custody_edep: _, revocations: _, fence_floors: _, live, limits: _, table_versions: _,
             decided_through: _, index_rows: _, cold_index: _, instant_series: _,
         } = self;
         let witness = Framed::encode(witness)?;
@@ -1108,7 +1108,7 @@ impl IndexHead {
             Self::restore_admitted_registers(snapshots, cut, &admitted)?;
         let lineage: Lineage = snapshot(snapshots)?;
         let definitions: Definitions = snapshot(snapshots)?;
-        let structural_epochs: StructuralEpochHistory = optional_snapshot(snapshots)?;
+        let table_versions: TableVersionHistory = optional_snapshot(snapshots)?;
         let cold_index: ColdArchiveIndex = optional_snapshot(snapshots)?;
         let instant_series: InstantSeriesManifest = optional_snapshot(snapshots)?;
         instant_series.require_history(
@@ -1137,7 +1137,7 @@ impl IndexHead {
             revocations: optional_snapshot(snapshots)?,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
-            structural_epochs,
+            table_versions,
             decided_through: optional_snapshot(snapshots)?,
             index_rows: optional_snapshot(snapshots)?,
             cold_index,
@@ -1304,12 +1304,12 @@ impl Head<HostRegisters> {
         self.index.admitted.repeat_for_birth(&families).map(Some)
     }
 
-    /// This head with the structural epochs `mask` names advanced by the record committed at its cut. The leader's
+    /// This head with the versions `mask` names advanced by the record committed at its cut. The leader's
     /// resolve and every replica's apply stage each record through the same call, so leaders and followers advance
     /// alike.
-    pub fn with_structural_change(mut self, mask: StructuralMask) -> Self {
+    pub fn with_version_change(mut self, mask: VersionMask) -> Self {
         if !mask.is_empty() {
-            self.index_mut().advance_structural_epochs(mask);
+            self.index_mut().advance_table_versions(mask);
         }
         self
     }

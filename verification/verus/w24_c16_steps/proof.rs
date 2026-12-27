@@ -10,8 +10,6 @@ mod byte_order_keys;
 mod text_order;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
-#[path = "../../../rust/crates/value/src/domain/declared.rs"]
-mod declared;
 #[path = "../../../rust/crates/value/src/place/key.rs"]
 mod key;
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
@@ -22,8 +20,6 @@ mod range;
 mod selector;
 #[path = "../../../rust/crates/tx/src/founder_authority_step.rs"]
 mod founder_authority_step;
-#[path = "../../../rust/crates/value/src/domain_step.rs"]
-mod domain_step;
 #[path = "../../../rust/crates/effects/src/effects_step.rs"]
 mod effects_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters_step.rs"]

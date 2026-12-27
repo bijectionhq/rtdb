@@ -852,25 +852,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             HistoryAccess::Current => proto::HistoryAccessKind::HistoryAccessCurrent,
             HistoryAccess::Archive => proto::HistoryAccessKind::HistoryAccessArchive,
         }) as i32),
-        domain: table.domain.as_ref().map(|domain| proto::DomainDeclEntry {
-            name: Some(domain.name.as_str().to_owned()),
-            partitioned: Some(domain.partition.is_some()),
-            partition_columns: domain.partition_columns().to_vec(),
-        }),
     }
-}
-
-fn decode_domain(domain: proto::DomainDeclEntry) -> Result<rtdb_value::domain::DomainDecl> {
-    let partitioned = SNAPSHOT.required(domain.partitioned, "a domain's partitioning")?;
-    if !snapshots_step::domain_partition_valid(partitioned, domain.partition_columns.is_empty()) {
-        return Err(invalid("A whole domain names no partition column"));
-    }
-    let decl = rtdb_value::domain::DomainDecl {
-        name: rtdb_value::domain::DomainName::new(SNAPSHOT.required(domain.name, "a domain's name")?)?,
-        partition: partitioned.then_some(domain.partition_columns),
-    };
-    decl.validate()?;
-    Ok(decl)
 }
 
 pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTableEntry) -> Result<BranchTable> {
@@ -897,7 +879,6 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         single_scope_per_tx: SNAPSHOT.required(table.single_scope_per_tx, "a table's label rule")?,
         erasable: SNAPSHOT.required(table.erasable, "a table's erasable flag")?,
         history,
-        domain: table.domain.map(decode_domain).transpose()?,
     })
 }
 

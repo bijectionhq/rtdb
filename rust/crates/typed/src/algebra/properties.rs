@@ -904,7 +904,7 @@ pub enum FastPathRefusal {
     ScopeUnbound,
     /// Evidence scope (read digest, cut, or authority/epoch digest) disagrees with admitted plan or view witness.
     ScopeMismatch,
-    /// Cut, live head, or view structural epochs disagree or are uninitialized.
+    /// Cut, live head, or view versions disagree or are uninitialized.
     EpochDrifted,
     /// View cut coverage window (`basis..=valid_through`, `last_change`) does not cover `cut_pos`.
     CutUncovered,

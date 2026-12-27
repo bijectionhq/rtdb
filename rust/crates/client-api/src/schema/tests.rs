@@ -16,7 +16,7 @@ fn def(indexes: &[&str]) -> TableDef {
     TableDef {
         table: table(), columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: indexes.iter().map(|name| IndexDef { name: (*name).into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }).collect(),
-        valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        valid_mode: false.into(), expires: false, place_by: None,
     }
 }
 
@@ -133,7 +133,7 @@ impl Database for Model {
             staged: stored.staged.iter().filter(|stage| stage.expires_at_micros > stored.now).cloned().collect(),
         };
         Ok(ReadPage {
-            cut: TimedCut { basis: Cut::new(ID, 1), system_time: Timestamp(stored.now) }, order_time: None, epochs: None, verified: None,
+            cut: TimedCut { basis: Cut::new(ID, 1), system_time: Timestamp(stored.now) }, order_time: None, versions: None, verified: None,
             answers: vec![Answered { def: def.into(), answer: Answer::Described(described), observation: None }],
         })
     }

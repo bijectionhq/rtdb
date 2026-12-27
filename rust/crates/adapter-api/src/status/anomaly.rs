@@ -365,7 +365,7 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
 fn conflict_reason(error: &Anomaly) -> Reason {
     let passes = matches!(error.kind.retry(), rtdb_value::error::Retry::Later);
     let head_moved = matches!(error.kind, Kind::Conflict(ConflictKind::HeadMoved));
-    let structural = error.code == rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED;
+    let structural = error.code == rtdb_value::errors::TABLE_VERSIONS_MOVED;
     if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
         return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
     }

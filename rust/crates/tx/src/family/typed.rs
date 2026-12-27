@@ -200,25 +200,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&ScopeTagColumn>) -> 
         }),
         placed_by_key_place: Some(def.place_by.is_some()),
         uncovered_fields: Vec::new(),
-        domain: def.domain.as_ref().map(|domain| proto::TypedDomainDecl {
-            name: Some(domain.name.as_str().to_owned()),
-            partitioned: Some(domain.partition.is_some()),
-            partition_columns: domain.partition_columns().to_vec(),
-        }),
     }
-}
-
-fn domain_of(domain: proto::TypedDomainDecl) -> Result<rtdb_value::domain::DomainDecl> {
-    let partitioned = required(domain.partitioned, "a domain's partitioning")?;
-    if !typed_step::domain_partition_valid(partitioned, domain.partition_columns.is_empty()) {
-        return Err(invalid("A whole domain names no partition column"));
-    }
-    let decl = rtdb_value::domain::DomainDecl {
-        name: rtdb_value::domain::DomainName::new(required(domain.name, "a domain's name")?)?,
-        partition: partitioned.then_some(domain.partition_columns),
-    };
-    decl.validate()?;
-    Ok(decl)
 }
 
 /// The label column that a stored definition names, or none.
@@ -238,7 +220,6 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         valid_mode: required(def.valid_mode, "a definition's valid-time mode")?.try_into().map_err(invalid)?,
         expires: required(def.expires, "a definition's expiry flag")?,
         place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed::model::PlaceBy::place),
-        domain: def.domain.map(domain_of).transpose()?,
     })
 }
 
@@ -1833,7 +1814,6 @@ mod tests {
             valid_mode: true.into(),
             expires: false,
             place_by: Some(rtdb_typed::model::PlaceBy::place()),
-            domain: None,
         };
         let add = BoundedAdd {
             bound_debits: Default::default(),
@@ -2208,7 +2188,6 @@ mod definition_round_trip {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into();
         def.indexes.clear();
-        def.domain = None;
         let reload = |wire: proto::Write| {
             let bytes = wire.encode_to_vec();
             write_of(proto::Write::decode(bytes.as_slice()).unwrap())

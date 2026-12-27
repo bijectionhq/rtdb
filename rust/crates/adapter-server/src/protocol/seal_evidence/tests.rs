@@ -1686,7 +1686,7 @@ mod audited_page {
         let def = TableDef {
             table: TableName::new("app", "audited").unwrap(),
             columns: vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-            valid_mode: true.into(), expires: true, indexes: Vec::new(), place_by: None, domain: None,
+            valid_mode: true.into(), expires: true, indexes: Vec::new(), place_by: None,
         };
         let row = Row {
             id: vec![origin as u8], place: Vec::new(), units: Default::default(), valid: ValidTime { from: 1, to: None }, expires: None,

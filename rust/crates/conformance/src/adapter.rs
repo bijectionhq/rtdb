@@ -545,7 +545,7 @@ impl Runner for Adapter {
             wait_millis: 10_000,
             report_work: false,
             require_audit_proof: false,
-            expect_epochs: None,
+            expect_versions: None,
             max_page_bytes: None,
             // The harness presents answers it observes as guards and held interests: every read is transactional.
             record_answers: true,

@@ -4560,7 +4560,7 @@ mod ranked_access_tests {
             columns: ["label", "body"].map(|name| ColumnDef {
                 name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None,
             }).into(),
-            valid_mode: ValidMode::Period, expires: false, indexes: vec![], place_by: None, domain: None,
+            valid_mode: ValidMode::Period, expires: false, indexes: vec![], place_by: None,
         };
         let row = |label| Row {
             id: vec![1], place: vec![2], valid: ValidTime { from: 4, to: Some(9) },

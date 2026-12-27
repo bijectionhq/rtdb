@@ -1,7 +1,7 @@
 {
   "summary": "The last changes of a register that each change takes one step further. A cut reads the base with the changes that it reaches applied, or the head where it reaches all. A change that leaves a full line goes into the base, and then no cut that the line still answers reads another value.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/history/structural_epochs.rs"
+    "rust/crates/fold-persisted/src/history/table_versions.rs"
   ],
   "flags": [
     "--no-external-by-default"

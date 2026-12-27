@@ -231,7 +231,7 @@ pub fn submit_to_wire(
         report_work: false,
         require_keeper_quorum: false,
         incarnation: Some(proto::submit_request::Incarnation::of(None)),
-        expect_epochs: None,
+        expect_versions: None,
     })
 }
 
@@ -592,7 +592,6 @@ pub(super) fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) ->
     }).collect::<Result<_, Status>>()?;
     let layout = TableDef {
         table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, place_by: None,
-        domain: None,
     };
     rows::encode_submit(&layout, puts)
 }

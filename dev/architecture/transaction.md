@@ -428,18 +428,18 @@ The mutation columns stay in their original order when the resolver projects off
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
 
-**Structural epochs at ordered Submit**
+**Table versions at ordered Submit**
 
 `DecodedSubmit::decode` carries the expectation outside the retry fingerprint through `submit_decided` and every ordered attempt.
 `stage_batch` joins an in-flight key and `retry_transaction` compares the retained row before authorizing a fresh order.
 `require_fresh_premises` compares the serving pipeline's last staged metadata, or its durable metadata when the suffix is empty.
-A second epoch-bearing member cannot share a parallel wave's initial predecessor.
-`MemoryDatabase::submit_ordered_with_epochs` checks the open family and the requested coordinates before admitting a ticket.
+A second member that carries an expectation cannot share a parallel wave's initial predecessor.
+`MemoryDatabase::submit_ordered_with_versions` checks the open family and the requested versions before admitting a ticket.
 A failed check leaves the transaction slot unrecorded, subject to independent pin fences and key expiry.
 A staged change may cause a conservative refusal even if its append later fails.
 Only durable settlement supplies a replayable decision.
-`RTDB.Read.EpochView.commit_predecessor` specializes `Retained.judge` for checked coordinates at that predecessor.
-The correspondence assumes authenticated lookup and correct epoch production, including absent support for erasure on descendants.
+`RTDB.Read.EpochView.commit_predecessor` specializes `Retained.judge` for checked versions at that predecessor.
+The correspondence assumes authenticated lookup and correct production of versions, including absent support for erasure on descendants.
 
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `rtdb._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
@@ -888,7 +888,7 @@ At most 8192 guards and 8192 mutations count toward the append, including both a
 The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
 The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
 The caller sends it as one request of the `Submit` stream. The message limit of 64 MiB is above the batch limit, which `rtdb_adapter_server::protocol` checks at compile time, so nothing above HTTP/2 divides a batch.
-`SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for the erases of one batch and for a batch with `expect_epochs`.
+`SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for the erases of one batch and for a batch with `expect_versions`.
 The server charges a call 32 times the bytes of its request, so a batch at the limit needs about 256 MiB of the node's execution memory, which is 512 MiB by default. A node without that room refuses the call for its memory.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
@@ -1267,7 +1267,7 @@ No projection changes the original evidence, overrides a recorded decision or re
 - `Create` recognizes an open `Unauthorized`, `Forbidden` or `PoolClosed` that prevented this call. The caller separately asks whether an earlier attempt made the database.
 - `GrantedFeed` applies after the caller received the pin. The remaining stream only reads.
 
-Bijection’s `submit_mismatch` (`client/data_port/epochs.rs`) accepts an `EpochMismatch` of a Submit only with `NOT_APPLIED`. One with an open effect is an error of the protocol there, and not a conflict to try again.
+Bijection’s `submit_mismatch` (`client/data_port/epochs.rs`) accepts a `VersionMismatch` of a Submit only with `NOT_APPLIED`. One with an open effect is an error of the protocol there, and not a conflict to try again.
 
 # Requirements of the serving process
 

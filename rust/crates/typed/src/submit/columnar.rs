@@ -92,7 +92,6 @@ impl ColumnarSubmitBatch {
             valid_mode: true.into(),
             expires: true,
             place_by: None,
-            domain: None,
         })
     }
 

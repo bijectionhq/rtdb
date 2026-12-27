@@ -5,7 +5,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Without an epoch there is no expectation, however well its entries are formed.
+/// Without a version there is no expectation, however well its entries are formed.
 proof fn an_expectation_names_something(most: usize)
     ensures
         stated_step::once_each(0, 0, most),

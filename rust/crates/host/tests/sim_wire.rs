@@ -1797,7 +1797,6 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
                 valid_mode: false.into(),
                 expires: false,
                 place_by: None,
-                domain: None,
             })
         };
 

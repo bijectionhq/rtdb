@@ -97,7 +97,7 @@ impl EmbeddedRegion {
             let mut databases = Vec::with_capacity(snapshot.len());
             for (name, attached) in snapshot.iter() {
                 let head = attached.serving().query().applied_head(node.cancellation()).await?;
-                let cut = rtdb_adapter_api::typed::epochs::cut_to_wire(head.cut());
+                let cut = rtdb_adapter_api::typed::table_versions::cut_to_wire(head.cut());
                 databases.push(crate::wire::database_status::Database { name: name.to_string(), cut: Some(cut) });
             }
             Ok(databases)

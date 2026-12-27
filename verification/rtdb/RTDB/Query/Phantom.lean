@@ -11,7 +11,7 @@ open RTDB.Query.TypedRange
 open RTDB.Core.Resolve.Retained
 open RTDB.Read.EpochView (withEpochs commit_append_iff commit_predecessor)
 
-/- One already declared whole domain at epoch one. Each applied arm
+/- One table that was written once, so its version is one. Each applied arm
 writes its signed key once to IID 1, with fixed payload, valid interval
 and no expiry. Refusals write nothing. The suffix contains transactions
 only, so neither restores nor changes of visibility are hidden in it.
@@ -30,13 +30,13 @@ def snapshot (suffix : List (Tx Int)) (head : Predecessor) (scope : Nat) : Guard
 inductive Coordinate where
   | schema
   | erased
-  | domain
+  | table
 
 def intrinsic : List (Coordinate × Nat) := [(.schema, 1), (.erased, 0)]
 
-def expected : List (Coordinate × Nat) := (.domain, 1) :: intrinsic
+def expected : List (Coordinate × Nat) := (.table, 1) :: intrinsic
 
-/-- StructuralMask::record_row for a whole domain advances once per writing record.
+/-- VersionMask::record advances a table once per writing record.
 Schema and physical erasure stay fixed in this put-only projection.
 The checked projection is unavailable from saturation onward. -/
 def whole (suffix : List (Tx Int)) (head observed : Predecessor) (key : Coordinate) : Option Nat :=
@@ -44,7 +44,7 @@ def whole (suffix : List (Tx Int)) (head observed : Predecessor) (key : Coordina
     match key with
     | .schema => some 1
     | .erased => some 0
-    | .domain =>
+    | .table =>
       let epoch := 1 + (puts suffix).length
       if epoch < 18446744073709551615 then some epoch else none
   else none
@@ -54,7 +54,7 @@ def checkedTurn (suffix : List (Tx Int)) (t : Turn Int) :=
 
 /-- Eliminate both an independent freshness claim and a per-key
 noninterference premise. The state checked for receipt occupancy is
-projected from precisely the records supplying the domain advances. -/
+projected from precisely the records that advance the table. -/
 theorem epoch_append_iff (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int) :
     judge (project (suffix.map Event.tx)) (checkedTurn suffix t) = .append tx ↔
       judge (project (suffix.map Event.tx)) t = .append tx ∧ puts suffix = [] := by
@@ -62,12 +62,12 @@ theorem epoch_append_iff (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int) :
   rw [commit_append_iff]
   constructor
   · rintro ⟨issued, hit⟩
-    have domain := hit (.domain, 1) (by simp [expected])
+    have table := hit (.table, 1) (by simp [expected])
     refine ⟨issued, ?_⟩
-    simp only [whole, ite_true] at domain
-    split at domain
+    simp only [whole, ite_true] at table
+    split at table
     · have length : (puts suffix).length = 0 := by
-        have eq := Option.some.inj domain
+        have eq := Option.some.inj table
         omega
       exact List.length_eq_zero_iff.mp length
     · contradiction
@@ -228,7 +228,7 @@ theorem unchanged_absence {A : Type} (s : State A) (t : Turn A) (tx : Tx A)
     omega
 
 /-- Retain the actual prefetched predecessor and original receipt slot.
-Scope agreement is still required even when the whole domain is quiet. -/
+Scope agreement is still required even when the table is quiet. -/
 theorem epoch_append_absence (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int)
     (made : judge (project (suffix.map Event.tx)) (checkedTurn suffix t) = .append tx)
     (q : OrderedGuard) (scope : Nat) (same : initialCut.scope = scope) :
@@ -264,7 +264,7 @@ private def proposal : Tx Int := ⟨reader.request, 3, 3, .applied 11, [], 2⟩
 
 /-- Fixed public place, one edit per writing record, no clock or schema
 conflict. The last deletion is an ordered table edit outside the put-only
-turn model. Its whole-domain epoch counts both records, even though no
+turn model. The version of the table counts both records, even though no
 posting survives. The signed images include the deletion's before-image. -/
 theorem predicate_histories :
     let q := { threshold 10 with upper := 11 }

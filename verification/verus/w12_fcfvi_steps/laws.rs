@@ -84,7 +84,7 @@ fn transaction_state_machine_invariants_hold(doc: usize, adm: usize, s: usize, t
     assert(!bhr0 && bhr1 && bcc1 && !bcc0 && tvb1 && !tvb0 && sic1 && !sic0 && scc1 && !scc0 && ctu1 && !ctu0 && prd1 && !prd0);
 }
 
-/// Register snapshot codec narrowing, partition, raised-floor, erase ordering, and domain laws.
+/// Register snapshot codec narrowing, raised-floor and erase ordering laws.
 fn snapshots_state_machine_invariants_hold(v: u64) {
     let ci0 = snapshots_step::cap_index_u32(0);
     let rcc1 = snapshots_step::restore_cap_count_valid(2, 5, false);
@@ -104,8 +104,6 @@ fn snapshots_state_machine_invariants_hold(v: u64) {
     let kcr0b = snapshots_step::kept_count_rows_valid(1, true);
     let dhv1 = snapshots_step::definition_history_valid(false, true);
     let dhv0 = snapshots_step::definition_history_valid(true, true);
-    let dpv1 = snapshots_step::domain_partition_valid(false, true);
-    let dpv0 = snapshots_step::domain_partition_valid(false, false);
     let sol1 = snapshots_step::stage_owner_len_valid(64, 64);
     let sol0 = snapshots_step::stage_owner_len_valid(65, 64);
     let dbw1 = snapshots_step::decimal_bit_width_u16(256);
@@ -114,7 +112,7 @@ fn snapshots_state_machine_invariants_hold(v: u64) {
     let tbw0 = snapshots_step::time_bit_width_u8(256);
     assert(ci0 == Some(0u32) && rcc1 && !rcc0a && !rcc0b && rfa is Absent && rfc is Complete && rfp is Partial);
     assert(!rvv0 && rvv1 && aea1 && !aea0 && kco1 && !kco0 && kcr1 && !kcr0a && !kcr0b);
-    assert(dhv1 && !dhv0 && dpv1 && !dpv0 && sol1 && !sol0 && dbw1 == Some(256u16) && dbw0 is None && tbw1 == Some(64u8) && tbw0 is None);
+    assert(dhv1 && !dhv0 && sol1 && !sol0 && dbw1 == Some(256u16) && dbw0 is None && tbw1 == Some(64u8) && tbw0 is None);
 }
 
 /// Catalog table-page refcount, residency, pin matching, pruning horizon, and cold admission laws.

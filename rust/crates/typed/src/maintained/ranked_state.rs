@@ -4975,7 +4975,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         describe(
                 &mut session,
@@ -5727,7 +5726,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6178,7 +6177,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let described = Described {
             def: partner_def,
@@ -6573,7 +6571,6 @@ mod tests {
                         valid_mode: false.into(),
                         expires: false,
                         place_by: None,
-                        domain: None,
                     },
                     uncovered_fields: BTreeSet::new(),
                     added: BTreeMap::new(),
@@ -6604,7 +6601,6 @@ mod tests {
             valid_mode: false.into(),
             expires: false,
             place_by: None,
-            domain: None,
         };
         let described = Described {
             def: partner_def,

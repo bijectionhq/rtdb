@@ -38,7 +38,7 @@ impl PreparedSubmission<'_> {
     pub fn ordinals(&self) -> &SubmissionOrdinals { &self.ordinals }
     /// The ordering owner checks this again after routing the actual key.
     /// A replay preparation cannot authorize a different fresh request.
-    pub fn admits_fresh(&self, expects_epochs: bool) -> bool { step::admits_fresh(self.admission, expects_epochs) }
+    pub fn admits_fresh(&self, expects_versions: bool) -> bool { step::admits_fresh(self.admission, expects_versions) }
 }
 
 fn size(item: &impl serde::Serialize) -> usize { step::measured(bincode::serialized_size(item).ok()) }
@@ -77,8 +77,8 @@ impl Submit {
 
     /// The local codec charges the typed encoding. Both hosts share the
     /// record limits, epoch profile, recipe allowance and aggregate erase cap.
-    pub fn local_plan(&self, expects_epochs: bool) -> SubmissionPlan {
-        let limits = SubmitEnvelope::limits(expects_epochs);
+    pub fn local_plan(&self, expects_versions: bool) -> SubmissionPlan {
+        let limits = SubmitEnvelope::limits(expects_versions);
         if !self.records().within(limits) { return SubmissionPlan::Exceeded; }
         let Some(recipes) = self.charged_recipes() else { return SubmissionPlan::Exceeded };
         let Some(erases) = self.charged_erases() else { return SubmissionPlan::Exceeded };
@@ -93,9 +93,9 @@ impl Submit {
 
     /// The exact submitted order determines identity and receipt ordinals,
     /// even when erases and ordinary edits alternate in the same arm.
-    pub fn prepare_local(&self, expects_epochs: bool, retained: bool) -> Option<PreparedSubmission<'_>> {
-        let plan = (!retained).then(|| self.local_plan(expects_epochs));
-        let admission = step::admission(plan, expects_epochs)?;
+    pub fn prepare_local(&self, expects_versions: bool, retained: bool) -> Option<PreparedSubmission<'_>> {
+        let plan = (!retained).then(|| self.local_plan(expects_versions));
+        let admission = step::admission(plan, expects_versions)?;
         let alternate = self.alternative.as_ref().map_or(0, |arm| arm.on_false.len());
         u32::try_from(self.ops.len()).ok()?;
         u32::try_from(alternate).ok()?;

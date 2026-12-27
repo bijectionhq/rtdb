@@ -371,17 +371,14 @@
         "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::exact_frame": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::epoch_step::write_cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-        "rtdb_adapter_api::typed::epochs::mismatch_step::changed": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
-        "rtdb_adapter_api::typed::epochs::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
-        "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
-        "rtdb_adapter_api::typed::epochs::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+        "rtdb_adapter_api::typed::table_versions::frame_step::cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+        "rtdb_adapter_api::typed::table_versions::frame_step::exact_frame": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+        "rtdb_adapter_api::typed::table_versions::frame_step::same_count": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+        "rtdb_adapter_api::typed::table_versions::frame_step::write_cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+        "rtdb_adapter_api::typed::table_versions::mismatch_step::changed": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+        "rtdb_adapter_api::typed::table_versions::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+        "rtdb_adapter_api::typed::table_versions::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
+        "rtdb_adapter_api::typed::table_versions::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
         "rtdb_adapter_api::typed::outcome::outcome_step::names_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
         "rtdb_adapter_api::typed::outcome::outcome_step::read_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
         "rtdb_adapter_api::typed::outcome::outcome_step::repeats_event": "rust/crates/adapter-api/src/typed/outcome_step.rs",
@@ -781,52 +778,46 @@
           "replace": "    (Some(1), None)\n"
         },
         "epoch_accepts_unchanged": {
-          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",
-          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::mismatch_step::changed",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
           "find": "if change.is_empty()",
           "replace": "if !change.is_empty()"
         },
         "epoch_discards_excess": {
-          "function": "rtdb_adapter_api::typed::epochs::epoch_step::exact_frame",
-          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::frame_step::exact_frame",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
           "find": "if same_count(entries.len(), observations.len()) {",
           "replace": "if entries.len() <= observations.len() {"
         },
         "epoch_forgets_history": {
-          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::write_mismatch",
-          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::mismatch_step::write_mismatch",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
           "find": "    (Some(expected), Some(observed), cut, Some(truncated))",
           "replace": "    (Some(expected), Some(observed), cut, if truncated { Some(true) } else { None })"
         },
         "epoch_loses_changed_index": {
-          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim",
-          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::mismatch_step::same_claim",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
           "find": "if left[i] != right[i] { return false; }",
           "replace": "if left[i] != right[i] { return true; }"
         },
         "epoch_loses_erasure_flag": {
-          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim",
-          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::mismatch_step::same_claim",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
           "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
           "replace": "if decoded.catalog != claimed.catalog {"
         },
         "epoch_loses_input_priority": {
-          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::read_inputs",
-          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::mismatch_step::read_inputs",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs",
           "find": "(None, _) => Err(InputProblem::MissingExpectation),",
           "replace": "(None, _) => Err(InputProblem::MissingObservation),"
         },
         "epoch_omits_zero_clock": {
-          "function": "rtdb_adapter_api::typed::epochs::epoch_step::write_cut_time",
-          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "function": "rtdb_adapter_api::typed::table_versions::frame_step::write_cut_time",
+          "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
           "find": "if position == 0 { None } else { Some(time) }",
           "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
-        },
-        "epoch_wrong_domain": {
-          "function": "rtdb_adapter_api::typed::epochs::epoch_step::aligned",
-          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
-          "find": "*wanted == *seen && ",
-          "replace": ""
         },
         "floor_chain_remembers_log_position": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::step_back",
@@ -6653,8 +6644,8 @@
         "w13_c10_native_ordered_frame": {
           "function": "rtdb_adapter_server::protocol::native::native_step::ordered_frame",
           "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
-          "find": "    tag || lease || epochs || quorum\n}",
-          "replace": "    tag || epochs || quorum\n}"
+          "find": "    tag || lease || versions || quorum\n}",
+          "replace": "    tag || versions || quorum\n}"
         },
         "w13_c10_native_ordered_transaction": {
           "function": "rtdb_adapter_server::protocol::native::native_step::ordered_transaction",
@@ -8075,8 +8066,8 @@
         "w8_decode_archive_answers_at_an_epoch": {
           "function": "rtdb_adapter_server::protocol::decode::data_step::archive_answers",
           "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
-          "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.epochs\n}",
-          "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.epochs\n}"
+          "find": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.at_epoch && !asks.signed_cut && !asks.versions\n}",
+          "replace": "    asks.queries > 0 && asks.inline && !asks.describes && !asks.signed_cut && !asks.versions\n}"
         },
         "w8_verbs_sealed_rows_allows_indexed": {
           "function": "rtdb_adapter_server::verbs::verbs_step::sealed_rows_page_admitted",
@@ -40183,7 +40174,6 @@
         "rtdb_fold_persisted::history::snapshots_step::cap_index_u32": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::decimal_bit_width_u16": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::definition_history_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-        "rtdb_fold_persisted::history::snapshots_step::domain_partition_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::kept_count_has_unsupported_origin": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::kept_count_rows_valid": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::raised_floor_fields_state": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
@@ -40235,16 +40225,10 @@
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::restate": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::SteppedLine::restored": "rust/crates/fold-persisted/src/history/stepped_line.rs",
         "rtdb_fold_persisted::history::stepped_line::reached_are_upto": "rust/crates/fold-persisted/src/history/stepped_line.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::bucket_epochs": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::change_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::fits_domains": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::fits_history": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::genesis": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::mask_present": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::shape_allowed": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::truncated": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::whole_epoch": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-        "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::wire_partition": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+        "rtdb_fold_persisted::history::table_versions::table_versions_step::fits_history": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+        "rtdb_fold_persisted::history::table_versions::table_versions_step::genesis": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+        "rtdb_fold_persisted::history::table_versions::table_versions_step::mask_present": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
+        "rtdb_fold_persisted::history::table_versions::table_versions_step::truncated": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
         "rtdb_fold_persisted::history::text_epochs::erase_path::erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
         "rtdb_fold_persisted::history::text_epochs::erase_path::inherited_erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
         "rtdb_fold_persisted::history::text_epochs::erase_path::kept_in_shares": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
@@ -41199,7 +41183,8 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::kept": "rust/crates/fold-persisted/src/unread_cell_step.rs",
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs",
         "rtdb_fold_persisted::census::census_step::holds_rows": "rust/crates/fold-persisted/src/census/census_step.rs",
-        "rtdb_fold_persisted::head::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs"
+        "rtdb_fold_persisted::head::head_step::names_every_table": "rust/crates/fold-persisted/src/head/head_step.rs",
+        "rtdb_fold_persisted::history::table_versions::table_versions_step::was_written": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs"
       },
       "controls": {
         "a batch probe passes the requested position": {
@@ -43181,13 +43166,6 @@
           "replace": "    !is_empty || is_sorted\n}",
           "defect": "Admits unsorted non-empty definition history."
         },
-        "w12_snap_domain_part_and": {
-          "function": "rtdb_fold_persisted::history::snapshots_step::domain_partition_valid",
-          "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
-          "find": "    partitioned || columns_empty\n}",
-          "replace": "    partitioned && columns_empty\n}",
-          "defect": "Refuses partitioned domains with partition columns."
-        },
         "w12_snap_erase_asc_strict": {
           "function": "rtdb_fold_persisted::history::snapshots_step::applied_erase_ascending",
           "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
@@ -45034,65 +45012,29 @@
           "find": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at <= limit\n}",
           "replace": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at < limit\n}"
         },
-        "w19_c11_structural_epochs_step_bucket_epochs": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::bucket_epochs",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    partitioned && buckets == width\n}",
-          "replace": "pub(crate) fn bucket_epochs(partitioned: bool, buckets: usize, width: usize) -> bool {\n    buckets == width\n}"
-        },
-        "w19_c11_structural_epochs_step_change_allowed": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::change_allowed",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match bits {\n        Some(mask) => partitioned && mask != 0,\n        None => !partitioned,\n    }\n}",
-          "replace": "    match bits {\n        Some(_) => partitioned,\n        None => !partitioned,\n    }\n}"
-        },
-        "w19_c11_structural_epochs_step_fits_domains": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::fits_domains",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    domains <= limit\n}",
-          "replace": "    domains < limit\n}"
-        },
-        "w19_c11_structural_epochs_step_fits_history": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::fits_history",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+        "w19_c11_table_versions_step_fits_history": {
+          "function": "rtdb_fold_persisted::history::table_versions::table_versions_step::fits_history",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    changes <= capacity\n}",
           "replace": "    changes < capacity\n}"
         },
-        "w19_c11_structural_epochs_step_genesis": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::genesis",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+        "w19_c11_table_versions_step_genesis": {
+          "function": "rtdb_fold_persisted::history::table_versions::table_versions_step::genesis",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    empty_line && empty_base\n}",
           "replace": "    empty_line\n}"
         },
-        "w19_c11_structural_epochs_step_mask_present": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::mask_present",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+        "w19_c11_table_versions_step_mask_present": {
+          "function": "rtdb_fold_persisted::history::table_versions::table_versions_step::mask_present",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    !empty\n}",
           "replace": "    empty\n}"
         },
-        "w19_c11_structural_epochs_step_shape_allowed": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::shape_allowed",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match same { Some(equal) => equal, None => true }\n}",
-          "replace": "    same.is_none()\n}"
-        },
-        "w19_c11_structural_epochs_step_truncated": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::truncated",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
+        "w19_c11_table_versions_step_truncated": {
+          "function": "rtdb_fold_persisted::history::table_versions::table_versions_step::truncated",
+          "file": "rust/crates/fold-persisted/src/history/table_versions/table_versions_step.rs",
           "find": "    first > 0\n}",
           "replace": "    first > 1\n}"
-        },
-        "w19_c11_structural_epochs_step_whole_epoch": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::whole_epoch",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned && buckets == 0\n}",
-          "replace": "pub(crate) fn whole_epoch(partitioned: bool, buckets: usize) -> bool {\n    !partitioned\n}"
-        },
-        "w19_c11_structural_epochs_step_wire_partition": {
-          "function": "rtdb_fold_persisted::history::structural_epochs::structural_epochs_step::wire_partition",
-          "file": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs",
-          "find": "    match bits { None => false, Some(_) => true }\n}",
-          "replace": "    false\n}"
         },
         "w19_c12_fetch_add_weight": {
           "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::add_weight",
@@ -103971,7 +103913,6 @@
         "rtdb_tx::family::request::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::typed_step::cancelled_deadline_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
-        "rtdb_tx::family::typed_step::domain_partition_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::end_expiries_nonempty": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::folded_expiry_header_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
@@ -104175,7 +104116,7 @@
         "rtdb_tx::record_effect::effect_step::shows": "rust/crates/tx/src/record_effect/effect_step.rs",
         "rtdb_tx::record_effect::kind::EffectKind::commits_beyond_erasure": "rust/crates/tx/src/record_effect/kind.rs",
         "rtdb_tx::record_effect::kind::EffectKind::ends_unnamed_rows": "rust/crates/tx/src/record_effect/kind.rs",
-        "rtdb_tx::record_effect::kind::EffectKind::epoch_entry": "rust/crates/tx/src/record_effect/kind.rs",
+        "rtdb_tx::record_effect::kind::EffectKind::version_entry": "rust/crates/tx/src/record_effect/kind.rs",
         "rtdb_tx::record_effect::kind::EffectKind::erases": "rust/crates/tx/src/record_effect/kind.rs",
         "rtdb_tx::record_effect::kind::EffectKind::is_tally": "rust/crates/tx/src/record_effect/kind.rs",
         "rtdb_tx::record_effect::kind::EffectKind::ledger_part": "rust/crates/tx/src/record_effect/kind.rs",
@@ -105424,12 +105365,6 @@
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "find": "    } else if has_visibility {\n        DefineMutationKind::Governed\n    } else {",
           "replace": "    } else if has_visibility {\n        DefineMutationKind::Plain\n    } else {"
-        },
-        "family_typed_step_domain_partition_valid_breaks_postcondition": {
-          "function": "rtdb_tx::family::typed_step::domain_partition_valid",
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    partitioned || partition_columns_empty\n}",
-          "replace": "    partitioned || !partition_columns_empty\n}"
         },
         "family_typed_step_end_expiries_nonempty_breaks_postcondition": {
           "function": "rtdb_tx::family::typed_step::end_expiries_nonempty",
@@ -118254,13 +118189,13 @@
         "w22_c06_envelope_admits_fresh": {
           "function": "rtdb_typed::submit::envelope::envelope_step::admits_fresh",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "        Admission::Retained => false,\n        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,\n        Admission::Staged => !expects_epochs,\n    }\n}\n\n#[",
-          "replace": "        Admission::Retained => true,\n        Admission::Inline { expects_epochs: measured } => measured == expects_epochs,\n        Admission::Staged => !expects_epochs,\n    }\n}\n\n#["
+          "find": "        Admission::Retained => false,\n        Admission::Inline { expects_versions: measured } => measured == expects_versions,\n        Admission::Staged => !expects_versions,\n    }\n}\n\n#[",
+          "replace": "        Admission::Retained => true,\n        Admission::Inline { expects_versions: measured } => measured == expects_versions,\n        Admission::Staged => !expects_versions,\n    }\n}\n\n#["
         },
         "w22_c06_envelope_candidate": {
           "function": "rtdb_typed::submit::envelope::envelope_step::candidate",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "        if expects_epochs { SubmissionPlan::Exceeded } else { SubmissionPlan::Staged }\n    } else {\n        SubmissionPlan::Inline",
+          "find": "        if expects_versions { SubmissionPlan::Exceeded } else { SubmissionPlan::Staged }\n    } else {\n        SubmissionPlan::Inline",
           "replace": "        SubmissionPlan::Staged\n    } else {\n        SubmissionPlan::Inline"
         },
         "w22_c06_envelope_is_staged": {
@@ -118296,8 +118231,8 @@
         "w22_c06_envelope_settled": {
           "function": "rtdb_typed::submit::envelope::envelope_step::settled",
           "file": "rust/crates/typed/src/submit/envelope_step.rs",
-          "find": "            if erases || expects_epochs { ",
-          "replace": "            if expects_epochs { "
+          "find": "            if erases || expects_versions { ",
+          "replace": "            if expects_versions { "
         },
         "w22_c06_envelope_staged_fits": {
           "function": "rtdb_typed::submit::envelope::envelope_step::staged_fits",
@@ -121278,11 +121213,11 @@
           "find": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len <= MAX_GEOMETRY_BYTES\n}",
           "replace": "pub fn geometry_bytes_within_limit(len: usize) -> bool {\n    len < MAX_GEOMETRY_BYTES\n}"
         },
-        "w7_model_instant_series_allows_domain": {
+        "w7_model_instant_series_allows_an_index": {
           "function": "rtdb_typed::model::model_step::instant_series_schema_valid",
           "file": "rust/crates/typed/src/model/model_step.rs",
-          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty\n        && !has_domain",
-          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty"
+          "find": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok\n        && indexes_empty",
+          "replace": "    (col_count == 2 || (col_count == 3 && accepted_micros_ok))\n        && value_and_label_ok"
         },
         "w7_model_kept_col_allows_required": {
           "function": "rtdb_typed::model::model_step::kept_column_evolution_verdict",
@@ -122190,9 +122125,6 @@
         "rtdb_typed_memory::memory::engine_step::taken_image": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::told_already": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
-        "rtdb_typed_memory::memory::epochs::epochs_step::checked_version": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-        "rtdb_typed_memory::memory::epochs::epochs_step::removed_row": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-        "rtdb_typed_memory::memory::epochs::epochs_step::shown_value": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
@@ -122341,7 +122273,6 @@
         "rtdb_typed_memory::memory::memory_step::decide_purge_slot": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::decide_put_origin": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::decide_slice_path": "rust/crates/typed-memory/src/memory/memory_step.rs",
-        "rtdb_typed_memory::memory::memory_step::epoch_arrival": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::gate_global_generations": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::is_sole_edit": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -122576,6 +122507,8 @@
         "rtdb_typed_memory::memory::submissions_step::submission_lower": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+        "rtdb_typed_memory::memory::table_versions::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
+        "rtdb_typed_memory::memory::table_versions::table_versions_step::removed_row": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::edit": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::is_same_table": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::names_each_row": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
@@ -123199,12 +123132,6 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "        ChangeVisKind::TouchedOrErasedAddress => unrestricted,",
           "replace": "        ChangeVisKind::TouchedOrErasedAddress => true,"
-        },
-        "memory_epoch_arrival_at_expiry": {
-          "function": "rtdb_typed_memory::memory::memory_step::epoch_arrival",
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": "Some(deadline) => start < deadline,",
-          "replace": "Some(deadline) => start <= deadline,"
         },
         "memory_epoch_binding_creation_gates": {
           "function": "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure",
@@ -124636,23 +124563,17 @@
           "find": "    point_bucket(next, next, width / 2)\n",
           "replace": "    0\n"
         },
-        "w27_c06_epochs_checked_version": {
-          "function": "rtdb_typed_memory::memory::epochs::epochs_step::checked_version",
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+        "w27_c06_table_versions_checked_version": {
+          "function": "rtdb_typed_memory::memory::table_versions::table_versions_step::checked_version",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "find": "        None => head,\n",
           "replace": "        None => 0,\n"
         },
-        "w27_c06_epochs_removed_row": {
-          "function": "rtdb_typed_memory::memory::epochs::epochs_step::removed_row",
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
+        "w27_c06_table_versions_removed_row": {
+          "function": "rtdb_typed_memory::memory::table_versions::table_versions_step::removed_row",
+          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "find": "    if system { Some(false) } else { None }\n",
           "replace": "    if system { Some(true) } else { None }\n"
-        },
-        "w27_c06_epochs_shown_value": {
-          "function": "rtdb_typed_memory::memory::epochs::epochs_step::shown_value",
-          "file": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
-          "find": "    if shows { value } else { None }\n}",
-          "replace": "    value\n}"
         },
         "w27_c11_journal_accepts_turn": {
           "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::accepts_turn",
@@ -128113,37 +128034,6 @@
         "rtdb_value::diagnostics::diagnostics_w29_step::type_token": "rust/crates/value/src/diagnostics_w29_step.rs",
         "rtdb_value::diagnostics::diagnostics_w29_step::wrapped_as": "rust/crates/value/src/diagnostics_w29_step.rs",
         "rtdb_value::diagnostics::diagnostics_w29_step::wrapper_of": "rust/crates/value/src/diagnostics_w29_step.rs",
-        "rtdb_value::domain::declared::DomainBucket::index": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainBucket::new": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainBucket::number": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainBucket::of_partition": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainBucket::of_row": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainBucket::placed": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainDecl::partition_columns": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainDecl::shape": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::admitted": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::as_str": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::clone": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::cmp": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::eq": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::into_text": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::DomainName::partial_cmp": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::are_distinct": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::is_name_byte": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::is_well_formed": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::mixed": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::names_are_ordered": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::step": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::declared::tagged": "rust/crates/value/src/domain/declared.rs",
-        "rtdb_value::domain::domain_step::admit_name": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::binary_cell": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::cell_bucket": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::display_name": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::integer_cell": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::owned_name": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::text_cell": "rust/crates/value/src/domain_step.rs",
-        "rtdb_value::domain::domain_step::validate_columns": "rust/crates/value/src/domain_step.rs",
         "rtdb_value::end_order::end_order_step::mark": "rust/crates/value/src/end_order_step.rs",
         "rtdb_value::end_order::end_order_step::payload": "rust/crates/value/src/end_order_step.rs",
         "rtdb_value::ending::WriteState::effect": "rust/crates/value/src/ending.rs",
@@ -128158,55 +128048,6 @@
         "rtdb_value::epoch_timestamp::epoch_timestamp_step::whole_micros": "rust/crates/value/src/epoch_timestamp_step.rs",
         "rtdb_value::epoch_timestamp::epoch_timestamp_step::within_second": "rust/crates/value/src/epoch_timestamp_step.rs",
         "rtdb_value::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::all": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::bucket": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::buckets": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::shape": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::union": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::DomainAdvance::without": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::advance_step::advance_buckets": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::beyond": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::domain_advance": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::every": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::holds": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::joined": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::moves_catalog": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::moves_erasure": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::next_epoch": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::row_buckets": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::advance_step::single": "rust/crates/value/src/epochs/advance_step.rs",
-        "rtdb_value::epochs::compare_step::all_hold": "rust/crates/value/src/epochs/compare_step.rs",
-        "rtdb_value::epochs::compare_step::compare": "rust/crates/value/src/epochs/compare_step.rs",
-        "rtdb_value::epochs::domain_epoch::DomainEpoch::advance": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::domain_epoch::DomainEpoch::bucket": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::domain_epoch::DomainEpoch::shape": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::domain_epoch::DomainEpoch::whole": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::domain_epoch::DomainEpoch::zero": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::domain_epoch::epoch_of": "rust/crates/value/src/epochs/domain_epoch.rs",
-        "rtdb_value::epochs::expected::EpochChange::is_empty": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::EpochExpectation::answerable": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::EpochExpectation::changes": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::EpochExpectation::checks": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::EpochExpectation::domains": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::differs": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::expected::in_force": "rust/crates/value/src/epochs/expected.rs",
-        "rtdb_value::epochs::mask::StructuralMask::add": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::mask::StructuralMask::catalog": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::mask::StructuralMask::domain": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::mask::StructuralMask::erasure": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::mask::StructuralMask::is_empty": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::mask::StructuralMask::new": "rust/crates/value/src/epochs/mask.rs",
-        "rtdb_value::epochs::stated_step::carried_epoch": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::carried_place": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::carried_places": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::declares": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::either": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::has_room": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::is_fresh": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::is_well_formed": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::names_any": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::names_once": "rust/crates/value/src/epochs/stated_step.rs",
-        "rtdb_value::epochs::stated_step::row_bucket": "rust/crates/value/src/epochs/stated_step.rs",
         "rtdb_value::error::Anomaly::effect": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
         "rtdb_value::error::Anomaly::in_place_of": "rust/crates/value/src/error.rs",
@@ -129155,6 +128996,33 @@
         "rtdb_value::submessage::split": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::unpack": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::with_rows": "rust/crates/value/src/submessage.rs",
+        "rtdb_value::table_versions::advance_step::moves_catalog": "rust/crates/value/src/table_versions/advance_step.rs",
+        "rtdb_value::table_versions::advance_step::moves_erasure": "rust/crates/value/src/table_versions/advance_step.rs",
+        "rtdb_value::table_versions::advance_step::moves_table": "rust/crates/value/src/table_versions/advance_step.rs",
+        "rtdb_value::table_versions::advance_step::next_version": "rust/crates/value/src/table_versions/advance_step.rs",
+        "rtdb_value::table_versions::compare_step::all_hold": "rust/crates/value/src/table_versions/compare_step.rs",
+        "rtdb_value::table_versions::compare_step::compare": "rust/crates/value/src/table_versions/compare_step.rs",
+        "rtdb_value::table_versions::expected::VersionChange::is_empty": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::VersionExpectation::answerable": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::VersionExpectation::changes": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::VersionExpectation::checks": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::VersionExpectation::tables": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::differs": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::expected::in_force": "rust/crates/value/src/table_versions/expected.rs",
+        "rtdb_value::table_versions::mask::VersionMask::add": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::mask::VersionMask::catalog": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::mask::VersionMask::erasure": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::mask::VersionMask::is_empty": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::mask::VersionMask::new": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::mask::VersionMask::table": "rust/crates/value/src/table_versions/mask.rs",
+        "rtdb_value::table_versions::stated_step::carried_place": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::carried_places": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::carried_version": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::either": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::is_fresh": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::is_well_formed": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::names_any": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::table_versions::stated_step::names_once": "rust/crates/value/src/table_versions/stated_step.rs",
         "rtdb_value::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
@@ -132318,71 +132186,53 @@
           "replace": "Some(low)",
           "defect": "Leaves the high digit out."
         },
-        "w18_c07_stated_carried_epoch": {
-          "function": "rtdb_value::epochs::stated_step::carried_epoch",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
-          "find": "        return Some(None);\n",
-          "replace": "        return None;\n"
-        },
         "w18_c07_stated_carried_place": {
-          "function": "rtdb_value::epochs::stated_step::carried_place",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::carried_place",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "Some(at as u32) } else { None }",
           "replace": "Some(at as u32) } else { Some(0) }"
         },
         "w18_c07_stated_carried_places": {
-          "function": "rtdb_value::epochs::stated_step::carried_places",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::carried_places",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    Some(places)\n}",
           "replace": "    Some(Vec::new())\n}"
         },
-        "w18_c07_stated_declares": {
-          "function": "rtdb_value::epochs::stated_step::declares",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
-          "find": "Some(false) => Declared::Reshaped,",
-          "replace": "Some(false) => Declared::Admitted,"
+        "w18_c07_stated_carried_version": {
+          "function": "rtdb_value::table_versions::stated_step::carried_version",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "find": "        return Some(None);\n",
+          "replace": "        return None;\n"
         },
         "w18_c07_stated_either": {
-          "function": "rtdb_value::epochs::stated_step::either",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::either",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    named || adds\n",
           "replace": "    adds\n"
         },
-        "w18_c07_stated_has_room": {
-          "function": "rtdb_value::epochs::stated_step::has_room",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
-          "find": "    held < most\n",
-          "replace": "    held <= most\n"
-        },
         "w18_c07_stated_is_fresh": {
-          "function": "rtdb_value::epochs::stated_step::is_fresh",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::is_fresh",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    named && !folded\n",
           "replace": "    named\n"
         },
         "w18_c07_stated_is_well_formed": {
-          "function": "rtdb_value::epochs::stated_step::is_well_formed",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::is_well_formed",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    names_once(entries, distinct, most) && names_any(catalog, erasure, entries)\n",
           "replace": "    names_once(entries, distinct, most)\n"
         },
         "w18_c07_stated_names_any": {
-          "function": "rtdb_value::epochs::stated_step::names_any",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::names_any",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    catalog || erasure || entries > 0\n",
           "replace": "    catalog || erasure\n"
         },
         "w18_c07_stated_names_once": {
-          "function": "rtdb_value::epochs::stated_step::names_once",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
+          "function": "rtdb_value::table_versions::stated_step::names_once",
+          "file": "rust/crates/value/src/table_versions/stated_step.rs",
           "find": "    distinct == entries && entries <= most\n",
           "replace": "    entries <= most\n"
-        },
-        "w18_c07_stated_row_bucket": {
-          "function": "rtdb_value::epochs::stated_step::row_bucket",
-          "file": "rust/crates/value/src/epochs/stated_step.rs",
-          "find": "Some(bucket) => bucket,",
-          "replace": "Some(_bucket) => 0,"
         },
         "w19_c02_lapse_count_nanoseconds": {
           "function": "rtdb_value::lapse::clock_step::count_nanoseconds",
@@ -133580,54 +133430,6 @@
           "file": "rust/crates/value/src/place/selector_step.rs",
           "find": "    byte == 0\n",
           "replace": "    byte == 1\n"
-        },
-        "w24_c16_domain_admit_name": {
-          "function": "rtdb_value::domain::domain_step::admit_name",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    DomainName::admitted(name)\n",
-          "replace": "    Err(DomainFault::Name)\n"
-        },
-        "w24_c16_domain_binary_cell": {
-          "function": "rtdb_value::domain::domain_step::binary_cell",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Binary(bytes))\n",
-          "replace": "    None\n"
-        },
-        "w24_c16_domain_cell_bucket": {
-          "function": "rtdb_value::domain::domain_step::cell_bucket",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "        Some(value) => DomainBucket::of_partition(column, value),\n",
-          "replace": "        Some(_) => None,\n"
-        },
-        "w24_c16_domain_display_name": {
-          "function": "rtdb_value::domain::domain_step::display_name",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    name.as_str()\n",
-          "replace": "    \"\"\n"
-        },
-        "w24_c16_domain_integer_cell": {
-          "function": "rtdb_value::domain::domain_step::integer_cell",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Int64(number))\n",
-          "replace": "    Some(PartitionValue::Int64(0))\n"
-        },
-        "w24_c16_domain_owned_name": {
-          "function": "rtdb_value::domain::domain_step::owned_name",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    name.into_text()\n",
-          "replace": "    String::new()\n"
-        },
-        "w24_c16_domain_text_cell": {
-          "function": "rtdb_value::domain::domain_step::text_cell",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    Some(PartitionValue::Utf8(text))\n",
-          "replace": "    None\n"
-        },
-        "w24_c16_domain_validate_columns": {
-          "function": "rtdb_value::domain::domain_step::validate_columns",
-          "file": "rust/crates/value/src/domain_step.rs",
-          "find": "    decl.well_partitioned()\n",
-          "replace": "    Ok(())\n"
         },
         "w24_c16_place_append_count": {
           "function": "rtdb_value::place::place_step::append_count",

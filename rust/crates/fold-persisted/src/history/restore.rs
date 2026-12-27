@@ -213,7 +213,7 @@ impl IndexHead {
             fence_floors, // keep entries and seals; clear confirmations
             live: _, // keep: the marker's census section replaces it
             limits: _, // keep: configuration
-            structural_epochs, // keep and advance every epoch: they never rewind, and the restored state differs from every observed one
+            table_versions, // keep and advance every version: they never rewind, and the restored state differs from every observed one
             decided_through, // advance: the marker changes what the database answers
             index_rows: _, // keep: a restore takes and leaves an inherited row together with its entries
             cold_index, // keep: cold manifests stay referenced, and the restore's cap clips each one whole
@@ -232,7 +232,7 @@ impl IndexHead {
         *staging = staging.without_pending();
         fence_floors.0.reset_confirmations();
         retention.end_undone_claims(database, position, cap);
-        structural_epochs.advance_all(rtdb_value::coord::Version(at));
+        table_versions.advance_all(rtdb_value::coord::Version(at));
         decided_through.decide(rtdb_value::coord::Version(at));
         instant_series.rewind(rtdb_value::coord::Version(position))?;
         Ok(())

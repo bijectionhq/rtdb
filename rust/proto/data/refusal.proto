@@ -520,14 +520,14 @@ message Refusal {
   // holds or is moving. This is not an authorization refusal: the caller may
   // choose another name. Nothing was applied.
   message NameTaken { string name = 1; }
-  message EpochMismatch {
-    EpochExpectation expected = 1;
-    StructuralEpochs observed = 2;
+  message VersionMismatch {
+    VersionExpectation expected = 1;
+    TableVersions observed = 2;
     // Compute differences from the aligned observation and expectation.
     reserved 3;
     // The cut at which observed was evaluated.
     optional Cut cut = 4;
-    // True when the bounded epoch history had already truncated earlier transitions.
+    // True when the bounded history of the versions had already truncated earlier changes.
     // Required.
     optional bool history_truncated = 5;
   }
@@ -941,10 +941,6 @@ message Refusal {
     Empty configuration_drift = 157;
     // NOT_APPLIED: prepare the scoped verdict again from the current holder evidence.
     Empty scoped_evidence_moved = 158;
-    // NOT_APPLIED: the request's expect_epochs differs from the structural epochs in force at the read's cut or at the
-    // fresh write decision. A retry of an applied submit replays its receipt before any expectation is checked.
-    // Refresh what the changed epochs cover, then retry with the observed epochs.
-    EpochMismatch epoch_mismatch = 159;
     // Positive unit key absence. Does not settle an in-flight write.
     Empty key_missing = 160;
     // MAY_HAVE_APPLIED: the key's original birth ended in a declared loss, and the history that survived holds no receipt
@@ -1027,7 +1023,13 @@ message Refusal {
     // the pin as held for its slot, and do not count on the history that it would keep. A request for a pin that never
     // reached the writer is refused unavailable with NOT_APPLIED.
     Empty pin_floor_untaken = 182;
+    // NOT_APPLIED: the request's expect_versions differs from the versions in force at the read's cut or at the fresh write
+    // decision. A retry of an applied submit replays its receipt before any expectation is checked.
+    // Read the changed tables again, then retry with the observed versions.
+    VersionMismatch version_mismatch = 183;
   }
+  reserved 159;
+  reserved "epoch_mismatch";
   reserved 139;
   reserved "edep_floor_unwitnessed";
   // A retained change feed masks a group an admitted erase covers; it never

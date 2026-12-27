@@ -1,6 +1,6 @@
 //! Admits one reply to a page of a scan before its Arrow bytes are read.
 use bytes::Bytes;
-use rtdb_adapter_api::{data::v1::{self as wire, custody::{check_footprints, sent}}, evidence::retired_wire::Walked, typed::epochs::cut_from_wire};
+use rtdb_adapter_api::{data::v1::{self as wire, custody::{check_footprints, sent}}, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
 use rtdb_typed::{filter::Keyset, model::{F64, Value}};
 use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 
