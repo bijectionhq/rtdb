@@ -1989,6 +1989,16 @@
       "reason": "compiled only under a test feature (rust/crates/database/src/feeds/adapter_read.rs, on mod engine_equivalence)"
     },
     {
+      "prefix": "rust/crates/engine/src/memory.rs",
+      "tier": "out-of-scope",
+      "reason": "compiled only for the C embedding library, under the feature memory (rust/crates/engine/src/lib.rs:14)"
+    },
+    {
+      "prefix": "rust/crates/engine/src/memory/",
+      "tier": "out-of-scope",
+      "reason": "compiled only for the C embedding library, under the feature memory (rust/crates/engine/src/lib.rs:14)"
+    },
+    {
       "prefix": "rust/crates/host/src/handle/physical.rs",
       "tier": "out-of-scope",
       "reason": "compiled only under a test feature (rust/crates/host/src/handle.rs:263)"

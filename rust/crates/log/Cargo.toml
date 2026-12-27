@@ -11,7 +11,7 @@ verify = true
 
 [features]
 # The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
-# Only an embedding that hosts an ephemeral cell (rtdb-ffi through `rtdb-host/memory`) and tests enable it.
+# Only an embedding with a database in memory (rtdb-ffi through `rtdb-engine/memory`) and tests enable it.
 memory = ["dep:logkeeper-keeper", "dep:rtdb-scratch"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.

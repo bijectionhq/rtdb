@@ -588,8 +588,8 @@ impl InProcessKeeperPort {
     /// A drop as a keeper connection serves it: the store decides, and names the key that it needs to read first.
     ///
     /// The store signs that the records left its files only after its next checkpoint, up to 30 seconds later, and answers
-    /// `Erasing` until then. A test has the store take that checkpoint and asks it again. An embedded cell passes `Erasing`
-    /// on, and its collector asks again later.
+    /// `Erasing` until then. A test has the store take that checkpoint and asks it again. A database in memory passes
+    /// `Erasing` on, and its collector asks again later.
     async fn drop_segment(&self, call: KeeperCall, segment: SegmentId) -> std::result::Result<SegReply, PortError> {
         let answer = self.ask_drop(call.clone(), segment).await?;
         #[cfg(any(test, feature = "sim", feature = "test-fixtures"))]
