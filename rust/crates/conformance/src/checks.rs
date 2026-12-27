@@ -114,6 +114,7 @@ pub enum EventKind {
     Schema,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl EventKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match out {
