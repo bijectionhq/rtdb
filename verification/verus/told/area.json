@@ -260,9 +260,9 @@
     "proof::laws::a_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_valid_time_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::an_erase_without_its_hold_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_feed_keeps_its_start": "verification/verus/told/laws.rs",
     "proof::laws::a_total_without_its_bound_is_refused": "verification/verus/told/laws.rs",
-    "proof::laws::a_fork_never_widens_by_silence": "verification/verus/told/laws.rs",
+    "proof::laws::a_sealed_read_keeps_its_epoch": "verification/verus/told/laws.rs",
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_count_crosses": "verification/verus/told/laws.rs",
@@ -1669,36 +1669,36 @@
         }
       ]
     },
-    "the_reader_of_an_erase_promises_nothing": {
-      "defect": "The reader of an erase does not say when its hold is lost.",
+    "feed_start_is_unconstrained": {
+      "defect": "The feed reader no longer promises its requested start.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    out is None <==> wire.spared is None,\n    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),\n    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),\n",
-          "replace": "    true,\n"
+          "find": "    out.after == wire.after,\n    out.until == (match wire.until {",
+          "replace": "    out.until == (match wire.until {"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
-          "function": "an_erase_without_its_hold_is_refused",
+          "function": "a_feed_keeps_its_start",
           "category": "assertion failed"
         }
       ]
     },
-    "the_reader_of_a_fork_promises_nothing": {
-      "defect": "The reader of a fork does not say when its filter is lost.",
+    "sealed_epoch_is_unconstrained": {
+      "defect": "A sealed read need not retain its writer epoch.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    out.inherits is None <==> wire.inherits is None,\n    (out.inherits matches Some(Reach::Everything)) <==> (wire.inherits matches Some(Inherits::EveryRow(_))),\n    out.inherits matches Some(Reach::To(filter)) ==> wire.inherits == Some(Inherits::Filter(*filter)),\n",
-          "replace": ""
+          "find": "out.after == open.after, out.writer_epoch == range.writer_epoch,",
+          "replace": "out.after == open.after,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
-          "function": "a_fork_never_widens_by_silence",
+          "function": "a_sealed_read_keeps_its_epoch",
           "category": "assertion failed"
         }
       ]

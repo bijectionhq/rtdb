@@ -32,8 +32,7 @@ pub mod data {
         pub struct Retract { pub row: u8, pub from: Option<ValidTimeBound>, pub to: Option<ValidTimeBound>, pub units: u8 }
         pub struct ChangesOpen {
             pub database_id: u8, pub after: u64, pub limit_groups: u8, pub require_seal_evidence: u8, pub database: u8,
-            pub event_pages: u8, pub cursor_pin_id: Option<u64>, pub cursor_account: u8, pub owner_scope: u8,
-            pub pin_id: Option<u64>, pub until: Option<changes_open::Until>,
+            pub event_pages: u8, pub owner_scope: u8, pub until: Option<changes_open::Until>,
         }
         pub mod changes_open {
             use super::Empty;
@@ -47,11 +46,7 @@ pub mod data {
             #[derive(Clone, Copy)]
             pub enum Until { Through(u64), Terminal(Empty) }
         }
-        pub struct PinFeedRequest {
-            pub database_id: u8, pub pin_id: Option<u64>, pub after: Option<u64>, pub until_micros: u8, pub database: u8,
-            pub pin_class: u8, pub settlement: u8, pub account: u8,
-        }
-        pub struct RaiseFloorRequest { pub database_id: u8, pub database: u8, pub writer_epoch: Option<u64>, pub floor: Option<u64> }
+        pub struct AdvanceRetentionFloorRequest { pub database_id: u8, pub database: u8, pub writer_epoch: Option<u64>, pub floor: Option<u64> }
         pub struct FenceId { pub namespace: Vec<u8>, pub key: Vec<u8> }
         pub struct SealFenceRange { pub from: Vec<u8>, pub issued_under: u8, pub upper: Option<seal_fence_range::Upper> }
         pub mod seal_fence_range {

@@ -76,7 +76,6 @@
     "proof::laws::limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
-    "proof::laws::stock_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -999,23 +998,6 @@
         {
           "file": "verification/verus/error_table/laws.rs",
           "function": "overload_reencodes_exactly",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "stock_reader_accepts_alias": {
-      "defect": "The stock reader also accepts 3 for ReservationStock::LeaseTime, which re-encodes as 2.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        2 => Some(ReservationStock::LeaseTime),",
-          "replace": "        2 => Some(ReservationStock::LeaseTime),\n        3 => Some(ReservationStock::LeaseTime),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "stock_reencodes_exactly",
           "category": "assertion failed"
         }
       ]

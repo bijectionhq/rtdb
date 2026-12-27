@@ -1,5 +1,5 @@
 {
-  "summary": "What a call must hold before it opens the writer of its database. Every call that changes state asks for Write, a submit session that only erases asks for Erase, Read opens only the place of a row, only the status of an erasure that names no epoch wakes a suspended database at once, a refusal wakes it only for a submit session that begins with an erasure and names no epoch, a read wakes none for erasure, and the holds are for a caller that sees the whole database. The first check admits nothing without its grant and, at pool ingress, no capability of another pool, and it refuses what needs the whole database to a caller that sees only some of its rows. That the facts given to it are those of the caller is read from the source. Only `Call::bind_writer` binds a call to a writer, and it takes the call, not a right.",
+  "summary": "Writer calls require the grant for their operation. Only an erase can wake a suspended database for erasure. Pool ingress checks the database name and pool, and whole-database access excludes partial views.",
   "caller_sources": [
     "rust/crates/adapter-services/src/data/adapter.rs",
     "rust/crates/adapter-services/src/data/service.rs",
@@ -18,23 +18,23 @@
     "proof::table::is_keyed_write": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::table::is_mutating": "rust/crates/adapter-services/src/protocol/verb/table.rs",
     "proof::laws::a_change_asks_for_a_writing_grant": "verification/verus/writer_access/laws.rs",
-    "proof::laws::a_reader_only_places": "verification/verus/writer_access/laws.rs",
+    "proof::laws::a_writer_call_never_uses_read": "verification/verus/writer_access/laws.rs",
     "proof::laws::only_an_erasure_wakes": "verification/verus/writer_access/laws.rs",
     "proof::laws::a_refusal_wakes_only_for_an_erasing_session": "verification/verus/writer_access/laws.rs",
     "proof::laws::a_read_never_wakes_for_erasure": "verification/verus/writer_access/laws.rs",
     "proof::laws::no_writer_verb_opens_speculatively": "verification/verus/writer_access/laws.rs",
-    "proof::laws::holds_are_for_the_whole_database": "verification/verus/writer_access/laws.rs",
+    "proof::laws::a_partial_view_cannot_satisfy_whole_access": "verification/verus/writer_access/laws.rs",
     "proof::laws::nothing_passes_without_its_grant": "verification/verus/writer_access/laws.rs",
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
-    "a_reader_pins": {
-      "defect": "The holds of a feed ask for Read.",
+    "a_reader_advances_the_floor": {
+      "defect": "A reader advances the retention floor.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
-          "find": "        // The pin register lists what every reader of the database holds.\n        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write,",
-          "replace": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Read,"
+          "find": "Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },",
+          "replace": "Needs { grant: Grant::Read, whole: false, opens: WriterPurpose::Serving },"
         }
       ],
       "expect": [
@@ -45,7 +45,7 @@
         },
         {
           "file": "verification/verus/writer_access/laws.rs",
-          "function": "a_reader_only_places",
+          "function": "a_writer_call_never_uses_read",
           "category": "assertion failed"
         }
       ]
@@ -157,19 +157,19 @@
         }
       ]
     },
-    "a_restricted_reader_lists_the_holds": {
-      "defect": "A caller that sees only some labels reads the pin register.",
+    "a_partial_view_is_not_reported": {
+      "defect": "The entry check no longer promises to reject a partial view as hidden rows.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/data/writer_step.rs",
-          "find": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: true,",
-          "replace": "        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>\n            Needs { grant: Grant::Write, whole: false,"
+          "find": "out is HidesRows == (holds && (named matches Some(n) ==> n && of_pool) && whole && !every_row),",
+          "replace": "out is HidesRows ==> (holds && (named matches Some(n) ==> n && of_pool) && whole && !every_row),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/writer_access/laws.rs",
-          "function": "holds_are_for_the_whole_database",
+          "function": "a_partial_view_cannot_satisfy_whole_access",
           "category": "assertion failed"
         }
       ]

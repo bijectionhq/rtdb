@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
 use crate::ingress_call_step as feed;
-use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
+use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, KeyClaim};
 use crate::pool_connections_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 
@@ -44,8 +44,8 @@ fn closed_slots_cannot_reuse_a_handshake(key: u64, limit: usize) {
 }
 
 /// A bounded writer reply can keep its body only after checking a unique witness.
-pub(crate) fn a_writer_body_requires_a_unique_witness(read: WriterRead, first: Option<u64>, extra: bool, terminal: bool) {
-    let bounded = needs_witness(writer_read_verb(read));
+pub(crate) fn a_writer_body_requires_a_unique_witness(first: Option<u64>, extra: bool, terminal: bool) {
+    let bounded = needs_witness(Verb::Read);
     let out = crate::ingress_step::answer(first, extra, bounded, terminal);
     assert(!(out is Plain));
     assert(out is StatusOnly ==> terminal && first is None);
@@ -99,8 +99,8 @@ pub(crate) fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u6
 }
 
 /// Every read of a writer port leaves only under a keeper witness.
-pub(crate) fn a_writer_read_needs_a_witness(read: WriterRead) {
-    let out = needs_witness(writer_read_verb(read));
+pub(crate) fn a_writer_read_needs_a_witness() {
+    let out = needs_witness(Verb::Read);
     assert(out);
 }
 
@@ -111,8 +111,8 @@ pub(crate) fn only_a_read_needs_a_witness(verb: Verb) {
 }
 
 /// The executor of a writer read hands its handler a call that cannot append, so its verb is a read.
-pub(crate) fn a_writer_read_changes_nothing(read: WriterRead) {
-    let out = is_mutating(writer_read_verb(read));
+pub(crate) fn a_writer_read_changes_nothing() {
+    let out = is_mutating(Verb::Read);
     assert(!out);
 }
 

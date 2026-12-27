@@ -4,7 +4,7 @@ use crate::error::{FaultKind, ForbiddenKind, InterruptedKind, Kind, LimitKind, O
 use crate::table::{
     decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
     limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
-    no_spare_values, optional_exact32, restore_field, stock_of, tellable, KindForm, RemedyForm,
+    no_spare_values, optional_exact32, restore_field, tellable, KindForm, RemedyForm,
 };
 use vstd::prelude::*;
 
@@ -169,7 +169,6 @@ proof fn a_missing_number_names_nothing(number: i32)
         limit_of(number) is None,
         refused_limit_of(number) is None,
         overload_of(number) is None,
-        stock_of(number) is None,
         move_cause_of(number) is None,
 {
 }
@@ -201,14 +200,6 @@ fn refused_limit_reencodes_exactly(number: i32) {
 fn overload_reencodes_exactly(number: i32) {
     if let Some(value) = overload_of(number) {
         let encoded = crate::table::overload_number(value);
-        assert(encoded == number);
-    }
-}
-
-/// M59: an accepted stock number must be the unique encoding of the decoded value.
-fn stock_reencodes_exactly(number: i32) {
-    if let Some(value) = stock_of(number) {
-        let encoded = crate::table::stock_number(value);
         assert(encoded == number);
     }
 }

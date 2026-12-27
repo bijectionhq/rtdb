@@ -160,12 +160,12 @@
       ]
     },
     "a_writer_read_leaves_unwitnessed": {
-      "defect": "An answer of ReadRecoveryCertificate leaves without a witness.",
+      "defect": "A writer read leaves without a witness.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
-          "find": "Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,\n        Verb::ReadIndex",
-          "replace": "Verb::Read | Verb::PlaceCensus => true,\n        Verb::ReadRecoveryCertificate | Verb::ReadIndex"
+          "find": "Verb::Read => true,",
+          "replace": "Verb::Read => false,"
         }
       ],
       "expect": [
@@ -182,12 +182,12 @@
       ]
     },
     "a_writer_read_is_a_change": {
-      "defect": "The read of a recovery certificate counts as a change.",
+      "defect": "A writer read is classified as a change.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
-          "find": "        Verb::PinFeed | Verb::ReleaseFeedPin",
-          "replace": "        Verb::ReadRecoveryCertificate | Verb::PinFeed | Verb::ReleaseFeedPin"
+          "find": "        Verb::Read\n        | Verb::Changes",
+          "replace": "        Verb::Read => Work::Changes,\n        Verb::Changes"
         }
       ],
       "expect": [

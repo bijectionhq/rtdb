@@ -12,10 +12,9 @@ pub(crate) fn a_change_asks_for_a_writing_grant(call: WriterVerb) {
     assert(changes ==> out.grant is Write || (call == (WriterVerb::Submit { writes: false }) && out.grant is Erase));
 }
 
-/// The Read grant opens nothing at a writer but the place of a row.
-pub(crate) fn a_reader_only_places(call: WriterVerb) {
+pub(crate) fn a_writer_call_never_uses_read(call: WriterVerb) {
     let out = needs(call);
-    assert(out.grant is Read ==> call is Place);
+    assert(!(out.grant is Read));
 }
 
 /// Only the status of an erasure that names no writer epoch wakes a suspended database at once.
@@ -49,16 +48,9 @@ pub(crate) fn no_writer_verb_opens_speculatively(call: WriterVerb) {
     assert(!(out.opens is Speculative) && !(read.opens is Speculative));
 }
 
-/// A caller that sees only some rows neither reads nor changes the holds of others, whatever its grant
-/// gives and at every door.
-pub(crate) fn holds_are_for_the_whole_database(call: WriterVerb)
-    requires call is PinFeed || call is ReleaseFeedPin || call is ReadPinRegister,
-{
-    let out = needs(call);
-    let named: Option<bool> = None;
-    let direct = enter(true, out.whole, false, named, true);
-    let pooled = enter(true, out.whole, false, Some(true), true);
-    assert(out.whole);
+pub(crate) fn a_partial_view_cannot_satisfy_whole_access() {
+    let direct = enter(true, true, false, None, true);
+    let pooled = enter(true, true, false, Some(true), true);
     assert(direct is HidesRows && pooled is HidesRows);
 }
 

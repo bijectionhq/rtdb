@@ -1,16 +1,15 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed-model alone say what they mean.
 use crate::carried::{
-    self, bound_message, bound_says, entry_ids, erase_hold, fork, id_range, restored, restored_message, retract, series_span, span_message, total, window, window_message,
+    self, bound_message, bound_says, restored, restored_message, retract, series_span, span_message, total, window, window_message,
     RestoredForm,
 };
 use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 use crate::drop_statement::{one_statement, statement_form, statement_of, CoverageForm, Statement, StatementForm};
 
-use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
-use crate::data::v1::{index_def::Total, EraseUnits, Retract};
-use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
+use crate::data::v1::{index_def::Total, ChangesOpen, Retract, SealedRange};
+use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, TableRef};
 use crate::edits_step;
 use crate::proto::scoped_hold_edit::Command;
 use crate::folded_fields;
@@ -251,13 +250,9 @@ fn a_kept_valid_time_crosses(from: i64, to: Option<i64>) {
     assert(told.from == Some(from) && says(told.to, to));
 }
 
-/// An erase that lost its hold is refused, on the wire and in the record.
-fn an_erase_without_its_hold_is_refused(sent: &EraseUnits, kept: &KeptErase)
-    requires sent.spared is None, kept.spared is None,
-{
-    let sent = limit_of("erase.spared", erase_hold(sent));
-    let kept = limit_of("the hold of an erase", kept_fields::erase_hold(kept));
-    assert(sent is Err && kept is Err);
+fn a_feed_keeps_its_start(open: &ChangesOpen) {
+    let read = carried::feed(open);
+    assert(read.after == open.after);
 }
 
 /// A total that lost its bound is refused, on the wire and in the record. It never lets every spend through.
@@ -269,16 +264,9 @@ fn a_total_without_its_bound_is_refused(sent: &Total, kept: &KeptTotal)
     assert(sent is Err && kept is Err);
 }
 
-/// A fork that lost its filter or its audience is refused, and so is an entry that lost its ids or the end of them.
-fn a_fork_never_widens_by_silence(sent: &ForkRequest, entry: &ForkFilterEntry, range: &IdRange)
-    requires sent.inherits is None, sent.bound_to is None, entry.ids is None, range.end is None,
-{
-    let form = fork(sent);
-    let filter = limit_of("fork.inherits", form.inherits);
-    let audience = limit_of("fork.bound_to", form.audience);
-    let ids = limit_of("fork.entry.ids", entry_ids(entry));
-    let end = limit_of("fork.entry.ids.end", id_range(range).end);
-    assert(filter is Err && audience is Err && ids is Err && end is Err);
+fn a_sealed_read_keeps_its_epoch(open: &ChangesOpen, range: &SealedRange) {
+    let read = carried::sealed_changes(open, range);
+    assert(read.after == open.after && read.writer_epoch == range.writer_epoch);
 }
 
 /// The stretch of history that a removal names is the one that is read, on the wire.
