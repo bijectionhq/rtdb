@@ -85,9 +85,10 @@ pub(crate) type Session = Arc<dyn Send + Sync>;
 
 /// Small named files that are replaced whole.
 pub(crate) trait Files: Send + Sync {
-    /// Simulated files already have exclusive ownership for the entire session.
-    fn lock_images(&self) -> io::Result<Session> { Ok(Arc::new(())) }
-    fn guard_images(&self) -> io::Result<Session> { Ok(Arc::new(())) }
+    /// Excludes every other holder until the last clone is gone. Never waits.
+    fn lock_images(&self) -> io::Result<Session>;
+    /// Shares the images with other replies, and excludes [`Files::lock_images`]. Never waits.
+    fn guard_images(&self) -> io::Result<Session>;
     /// The bytes and the name are durable when this returns.
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
     fn get(&self, name: &str) -> io::Result<Vec<u8>>;
@@ -134,9 +135,10 @@ impl Site {
 
     #[cfg(feature = "sim")]
     pub(crate) fn simulated(
-        session: Session, memory: LocalMemory, files: Arc<dyn Files>, simulation: crate::simulation::Simulation,
+        session: Session, image_turn: Session, memory: LocalMemory, files: Arc<dyn Files>,
+        simulation: crate::simulation::Simulation,
     ) -> Self {
-        Self { image_turn: session.clone(), session, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
+        Self { session, image_turn, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
     }
 }
 
@@ -389,10 +391,42 @@ impl Files for ImageDirectory {
     }
 }
 
+/// The image lock of files in memory. A holder is a live clone of one of the two marks.
+#[cfg(any(test, feature = "sim"))]
+#[derive(Default)]
+pub(crate) struct ImageTurns(parking_lot::Mutex<Holders>);
+
+#[cfg(any(test, feature = "sim"))]
+#[derive(Default)]
+struct Holders {
+    exclusive: std::sync::Weak<()>,
+    shared: std::sync::Weak<()>,
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl ImageTurns {
+    pub(crate) fn lock(&self) -> io::Result<Session> {
+        let mut held = self.0.lock();
+        if held.exclusive.strong_count() + held.shared.strong_count() > 0 { return Err(AlreadyOpen.into()); }
+        let turn = Arc::new(());
+        held.exclusive = Arc::downgrade(&turn);
+        Ok(turn)
+    }
+
+    pub(crate) fn guard(&self) -> io::Result<Session> {
+        let mut held = self.0.lock();
+        if held.exclusive.strong_count() > 0 { return Err(AlreadyOpen.into()); }
+        if let Some(turn) = held.shared.upgrade() { return Ok(turn); }
+        let turn = Arc::new(());
+        held.shared = Arc::downgrade(&turn);
+        Ok(turn)
+    }
+}
+
 /// The same files in memory.
 #[cfg(test)]
 #[derive(Default)]
-pub(crate) struct Shelf(parking_lot::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+pub(crate) struct Shelf(parking_lot::Mutex<std::collections::BTreeMap<String, Vec<u8>>>, ImageTurns);
 
 #[cfg(test)]
 impl Shelf {
@@ -403,6 +437,10 @@ impl Shelf {
 
 #[cfg(test)]
 impl Files for Shelf {
+    fn lock_images(&self) -> io::Result<Session> { self.1.lock() }
+
+    fn guard_images(&self) -> io::Result<Session> { self.1.guard() }
+
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         self.0.lock().insert(name.into(), bytes.into());
         Ok(())
@@ -422,6 +460,22 @@ impl Files for Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_turns_share_replies_and_give_one_writer_all() {
+        let turns = ImageTurns::default();
+        let (first, second) = (turns.guard().unwrap(), turns.guard().unwrap());
+        drop(first);
+        assert_eq!(turns.lock().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        drop(second);
+        let writer = turns.lock().unwrap();
+        let copy = writer.clone();
+        drop(writer);
+        assert_eq!(turns.lock().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(turns.guard().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        drop(copy);
+        assert!(turns.guard().is_ok());
+    }
 
     #[test]
     fn a_site_is_made_once_and_an_interrupted_creation_starts_again() {

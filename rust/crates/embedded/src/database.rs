@@ -25,6 +25,7 @@ use rtdb_typed_memory::{
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest, labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp,
 };
+use zeroize::Zeroizing;
 
 use crate::{
     client::{Client, ClockReading}, log::{self, EmbeddedLog, Opened}, own_installation, replica,
@@ -47,7 +48,8 @@ pub enum WhenAbsent {
 pub struct EmbeddedConfig {
     pub id: [u8; 16],
     /// Opens everything that the database keeps. The host stores it elsewhere. A database without its key is lost.
-    pub key: [u8; 32],
+    /// Each copy of the configuration clears its own copy of the key.
+    pub key: Zeroizing<[u8; 32]>,
     /// The product's name for this installation. A database opens under the name that it was created with. `None` takes one
     /// from the identity of the database.
     pub installation: Option<InstallationId>,
@@ -61,7 +63,7 @@ pub struct EmbeddedConfig {
 impl EmbeddedConfig {
     pub fn new(id: [u8; 16], key: [u8; 32]) -> Self {
         Self {
-            id, key, installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
+            id, key: Zeroizing::new(key), installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
             effects: NodePorts::host(),
         }
     }
@@ -246,8 +248,8 @@ impl EmbeddedDatabase {
         }
         let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
         let (mut local, client) = match database_w33_step::opening(present()?, when_absent == WhenAbsent::Create) {
-            Opening::Open => Self::opened(open()?, id, key, installation, effects.clone())?,
-            Opening::Create => Self::created(create()?, id, key, installation, effects.clone())?,
+            Opening::Open => Self::opened(open()?, id, &key, installation, effects.clone())?,
+            Opening::Create => Self::created(create()?, id, &key, installation, effects.clone())?,
             Opening::Absent => return Err(OpenError::Absent),
         };
         local.limit_image(image_limit)?;
@@ -255,18 +257,18 @@ impl EmbeddedDatabase {
     }
 
     fn opened(
-        site: Site, id: [u8; 16], key: [u8; 32], installation: InstallationId, effects: NodePorts,
+        site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
     ) -> io::Result<(LocalDatabase, Client)> {
-        let Opened { log, client } = log::open(site, id, &key, installation, effects)?;
+        let Opened { log, client } = log::open(site, id, key, installation, effects)?;
         let clock = client.stopwatch()?;
-        Ok((LocalDatabase::open(Ready(log), id, key, || clock.now())?, client))
+        Ok((LocalDatabase::open(Ready(log), id, *key, || clock.now())?, client))
     }
 
     fn created(
-        site: Site, id: [u8; 16], key: [u8; 32], installation: InstallationId, effects: NodePorts,
+        site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
     ) -> io::Result<(LocalDatabase, Client)> {
         let mut client = None;
-        let local = LocalDatabase::create(Creating { site, installation, effects, client: &mut client }, id, key)?;
+        let local = LocalDatabase::create(Creating { site, installation, effects, client: &mut client }, id, *key)?;
         Ok((local, client.ok_or_else(|| io::Error::other("the new log has no client"))?))
     }
 
@@ -342,12 +344,14 @@ impl EmbeddedDatabase {
     }
 
     /// Writes the database as one image, makes it the root of the log and erases what it covers: the keys, then the records.
-    /// Returns once the keeper signed that they are gone. A failure stops this handle, and the next opening goes on.
+    /// Returns once the keeper signed that they are gone, and dates their removal by the time that the log signs after that. A
+    /// failure stops this handle, and the next opening goes on. Only a time that nobody could read leaves the handle open, and
+    /// the erase pending until a later checkpoint dates it.
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        let clock = self.client.stopwatch()?;
-        self.local.checkpoint(|| clock.now())
+        let client = &self.client;
+        self.local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.

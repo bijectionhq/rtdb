@@ -1,4 +1,4 @@
-//! What the root of an image says, which roots and images stand, and what a retirement removes first.
+//! What the root of an image says, how the files of the images are named, and what a retirement removes first.
 //!
 //! `verification/verus/w33_c06_steps` mounts this file.
 
@@ -131,16 +131,6 @@ pub(super) fn manifest_fields(bytes: &[u8]) -> Option<ManifestFields<'_>> {
         assert(bytes@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@, key@));
     }
     Some(ManifestFields { incarnation, sequence, version, ordinal, digest, key })
-}
-
-/// Whether a root may be opened. `signed` says whether the checkpoint signs its digest, and is `None` for the birth, which no
-/// checkpoint names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> signed != Some(false)))]
-pub(super) fn root_stands(signed: Option<bool>) -> bool {
-    match signed {
-        Some(signed) => signed,
-        None => true,
-    }
 }
 
 /// Whether a retirement takes a file: neither the root that is kept nor its image.

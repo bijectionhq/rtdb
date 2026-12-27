@@ -3,7 +3,7 @@ use std::{io, sync::Arc};
 
 use logkeeper_local::LocalMemory;
 
-use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, Session, Site};
+use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, ImageTurns, Session, Site};
 
 mod simulation_step;
 
@@ -13,68 +13,77 @@ const IMAGE_PREFIX: &str = "images-";
 /// What stays of an embedded database when its process ends. Clones share it. Keep one, drop the database, crash the disk
 /// ([`LocalMemory::disk`]) and open the database again.
 #[derive(Clone)]
-pub struct Simulation(LocalMemory);
+pub struct Simulation {
+    memory: LocalMemory,
+    /// Every opening has its own, as the session keeps all others out and a crash ends the locks of a process.
+    turns: Arc<ImageTurns>,
+}
 
 impl Simulation {
     /// Every handle over the same memory shares the site, including its session lock.
-    pub fn over(memory: LocalMemory) -> Self { Self(memory) }
+    pub fn over(memory: LocalMemory) -> Self { Self { memory, turns: Arc::default() } }
 
-    pub fn memory(&self) -> &LocalMemory { &self.0 }
+    pub fn memory(&self) -> &LocalMemory { &self.memory }
 
     /// Whether the keeper's disk or an image has `bytes` in it, also in space that a crash could bring back.
-    pub fn holds(&self, bytes: &[u8]) -> bool { self.0.disk().scan_all_files_for(bytes).is_some() }
+    pub fn holds(&self, bytes: &[u8]) -> bool { self.memory.disk().scan_all_files_for(bytes).is_some() }
 
     pub(crate) fn present(&self) -> io::Result<bool> {
-        let names = self.0.disk().host_files()?;
+        let names = self.memory.disk().host_files()?;
         Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
-    pub(crate) fn created(&self) -> io::Result<()> { self.0.finish_creation() }
+    pub(crate) fn created(&self) -> io::Result<()> { self.memory.finish_creation() }
 
     pub(crate) fn create(&self) -> io::Result<Site> {
-        let disk = self.0.disk();
+        let disk = self.memory.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
         let names = disk.host_files()?;
         if names.iter().any(|name| name != IMAGES && name != CREATING && !name.starts_with(IMAGE_PREFIX)) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let creator = Self(self.0.begin_creation(&session, CREATING)?);
+        let creator = Self::over(self.memory.begin_creation(&session, CREATING)?);
         for name in self.names()? { self.remove(&name)?; }
         disk.put_host_file(IMAGES, &[])?;
-        Ok(creator.site(session))
+        creator.site(session)
     }
 
     pub(crate) fn open(&self) -> io::Result<Site> {
-        let disk = self.0.disk();
+        let disk = self.memory.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
-        let recovered = Self(self.0.recover_publication(&session, CREATING)?);
+        let recovered = Self::over(self.memory.recover_publication(&session, CREATING)?);
         if !disk.host_files()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
-        Ok(recovered.site(session))
+        recovered.site(session)
     }
 
-    fn site(&self, session: Session) -> Site {
-        Site::simulated(session, self.0.clone(), Arc::new(self.clone()), self.clone())
+    fn site(&self, session: Session) -> io::Result<Site> {
+        let image_turn = self.turns.lock()?;
+        Ok(Site::simulated(session, image_turn, self.memory.clone(), Arc::new(self.clone()), self.clone()))
     }
 }
 
 impl Files for Simulation {
+    fn lock_images(&self) -> io::Result<Session> { self.turns.lock() }
+
+    fn guard_images(&self) -> io::Result<Session> { self.turns.guard() }
+
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.disk().put_host_file(&format!("{IMAGE_PREFIX}{name}"), bytes)
+        self.memory.disk().put_host_file(&format!("{IMAGE_PREFIX}{name}"), bytes)
     }
 
     fn get(&self, name: &str) -> io::Result<Vec<u8>> {
-        self.0.disk().read_host_file(&format!("{IMAGE_PREFIX}{name}"))
+        self.memory.disk().read_host_file(&format!("{IMAGE_PREFIX}{name}"))
     }
 
     fn names(&self) -> io::Result<Vec<String>> {
-        Ok(self.0.disk().host_files()?.into_iter().filter_map(|name| {
+        Ok(self.memory.disk().host_files()?.into_iter().filter_map(|name| {
             name.strip_prefix(IMAGE_PREFIX).map(str::to_owned)
         }).collect())
     }
 
-    fn remove(&self, name: &str) -> io::Result<()> { self.0.disk().remove_host_file(&format!("{IMAGE_PREFIX}{name}")) }
+    fn remove(&self, name: &str) -> io::Result<()> { self.memory.disk().remove_host_file(&format!("{IMAGE_PREFIX}{name}")) }
 }
 
 #[cfg(test)]

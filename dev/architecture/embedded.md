@@ -53,13 +53,17 @@ A missing session lock cannot let a successor take over during delivery. Keep th
 An existing directory without its log or its images never opens as an empty database.
 Only the creator calls `LocalLog::create`. Reopen requires the recorded keeper incarnation and a Hot head.
 The [image codec](../../rust/crates/embedded/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
-This binds even the first image, whose empty predecessor has no root digest.
+The birth installs the digest of the first root in the annex of the head, and every seal keeps it.
+The predecessor of the first segment is empty and names no root, so an opening before the first checkpoint compares `birth.root` with that digest.
+A checkpointed log compares its root with the digest that the checkpoint signs.
+An opening refuses a head without the birth digest and a root with another one, before it opens the root.
 The creator syncs `creating.<kind>` before clearing any unfinished payload, then renames it to `ready.<kind>` and syncs the directory after the first image is durable.
 Only the same kind can restart an interrupted creation. The kinds are standalone, family, installation and attachment.
 Installation and attachment keep the exclusive cache lock for the session. A family opening shares it through the directory barrier and leaves takeover to Logkeeper.
 `Directory::present` guides a host choosing between open and create. The operations check ownership again under lock.
 An unmarked store, mixed layout, conflicting markers or foreign contents cannot be opened or cleared. Recreate older stores in a fresh directory.
 The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
+Each simulated opening has an image lock in memory with the rules of `images.lock`: replies share it, one checkpoint or takeover excludes them, and nobody waits.
 RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
 Only a matching unfinished creation under the host lock lets Logkeeper discard simulated keeper state. A standalone log already on the disk blocks creation.
 Local keeper stores and RTDB's image directory both require full sync on Apple platforms.
@@ -208,6 +212,8 @@ A standalone checkpoint has five steps, and a later one never starts before the 
 5. Wait for the signed `Dropped`, then remove only the captured roots and images, in that order, before releasing the image lock.
 
 The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
+An erase that the checkpoint settles gets its date from a stopwatch started after the last step, so the date never precedes the removal.
+If that time cannot be read, the removal stands and the erase stays pending until a later checkpoint dates it.
 The next opening finds what an interrupted checkpoint left and completes the steps before it answers.
 A requested erase immediately starts this protocol even when periodic compaction is disabled.
 Erasure remains pending through retirement of all dependent segments, keys, cached chunks, retained answers and outbox copies.
@@ -231,6 +237,7 @@ An administrator confirms the clock, or the host does with a time that an author
 A requested erase never waits for the clock.
 The replica compares local time to the authority's signed issue time at synchronization.
 The wrapping key stays outside the directory.
+The configuration and the open log clear their copies of the key and of the plain checkpoint image when they are dropped.
 
 ## Ledger ownership
 

@@ -9,6 +9,7 @@
 use std::{io, sync::Arc, time::Duration};
 
 use bijection_effects::Entropy;
+use bytes::Bytes;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, Birth, Checkpoint, DbId, DbRef, Head, HeadReads as _, HeadVersion, Heads as _, Lsn,
@@ -21,10 +22,11 @@ use rtdb_history::{
     decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, Settled, Tip},
     frame_header::{DecisionKind, FrameOpening, LocalPlace},
 };
+use zeroize::Zeroizing;
 
 use crate::{
     client::{Client, Opening},
-    images::{Images, Root, Roots, derived},
+    images::{Basis, Images, Root, Roots, derived},
     record::{self, Frame, OVERHEAD},
     site::{Session, Site},
 };
@@ -90,7 +92,8 @@ pub(crate) struct EmbeddedLog {
     roots: Arc<Roots>,
     root: Root,
     root_tip: Tip,
-    image: Vec<u8>,
+    /// The plain text of the whole database.
+    image: Zeroizing<Vec<u8>>,
     /// Behind the root, oldest first.
     spans: Vec<Span>,
     tip: Tip,
@@ -107,8 +110,8 @@ struct Found {
     version: HeadVersion,
     /// Newest first, down to the segment after the root.
     segments: Vec<SegmentRef>,
-    /// The checkpoint that the oldest of them starts from. `None` for the image that the log was created over.
-    root: Option<Checkpoint>,
+    /// What the oldest of them starts from.
+    root: Basis,
 }
 
 pub(crate) struct Opened {
@@ -124,11 +127,14 @@ pub(crate) fn create(
     let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Create)?;
     let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
     let bytes = images.write_birth(tip, image)?.bytes;
+    // The first segment starts at Empty and names no root. The head keeps this annex through every seal.
+    let digest = root_digest(&bytes);
+    let annex = Bytes::copy_from_slice(&digest);
     let born = client.run(move |log| async move {
         let db = db_ref(&log, id);
-        log.birth(&db, Birth::empty(db.db, bytes)).await
+        log.birth(&db, Birth { annex, ..Birth::empty(db.db, bytes) }).await
     })?.map_err(io::Error::other)?;
-    let found = Found { version: born.version, segments: Vec::new(), root: None };
+    let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
     let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, &site, found)?;
     if opened.log.tip != tip { return Err(invalid("the new log is not empty")); }
     site.created()?;
@@ -174,6 +180,8 @@ async fn survey(log: &LocalLog, db: &DbRef) -> io::Result<Found> {
     let head = log.head(db).await.map_err(io::Error::other)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the log has no such database"))?;
     let version = head.version;
+    let birth = <[u8; 32]>::try_from(&*head.annex)
+        .map_err(|_| invalid("the head carries no digest of the birth root"))?;
     let mut segments = Vec::new();
     // Creation publishes only after installing the first writer. Only
     // that creator may seal from the version returned by birth.
@@ -182,7 +190,10 @@ async fn survey(log: &LocalLog, db: &DbRef) -> io::Result<Found> {
         let root = root_below(&segment)?;
         let below = if root.is_none() { log.predecessor(&segment).await.map_err(io::Error::other)? } else { None };
         segments.push(segment);
-        if let Some(root) = root { return Ok(Found { version, segments, root }); }
+        if let Some(checkpoint) = root {
+            let root = checkpoint.map_or(Basis::Birth(birth), |checkpoint| Basis::Checkpoint(Box::new(checkpoint)));
+            return Ok(Found { version, segments, root });
+        }
         segment = below.ok_or_else(gap)?;
     }
 }
@@ -314,14 +325,14 @@ impl EmbeddedLog {
         found: Found,
     ) -> io::Result<Opened> {
         let db = db_ref(&client.log, id);
-        let (root, root_tip, image) = images.read(found.root.as_ref())?;
+        let (root, root_tip, image) = images.read(&found.root)?;
         let (wanted, monotonic, version) = (db.clone(), client.monotonic(), found.version);
         let writer = client.run(move |log| async move {
             take_over(&log, &wanted, version, monotonic.as_ref()).await
         })??;
         let base = writer.segment().genesis.base;
-        let spans = spans_below(base, found.segments, found.root.as_ref())?;
-        if let Some(checkpoint) = &found.root { roots.hold(&root, checkpoint); }
+        let spans = spans_below(base, found.segments, found.root.checkpoint())?;
+        if let Some(checkpoint) = found.root.checkpoint() { roots.hold(&root, checkpoint); }
         let tip = spans.last().map_or(Ok(root_tip), |span| tip_of(&client, span))?;
         let mut log = Self {
             tenure: None, unsettled: None, client: client.clone(), db, entropy, images, roots, root, root_tip, image, spans, tip,
@@ -333,10 +344,10 @@ impl EmbeddedLog {
     }
 
     /// Ends an erasure, or a checkpoint that never became the root, that was interrupted.
-    fn resume_retirement(&self, root: Option<Checkpoint>, site: &Site) -> io::Result<()> {
+    fn resume_retirement(&self, root: Basis, site: &Site) -> io::Result<()> {
         let retirement = self.images.retirement(&self.root, &site.image_turn)?;
         if !retirement.pending() { return Ok(()); }
-        if let Some(checkpoint) = root { self.retire(checkpoint)?; }
+        if let Basis::Checkpoint(checkpoint) = root { self.retire(*checkpoint)?; }
         retirement.finish()
     }
 
@@ -564,7 +575,7 @@ impl DecisionLog for EmbeddedLog {
         self.roots.hold(&root, &checkpoint);
         self.root = root;
         self.root_tip = self.tip;
-        self.image = image.to_vec();
+        self.image = Zeroizing::new(image.to_vec());
         self.spans.clear();
         self.appended = 0;
         self.retire(checkpoint)?;
@@ -647,6 +658,46 @@ mod tests {
         std::fs::rename(first.join("images"), other.join("images"))?;
         std::fs::rename(parent.path().join("original"), first.join("images"))?;
         assert_eq!(reopen(&first)?.root.incarnation, incarnation);
+        Ok(())
+    }
+
+    #[test]
+    fn a_birth_root_that_replaced_the_first_one_opens_nothing() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let log = new_log(&path)?;
+        log.images.write_birth(log.tip(), b"forged")?;
+        drop(log);
+        assert_eq!(reopen(&path).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        Ok(())
+    }
+
+    #[test]
+    fn the_head_keeps_the_birth_digest_until_the_first_checkpoint_and_after_it() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        drop(new_log(&path)?);
+        for _ in 0..2 { assert_eq!(reopen(&path)?.root().1, b"birth"); }
+        reopen(&path)?.checkpoint(b"held")?;
+        for _ in 0..2 { assert_eq!(reopen(&path)?.root().1, b"held"); }
+        Ok(())
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn a_simulated_log_reply_excludes_direct_checkpoint_until_delivery() -> io::Result<()> {
+        let simulation = crate::Simulation::over(crate::LocalMemory::new(1, logkeeper_keeper::SimDiskFaults::calm()));
+        let mut log = create(simulation.create()?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
+            Tip::birth(Version(0)), b"birth")?.log;
+        let (first, second) = (log.answer_guard()?, log.answer_guard()?);
+        drop(first);
+        assert_eq!(log.checkpoint(b"blocked").unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(log.root().1, b"birth");
+        drop(second);
+        log.checkpoint(b"held")?;
+        drop(log);
+        let log = open(simulation.open()?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log;
+        assert_eq!(log.root().1, b"held");
         Ok(())
     }
 

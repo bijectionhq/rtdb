@@ -2,12 +2,15 @@
 //!
 //! An image is sealed under a key of its own. The root is a small file with the tip that the image covers, the digest of the
 //! sealed image and that key, sealed under a key that the host's key gives. The checkpoint of the log signs the digest of the
-//! root file. So an image is erased by removing its root, and what is left of it opens nothing.
+//! root file, and the head of the log carries the digest of the one that the log was created over. So an image is erased by
+//! removing its root, and what is left of it opens nothing.
 use std::{io, sync::Arc};
 
 use bijection_effects::Entropy;
 use bytes::Bytes;
-use logkeeper_contract::{BoxFuture, Checkpoint, FetchedRoot, Key32, RootBasis, RootFetch, RootLookup, RootReference, root_digest};
+use logkeeper_contract::{
+    BoxFuture, Checkpoint, Digest32, FetchedRoot, Key32, RootBasis, RootFetch, RootLookup, RootReference, root_digest,
+};
 use parking_lot::Mutex;
 use rtdb_history::decision_log::Tip;
 use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
@@ -22,7 +25,7 @@ mod images_step;
 
 const ROOT: &str = ".root";
 const IMAGE: &str = ".image";
-/// The root that a log is created over. No checkpoint names it.
+/// The root that a log is created over. No checkpoint names it, and the annex of the head has its digest.
 const BIRTH: &str = "birth";
 
 fn invalid(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
@@ -37,7 +40,7 @@ pub(crate) fn derived(domain: &[u8], key: &[u8; 32], id: &[u8; 16]) -> Key32 {
     Key32::new(*digest)
 }
 
-/// A root in the image directory: its name, and the bytes whose digest a checkpoint signs.
+/// A root in the image directory: its name, and the bytes whose digest the log vouches for.
 #[derive(Clone)]
 pub(crate) struct Root {
     pub(crate) incarnation: [u8; 16],
@@ -47,9 +50,34 @@ pub(crate) struct Root {
 
 fn named(root: &[u8]) -> String { hex_bytes(&root_digest(root)) }
 
-/// The name of the root that `checkpoint` signs, or of the one that the log starts from.
-fn signed_name(checkpoint: Option<&Checkpoint>) -> String {
-    checkpoint.map_or_else(|| BIRTH.to_owned(), |checkpoint| hex_bytes(&checkpoint.root))
+/// What the log says of the root that its oldest segment starts from.
+pub(crate) enum Basis {
+    /// The digest of the root that the log was created over.
+    Birth(Digest32),
+    Checkpoint(Box<Checkpoint>),
+}
+
+impl Basis {
+    pub(crate) fn checkpoint(&self) -> Option<&Checkpoint> {
+        match self {
+            Self::Birth(_) => None,
+            Self::Checkpoint(checkpoint) => Some(checkpoint),
+        }
+    }
+
+    fn digest(&self) -> &Digest32 {
+        match self {
+            Self::Birth(digest) => digest,
+            Self::Checkpoint(checkpoint) => &checkpoint.root,
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Birth(_) => BIRTH.to_owned(),
+            Self::Checkpoint(checkpoint) => hex_bytes(&checkpoint.root),
+        }
+    }
 }
 
 fn filed(file: &str) -> io::Result<Filed> {
@@ -74,8 +102,7 @@ impl Images {
         Self { files, key: derived(b"rtdb/embedded/root-key/v1\0", key, &id), id, store, entropy }
     }
 
-    // The first segment starts at Empty. Its predecessor carries no digest
-    // of the birth root, so even that root must name this particular store.
+    // A sealed file names the store and whether it is of the birth, so it opens in no other place.
     fn bound(&self, domain: &[u8], birth: bool) -> Vec<u8> {
         [domain, &self.id, &self.store, &[u8::from(birth)]].concat()
     }
@@ -111,30 +138,28 @@ impl Images {
         Ok(Root { incarnation, name, bytes })
     }
 
-    /// The root that `checkpoint` signs, or the one that the log starts from, with its tip and its image.
-    pub(crate) fn read(&self, checkpoint: Option<&Checkpoint>) -> io::Result<(Root, Tip, Vec<u8>)> {
-        let name = signed_name(checkpoint);
-        let (bytes, manifest) = self.open_root(&name, checkpoint)?;
+    /// The root that `basis` vouches for, with its tip and its image.
+    pub(crate) fn read(&self, basis: &Basis) -> io::Result<(Root, Tip, Zeroizing<Vec<u8>>)> {
+        let name = basis.name();
+        let (bytes, manifest) = self.open_root(&name, basis.digest())?;
         let image = self.open_image(&name, &manifest)?;
         Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
     }
 
-    fn open_root(&self, name: &str, checkpoint: Option<&Checkpoint>) -> io::Result<(Bytes, Manifest)> {
+    fn open_root(&self, name: &str, signed: &Digest32) -> io::Result<(Bytes, Manifest)> {
         let bytes = Bytes::from(self.files.get(&format!("{name}{ROOT}"))?);
-        if !images_step::root_stands(checkpoint.map(|checkpoint| root_digest(&bytes) == checkpoint.root)) {
-            return Err(invalid("the checkpoint signs another root"));
-        }
+        if root_digest(&bytes) != *signed { return Err(invalid("the log vouches for another root")); }
         let context = self.bound(b"rtdb/embedded/root/v3\0", name == BIRTH);
         let plain = Zeroizing::new(keyhome::open(&self.key, &context, &bytes).map_err(sealing)?);
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
         Ok((bytes, manifest))
     }
 
-    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<Vec<u8>> {
+    fn open_image(&self, name: &str, manifest: &Manifest) -> io::Result<Zeroizing<Vec<u8>>> {
         let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
         let context = self.bound(b"rtdb/embedded/image/v2\0", name == BIRTH);
-        keyhome::open(&manifest.key, &context, &sealed).map_err(sealing)
+        keyhome::open(&manifest.key, &context, &sealed).map(Zeroizing::new).map_err(sealing)
     }
 
     pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
@@ -233,6 +258,19 @@ mod tests {
     use super::*;
     use crate::site::Shelf;
 
+    fn born(root: &Root) -> Basis { Basis::Birth(root_digest(&root.bytes)) }
+
+    #[test]
+    fn another_birth_root_of_the_same_store_is_refused() {
+        let images = Images::new(Arc::new(Shelf::default()), &[1; 32], [2; 16], [3; 16], NodePorts::host().entropy);
+        let tip = Tip::birth(Version(0));
+        let birth = images.write_birth(tip, b"birth").unwrap();
+        assert!(images.read(&born(&birth)).is_ok());
+        let substitute = images.write_birth(tip, b"birth").unwrap();
+        assert_eq!(images.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        assert!(images.read(&born(&substitute)).is_ok());
+    }
+
     #[test]
     fn an_image_opens_through_its_own_root_only() {
         let shelf = Arc::new(Shelf::default());
@@ -240,10 +278,10 @@ mod tests {
         let ours = images(1, 1);
         let tip = Tip { sequence: 9, version: Version(4), ordinal: 2 };
         let birth = ours.write_birth(tip, b"the image").unwrap();
-        let (root, found, image) = ours.read(None).unwrap();
+        let (root, found, image) = ours.read(&born(&birth)).unwrap();
         assert_eq!((root.bytes == birth.bytes, found, image.as_slice()), (true, tip, b"the image".as_slice()));
-        assert!(images(2, 1).read(None).is_err());
-        assert!(images(1, 2).read(None).is_err());
+        assert!(images(2, 1).read(&born(&birth)).is_err());
+        assert!(images(1, 2).read(&born(&birth)).is_err());
 
         assert_eq!(root.incarnation, birth.incarnation);
         let another = Images::new(Arc::new(Shelf::default()), &[1; 32], [1; 16], [4; 16], NodePorts::host().entropy);
@@ -256,14 +294,15 @@ mod tests {
             let staged = shelf.get(&format!("{}{suffix}", next.name)).unwrap();
             shelf.put(&format!("{BIRTH}{suffix}"), &staged).unwrap();
         }
-        assert!(ours.read(None).is_err());
+        assert!(ours.read(&born(&birth)).is_err());
+        assert!(ours.read(&born(&next)).is_err());
         let turn = ours.lock().unwrap();
         let retirement = ours.retirement(&next, &turn).unwrap();
         assert!(retirement.pending());
         retirement.finish().unwrap();
         assert!(!ours.retirement(&next, &turn).unwrap().pending());
         assert_eq!(shelf.names().unwrap().len(), 2);
-        assert_eq!(ours.read(None).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(ours.read(&born(&birth)).err().unwrap().kind(), io::ErrorKind::NotFound);
         assert!(!shelf.holds(b"the image") && !shelf.holds(b"the next image"));
     }
 

@@ -15,7 +15,6 @@
     "proof::images_step::manifest_bytes": "rust/crates/embedded/src/images/images_step.rs",
     "proof::images_step::manifest_fields": "rust/crates/embedded/src/images/images_step.rs",
     "proof::images_step::names_log": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::root_stands": "rust/crates/embedded/src/images/images_step.rs",
     "proof::images_step::is_left": "rust/crates/embedded/src/images/images_step.rs",
     "proof::record_step::framed_len": "rust/crates/embedded/src/record/record_step.rs",
     "proof::record_step::record_bytes": "rust/crates/embedded/src/record/record_step.rs",

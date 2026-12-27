@@ -4,7 +4,7 @@
 //! blocks its runtime cannot stop them.
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
-use bijection_effects::{Host, Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
+use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
 use logkeeper::NodePorts;
 use logkeeper_contract::{CellId, Clock as _, DomainId, Key32, PoolId, PoolName, Scope};
 use logkeeper_local::{InstallationId, LocalConfig, LocalLog};
@@ -47,7 +47,7 @@ impl Drop for Worker {
 /// handover watcher belong to the worker, even when the caller can spawn.
 struct DirectoryRuntime {
     timeline: Arc<dyn Monotonic>,
-    executor: Host,
+    executor: Arc<dyn Monotonic>,
 }
 
 impl Monotonic for DirectoryRuntime {
@@ -111,7 +111,7 @@ impl Client {
                 let path = path.clone();
                 worker.run(move || async move {
                     config.ports.monotonic = Arc::new(DirectoryRuntime {
-                        timeline: config.ports.monotonic, executor: Host::new(),
+                        timeline: config.ports.monotonic, executor: rtdb_effects::system::monotonic(),
                     });
                     let clock = config.ports.monotonic.clone();
                     let log = match opening {
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        struct Clock(Host, AtomicUsize);
+        struct Clock(Arc<dyn Monotonic>, AtomicUsize);
         impl Monotonic for Clock {
             fn now(&self) -> Tick {
                 self.1.fetch_add(1, Ordering::Relaxed);
@@ -203,7 +203,7 @@ mod tests {
             fn through_suspend(&self) -> Option<std::time::Duration> { self.0.through_suspend() }
         }
         let parent = tempfile::tempdir().unwrap();
-        let timeline = Arc::new(Clock(Host::new(), AtomicUsize::new(0)));
+        let timeline = Arc::new(Clock(rtdb_effects::system::monotonic(), AtomicUsize::new(0)));
         let mut config = crate::EmbeddedConfig::new([1; 16], [2; 32]);
         config.effects.monotonic = timeline.clone();
         let database = crate::EmbeddedDatabase::open_local(parent.path().join("db"), config).unwrap();

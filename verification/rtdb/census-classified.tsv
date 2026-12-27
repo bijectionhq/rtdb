@@ -10522,7 +10522,7 @@ rust/crates/embedded/src/client.rs	yield_now	shell	hands the yield to the suppli
 rust/crates/embedded/src/database.rs	advance_cursor_pin	shell	reads the clock of the client once and forwards it with the request to the local database
 rust/crates/embedded/src/database.rs	applied	shell	matches the applied evidence of a decided submission
 rust/crates/embedded/src/database.rs	at_end_of_life	shell	runs the work at the time of the client where database_w33_step::ends_lives allows it, and otherwise guards the cut and answers the reading
-rust/crates/embedded/src/database.rs	checkpoint	shell	runs the checkpoint of the local database by the stopwatch of the client
+rust/crates/embedded/src/database.rs	checkpoint	shell	runs the checkpoint of the local database and dates it by a stopwatch that the client starts after the removal
 rust/crates/embedded/src/database.rs	checkpoint_due	shell	one call of the local database
 rust/crates/embedded/src/database.rs	clock	shell	reads the clock of the client and guards the cut before it answers
 rust/crates/embedded/src/database.rs	collect	shell	compacts, then witnesses the time and reclaims by the policy through at_end_of_life
@@ -10558,7 +10558,9 @@ rust/crates/embedded/src/database.rs	sweep	shell	compacts, draws a nonce and swe
 rust/crates/embedded/src/database.rs	tip	shell	one call of the local database
 rust/crates/embedded/src/database.rs	unsettled	shell	one call of the local database
 rust/crates/embedded/src/images.rs	bound	shell	joins a domain and the id of the log
+rust/crates/embedded/src/images.rs	checkpoint	shell	gives the checkpoint of a basis, if it has one
 rust/crates/embedded/src/images.rs	derived	shell	hashes a domain, the key of the host and an id into a key
+rust/crates/embedded/src/images.rs	digest	shell	gives the digest that a basis states of its root
 rust/crates/embedded/src/images.rs	fetch_root	shell	finds the held root that a reference names
 rust/crates/embedded/src/images.rs	fetched	shell	builds the fetched root from a root and its checkpoint
 rust/crates/embedded/src/images.rs	filed	shell	splits a file name and leaves its kind and its shape to proved rules
@@ -10566,13 +10568,13 @@ rust/crates/embedded/src/images.rs	finish	shell	removes the names in their order
 rust/crates/embedded/src/images.rs	guard	shell	passes the call on to the files
 rust/crates/embedded/src/images.rs	hold	shell	puts one root in place of the others under the lock
 rust/crates/embedded/src/images.rs	lock	shell	passes the call on to the files
+rust/crates/embedded/src/images.rs	name	shell	names the root that a checkpoint signs, or the birth
 rust/crates/embedded/src/images.rs	named	shell	writes the digest of a root in hexadecimal
 rust/crates/embedded/src/images.rs	new	shell	derives the key of the roots and holds the ports
 rust/crates/embedded/src/images.rs	open_image	shell	reads an image, compares its digest with the one its root names, and opens it
-rust/crates/embedded/src/images.rs	open_root	shell	reads a root and leaves to a proved rule whether it stands before it opens it
+rust/crates/embedded/src/images.rs	open_root	shell	reads a root and compares its digest with the one that the log vouches for before it opens it
 rust/crates/embedded/src/images.rs	read	shell	joins the reads of a root and its image, and the parts of a root that a proved rule splits
 rust/crates/embedded/src/images.rs	retirement	shell	lists the files and leaves what goes, its kind and the order to proved rules
-rust/crates/embedded/src/images.rs	signed_name	shell	names the root that a checkpoint signs, or the birth
 rust/crates/embedded/src/images.rs	stage	shell	adds one root under the lock
 rust/crates/embedded/src/images.rs	write	shell	writes the next image under the incarnation of its predecessor
 rust/crates/embedded/src/images.rs	write_as	shell	seals an image and the root whose bytes a proved rule lays out, and puts the image first
@@ -10610,7 +10612,7 @@ rust/crates/embedded/src/log.rs	checkpoint	shell	orders the writes of a checkpoi
 rust/crates/embedded/src/log.rs	compaction_due	shell	gives the counts since the root to log_w33_step::compacts
 rust/crates/embedded/src/log.rs	compose_all	shell	composes each waiting decision at its place and keeps the opening of the last submit
 rust/crates/embedded/src/log.rs	connect	shell	derives the key of the log and opens its client
-rust/crates/embedded/src/log.rs	create	shell	writes the first image, bears the log unless another attempt did, and compares the tip that the opening finds
+rust/crates/embedded/src/log.rs	create	shell	writes the first image, bears the log with the digest of its root in the annex, and compares the tip that the opening finds
 rust/crates/embedded/src/log.rs	db_ref	shell	names the database by the number that its identity spells
 rust/crates/embedded/src/log.rs	deliver	shell	reads the pages of a segment; log_w33_step::delivery decides for each record
 rust/crates/embedded/src/log.rs	drop	shell	lets the writer go before it closes the client
@@ -10636,7 +10638,7 @@ rust/crates/embedded/src/log.rs	settle_append	shell	maps the outcome of one send
 rust/crates/embedded/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins
 rust/crates/embedded/src/log.rs	start	shell	orders the steps of an opening; spans_below judges the segments
 rust/crates/embedded/src/log.rs	stopped	shell	words the refusal of a log that stopped
-rust/crates/embedded/src/log.rs	survey	shell	walks from the head to the segment that rests on a root and carries what it reads
+rust/crates/embedded/src/log.rs	survey	shell	reads the digest of the birth root from the annex and walks from the head to the segment that rests on a root
 rust/crates/embedded/src/log.rs	take_over	shell	Logkeeper supplies the fence delay and log_w33_step::another_seal bounds the retries
 rust/crates/embedded/src/log.rs	tip_of	shell	reads both ends of a segment; log_w33_step::tail_sequence counts between them
 rust/crates/embedded/src/log.rs	witness	shell	reads the batch of the shown frame and joins its parts
@@ -10658,18 +10660,22 @@ rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/simulation.rs	create	shell	takes the session, clears what an interrupted creation left and marks a new one; present answers whether a database stands
 rust/crates/embedded/src/simulation.rs	created	shell	removes the mark of an unfinished creation
 rust/crates/embedded/src/simulation.rs	get	shell	reads one named host file
+rust/crates/embedded/src/simulation.rs	guard_images	shell	passes the call on to the turns of this opening
 rust/crates/embedded/src/simulation.rs	holds	shell	searches the simulated disk for some bytes
+rust/crates/embedded/src/simulation.rs	lock_images	shell	passes the call on to the turns of this opening
 rust/crates/embedded/src/simulation.rs	names	shell	lists the host files with the prefix of images
 rust/crates/embedded/src/simulation.rs	open	shell	takes the session and looks for the images; present answers for the rest
 rust/crates/embedded/src/simulation.rs	present	shell	lists the files of the disk; simulation_step::is_published decides
 rust/crates/embedded/src/simulation.rs	put	shell	writes one named host file
 rust/crates/embedded/src/simulation.rs	remove	shell	removes one named host file
+rust/crates/embedded/src/simulation.rs	site	shell	takes the images for the opening and joins its parts
 rust/crates/embedded/src/site.rs	create	shell	orders the steps of a creation; unless and present answer for them
 rust/crates/embedded/src/site.rs	created	shell	removes the mark of an unfinished creation and syncs the directory
 rust/crates/embedded/src/site.rs	directory	shell	names the paths of a site
 rust/crates/embedded/src/site.rs	get	shell	reads one named file
+rust/crates/embedded/src/site.rs	guard	shell	shares the mark of the live replies unless a writer holds the images
 rust/crates/embedded/src/site.rs	holds	shell	searches the files of the simulated site for some bytes
-rust/crates/embedded/src/site.rs	lock	shell	takes the lock of the system and passes on its answer
+rust/crates/embedded/src/site.rs	lock	shell	gives the images to one holder while no mark of another one lives
 rust/crates/embedded/src/site.rs	names	shell	lists the files of a site
 rust/crates/embedded/src/site.rs	open	shell	looks for both directories and takes the lock; site_step::missing_part decides
 rust/crates/embedded/src/site.rs	present	shell	reads which entries a path has; site_step::may_hold decides of its creation

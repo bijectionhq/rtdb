@@ -61,7 +61,7 @@ fn a_database_is_open_once_and_only_its_own_key_opens_it() {
     assert!(matches!(EmbeddedDatabase::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
     drop(guard);
     assert!(matches!(
-        EmbeddedDatabase::open_local(&path, EmbeddedConfig { key: [8; 32], ..config() }), Err(OpenError::Storage(_))
+        EmbeddedDatabase::open_local(&path, EmbeddedConfig { key: [8; 32].into(), ..config() }), Err(OpenError::Storage(_))
     ));
     assert!(matches!(
         EmbeddedDatabase::open_local(&path, EmbeddedConfig { id: [8; 16], ..config() }), Err(OpenError::Storage(_))
