@@ -41,7 +41,7 @@ impl NativeWrite {
 impl TransactionWriter<'_> {
     /// The writer looks the key up before it decides, so its refusal speaks for the key.
     pub async fn transact(
-        self, request: NativeWrite, visibility: rtdb_value::scope::DecisionScope, cancellation: &CancellationToken,
+        self, request: NativeWrite, visibility: rtdb_domain::scope::DecisionScope, cancellation: &CancellationToken,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let request = request.0.with_visibility(visibility);
         let receipt = match self {
@@ -55,14 +55,14 @@ impl TransactionWriter<'_> {
     /// none. A scoped receipt lies in its scope's namespace at `Home`, so a scoped status names no anchor. Any other answer
     /// leaves the key open: the first send can still be on its way, or wait at the writer.
     pub async fn tx_status(
-        self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
+        self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         self.receipt(key, anchor, cancellation).await.map(native_receipt).map_err(WriteEnd::behind)
     }
 
     /// [`Self::tx_status`] before it takes its native form.
     pub(crate) async fn receipt(
-        self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
+        self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         match (self, anchor) {
             (Self::Unscoped { writer, namespace }, anchor) => writer.native_tx_status(key, namespace, anchor, cancellation).await,
@@ -82,7 +82,7 @@ impl TransactionWriter<'_> {
 
     /// Refuses unless the log holds the receipt that this very `request` got under `key`.
     pub(crate) async fn require_recorded(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, request: &NativeWrite, cancellation: &CancellationToken,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, request: &NativeWrite, cancellation: &CancellationToken,
     ) -> Result<()> {
         let (writer, namespace) = self.receipt_home();
         let place = writer.place_of(request.0.anchor());

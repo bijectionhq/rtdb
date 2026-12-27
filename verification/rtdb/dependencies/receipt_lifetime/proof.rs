@@ -81,7 +81,7 @@ pub use segment::timer_precision;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
-#[path = "../../../../rust/crates/value/src/lapse/deadline.rs"]
+#[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod deadline;
 
 #[path = "../../../../rust/crates/fold-persisted/src/history/witness.rs"]
@@ -90,10 +90,10 @@ mod witness;
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../../rust/crates/value/src/retry_identity/ledger.rs"]
+#[path = "../../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;
 
-#[path = "../../../../rust/crates/value/src/retry_identity/slot.rs"]
+#[path = "../../../../rust/crates/domain/src/retry_identity/slot.rs"]
 mod retry_identity;
 
 #[path = "../../../../rust/crates/reclaim/src/kernel_step.rs"]
@@ -105,6 +105,7 @@ extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 
 extern crate self as rtdb_history;
+extern crate self as rtdb_domain;
 
 pub mod basis {
     pub use crate::interval::{RestoreLink, UndoneSpan};
@@ -162,7 +163,7 @@ mod address;
 #[path = "../../../../rust/crates/fold-core/src/ancestry.rs"]
 mod ancestry;
 
-#[path = "../../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../../rust/crates/domain/src/cut_selection.rs"]
 mod cut_selection;
 
 mod persisted {

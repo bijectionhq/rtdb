@@ -21,7 +21,7 @@ use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
 /// column. Deletion and erasure markers carry no authority to retire a key.
 pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_value::{logical::ScalarType, retry_identity::ReceiptKey};
+    use {rtdb_value::logical::ScalarType, rtdb_domain::retry_identity::ReceiptKey};
 
     match event.header().op {
         EventOp::Put => {

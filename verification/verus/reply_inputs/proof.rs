@@ -18,10 +18,10 @@ mod framing;
 #[path = "../../../rust/crates/value/src/domain_hash.rs"]
 mod domain_hash;
 
-#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;
 
-#[path = "../../../rust/crates/value/src/retry_identity/receipt.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/receipt.rs"]
 mod receipt;
 
 #[path = "../../../rust/crates/principal/src/receipt_owner/layout.rs"]

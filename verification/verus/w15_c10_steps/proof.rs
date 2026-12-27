@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/token-issuer/src/tokens_step.rs"]
 mod tokens_step;
-#[path = "../../../rust/crates/value/src/scope/tag_step.rs"]
+#[path = "../../../rust/crates/domain/src/scope/tag_step.rs"]
 mod tag_step;
 #[path = "../../../rust/crates/value/src/id/id_step.rs"]
 mod id_step;

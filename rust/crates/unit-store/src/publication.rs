@@ -31,7 +31,7 @@ use rtdb_blob::{
     sha256,
 };
 use rtdb_keys::{keyrings::{KeyringCommit, ObjectErasure}, names::KeyringId};
-use rtdb_fork_staging::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
+use rtdb_store::fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
 use rtdb_value::coord::{Version, WriterEpoch};
 use uuid::Uuid;
 

@@ -1,4 +1,4 @@
-use rtdb_value::{scope::ScopeGrant, ordered_hex::hex_bytes};
+use {rtdb_domain::scope::ScopeGrant, rtdb_value::ordered_hex::hex_bytes};
 
 use super::*;
 

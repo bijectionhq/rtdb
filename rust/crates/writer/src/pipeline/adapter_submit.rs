@@ -142,7 +142,7 @@ impl Writes<'_> {
     /// The embedding supplies visibility admitted for this call, including any authorized reader-scope assertion.
     pub async fn adapter_submit(
         &mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit,
-        visibility: rtdb_value::scope::DecisionScope,
+        visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<Receipt> {
         self.adapter_submit_as(epoch, principal, None, submit, visibility).await
     }
@@ -150,7 +150,7 @@ impl Writes<'_> {
     /// [`Self::adapter_submit`] with the authenticated stable actor that owns the submission's named fence lineage.
     pub async fn adapter_submit_as(
         &mut self, epoch: u64, principal: [u8; 32], fence_actor: Option<rtdb_typed::fence::FenceActor>, submit: adapter::Submit,
-        visibility: rtdb_value::scope::DecisionScope,
+        visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<Receipt> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);
         self.database.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)

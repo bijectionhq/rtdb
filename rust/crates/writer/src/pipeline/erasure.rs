@@ -163,7 +163,7 @@ impl FinishPause {
     }
 
     fn failed(&mut self, erase: u64, now: Tick) {
-        let pause = rtdb_value::pause::next_pause(self.repeated(erase).map(|failed| failed.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        let pause = rtdb_domain::pause::next_pause(self.repeated(erase).map(|failed| failed.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
         self.0 = Some(FailedFinish { erase, pause, next: now.saturating_add(pause) });
     }
 

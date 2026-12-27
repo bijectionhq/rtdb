@@ -1816,7 +1816,7 @@ The release export must confirm that path and the absence of client, relayed and
 ## Protected rows
 
 After database admission, the principal supplies its effective ScopeFilter from the configured grant or capability leaf.
-The one rule in `rtdb_value::scope` combines the filter with the table's tag column at the admitted cut ([Opaque scope isolation](trust.md#opaque-scope-isolation)).
+The one rule in `rtdb_domain::scope` combines the filter with the table's tag column at the admitted cut ([Opaque scope isolation](trust.md#opaque-scope-isolation)).
 Session admits native requests through `ServiceAdmission` and keeps the selected reader scope and coordinate interpretation private to that admission.
 Native queries and change-feed reads use the stored reader scope where they open the database's main coordinates.
 Typed reads select that declaration and the index generation by the admitted cut's version, including when a later commit has the same system time.

@@ -2,7 +2,7 @@
   "summary": "Pure decisions of read tokens, label scopes, ids, submissions, argument memory and table statistics.",
   "caller_sources": [
     "rust/crates/token-issuer/src/lib.rs",
-    "rust/crates/value/src/scope.rs",
+    "rust/crates/domain/src/scope.rs",
     "rust/crates/value/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
@@ -27,14 +27,14 @@
     "proof::tokens_step::export_width": "rust/crates/token-issuer/src/tokens_step.rs",
     "proof::tokens_step::erasure_width": "rust/crates/token-issuer/src/tokens_step.rs",
     "proof::tokens_step::page_width": "rust/crates/token-issuer/src/tokens_step.rs",
-    "proof::tag_step::named": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::admits_write": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::restricts": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::wants_label": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::hides": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::reader_tag": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::kept_slot": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::tag_step::first_half": "rust/crates/value/src/scope/tag_step.rs",
+    "proof::tag_step::named": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::admits_write": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::restricts": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::wants_label": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::hides": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::reader_tag": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::kept_slot": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::tag_step::first_half": "rust/crates/domain/src/scope/tag_step.rs",
     "proof::id_step::name_start": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::keyword_spelled": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::at_most_once": "rust/crates/value/src/id/id_step.rs",
@@ -298,14 +298,14 @@
       "defect": "Takes an empty label for a name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "        Some(length) => length > 0,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Refuses a label that the scope lists.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    every || listed\n",
           "replace": "    every\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "admits_write",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Restricts a reader of everything.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    governed && !everything\n}",
           "replace": "    governed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "restricts",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "Asks for the label of a row without one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    scoped && governed\n",
           "replace": "    scoped\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "wants_label",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "Hides a table from a reader of some labels.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    governed && !everything && !scoped\n",
           "replace": "    governed && !everything\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "hides",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "Gives two kinds of reader one tag.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    if scoped {\n        2\n",
           "replace": "    if scoped {\n        1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "reader_tag",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "Keeps no digest of a reader of everything.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    if tag < 2 { Some(tag as usize)",
           "replace": "    if tag < 1 { Some(tag as usize)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "kept_slot",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "Gives each digest one identity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "find": "    half\n}",
           "replace": "    [0u8; 16]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/tag_step.rs",
+          "file": "rust/crates/domain/src/scope/tag_step.rs",
           "function": "first_half",
           "category": "postcondition not satisfied"
         }

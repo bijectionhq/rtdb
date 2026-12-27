@@ -303,11 +303,11 @@ pub struct ControlBirth {
 
 impl ControlBirth {
     /// The window of the preparation that this birth answers, if its frames and its clock can be of one birth.
-    fn window(self, key: Option<[u8; 32]>) -> Option<rtdb_value::lapse::ForkWindow> {
+    fn window(self, key: Option<[u8; 32]>) -> Option<rtdb_domain::lapse::ForkWindow> {
         let began_millis = self.began_millis;
         let frames = step::frames_stand(self.source.position, self.source.time.is_some(), self.first_frame, self.end);
         (frames && super::Preparation { key, began_millis }.valid())
-            .then_some(rtdb_value::lapse::ForkWindow::Prepared { began_millis })
+            .then_some(rtdb_domain::lapse::ForkWindow::Prepared { began_millis })
     }
 }
 
@@ -363,7 +363,7 @@ impl ForkClosure {
     }
 
     fn valid(self, id: Id) -> bool {
-        use rtdb_value::lapse::{ForkWindow, WitnessedLower};
+        use rtdb_domain::lapse::{ForkWindow, WitnessedLower};
         if !self.names_vacancy(id) { return false; }
         let window = match (self.birth, self.key) {
             (Some(birth), key) => birth.window(key),
@@ -549,7 +549,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Expiry is a different decision from explicit discard. Re-evaluate the
     /// clock against the selected native preparation under the exclusive turn.
     pub fn expire_fork(
-        &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>, lower: rtdb_value::lapse::WitnessedLower,
+        &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<Discard, Anomaly> {
         self.close_fork(id, claim, reservation, Some(lower.as_timestamp()))
     }
@@ -637,7 +637,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     }
 
     pub fn attach_fork_at(
-        &mut self, child: &MemoryDatabase, lower: rtdb_value::lapse::WitnessedLower,
+        &mut self, child: &MemoryDatabase, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<(), Anomaly> {
         self.check_member(child)?;
         if child.is_terminal() { return Err(Anomaly::gone("The fork has ended")); }
@@ -817,7 +817,7 @@ pub trait FamilyMember {
     fn view(&self) -> &MemoryDatabase;
     /// Persist the clock reading of a stationary retry through the storage protocol.
     /// No stamp, receipt or head may be issued by this operation.
-    fn witness(&mut self, lower: rtdb_value::lapse::WitnessedLower) -> Result<(), Anomaly>;
+    fn witness(&mut self, lower: rtdb_domain::lapse::WitnessedLower) -> Result<(), Anomaly>;
     /// Only members committed by the family directory admit direct mutation.
     /// A separately journaled root supplies a view and persists its own turns.
     fn family_database(&mut self) -> Result<&mut MemoryDatabase, Anomaly>;
@@ -827,7 +827,7 @@ pub trait FamilyMember {
 
 impl FamilyMember for MemoryDatabase {
     fn view(&self) -> &MemoryDatabase { self }
-    fn witness(&mut self, lower: rtdb_value::lapse::WitnessedLower) -> Result<(), Anomaly> {
+    fn witness(&mut self, lower: rtdb_domain::lapse::WitnessedLower) -> Result<(), Anomaly> {
         self.witness_time(lower.as_timestamp());
         self.reclaim_expired_receipts();
         Ok(())

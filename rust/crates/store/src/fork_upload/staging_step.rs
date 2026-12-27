@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_store::register::Ruling;
+use crate::register::Ruling;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

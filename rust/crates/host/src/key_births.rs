@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_auth::{Principal, Right, RightSet};
 use rtdb_tx_contract::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId, scope::ScopeFilter, retry_identity::RetryIdentity, error::{Kind, UnavailableKind}};
+use {rtdb_value::{coord::DatabaseId, error::{Kind, UnavailableKind}}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::{lifecycle::key_holder::KeyCaller, peer::control_client::{ControlLifecycleClient, Unserved}};
 use rtdb_domain::names::CellName;
@@ -135,8 +135,8 @@ impl ControlKeyBirths {
 
 /// The labels that a receipt lookup is held to under `scope`, or `None` where it sees every row.
 fn shown_labels<'a>(
-    scope: &'a ScopeFilter, public: &'a rtdb_value::scope::ScopeGrant,
-) -> Option<&'a rtdb_value::scope::ScopeGrant> {
+    scope: &'a ScopeFilter, public: &'a rtdb_domain::scope::ScopeGrant,
+) -> Option<&'a rtdb_domain::scope::ScopeGrant> {
     match scope {
         ScopeFilter::Unrestricted => None,
         ScopeFilter::Scoped { labels } => Some(labels),
@@ -255,7 +255,7 @@ impl KeyBirths for ControlKeyBirths {
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
         let lost = self.log.loss_chain(birth.database().0).await?;
-        let public = rtdb_value::scope::ScopeGrant::default();
+        let public = rtdb_domain::scope::ScopeGrant::default();
         let labels = shown_labels(&scope, &public);
         // The directory judges the key against its witnessed time before it reads the row, so an expired key is refused
         // here and a miss is never a collected receipt.

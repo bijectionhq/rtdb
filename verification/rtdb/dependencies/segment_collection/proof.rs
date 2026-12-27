@@ -73,7 +73,7 @@ pub use mutation::{TaggedSettlement, settle_tagged_mutation};
 pub use lease::*;
 pub use segment::timer_precision;
 
-#[path = "../../../../rust/crates/value/src/lapse/deadline.rs"]
+#[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod lapse_deadline;
 
 #[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]

@@ -3,7 +3,7 @@
 //!
 //! The shared admission rule (`logkeeper_primitives`, Verus area `budget`: each function ensures the Lean
 //! `(Budget.slots limit).admit held ask`, with `slots_admit_iff`, `slots_admit_one`, `admit_antitone` and
-//! `quotas_compose` proved over it) is named here as [`crate::lapse`] names the WitnessedTime rules, so every RTDB crate
+//! `quotas_compose` proved over it) is named here as `rtdb_domain::lapse` names the WitnessedTime rules, so every RTDB crate
 //! reaches it through its foundation dependency. There is no RTDB copy.
 //!
 //! - A count or a byte total under a limit is `Budget.slots limit`: [`budget_admits`] decides `admit held ask`,

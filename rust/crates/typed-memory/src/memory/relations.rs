@@ -12,11 +12,7 @@ use rtdb_typed::{
     read::AdapterRow, workspace::{Account, Hold, HoldAdmission, checked_add_bytes, checked_fields_bytes, checked_mul_bytes},
 };
 use rtdb_budget::admission::Admission;
-use rtdb_value::{
-    coord::TimedCut,
-    error::{Anomaly, Result},
-    scope::{ScopeGrant, ScopeFilter},
-};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 
 use super::{MemoryDatabase, purge};
 

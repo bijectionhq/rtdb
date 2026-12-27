@@ -182,7 +182,7 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
-    use rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, scope::ScopeFilter, timestamp::Timestamp};
+    use {rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
     use super::*;
 

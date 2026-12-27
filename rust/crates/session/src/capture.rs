@@ -12,7 +12,7 @@ use rtdb_database::held_read::HeldRead;
 use rtdb_domain::claim::evidence::Claim;
 use rtdb_query::{DatabaseSnapshot, HeldJudgement};
 use rtdb_domain::claim::ClaimReads;
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 use rtdb_database::read_capture::{DatabaseCapture, ReadCut};
 use rtdb_database::{read_progress::InflightBasis, serving::ServingAttachment};
 use logkeeper_effects::Monotonic;
@@ -200,7 +200,7 @@ impl<A> QueryCapture<A> {
     }
 
     /// Whether the read answers a session that must see `floor`.
-    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_value::cut_selection::FloorHeld<Anomaly> {
+    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_domain::cut_selection::FloorHeld<Anomaly> {
         match self {
             Self::Log(log) => log.read.floor_held(floor),
             Self::Transaction(tx) => tx.capture.read().floor_held(floor),

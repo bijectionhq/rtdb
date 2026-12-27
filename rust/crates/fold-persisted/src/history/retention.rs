@@ -48,7 +48,7 @@ fn floor_lowered(_: NotRaised) -> Anomaly {
 impl DbHead {
     /// An exact cut at the raised version or above it can pass the version floor.
     pub fn check_retained_version(&self, version: Version) -> Result<()> {
-        if let Some(floor) = self.raised_floor().filter(|floor| rtdb_value::cut_selection::cut_retired(floor.position, version.0)) {
+        if let Some(floor) = self.raised_floor().filter(|floor| rtdb_domain::cut_selection::cut_retired(floor.position, version.0)) {
             return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The read cut is below the raised history floor")
                 .with_context("position", version.0.into()).with_context("floor", floor.position.into()));
         }

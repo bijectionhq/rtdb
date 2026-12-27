@@ -47,7 +47,7 @@ impl<H> Standing<H> {
         let MemberDue { erase_by, due } = due;
         // The next review is armed by the one rule; refused past the timestamp range, the review
         // is where the work or the paging starts.
-        let regular = rtdb_value::lapse::arm(now.upper(), REVIEW).map(|next| next.0);
+        let regular = rtdb_domain::lapse::arm(now.upper(), REVIEW).map(|next| next.0);
         let review = member_due::review(due, now.upper().0, regular);
         Self::Owed { held, erase_by, review: Timestamp(review.next), drive: review.drive, late: review.late }
     }

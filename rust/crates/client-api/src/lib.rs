@@ -22,12 +22,7 @@ mod view;
 
 use async_trait::async_trait;
 use rtdb_typed::submit::{EraseUnits, Mutation, Refusal, Submit};
-use rtdb_value::{
-    coord::{DatabaseId, LogId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind},
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};

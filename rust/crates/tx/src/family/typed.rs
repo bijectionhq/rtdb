@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::projection::RouterScheme;
-use rtdb_value::scope::{ScopeTagColumn};
+use rtdb_domain::scope::ScopeTagColumn;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
@@ -1152,7 +1152,7 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
         fence_lineage: None,
         blinding: submit.blinding.map(|value| array(value, "a submission's blinding value").map(Blinding::new)).transpose()?,
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(submit.retry_key, "a submission's retry key")?)
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&required(submit.retry_key, "a submission's retry key")?)
             .map_err(|_| invalid("a submission's retry key is not a valid retry identity"))?,
         guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
         ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
@@ -1665,7 +1665,7 @@ mod tests {
         Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32],
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
             guards: vec![
                 Guard::Unchanged { predicate: predicate(), since: 4 },
                 Guard::Witnessed { sealed: vec![6; 24] },
@@ -1941,7 +1941,7 @@ mod tests {
 
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
-        let sweep = Submit::sweep([3; 32], rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed::submit::ExpiryEntry {
+        let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed::submit::ExpiryEntry {
             table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();

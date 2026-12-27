@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erasure::settlement::{CommittedErase, ErasureRecords, KeptErase, RetiredErase};
 use rtdb_log::sealed_frame::SealedFrame;
-use rtdb_value::{hash::Digest, scope::DecisionScope};
+use {rtdb_value::hash::Digest, rtdb_domain::scope::DecisionScope};
 use rtdb_tx_contract::adapter::AdapterSubmitOptions;
 use rtdb_tx_contract::receipt::Receipt;
 
@@ -130,14 +130,14 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, Default::default(), None, AdapterSubmitOptions::default(), Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -154,7 +154,7 @@ impl DatabaseHandle {
     /// The recorded answer of the submit `principal` sent under `retry_key`, with its frame. It states what was decided and
     /// not that an erase in it was acknowledged in time.
     pub async fn recorded_adapter_answer(
-        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_history::commit_proof::CommitRequirement,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
         let receipt = self.writes.tx_status(&rtdb_typed::submit::receipt_key(principal, retry_key)).await?;

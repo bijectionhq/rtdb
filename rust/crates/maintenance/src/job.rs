@@ -896,7 +896,7 @@ pub fn plan_receipt_reclamation_jobs(
     if *tries.table() != rtdb_fold_core::temporal::time_map::receipts_table() {
         return Ok(Vec::new());
     }
-    let expired = |file: &CatalogFile| rtdb_value::retry_identity::expired(crate::jobs::file_horizon(file), Some(retry_floor));
+    let expired = |file: &CatalogFile| rtdb_domain::retry_identity::expired(crate::jobs::file_horizon(file), Some(retry_floor));
     files_in_turn(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness.is_some(), expired)
         .map(|file| {
             let meta = &file.meta;

@@ -8,10 +8,7 @@ use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{Secti
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
 use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, scope::{ScopeFilter, RowAccess},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid};
 use rtdb_fold_persisted::router_rows::committed_vector_routers;

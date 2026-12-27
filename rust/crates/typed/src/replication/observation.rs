@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
 use rtdb_history::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
-use rtdb_value::{coord::TimedCut, scope::{ScopeGrant, ScopeFilter}, key_id::KeyId};
+use {rtdb_value::{coord::TimedCut, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use crate::{

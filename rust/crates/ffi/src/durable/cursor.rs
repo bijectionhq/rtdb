@@ -10,7 +10,7 @@ use rtdb_adapter_api::typed::{self, rows};
 use rtdb_columnar::FundedBatch;
 use rtdb_typed::{model::{Row, TableDef}, query::{Answer as Rows, Projection, Query, Shape}};
 use rtdb_typed_memory::memory::ReadOptions;
-use rtdb_value::{error::Anomaly, scope::ScopeFilter};
+use {rtdb_value::error::Anomaly, rtdb_domain::scope::ScopeFilter};
 use crate::{arrow::arrow_error, errors, fault::{Answer, Fault, Status}, wire};
 use super::{Durable, malformed, ready, storage};
 

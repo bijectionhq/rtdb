@@ -5,7 +5,7 @@
 
 mod fixtures;
 
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
@@ -156,7 +156,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
         let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, alternative: None, within: None,
+            database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, alternative: None, within: None,
         };
 
         let advance = |time: i64| {
@@ -213,7 +213,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
         cell.set_keeper_interval(time, time + 1);
         let request = adapter::Submit {
             fence_lineage: None, blinding: None, database_id,
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),
             guards, ops: vec![op], alternative: None, within: None,
         };
         let receipt = writer.adapter_submit(epoch, [4; 32], request,

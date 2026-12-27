@@ -1,15 +1,7 @@
 use std::{borrow::Cow, collections::BTreeSet, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
-    id::TableRef,
-    index_key::{KeyRange, KeyRanges, KeySpan},
-    scope::{ScopeFilter, RowAccess},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, BusyKind, Kind, NotFoundKind, Result}, id::TableRef, index_key::{KeyRange, KeyRanges, KeySpan}, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
@@ -198,7 +190,7 @@ impl OwnerSectionSource for MemorySections<'_> {
 }
 
 pub(super) fn select_samples(
-    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_value::scope::RowAccess<'_>,
+    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_domain::scope::RowAccess<'_>,
     label: Option<&str>, erased: &BTreeSet<KeyId>, budget: &mut impl Admission,
     purpose: rtdb_typed::read::series::Purpose,
 ) -> Result<rtdb_typed::read::series::Selection> {

@@ -5,7 +5,7 @@
 use super::*;
 use judge_step::ReceiptStep;
 use retained::Retained;
-use rtdb_value::retry_identity::same_slot;
+use rtdb_domain::retry_identity::same_slot;
 
 verus! {
 

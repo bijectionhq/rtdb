@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rtdb_value::{budget::Fuel, pause::next_pause};
+use {rtdb_value::budget::Fuel, rtdb_domain::pause::next_pause};
 
 /// Pauses between attempts of an operation a transient refusal interrupted: each pause doubles from the first up to a
 /// cap, and the retry is spent after a fixed number of pauses, so its caller returns the transient refusal instead of

@@ -7,12 +7,12 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldFloor, ScopedHold, ScopedHoldCommand};
 #[cfg(test)]
 use crate::scoped_hold::PublicationRow;
-use rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis}};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
 
-use {crate::history::DbHead, rtdb_value::scope::ScopeTagColumn};
+use {crate::history::DbHead, rtdb_domain::scope::ScopeTagColumn};
 
 use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;
@@ -80,11 +80,11 @@ impl Retention {
     }
 
     /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed true-time lower bound
-    /// `witnessed` is past their expiry (the one lapse law, [`rtdb_value::lapse::lapsed`]): what a collector keeps root
+    /// `witnessed` is past their expiry (the one lapse law, [`rtdb_domain::lapse::lapsed`]): what a collector keeps root
     /// objects for. With no witness every folded hold counts, which retires late, never early.
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Option<Timestamp> {
         self.scoped.values().fold(None, |old, held| {
-            step::live_floor(old, held.floor.0.0, rtdb_value::lapse::lapsed(held.hold.expires_at.0, witnessed))
+            step::live_floor(old, held.floor.0.0, rtdb_domain::lapse::lapsed(held.hold.expires_at.0, witnessed))
         }).map(Timestamp)
     }
 
@@ -96,12 +96,12 @@ impl Retention {
     }
 
     /// Folds a scoped hold section: holds lapsed under `edit.observed_at` (which must be a keeper-witnessed safe lower
-    /// bound, never a host wall clock or upper bound) are retired by [`rtdb_value::lapse::lapsed`], then it takes or
+    /// bound, never a host wall clock or upper bound) are retired by [`rtdb_domain::lapse::lapsed`], then it takes or
     /// releases its hold.
     pub(crate) fn hold_scoped(&mut self, edit: &ScopedHoldEdit) {
-        let observed = rtdb_value::lapse::WitnessedLower::from_persisted_widened(edit.observed_at);
+        let observed = rtdb_domain::lapse::WitnessedLower::from_persisted_widened(edit.observed_at);
         let expired = self.scoped.iter()
-            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at.0, Some(observed)))
+            .filter(|(_, held)| rtdb_domain::lapse::lapsed(held.hold.expires_at.0, Some(observed)))
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped.remove(&id);
@@ -150,7 +150,7 @@ mod tests {
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(SystemColumn::WrittenBasis.name().into(), Value::Binary(written.to_bytes().to_vec()))])),
         };
-        let lower = |micros| Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros)));
+        let lower = |micros| Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros)));
         assert_eq!(meta.retention().live_scoped_hold_floor(lower(999)), Some(Timestamp::MIN));
         assert_eq!(meta.retention().live_scoped_hold_floor(lower(1_000)), None, "an expired hold the fold still holds keeps nothing");
         assert_eq!(meta.retention().live_scoped_hold_floor(None), Some(Timestamp::MIN), "unwitnessed, every folded hold counts");

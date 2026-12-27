@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{DatabaseId, Head, MemoryDatabase, MemoryReceipt, Recorded, RetainedReceipt, State, purge};
-use rtdb_value::{coord::Version, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::KeyId};
+use {rtdb_value::{coord::Version, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_typed::purge::{ErasureState, PurgeReport};
 use rtdb_crypto::{local::LocalKey, signed::SigningDomain};
 

@@ -4,7 +4,7 @@
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::atomic::{AtomicBool, Ordering}};
 use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_typed::submit::Refusal;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Code, InterruptedKind, Kind, OutcomeEffect, Wording}, retry_identity::RetryIdentity};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Code, InterruptedKind, Kind, OutcomeEffect, Wording}}, rtdb_domain::retry_identity::RetryIdentity};
 use crate::errors;
 
 pub(crate) type Answer<T> = std::result::Result<T, Fault>;

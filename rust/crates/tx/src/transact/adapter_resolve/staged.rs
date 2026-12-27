@@ -73,7 +73,7 @@ impl TransactState {
                         write.is_admitted(&def.def, Some(&label.column), &stored, visibility, view.cut.system_time)
                     }
                 };
-                if admitted { Ok(()) } else { Err(rtdb_value::scope::ProtectedRowUnreadable.into()) }
+                if admitted { Ok(()) } else { Err(rtdb_domain::scope::ProtectedRowUnreadable.into()) }
             }))?;
             Ok(())
         })

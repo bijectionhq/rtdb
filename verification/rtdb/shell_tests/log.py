@@ -574,7 +574,7 @@ class LogShellTests(ShellCase):
         law = "a rewrite counts on a later end only after every claim has it and the former end was still ahead"
         for original, changed in (
             ("attempt.uploads.renew(lease_until).await?;", "let _ = attempt.uploads.renew(lease_until).await;"),
-            ("let former_ahead = rtdb_value::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());", "let former_ahead = true;"),
+            ("let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());", "let former_ahead = true;"),
             ("if !attempt.held.move_to(send_deadline, former_ahead) { return Ok(false); }", "attempt.held.move_to(send_deadline, former_ahead);"),
         ):
             self.check_rejected_replacements("terminal-disposal", law, original, (changed,))

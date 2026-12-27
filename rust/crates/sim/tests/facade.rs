@@ -11,7 +11,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Mutation, PutRow, Submit, Term},
 };
-use rtdb_value::{coord::{LogId, Version}, retry_identity::RetryIdentity};
+use {rtdb_value::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 
 const PLACE: &[u8] = b"one";
 

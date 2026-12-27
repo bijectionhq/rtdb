@@ -8,7 +8,7 @@ use rtdb_client_api::archive::{
 use rtdb_effects::journal::{CommitError, Expectation, Position};
 use rtdb_typed::replication::observation::PublicationSource;
 use rtdb_typed_memory::durable::decisions::AttachmentJournal;
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 
 use crate::{Bound, Directory, EmbeddedDatabase, inline::run_inline};
 

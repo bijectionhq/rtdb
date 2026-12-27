@@ -11,7 +11,7 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings, Unguarded};
 use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles};
 use rtdb_attachment::read_selector::ReadSelector;
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ReadCpuAllowance, StatementAdmission, connection::SessionPlacement, session::Session};
@@ -261,7 +261,7 @@ impl Node {
     /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
     /// for `principal`, observed through the node's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::scope::StatementScope>>, principal: &Principal, system_reader: Option<&Arc<Principal>>,
+    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_domain::scope::StatementScope>>, principal: &Principal, system_reader: Option<&Arc<Principal>>,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);

@@ -941,7 +941,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     #[test]
     fn final_read_charge_includes_every_recipe_and_protobuf_length_prefix() {
@@ -1656,7 +1656,7 @@ mod tests {
 
     #[tokio::test]
     async fn positioned_change_pages_reuse_an_erased_events_receipt_without_returning_its_key() {
-        use rtdb_value::admission::{ClientAdmissionTag};
+        use rtdb_domain::admission::client_tag::ClientAdmissionTag;
         use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
         use rtdb_domain::tenant::ActorKey;
 

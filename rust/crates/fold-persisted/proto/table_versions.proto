@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// The versions of a database's committed head (rtdb_value::table_versions) and the bounded history of their advances.
+// The versions of a database's committed head (rtdb_domain::table_versions) and the bounded history of their advances.
 // The base point holds the versions in force from its cut.
 // Each later change advances by one every version that its mask names, at its cut.
 message TableVersionHistory {

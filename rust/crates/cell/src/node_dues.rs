@@ -10,7 +10,7 @@ use logkeeper_contract::{Head, Refusal, Versioned};
 use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
-use rtdb_fork_staging::staging::{ForkStagingPhase, staging_pending};
+use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
 use uuid::Uuid;
@@ -153,7 +153,7 @@ pub trait PoolDueWork: Send + Sync {
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`, once its birth is settled at the witnessed
     /// lower bound `lower`. Answers whether the attempt has no edge left.
     async fn close_fork_edge_attempt(
-        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<bool>;
     /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
     /// Answers false while the disposal is under way, which reads both records and then can no longer remove them.
@@ -900,7 +900,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn close_fork_edge_attempt(
-        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<bool> {
         self.databases
             .collection()
@@ -1431,7 +1431,7 @@ impl NodeDueExecutor {
     async fn fire_unbound(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
         if at_micros > 0 {
             let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-            if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+            if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
                 return Ok(FireOutcome::NotYet);
             }
         }
@@ -1454,7 +1454,7 @@ impl NodeDueExecutor {
 
     async fn fire_fork(&self, db: Db, at_micros: i64) -> Result<FireOutcome> {
         let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+        if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
         Ok(if self.acts.expire_fork(db).await? { FireOutcome::Done } else { FireOutcome::Superseded })
@@ -1462,7 +1462,7 @@ impl NodeDueExecutor {
 
     async fn fire_fork_edge(&self, db: Db, parent: Uuid, attempt: Uuid, at_micros: i64) -> Result<FireOutcome> {
         let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+        if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
         self.work.withdraw_late_birth(db).await?;
@@ -1489,7 +1489,7 @@ impl NodeDueExecutor {
 
     async fn fire_late_birth(&self, db: Db, at_micros: i64, import: bool) -> Result<FireOutcome> {
         let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
-        if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
+        if !rtdb_domain::lapse::lapsed(rtdb_value::timestamp::Timestamp(at_micros), Some(lower)) {
             return Ok(FireOutcome::NotYet);
         }
         // The attempt is over. It may have recorded an import and stopped before the database was born.

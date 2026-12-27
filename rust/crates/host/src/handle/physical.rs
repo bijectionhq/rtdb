@@ -118,7 +118,7 @@ impl HostHandle {
 
     /// Inspect a retained decision before resending the original adapter submission.
     pub async fn simulated_receipt(
-        &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_value::retry_identity::RetryIdentity,
+        &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_domain::retry_identity::RetryIdentity,
         fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
@@ -153,7 +153,7 @@ impl HostHandle {
 
     /// Reopen the companion sender's Home slot without submitting another edit.
     pub async fn simulated_instant_receipt(
-        &self, db: &Attachment, retry: &rtdb_value::retry_identity::RetryIdentity, fingerprint: [u8; 32],
+        &self, db: &Attachment, retry: &rtdb_domain::retry_identity::RetryIdentity, fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
             db.serving_scope(), [14; 32], retry, fingerprint,

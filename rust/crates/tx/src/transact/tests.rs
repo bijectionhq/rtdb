@@ -213,7 +213,7 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
 async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
     use rtdb_format::event::EventAdmission;
-    use rtdb_value::{admission::{ClientAdmissionTag}, schema::{Framed, Schema}};
+    use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::{Framed, Schema}};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
     use rtdb_domain::{
         names::CellName, tenant::ActorKey,
@@ -342,13 +342,13 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     assert!(live.clone().body()?.compare(stored.fingerprint));
     assert!(!live.clone().body()?.compare([0; 32]));
     let undone = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
-    assert_eq!(undone.clone().at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(129)))).body().unwrap_err().code,
+    assert_eq!(undone.clone().at_floor(key, retention, Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(129)))).body().unwrap_err().code,
         crate::ledger::retry_unverifiable(3).code);
     for row in [live, undone] {
-        let expired = row.at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(130))));
-        assert!(matches!(expired.at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(140)))), Retained::Expired { horizon: Timestamp(130) }));
+        let expired = row.at_floor(key, retention, Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(130))));
+        assert!(matches!(expired.at_floor(key, retention, Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(140)))), Retained::Expired { horizon: Timestamp(130) }));
     }
-    assert!(Retained::Body(stored.clone()).at_floor(key, std::time::Duration::MAX, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)))).body().is_ok());
+    assert!(Retained::Body(stored.clone()).at_floor(key, std::time::Duration::MAX, Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)))).body().is_ok());
     Ok(())
 }
 
@@ -438,7 +438,7 @@ fn an_unarmable_receipt_does_not_expire_at_the_maximum_floor() {
     use super::receipts::Retained;
     let key = RetryIdentity::perpetual(vec![4; 16]).unwrap();
     let row = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(i64::MAX - 1) };
-    let floor = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)));
+    let floor = Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)));
     assert!(matches!(row.clone().at_floor(&key, std::time::Duration::from_micros(1), floor),
         Retained::Expired { horizon: Timestamp(i64::MAX) }));
     assert!(matches!(row.at_floor(&key, std::time::Duration::from_micros(2), floor),
@@ -679,7 +679,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         ("a".to_owned(), Cell::Value(Value::F64(-0.0))),
     ]);
     GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         require: vec![LINEARIZABLE.into(), RELATIVE_VALID_TIME.into(), LINEARIZABLE.into()],
         window: Window { not_before: Some(Timestamp(1)), before: None },
         guards: vec![
@@ -706,7 +706,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_value::scope::DecisionScope::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
             work: None,
             append: Default::default(),
@@ -892,7 +892,7 @@ fn an_attempt_has_one_receipt_key_inline_and_staged_and_a_publication_binds_the_
 
 #[test]
 fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let part = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
@@ -973,7 +973,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     use std::collections::BTreeSet;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::{live::TransactionBuffer, persisted::ReadKey};
-    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+    use rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = MemoryBudget::new(1 << 20);
@@ -1057,7 +1057,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
 #[tokio::test]
 async fn a_row_claim_fails_after_any_later_write_of_the_row_and_holds_after_one_of_another() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+    use rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion};
 
     #[derive(Clone, Copy)]
     enum Write { Put(i64, Interval), Delete(Interval), Erase }
@@ -1119,7 +1119,7 @@ async fn a_row_claim_fails_after_any_later_write_of_the_row_and_holds_after_one_
 async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases: &[((Option<i64>, Option<i64>), i64, bool)]) -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+    use rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = MemoryBudget::new(1 << 20);
@@ -2004,7 +2004,7 @@ fn a_reservation_turn_is_outside_the_canonical_request() {
 #[test]
 fn a_restricted_condition_is_cleared_only_at_rows_put_with_a_writable_label() {
     use rtdb_fold_persisted::meta::BranchTable;
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
     let docs = TableRef::new("public", "docs");
     let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
     let definition = BranchTable { visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default() };
@@ -2609,7 +2609,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     let recorded = |owner: &TransactState| {
         let cut = owner.cut();
         RecordedAnswer::observed(
-            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::scope::ScopeFilter::Unrestricted, &count, &none,
+            cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Unrestricted, &count, &none,
         ).unwrap().expect("a count is recorded")
     };
     let guarded = |key: u8, answer: &RecordedAnswer| {
@@ -3124,7 +3124,7 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_format::event::EventAdmission;
     use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};
-    use rtdb_value::{admission::{ClientAdmissionTag}, schema::Schema};
+    use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::Schema};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
     use rtdb_domain::{
         names::CellName, tenant::ActorKey,
@@ -3178,7 +3178,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
 
 #[tokio::test]
 async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() -> Result<()> {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let mut seats = BoundedSeats::new().await?;
     let scoped = ScopeFilter::scoped(ScopeGrant { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
@@ -3249,7 +3249,7 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     use rtdb_typed::judge::BatchOutcome;
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as Cell};
     use rtdb_typed::submit::{Evidence, Mutation, Refusal, Term, Write, batch_digest};
-    use rtdb_value::scope::ScopeTagColumn;
+    use rtdb_domain::scope::ScopeTagColumn;
 
     fn recorded(tx: &ResolvedTransact, writes: &[Write], effects: Vec<Effect>) -> ResolvedTransact {
         use crate::family::{proto, typed};
@@ -3742,7 +3742,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
         rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([42; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), Default::default(), rtdb_keys::memory::lineage_keys(),
     );
-    let bounds = rtdb_value::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
+    let bounds = rtdb_domain::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
     let horizon = Timestamp(10_000_000);
     let key = RetryIdentity::bounded(horizon, b"adapter-f15-p8-4-key").unwrap();
     let fingerprint = [0x55; 32];
@@ -3767,7 +3767,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
 
     // Case 1: raw keeper reading equals `horizon`, which widens ONCE to `horizon - 1.5s < horizon`.
     // Both `admit_key` and `anchored_tx_status` must agree the key is still live.
-    let safe_before = rtdb_value::lapse::RawSignedLower::from_raw(horizon)
+    let safe_before = rtdb_domain::lapse::RawSignedLower::from_raw(horizon)
         .widen_once(bounds)
         .unwrap();
     let live_meta = Arc::new(meta.witnessed(safe_before.as_timestamp()));
@@ -3792,7 +3792,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
 
     // Case 2: raw keeper reading reaches `horizon + max_ahead_us`, widening ONCE to `horizon`.
     // Both `admit_key` and `anchored_tx_status` now agree on KeyExpired.
-    let safe_at = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(horizon.0 + rtdb_value::lapse::DEFAULT_MAX_AHEAD_US as i64))
+    let safe_at = rtdb_domain::lapse::RawSignedLower::from_raw(Timestamp(horizon.0 + rtdb_domain::lapse::DEFAULT_MAX_AHEAD_US as i64))
         .widen_once(bounds)
         .unwrap();
     let expired_meta = Arc::new(meta.witnessed(safe_at.as_timestamp()));

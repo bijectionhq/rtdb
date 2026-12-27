@@ -54,7 +54,7 @@ pub struct SubmitFrame {
     log: LogId,
     order: FrameOrder,
     principal: Digest,
-    retry_key: rtdb_value::retry_identity::RetryIdentity,
+    retry_key: rtdb_domain::retry_identity::RetryIdentity,
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
@@ -223,7 +223,7 @@ impl SubmitFrame {
         let mut frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
         let timed_refusal = matches!(&frame.outcome, Some(Outcome::Refused(_)));
         let order = OrderFields::take(&mut frame).open(timed_refusal).ok_or_else(invalid_frame)?;
-        let retry_key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&present(frame.retry_key)?)
+        let retry_key = rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&present(frame.retry_key)?)
             .map_err(|_| invalid_frame())?;
         let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let metadata_digest = frame.metadata_digest.map(|binding| digest(Some(binding))).transpose()?;
@@ -417,7 +417,7 @@ impl SubmitFrame {
         &self.principal
     }
 
-    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity {
+    pub fn retry_key(&self) -> &rtdb_domain::retry_identity::RetryIdentity {
         &self.retry_key
     }
 
@@ -477,7 +477,7 @@ mod tests {
             time: Some(101),
             observed: Some(100),
             principal: Some(vec![2; 32]),
-            retry_key: Some(rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap().into_bytes()),
+            retry_key: Some(rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap().into_bytes()),
             fingerprint: Some(vec![4; 32]),
             publication_manifest: None,
             metadata_digest: None,

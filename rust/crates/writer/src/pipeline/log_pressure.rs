@@ -128,7 +128,7 @@ impl ReliefSchedule {
     }
 
     pub(super) fn ran(&mut self, mark: ReliefMark, now: Tick) {
-        let pause = rtdb_value::pause::next_pause(self.repeated(mark).map(|run| run.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        let pause = rtdb_domain::pause::next_pause(self.repeated(mark).map(|run| run.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
         self.0 = Some(ReliefRun { mark, pause, next: now.saturating_add(pause) });
     }
 

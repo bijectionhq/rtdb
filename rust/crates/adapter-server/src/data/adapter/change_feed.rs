@@ -538,9 +538,7 @@ mod tenant_admission_tests {
         capability::{Chain, Delegation, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{
-        scope::ScopeGrant,
-    };
+    use rtdb_domain::scope::ScopeGrant;
     use rtdb_domain::{
         names::{CellName, PoolName, RootId},
         tenant::{TenantSelector, TenantSelectors},

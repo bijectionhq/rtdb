@@ -1,11 +1,12 @@
 #[path = "admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_step;
+pub mod client_tag;
 use admission_step as step;
 
 use std::num::NonZeroU64;
 
-use rtdb_value::{admission::ClientAdmissionTag, error::{Anomaly, IncorrectKind, Kind, Result}, hash::Digest as Coordinate};
+use {crate::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, hash::Digest as Coordinate}};
 
 use crate::{names::CellName, tenant::{self, ActorKey}};
 

@@ -30,7 +30,7 @@ pub async fn probe_single_log_descendant_bindings(
             visibility.admits_write_label(&binding.place),
         )
     }) {
-        return Err(rtdb_value::scope::ProtectedRowUnreadable.into());
+        return Err(rtdb_domain::scope::ProtectedRowUnreadable.into());
     }
     let table = binding::table().table_ref();
     let def = Defined::fresh(binding::definition());

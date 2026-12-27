@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rtdb_auth::Principal;
 use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt};
 use rtdb_tx_contract::transaction_api::request::Anchor;
-use rtdb_value::{coord::DatabaseId, error::Result, retry_identity::RetryIdentity};
+use {rtdb_value::{coord::DatabaseId, error::Result}, rtdb_domain::retry_identity::RetryIdentity};
 
 /// Key bindings of a cell whose Control can stop answering.
 #[derive(Default)]

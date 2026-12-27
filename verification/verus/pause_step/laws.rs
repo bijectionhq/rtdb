@@ -1,4 +1,4 @@
-// The pauses of every step that is tried again (`rtdb_value::pause::next_pause`).
+// The pauses of every step that is tried again (`rtdb_domain::pause::next_pause`).
 use crate::pause_step::{pause_after, paused};
 use vstd::prelude::*;
 

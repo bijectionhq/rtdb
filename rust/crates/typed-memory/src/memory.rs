@@ -14,15 +14,7 @@ use rtdb_history::fork_scope::{ForkScopeFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
-use rtdb_value::{
-    coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind, Overload},
-    scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn},
-    order_time::OrderTime,
-    time::EventOp,
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, order_time::OrderTime, time::EventOp, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn}};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::change_positions::HashRangeIndex;
@@ -354,7 +346,7 @@ pub struct MemoryDatabase {
     named_global_history: Shared<BTreeMap<Vec<u8>, BTreeSet<Version>>>,
     /// By [`receipt_key`](rtdb_typed::submit::receipt_key), as the hosted slots are. It tells whether a key is used and until
     /// when, and holds neither the principal nor the key a caller sent, so a redacted receipt keeps no more than their digest.
-    receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,
+    receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,
     reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
     restores: Shared<Vec<RestoreLink>>,
@@ -463,7 +455,7 @@ struct State {
     expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
     carries: Arc<CarryBook>,
     /// The versions in force at this cut ([`table_versions`]).
-    table_versions: Arc<rtdb_value::table_versions::TableVersions>,
+    table_versions: Arc<rtdb_domain::table_versions::TableVersions>,
 }
 
 impl State {
@@ -1754,7 +1746,7 @@ impl MemoryDatabase {
 
     /// The receipts of the decisions at or below the retained cut `at`, for a child born there. Its state holds what they
     /// applied, so none of their keys is decided again. A decision above the cut is not in the child, and its key is free.
-    fn receipts_through(&self, at: u64) -> imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt> {
+    fn receipts_through(&self, at: u64) -> imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt> {
         let mut receipts = self.receipts.clone();
         for (key, receipt) in &self.receipts {
             if receipt.position().0 > at { receipts.remove(key); }

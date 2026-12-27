@@ -27,7 +27,7 @@ use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
 use read_step as step;
 
-use rtdb_value::{coord::{Cut, TimedCut, Version}, cut_selection::FloorHeld, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
+use {rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -226,10 +226,10 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 /// call may admit; the caller subtracts what it used from the whole read's budget.
 pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
-    terms: &[&[u8]], access: rtdb_value::scope::RowAccess<'_>, at: rtdb_value::coord::Version,
+    terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, at: rtdb_value::coord::Version,
     system_time: Timestamp, clock: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
-    use rtdb_value::scope::RowAccess;
+    use rtdb_domain::scope::RowAccess;
 
     if !head.meta.admits_text_statistics(&key.table, erasures) {
         return Ok(None);
@@ -251,7 +251,7 @@ pub fn published_text_statistics_at_clock(
     if named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0))) {
         return Ok(None);
     }
-    let visibility = rtdb_value::scope::ScopeTagColumn::builtin(&key.table)
+    let visibility = rtdb_domain::scope::ScopeTagColumn::builtin(&key.table)
         .or_else(|| head.meta.definition_at_version(&key.table, at)?.visibility.as_ref())
         .map(|held| held.column.as_str());
     let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
@@ -566,7 +566,7 @@ mod tests {
     #[tokio::test]
     async fn a_tied_sql_cut_keeps_its_label_declaration_and_excludes_later_assertions() -> Result<()> {
         use crate::live::LiveIndex;
-        use rtdb_value::{scope::ScopeTagColumn, position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}};
+        use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}}};
 
         let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
         let definition = |column: &str| BranchTable {

@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn every_digest_covers_the_documented_bytes() {
-        use rtdb_value::scope::ScopeGrant;
+        use rtdb_domain::scope::ScopeGrant;
         let realm = CellName::try_from("c1".to_owned()).unwrap();
         let count = |n: u64| n.to_be_bytes();
         let hashed = |parts: &[&[u8]]| -> ActorDigest { Sha256::digest(parts.concat()).into() };
@@ -136,7 +136,7 @@ mod tests {
         let realm = CellName::try_from("east".to_owned()).unwrap();
         let local = TenantSelector::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
-        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_value::scope::ScopeGrant {
+        let scoped = |label: &[u8]| LabelCoverage::Only(rtdb_domain::scope::ScopeGrant {
             read: [label.to_vec()].into(), write: Default::default(),
         });
         let base = configured_grant(&local, "orders", read, &LabelCoverage::All, false);

@@ -23,12 +23,7 @@ use rtdb_typed::{
     submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
 use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
-use rtdb_value::{
-    coord::{DatabaseId, LogId, Version},
-    scope::{DecisionScope, ScopeFilter},
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
 const NUM_PLACES: usize = 2;
 const NUM_ENTITIES: u8 = 8;

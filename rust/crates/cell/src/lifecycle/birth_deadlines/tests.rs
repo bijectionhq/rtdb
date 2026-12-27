@@ -174,9 +174,9 @@ async fn submit_ops(writer: &WriterHandle, db: Uuid, key: u8, ops: Vec<Mutation>
     let (receipt, _) = writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.as_bytes())).bytes(),
-        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
+        within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
         alternative: None, ops,
-    }, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+    }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     let applied = receipt.adapter.clone().expect("a submission has evidence");
     assert!(matches!(applied, Evidence::Applied { .. }), "the edit applies: {applied:?}");
     applied

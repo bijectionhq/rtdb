@@ -49,7 +49,7 @@ use lapse_w33_step as fork_step;
 /// cut: `rtdb_reclaim_ledger::held_answers`).
 pub use logkeeper_law::{Lease, Verdict, WitnessedTime};
 
-use crate::timestamp::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 
 pub use logkeeper_law::{
     BoundedInterval, ClockBounds, DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM,
@@ -169,26 +169,26 @@ impl WitnessedUpper {
 /// The one lapse law: true iff a [`WitnessedLower`] is present and at or past `deadline`. Silence (`None`) never lapses.
 ///
 /// ```
-/// use rtdb_value::{lapse::{WitnessedLower, lapsed}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{WitnessedLower, lapsed}, rtdb_value::timestamp::Timestamp};
 /// assert!(lapsed(Timestamp(100), Some(WitnessedLower::from_persisted_widened(Timestamp(100)))));
 /// ```
 ///
 /// An upper bound can be past a deadline that true time has not reached, so it ends nothing:
 ///
 /// ```compile_fail,E0308
-/// use rtdb_value::{lapse::{WitnessedUpper, lapsed}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{WitnessedUpper, lapsed}, rtdb_value::timestamp::Timestamp};
 /// lapsed(Timestamp(100), Some(WitnessedUpper::from_widened(Timestamp(100))));
 /// ```
 ///
 /// Neither does a bound without its clock margin, nor a time that says no side:
 ///
 /// ```compile_fail,E0308
-/// use rtdb_value::{lapse::{RawSignedLower, lapsed}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{RawSignedLower, lapsed}, rtdb_value::timestamp::Timestamp};
 /// lapsed(Timestamp(100), Some(RawSignedLower::from_raw(Timestamp(100))));
 /// ```
 ///
 /// ```compile_fail,E0308
-/// use rtdb_value::{lapse::lapsed, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::lapsed, rtdb_value::timestamp::Timestamp};
 /// lapsed(Timestamp(100), Some(Timestamp(100)));
 /// ```
 ///
@@ -256,14 +256,14 @@ impl ForkWindow {
 /// Whether a holder may still act under `deadline`: the [`WitnessedUpper`] of a fresh round lies strictly before it.
 ///
 /// ```
-/// use rtdb_value::{lapse::{WitnessedUpper, before}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{WitnessedUpper, before}, rtdb_value::timestamp::Timestamp};
 /// assert!(before(Timestamp(100), WitnessedUpper::from_widened(Timestamp(99))));
 /// ```
 ///
 /// A lower bound can lie far behind true time, so it lets nobody act:
 ///
 /// ```compile_fail,E0308
-/// use rtdb_value::{lapse::{WitnessedLower, before}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{WitnessedLower, before}, rtdb_value::timestamp::Timestamp};
 /// before(Timestamp(100), WitnessedLower::from_persisted_widened(Timestamp(99)));
 /// ```
 ///
@@ -276,7 +276,7 @@ pub fn before(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> bool {
 /// whole microseconds. A deadline that the range does not hold leaves nothing.
 ///
 /// ```compile_fail,E0308
-/// use rtdb_value::{lapse::{WitnessedLower, before_reserve}, timestamp::Timestamp};
+/// use {rtdb_domain::lapse::{WitnessedLower, before_reserve}, rtdb_value::timestamp::Timestamp};
 /// before_reserve(Timestamp(0), 100, 10, WitnessedLower::from_persisted_widened(Timestamp(50)));
 /// ```
 pub fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: WitnessedUpper) -> bool {

@@ -448,7 +448,7 @@ pub(super) mod tests {
     /// Commits one row, which no root covers.
     pub(in crate::lifecycle::seats) async fn acknowledge(writer: &rtdb_writer::WriterHandle) {
         use rtdb_tx::transact::{Cell as Written, Effects, GuardedWrite, Row, RowEffect, Window};
-        use rtdb_value::{id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value};
+        use {rtdb_value::{id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 
         writer.transact(GuardedWrite {
             key: RetryIdentity::perpetual([1; 16]).unwrap(),

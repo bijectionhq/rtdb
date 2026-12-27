@@ -14,7 +14,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, scope::ScopeTagColumn, timestamp::Timestamp};
+use {rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;

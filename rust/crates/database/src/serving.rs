@@ -25,13 +25,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{
-    coord::{Cut as Basis, TimedCut as Cut, Version},
-    error::{Anomaly, Result},
-    id::{EntityId, TableRef},
-    scope::ScopeFilter,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut, Version}, error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use rtdb_domain::{
     tenant::TenantMember,
 };
@@ -158,7 +152,7 @@ pub struct CommittedRead {
     pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
     pub versions: rtdb_fold_persisted::history::TableVersionView,
     /// The versions observed before the scan, where the read carried an expectation.
-    pub observed_versions: Option<rtdb_value::table_versions::ObservedVersions>,
+    pub observed_versions: Option<rtdb_domain::table_versions::ObservedVersions>,
 }
 
 /// What one committed read asks: its queries, or one join of several tables. Either is answered at one cut.
@@ -193,7 +187,7 @@ pub enum CommittedReadOutcome {
     /// The check of the versions before the scan mismatched at `cut`; zero queries or data pages were read.
     VersionMismatch {
         cut: Cut,
-        mismatch: rtdb_value::table_versions::VersionMismatch,
+        mismatch: rtdb_domain::table_versions::VersionMismatch,
         history_truncated: bool,
         delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
     },
@@ -267,7 +261,7 @@ impl HostedDatabase {
 
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this hosted database's serving reads and pins.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
         self.handle.fleet_clock_bounds()
     }
 
@@ -323,11 +317,11 @@ impl HostedDatabase {
         self.handle.transact(request).await
     }
 
-    pub async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<Receipt> {
+    pub async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<Receipt> {
         self.handle.tx_status_at(key, namespace, place).await
     }
 
-    pub async fn tx_status_anchored(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx_contract::transaction_api::request::Anchor) -> Result<Receipt> {
+    pub async fn tx_status_anchored(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: &rtdb_tx_contract::transaction_api::request::Anchor) -> Result<Receipt> {
         self.handle.tx_status_anchored(key, namespace, anchor).await
     }
 
@@ -612,7 +606,7 @@ impl HostedDatabase {
     pub async fn adapter_read_columnar_bounded(
         &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
@@ -701,7 +695,7 @@ impl HostedDatabase {
     pub async fn adapter_read_at_least_columnar_bounded(
         &self, queries: impl Into<ReadBody>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         self.typed_read_with_versions(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
@@ -724,7 +718,7 @@ impl HostedDatabase {
         &self, queries: impl Into<ReadBody>, read: ReplicaRead, until: logkeeper_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
-        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
@@ -734,7 +728,7 @@ impl HostedDatabase {
     async fn adapter_read_replica_mode(
         &self, queries: ReadBody, read: ReplicaRead, until: logkeeper_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool, max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        prefer_columnar: bool, max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = self.replica_cut(read, until)?;
@@ -821,15 +815,15 @@ impl HostedDatabase {
     fn check_typed_read_versions(
         versions: &rtdb_fold_persisted::history::TableVersionView,
         cut: Cut,
-        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
-    ) -> std::result::Result<Option<rtdb_value::table_versions::ObservedVersions>, TypedReadInner> {
+        expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
+    ) -> std::result::Result<Option<rtdb_domain::table_versions::ObservedVersions>, TypedReadInner> {
         let Some(expected) = expect_versions else { return Ok(None); };
         match versions.check_at(cut.basis.version(), expected) {
             Ok(observed) => Ok(observed),
-            Err(rtdb_value::table_versions::VersionRefusal::Mismatch(mismatch)) => Err(TypedReadInner::VersionMismatch {
+            Err(rtdb_domain::table_versions::VersionRefusal::Mismatch(mismatch)) => Err(TypedReadInner::VersionMismatch {
                 cut, mismatch, history_truncated: versions.history_truncated(),
             }),
-            Err(rtdb_value::table_versions::VersionRefusal::Refused(refusal)) => Err(TypedReadInner::VersionRefused { cut, refusal }),
+            Err(rtdb_domain::table_versions::VersionRefusal::Refused(refusal)) => Err(TypedReadInner::VersionRefused { cut, refusal }),
         }
     }
 
@@ -904,9 +898,9 @@ impl HostedDatabase {
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
         cut: Cut, admission: &ReadAdmission,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, strict_scan: bool,
-        options: crate::feeds::TypedReadOptions, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        options: crate::feeds::TypedReadOptions, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         work: &rtdb_typed::read::ReadReport,
-    ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::TableVersionView, Option<rtdb_value::table_versions::ObservedVersions>), TypedReadInner>> {
+    ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::TableVersionView, Option<rtdb_domain::table_versions::ObservedVersions>), TypedReadInner>> {
         admission.require_cut(cut.basis.position())?;
         let versions = head.fold().meta.index().table_version_view();
         let observed_versions = match Self::check_typed_read_versions(&versions, cut, expect_versions) {
@@ -939,7 +933,7 @@ impl HostedDatabase {
         &self, queries: ReadBody, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
-        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+        expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let (asks, queries) = (&queries, queries.queries());
@@ -1057,7 +1051,7 @@ impl HostedDatabase {
         &self, name: &str, after: u64, bound: Option<&rtdb_index_witness::witness::PlaceCensusHold>,
     ) -> Result<crate::read_capture::FeedHold> {
         let time = self.handle.writes.keeper_time().await?.witness().await?;
-        let judged = rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(hold_judged_at(time.lower().0, time.upper().0)));
+        let judged = rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(hold_judged_at(time.lower().0, time.upper().0)));
         Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, judged, bound))
     }
 
@@ -1135,7 +1129,7 @@ impl HostedDatabase {
 
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_value::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed::read::ReadReport,
+        scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed::read::ReadReport,
     ) -> Result<(rtdb_tx_contract::premises::LiveWitness, Option<u64>)> {
         let head = &observed.head;
         let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
@@ -1292,7 +1286,7 @@ impl HostedDatabase {
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, None, cancellation).await
@@ -1306,7 +1300,7 @@ impl HostedDatabase {
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -1319,7 +1313,7 @@ impl HostedDatabase {
     }
 
     pub async fn recorded_adapter_answer(
-        &self, principal: &[u8; 32], retry_key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_history::commit_proof::CommitRequirement, cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
@@ -1445,11 +1439,11 @@ enum TypedReadInner {
     Read {
         rows: crate::feeds::AdapterRows,
         versions: rtdb_fold_persisted::history::TableVersionView,
-        observed_versions: Option<rtdb_value::table_versions::ObservedVersions>,
+        observed_versions: Option<rtdb_domain::table_versions::ObservedVersions>,
     },
     VersionMismatch {
         cut: Cut,
-        mismatch: rtdb_value::table_versions::VersionMismatch,
+        mismatch: rtdb_domain::table_versions::VersionMismatch,
         history_truncated: bool,
     },
     VersionRefused {

@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Anomaly, ForbiddenKind, Kind};
+use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};
 #[cfg(feature = "arrow")]
-use crate::value::Value;
+use rtdb_value::value::Value;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod support;
@@ -36,7 +36,7 @@ impl ScopeGrant {
         hash.update(b"rtdb.v1/main-merged-visibility");
         hash.update(&database_id);
         for label in &self.read {
-            hash.update(crate::big_endian::encode(label.len() as u64));
+            hash.update(rtdb_value::big_endian::encode(label.len() as u64));
             hash.update(label);
         }
         tag_step::first_half(&hash.finalize().into())
@@ -129,7 +129,7 @@ impl ScopeFilter {
     /// Narrows this read scope to `requested`, refusing fail-closed with
     /// `ForbiddenKind::OutOfScope` if `requested` is empty, contains an empty label,
     /// or names any label not covered by `self`. Never widens authority.
-    pub fn narrow_to_read_labels(&self, requested: &ScopeSet) -> crate::error::Result<Self> {
+    pub fn narrow_to_read_labels(&self, requested: &ScopeSet) -> rtdb_value::error::Result<Self> {
         // The labels are in order, so an empty one is the first.
         let named = tag_step::named(requested.first().map(Vec::len));
         let held = self.read_labels().is_some_and(|read| requested.is_subset(read));
@@ -170,7 +170,7 @@ impl ScopeFilter {
         let mut hash = Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0");
         hash.update([tag]);
         for label in self.read_labels().into_iter().flatten() {
-            hash.update(crate::big_endian::encode(label.len() as u64));
+            hash.update(rtdb_value::big_endian::encode(label.len() as u64));
             hash.update(label);
         }
         hash.finalize().into()
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn only_the_retention_hold_table_has_a_builtin_hold_label() {
-        use crate::id::TableRef;
+        use rtdb_value::id::TableRef;
 
         assert_eq!(ScopeTagColumn::builtin(&TableRef::new("rtdb", "held")).unwrap().column, "hold");
         for (schema, table) in [("app", "held"), ("rtdb", "held_index"), ("rtdb", "HELD")] {
@@ -471,19 +471,19 @@ pub struct ScopeTagColumn {
 
 impl ScopeTagColumn {
     /// The tag of a held copy is its hold ID at every cut.
-    pub fn builtin(table: &crate::id::TableRef) -> Option<&'static Self> {
+    pub fn builtin(table: &rtdb_value::id::TableRef) -> Option<&'static Self> {
         static HELD: std::sync::LazyLock<ScopeTagColumn> = std::sync::LazyLock::new(|| ScopeTagColumn { column: "hold".into() });
         table.is_retention_hold().then(|| &*HELD)
     }
 
     #[cfg(feature = "arrow")]
-    pub fn label<'a>(&self, cells: &'a crate::ordered::StructFields<crate::value::Value>) -> Option<&'a [u8]> {
+    pub fn label<'a>(&self, cells: &'a rtdb_value::ordered::StructFields<rtdb_value::value::Value>) -> Option<&'a [u8]> {
         Self::label_in(&self.column, cells)
     }
 
     /// The label a stored row carries in `column`.
     #[cfg(feature = "arrow")]
-    pub fn label_in<'a>(column: &str, cells: &'a crate::ordered::StructFields<Value>) -> Option<&'a [u8]> {
+    pub fn label_in<'a>(column: &str, cells: &'a rtdb_value::ordered::StructFields<Value>) -> Option<&'a [u8]> {
         binary_label(cells.get(column)).filter(|label| tag_step::named(Some(label.len())))
     }
 }

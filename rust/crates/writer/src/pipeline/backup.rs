@@ -76,7 +76,7 @@ impl Forks<'_> {
                 .and_then(|seat| {
                     seat.witnessed.pending_lower_under(seat.log.policy_floor())
                 })
-                .map(rtdb_value::lapse::WitnessedLower::from_safe_lower);
+                .map(rtdb_domain::lapse::WitnessedLower::from_safe_lower);
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
@@ -226,7 +226,7 @@ impl Forks<'_> {
                 let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
                 let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lower()))?.expires;
                 let lower = meta.index().witnessed_lower();
-                if rtdb_value::lapse::lapsed(requested, lower) { return Err(expiry_refusal(requested, lower)); }
+                if rtdb_domain::lapse::lapsed(requested, lower) { return Err(expiry_refusal(requested, lower)); }
                 let before = meta.placement_stands_until(name, requested, terms.settling);
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                     name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version),
@@ -341,7 +341,7 @@ impl Forks<'_> {
                     }
                     let lower = next.index().witnessed_lower();
                     rtdb_history::history_pin::check_arm(terms.settling, lower)?;
-                    if rtdb_value::lapse::lapsed(until, lower) { return Err(expiry_refusal(until, lower)); }
+                    if rtdb_domain::lapse::lapsed(until, lower) { return Err(expiry_refusal(until, lower)); }
                     held
                 }
             },

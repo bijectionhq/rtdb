@@ -3,7 +3,7 @@
 use rtdb_cell_records::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
 use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_value::{error::Result, retry_identity::BoundedIdentity};
+use {rtdb_value::error::Result, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 
 use super::{

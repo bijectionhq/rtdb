@@ -750,7 +750,7 @@ mod tests {
         let Err(crate::history::VersionRefusal::Refused(refusal)) = check(&child, &erasure) else {
             panic!("an erasure expectation on a database with ancestors is refused")
         };
-        assert_eq!(refusal.code, rtdb_value::errors::TABLE_VERSIONS_ANCESTRY);
+        assert_eq!(refusal.code, rtdb_domain::errors::TABLE_VERSIONS_ANCESTRY);
         let observed = check(&child, &catalog).unwrap_or_else(|refusal| panic!("{refusal:?}")).unwrap();
         assert_eq!(observed.erasure, None, "a database with ancestors observes no erasure version");
         Ok(())

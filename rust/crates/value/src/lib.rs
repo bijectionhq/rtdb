@@ -24,8 +24,6 @@ use rtdb_scalar::whole_float;
 pub mod algebra;
 pub mod aligned;
 pub mod array_text;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod birth;
 pub mod bare_variant;
 pub mod budget;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -36,7 +34,6 @@ pub mod byte_reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod byte_sum;
 pub mod cbor_record;
-pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod built_in_schema;
 pub mod calendar;
@@ -56,7 +53,6 @@ pub mod coercion;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod widening;
 pub mod compat;
-pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod codec;
@@ -68,8 +64,6 @@ pub mod cosine_range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod counter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod cut_selection;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cut_tick;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod day_carry;
@@ -80,7 +74,6 @@ pub mod decimal_float;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal_storage;
 pub mod decimal_text;
-pub mod end_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ending;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -132,8 +125,6 @@ pub mod keyed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod keyed_index;
-pub mod scope;
-pub mod lapse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lawful_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -167,7 +158,6 @@ pub mod outcome;
 pub mod page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page_merge;
-pub mod pause;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod percentile;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -184,7 +174,6 @@ pub mod needed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod record_field;
 pub mod record_reader;
-pub mod retry_identity;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rows;
 #[cfg(feature = "arrow")]
@@ -211,8 +200,6 @@ pub mod stretch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod submessage;
-// After `lawful_keys`: a set of tables needs the law of their order first.
-pub mod table_versions;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tag_marks;
@@ -251,4 +238,3 @@ pub mod unit_evidence;
 pub mod row_fate;
 
 pub use compat::type_edn;
-pub mod traffic_lane;

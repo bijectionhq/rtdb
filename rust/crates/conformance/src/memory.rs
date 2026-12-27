@@ -16,12 +16,7 @@ use rtdb_typed::{
     reservation::Order,
     submit::{Evidence, Submit},
 };
-use rtdb_value::{
-    coord::{DatabaseId, LogId, Version},
-    scope::{DecisionScope, ScopeFilter},
-    place::{place_key_range, split_key},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, split_key}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
@@ -154,7 +149,7 @@ impl Memory {
     }
 
     fn submit_named(
-        &mut self, database: Database, batch: &Batch, retry_key: rtdb_value::retry_identity::RetryIdentity,
+        &mut self, database: Database, batch: &Batch, retry_key: rtdb_domain::retry_identity::RetryIdentity,
     ) -> Result<Decision> {
         self.now = self.now.max(batch.at);
         let db = match database {
@@ -315,7 +310,7 @@ impl Runner for Memory {
     }
 
     async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
-        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16])?;
+        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16])?;
         self.submit_named(database, batch, key)
     }
 
@@ -579,7 +574,7 @@ mod tests {
     use super::{Database, Decision, Memory, Reopen, Result, Runner, Timestamp};
     use crate::vectors::{Fixture, HERE, row, table_unit};
     use rtdb_typed::submit::{Mutation, Refusal};
-    use rtdb_value::retry_identity::RetryIdentity;
+    use rtdb_domain::retry_identity::RetryIdentity;
 
     async fn bounded(mut runner: Memory) -> Result<Vec<Decision>> {
         let fixture = Fixture { epoch: Timestamp(0) };

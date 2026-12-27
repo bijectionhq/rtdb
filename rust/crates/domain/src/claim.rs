@@ -4,12 +4,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_step;
 pub mod evidence;
+pub mod footprint;
 
 use claim_step::{Batch, Merge};
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
-use rtdb_value::{claim::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, id::{Iid, TableRef}};
+use {crate::claim::footprint::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, rtdb_value::id::{Iid, TableRef}};
 
 /// The bounded union of reads from one transaction's base and its staged overlays.
 pub struct ClaimReads(Mutex<ClaimFootprint>);
@@ -58,7 +59,7 @@ impl ClaimReads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::claim::MAX_REGIONS_PER_TABLE;
+    use crate::claim::footprint::MAX_REGIONS_PER_TABLE;
 
     #[test]
     fn claim_reads_coarsen_only_the_table_that_exceeds_its_iid_limit() {

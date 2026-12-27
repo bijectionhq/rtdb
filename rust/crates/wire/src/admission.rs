@@ -1,7 +1,7 @@
 use crate::admission_rule::{
     AuthorityArm, AuthorityForm, PositionForm, authority_form, position_form, read_authority, read_position,
 };
-use rtdb_value::admission::{ClientAdmissionTag};
+use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result}};
 use rtdb_domain::{names::CellName, tenant::ActorKey};

@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(reopened.erase_by(1024), reopened.erase_by(1025));
         assert_eq!(reopened.erases_above(held.basis.position()).unwrap_err().code,
             rtdb_fold_core::errors::ERASED_SINCE_BASIS);
-        assert!(rtdb_value::cut_selection::cut_ahead(held.basis.position(), next.basis.position()));
+        assert!(rtdb_domain::cut_selection::cut_ahead(held.basis.position(), next.basis.position()));
         assert!(reopened.erases_above(next.basis.position())?.is_empty());
         Ok(())
     }

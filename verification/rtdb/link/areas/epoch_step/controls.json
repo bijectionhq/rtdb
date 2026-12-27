@@ -1,7 +1,7 @@
 [
   {
     "name": "a_put_advances_no_table",
-    "file": "rust/crates/value/src/table_versions/advance_step.rs",
+    "file": "rust/crates/domain/src/table_versions/advance_step.rs",
     "find": "        Entry::Row => true,",
     "replace": "        Entry::Row => false,",
     "theorem": "link_advances_table"

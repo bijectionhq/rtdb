@@ -12,13 +12,13 @@ pub async fn label_index_versions(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, label_column: Option<&str>, live_at: Option<Timestamp>,
     mut versions: BTreeSet<rtdb_index::projection::VersionId>,
-    visibility: &rtdb_value::scope::StatementScope, cancellation: &CancellationToken,
+    visibility: &rtdb_domain::scope::StatementScope, cancellation: &CancellationToken,
 ) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_text_epochs::epochs::TextLabel>> {
     if step::complete(versions.len()) { return Ok(BTreeMap::new()); }
     let _reservation = memory.reserve(step::label_bytes(versions.len()))?;
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();
     let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
-    let visibility_column = label_column.map(|column| rtdb_value::scope::ScopeTagColumn { column: column.to_owned() });
+    let visibility_column = label_column.map(|column| rtdb_domain::scope::ScopeTagColumn { column: column.to_owned() });
     let columns: Vec<_> = label_column.into_iter().chain(live_at.map(|_| rtdb_typed::model::EXPIRES)).map(str::to_owned).collect();
     let mut admitted = BTreeMap::new();
     reader.visit_selected(table, EventSelection::Selected(&iids), Some(&columns), &mut |event| {

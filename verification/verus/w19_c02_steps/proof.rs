@@ -8,7 +8,7 @@ mod admission_step;
 mod metadata_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/pins/register_step.rs"]
 mod register_step;
-#[path = "../../../rust/crates/value/src/lapse/clock_step.rs"]
+#[path = "../../../rust/crates/domain/src/lapse/clock_step.rs"]
 mod clock_step;
 #[path = "../../../rust/crates/writer/src/pipeline/restore/port_step.rs"]
 mod port_step;

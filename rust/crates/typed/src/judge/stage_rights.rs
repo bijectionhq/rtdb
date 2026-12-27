@@ -9,7 +9,7 @@
 mod stage_rights_step;
 use stage_rights_step as step;
 
-use rtdb_value::{scope::DecisionScope, place::row_key, timestamp::Timestamp};
+use {rtdb_domain::scope::DecisionScope, rtdb_value::{place::row_key, timestamp::Timestamp}};
 
 use super::{replaced::{Edit, Standing, label, may_edit}, write_gate::{Written, may_change}};
 use crate::{model::{PLACE, Row, TableDef, TableName}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, edit_time::{or_always, written}}};
@@ -95,7 +95,7 @@ fn standing_row(stored: &[Row], time: Timestamp) -> Option<&Row> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     use super::*;
     use crate::{model::{ValidTime, Value}, submit::Term};

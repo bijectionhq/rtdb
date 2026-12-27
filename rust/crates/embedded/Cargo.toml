@@ -16,6 +16,7 @@ test-support = ["rtdb-local-log/test-support", "rtdb-typed-memory/test-support"]
 async-trait.workspace = true
 parking_lot.workspace = true
 rtdb-client-api.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true

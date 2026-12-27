@@ -200,7 +200,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     use rtdb_attachment::read_selector::ReadSelector;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
     use tokio_util::sync::CancellationToken;
 
     let installation = uuid::Uuid::new_v4();
@@ -498,7 +498,7 @@ async fn narrowed_replica_capability_is_refused(
         capability::{Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{scope::ScopeGrant};
+    use rtdb_domain::scope::ScopeGrant;
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -1349,7 +1349,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use {rtdb_value::id::TableRef, rtdb_domain::claim::evidence::Claim, rtdb_value::claim::ClaimRegion};
+    use {rtdb_value::id::TableRef, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
@@ -1647,7 +1647,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_domain::claim::evidence::Claim, rtdb_value::claim::ClaimRegion};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.
@@ -2506,7 +2506,7 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
-    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place, scope::{ScopeGrant, ScopeFilter}};
+    use {rtdb_value::{coord::Cut, error::{ConflictKind, Kind, NotFoundKind}, id::Place}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
     use tokio_util::sync::CancellationToken;
 
     let labels = ScopeGrant { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
@@ -2625,10 +2625,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         },
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{
-        scope::ScopeGrant,
-        timestamp::Timestamp,
-    };
+    use {rtdb_domain::scope::ScopeGrant, rtdb_value::timestamp::Timestamp};
     use rtdb_domain::{
         names::{CellName, PoolName, RootId},
     };

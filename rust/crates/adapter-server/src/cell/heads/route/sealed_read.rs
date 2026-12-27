@@ -6,7 +6,7 @@
 use rtdb_database::feeds::AdapterRows;
 use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_auth::AnswerRelease;
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 
 use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
 

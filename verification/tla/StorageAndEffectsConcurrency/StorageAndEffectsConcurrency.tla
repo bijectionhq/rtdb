@@ -12,7 +12,7 @@
 \* rust/crates/blob (io_region.rs, spaces.rs),
 \* rust/crates/effects (act.rs, cancel.rs, deterministic.rs),
 \* rust/crates/scratch (lib.rs),
-\* rust/crates/{fork-staging (staging.rs), store (register.rs)},
+\* rust/crates/store (fork_upload/staging.rs, register.rs),
 \* rust/crates/erase-ledger (closed_units.rs),
 \* rust/crates/reclaim-ledger (collection.rs),
 \* and rust/crates/observe (recording.rs).

@@ -8,7 +8,7 @@ use count_contributors_step as step;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, scope::{ScopeFilter, RowAccess}};
+use {rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 use serde::{Deserialize, Serialize};
 
 use crate::{

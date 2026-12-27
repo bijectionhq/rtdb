@@ -11,12 +11,7 @@ use rtdb_typed::{
     submit::{Evidence, Guard, Submit},
 };
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, WitnessVerdict};
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    scope::{DecisionScope, ScopeFilter},
-    table_versions::{ObservedVersions, VersionExpectation, VersionRefusal},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 
 struct Embedded(MemoryDatabase);
 

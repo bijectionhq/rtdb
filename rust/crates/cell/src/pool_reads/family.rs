@@ -8,7 +8,7 @@ use rtdb_database::serving::FamilySubjectHistory;
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_lineage::lineage;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_value::{error::{Code, Kind, UnsupportedKind}, scope::ProtectedRowUnreadable};
+use {rtdb_value::error::{Code, Kind, UnsupportedKind}, rtdb_domain::scope::ProtectedRowUnreadable};
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::{records::DatabaseBinding, standing::Standing};

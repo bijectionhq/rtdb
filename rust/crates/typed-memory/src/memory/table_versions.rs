@@ -2,14 +2,14 @@
 //!
 //! Each retained state carries the versions in force at its cut, so a read at any retained cut checks an expectation
 //! against that cut's own. The values, their check and what an entry advances are the persisted fold's
-//! (`rtdb_value::table_versions`); this module says which entries the writes of a batch and the purge of a family's erase are.
+//! (`rtdb_domain::table_versions`); this module says which entries the writes of a batch and the purge of a family's erase are.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_versions_step;
 
 use super::*;
 use rtdb_typed::{client_write::keeps_version, erase::binding};
-use rtdb_value::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
+use rtdb_domain::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
 
 /// The versions that `writes` advance: the catalog when they define or drop a table, erasure when they erase (`erases`), write
 /// retention hold storage, or delete, erase or write a non-live row of the unit binding or lineage attachment tables (creating
@@ -68,10 +68,10 @@ fn gates_erasure(table: &TableName) -> bool {
 impl MemoryDatabase {
     /// The versions in force at the head.
     #[cfg(test)]
-    pub(super) fn table_versions(&self) -> &rtdb_value::table_versions::TableVersions { &self.state.table_versions }
+    pub(super) fn table_versions(&self) -> &rtdb_domain::table_versions::TableVersions { &self.state.table_versions }
 
     /// Checks `expected` against the versions in force at the retained cut `version`, or at the head when `None`
-    /// ([`rtdb_value::table_versions::TableVersions::check`]). A cut this database does not retain is refused as a read at it is.
+    /// ([`rtdb_domain::table_versions::TableVersions::check`]). A cut this database does not retain is refused as a read at it is.
     /// On a fork child an expectation of erasure is refused Unsupported and a hit observes no erasure version, because an
     /// ancestor's erase masks the child without a commit of its own.
     pub fn check_table_versions(&self, version: Option<Version>, expected: &VersionExpectation) -> Result<ObservedVersions, VersionRefusal> {

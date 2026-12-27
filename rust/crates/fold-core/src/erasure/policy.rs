@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lapse::{self, WitnessedUpper}, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{self, WitnessedUpper}};
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 

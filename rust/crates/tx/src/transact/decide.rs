@@ -3,7 +3,7 @@
 use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
-use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, scope::{DecisionSupport, DecisionScope}};
+use {rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}}, rtdb_domain::scope::{DecisionSupport, DecisionScope}};
 use crate::{claim_step, record_effect::Effect};
 use super::state::{Input, Rows, View};
 use super::*;

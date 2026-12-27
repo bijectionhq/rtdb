@@ -1341,7 +1341,7 @@ async fn an_erase_receipt_is_armed_and_its_retry_and_status_name_the_erases_posi
     let (mut writer, receipt) = armed_erase(&cell).await;
     let withheld = rtdb_tx::ledger::retry_unverifiable(receipt.basis.position()).kind;
     assert_eq!(cell.erase(&writer, erase(2, 1)).await.unwrap_err().kind, withheld, "a receipt that names its row is withheld");
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
+    let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
     assert_eq!(writer.tx_status(&key).await.unwrap_err().kind, withheld);
     writer.transact(put(3, 2, "after")).await.expect("an armed erase fences no later write");
 }
@@ -1351,7 +1351,7 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let cell = Cell::new();
     let (_writer, receipt) = armed_erase(&cell).await;
     let mut follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
+    assert_eq!(follower.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
 }
 
 #[tokio::test]
@@ -1679,7 +1679,7 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
 /// [`erase`] of row `id` by itself, under a request key of its own.
 fn erase_alone(id: i64) -> GuardedWrite {
     let mut write = erase(1, id);
-    write.key = rtdb_value::retry_identity::RetryIdentity::perpetual((u128::MAX - u128::try_from(id).unwrap()).to_be_bytes()).unwrap();
+    write.key = rtdb_domain::retry_identity::RetryIdentity::perpetual((u128::MAX - u128::try_from(id).unwrap()).to_be_bytes()).unwrap();
     write
 }
 
@@ -2181,7 +2181,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
     let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch.0;
     let submit = rtdb_typed::submit::Submit {
         database_id: rtdb_fold_persisted::catalog::database_id(database).0,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: BTreeSet::from([unit.to_vec()]),
@@ -2194,7 +2194,7 @@ async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, u
         fence_lineage: None, blinding: None,
     };
     loop {
-        match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_value::scope::DecisionScope::unrestricted()).await {
+        match writer.adapter_submit(epoch, [4; 32], submit.clone(), None, rtdb_domain::scope::DecisionScope::unrestricted()).await {
             Err(pending) if pending.code == rtdb_tx::errors::ERASE_STAMP_PENDING => cell.wait_out(&pending),
             answered => { answered.unwrap(); return; }
         }
@@ -2477,7 +2477,7 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     assert!(alert.to_string().contains(&CHILD.simple().to_string()), "the alert names the fork: {alert}");
     assert!(!recorded().await);
 
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX))).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX))).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     for _ in 0..3 {
@@ -4296,7 +4296,7 @@ async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed()
     let attempt = Uuid::from_u128(1);
     lineage::open_birth_edge(store, DATABASE, CHILD, 0, attempt, 2_500, Some((at, root))).await.unwrap();
     cell.at(3_000);
-    lineage::settle_expired_edges(store, DATABASE, rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(3_000))).await.unwrap();
+    lineage::settle_expired_edges(store, DATABASE, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(3_000))).await.unwrap();
 
     let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await;
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_none()));

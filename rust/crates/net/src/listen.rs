@@ -9,7 +9,7 @@
 use std::{future::Future, io, pin::Pin, sync::Arc, sync::atomic::{AtomicU64, Ordering}, task::{Context, Poll}, time::Duration};
 
 use logkeeper_effects::{Monotonic, Pause, Tick, WireStream};
-use rtdb_value::{error::Result, pause::next_pause};
+use {rtdb_value::error::Result, rtdb_domain::pause::next_pause};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;

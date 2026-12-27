@@ -31,7 +31,7 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
         require: vec![],
         window: Window::default(),
         guards: vec![],
@@ -472,7 +472,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
 
     let typed = |database: Uuid, key: u8, ops| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(database)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         fence_lineage: None, blinding: None, guards: vec![], ops, alternative: None, within: None,
     });
     let table = TableName::new("sys", "kernel_funded").unwrap();
@@ -1130,10 +1130,10 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let other = KeyId::of(&raw_units[1]).0;
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
+        fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None, requested_at: None })],
         alternative: None, within: None,
-    }, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+    }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let ledger = issuer.erasure().ledger();
     let position = Version(*ledger.listed().await.unwrap().last().unwrap());
@@ -1227,10 +1227,10 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     let units = raw.each_ref().map(|unit| KeyId::of(unit).0);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], hold: None, requested_at: None })],
         alternative: None, within: None,
-    }, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+    }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let at = *issuer.erasure().ledger().listed().await.unwrap().last().unwrap();
     let recorded = rtdb_erase_ledger::erase_ledger::entry(
@@ -1283,7 +1283,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
     let table = TableName::new("app", "notes").unwrap();
     let typed = |key: u8, op| GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         fence_lineage: None, blinding: None, guards: vec![], ops: vec![op], alternative: None, within: None,
     });
     let definition = || Mutation::Define(TableDef {

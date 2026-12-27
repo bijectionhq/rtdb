@@ -3,7 +3,7 @@ mod change_step;
 pub use change_step::ChangeImages;
 use change_step::DropNotice;
 
-use rtdb_value::scope::{ScopeGrant, ScopeFilter, RowAccess};
+use rtdb_domain::scope::{ScopeGrant, ScopeFilter, RowAccess};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};

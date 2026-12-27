@@ -1743,7 +1743,7 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         Ok(())
     }
     async fn close_fork_edge_attempt(
-        &self, parent: Db, child: Db, attempt: Uuid, _: rtdb_value::lapse::WitnessedLower,
+        &self, parent: Db, child: Db, attempt: Uuid, _: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<bool> {
         self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
         Ok(true)

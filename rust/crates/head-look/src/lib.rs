@@ -78,7 +78,7 @@ pub enum HeadReport {
         position: u64,
         /// Whether the End stands at the version and position that the caller named. `true` where it named none.
         as_named: bool,
-        /// The [`EndOrder`](rtdb_value::end_order::EndOrder) that made the End, in hexadecimal. A signed statement names the
+        /// The [`EndOrder`](rtdb_domain::end_order::EndOrder) that made the End, in hexadecimal. A signed statement names the
         /// same one. Absent where no drop order ended the database.
         #[serde(skip_serializing_if = "Option::is_none")]
         order: Option<String>,

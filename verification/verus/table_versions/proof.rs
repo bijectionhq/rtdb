@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -22,13 +23,13 @@ pub mod id { pub use crate::table::TableRef; }
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 mod cut_selection;
-#[path = "../../../rust/crates/value/src/table_versions/compare_step.rs"]
+#[path = "../../../rust/crates/domain/src/table_versions/compare_step.rs"]
 mod compare_step;
-#[path = "../../../rust/crates/value/src/table_versions/expected.rs"]
+#[path = "../../../rust/crates/domain/src/table_versions/expected.rs"]
 mod expected;
-#[path = "../../../rust/crates/value/src/table_versions/mask.rs"]
+#[path = "../../../rust/crates/domain/src/table_versions/mask.rs"]
 mod mask;
 mod table_versions { pub use crate::expected::VersionChange; }
 #[path = "../../../rust/crates/adapter-api/src/typed/table_versions/mismatch_step.rs"]

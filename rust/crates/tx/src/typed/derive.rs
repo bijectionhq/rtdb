@@ -28,16 +28,7 @@ use rtdb_index::section::IndexDelta;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
-use rtdb_value::{
-    coord::TimedCut,
-    error::{Anomaly, Result},
-    id::{Iid, TableRef},
-    scope::{RowAccess, ScopeTagColumn},
-    time::EventOp,
-    timestamp::Timestamp,
-    key_id::KeyId,
-    value::Value as Stored,
-};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::{Iid, TableRef}, time::EventOp, timestamp::Timestamp, key_id::KeyId, value::Value as Stored}, rtdb_domain::scope::{RowAccess, ScopeTagColumn}};
 
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};

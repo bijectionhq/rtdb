@@ -1,6 +1,6 @@
 //! Scope of a pending deadline traversal, independent of its execution profile.
 use rtdb_history::row_deadline::RowRange;
-use rtdb_value::{coord::HOME_OWNER, scope::ScopeFilter};
+use {rtdb_value::coord::HOME_OWNER, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

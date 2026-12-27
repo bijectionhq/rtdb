@@ -27,6 +27,7 @@ num-traits.workspace = true
 
 [dev-dependencies]
 rtdb-columnar.workspace = true
+rtdb-domain.workspace = true
 rtdb-query.workspace = true
 rtdb-unit-store.workspace = true
 tokio-util.workspace = true

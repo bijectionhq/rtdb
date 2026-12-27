@@ -20,8 +20,8 @@ use super::{
 };
 
 /// The pages of a feed carry the positions, seals and evidence of the whole database, so its reader has to be granted every row.
-pub fn require_every_row(scope: &rtdb_value::scope::ScopeFilter) -> Outcome<()> {
-    use rtdb_value::scope::ScopeFilter;
+pub fn require_every_row(scope: &rtdb_domain::scope::ScopeFilter) -> Outcome<()> {
+    use rtdb_domain::scope::ScopeFilter;
     match scope {
         ScopeFilter::Unrestricted => Ok(()),
         ScopeFilter::PublicOnly | ScopeFilter::Scoped { .. } => {
@@ -262,7 +262,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 mod tests {
     use super::*;
     use proto::changes_reply::Outcome;
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     #[test]
     fn only_a_database_wide_reader_can_observe_feed_positions() {

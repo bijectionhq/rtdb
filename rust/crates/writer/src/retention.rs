@@ -109,7 +109,7 @@ impl RetentionSnapshot {
 
     /// The first version that stays readable by its time: past the window, unless a live pin or the lane still reads there.
     async fn readable_from(
-        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
+        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
     ) -> Result<u64> {
         let head = &self.head;
         let lane_time = lane.map(|(_, time)| Timestamp(held_from(time.map(|time| time.0))));
@@ -126,7 +126,7 @@ impl RetentionSnapshot {
 
     /// `readable`, held down by the lane and each live pin, and never below the floor that the owner raised.
     async fn held_position(
-        &self, readable: u64, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
+        &self, readable: u64, witnessed: Option<rtdb_domain::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
     ) -> Result<u64> {
         let head = &self.head;
         let mut holds: Vec<u64> = lane.map(|(after, _)| after.0).into_iter().collect();
@@ -142,7 +142,7 @@ impl RetentionSnapshot {
     }
 
     pub(crate) async fn project(
-        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
+        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
     ) -> Result<RestorableFloor> {
         let head = &self.head;
         let readable = self.readable_from(through, window, witnessed, lane).await?;

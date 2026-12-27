@@ -14,7 +14,7 @@ use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
 use super::replica::ReplicaProgress;
 
-use rtdb_value::cut_selection::{self, FloorHeld};
+use rtdb_domain::cut_selection::{self, FloorHeld};
 
 
 /// The least cut a read must see, and until when a followed database may take to apply it.

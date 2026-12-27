@@ -226,7 +226,7 @@ async fn staged_interest_edits_settle_only_at_publish() {
     let binding = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let stage = async |retry: u8, ops| {
-        let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap() };
+        let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"interest".to_vec() };
         let part = Part::new(Vec::new(), ops, None).unwrap().with_stage_lease(Some(lease));
         let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part, DecisionScope::unrestricted()).await.unwrap();

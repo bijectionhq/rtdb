@@ -541,7 +541,7 @@ impl<'a> Reads<'a> {
     /// erase left of it once it covered a unit the receipt depends on.
     /// The receipt row at `(anchor, namespace, key)`: its body, and the write admission and decision binding it holds beside it.
     pub(crate) fn receipt_at(
-        &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
     ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>, Option<rtdb_typed::submit::decision::Binding>), u64, Timestamp)>>> {
         let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
         let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
@@ -1423,7 +1423,7 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
-    pub(crate) key: rtdb_value::retry_identity::RetryIdentity,
+    pub(crate) key: rtdb_domain::retry_identity::RetryIdentity,
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
@@ -1432,11 +1432,11 @@ pub(crate) struct ReceiptRow {
 }
 
 impl ReceiptRow {
-    pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> ReadKey {
+    pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity) -> ReadKey {
         Self::read_key_at(Place::Home, namespace, key)
     }
 
-    pub(crate) fn read_key_at(anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> ReadKey {
+    pub(crate) fn read_key_at(anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity) -> ReadKey {
         ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() }
     }
 

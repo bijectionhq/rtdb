@@ -5,7 +5,7 @@ use rtdb_adapter_api::evidence::{
 };
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::{end_order::{DropOrdered, EndOrder}, timestamp::Timestamp};
+use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::timestamp::Timestamp};
 use serde_json::Value;
 use uuid::Uuid;
 

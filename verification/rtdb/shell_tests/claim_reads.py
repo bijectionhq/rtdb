@@ -21,7 +21,7 @@ class ClaimReadShellTests(ShellCase):
             ("precise and coarse claims each have to fit before they can be returned",
              "let fits = fits_footprint(&coarse);", "let fits = true;"),
             ("the length measures the encoding after a successful write",
-             "Ok(bytes.len())", "Ok(bytes.capacity())"),
+             "Ok(length.0)", "Ok(0)"),
             ("the byte limit sees the actual serialized footprint including failed measurement",
              "encoded_len(regions).ok()", "Some(regions.len())"),
             ("new transactions begin with an empty bounded footprint",

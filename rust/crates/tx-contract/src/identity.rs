@@ -4,11 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::receipt::Receipt;
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    position::{TransactionKey, same_tx_basis},
-    retry_identity::{RetryIdentity, same_slot},
-};
+use {rtdb_value::{coord::{TimedCut, Version}, position::{TransactionKey, same_tx_basis}}, rtdb_domain::retry_identity::{RetryIdentity, same_slot}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

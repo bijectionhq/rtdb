@@ -10,7 +10,7 @@ use rtdb_session::{ServingScope, node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, scope::{ScopeGrant, ScopeTagColumn}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -31,7 +31,7 @@ fn valid(from: i64, to: i64) -> Option<ValidTime> {
 }
 
 async fn write(placed: &Placed, key: u8, requires: Vec<Guard>, then: Effects) -> Outcome {
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap();
+    let key = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap();
     let request = GuardedWrite {
         key, require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires,
         adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
@@ -288,7 +288,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
         hold: None,
     };
     let scoped_write = |key: u8, then: Effects| GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),
         require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires: Vec::new(),
         adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
     };

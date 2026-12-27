@@ -1,5 +1,5 @@
 use rtdb_grpc::status;
-use rtdb_value::admission::ClientAdmissionTag;
+use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
@@ -521,8 +521,8 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
 }
 
 /// The shortest and longest canonical ledger retry identity a transaction may carry.
-pub const MIN_KEY_BYTES: usize = rtdb_value::retry_identity::MIN_BOUNDED_LEDGER_BYTES;
-pub const MAX_KEY_BYTES: usize = rtdb_value::retry_identity::MAX_LEDGER_BYTES;
+pub const MIN_KEY_BYTES: usize = rtdb_domain::retry_identity::MIN_BOUNDED_LEDGER_BYTES;
+pub const MAX_KEY_BYTES: usize = rtdb_domain::retry_identity::MAX_LEDGER_BYTES;
 
 /// The client's own key. Only its [`ClientKey::native_ledger_key`] goes past the call. A key without a horizon is
 /// refused as in SQL, so every binding and receipt that a client's key leaves ends by itself.

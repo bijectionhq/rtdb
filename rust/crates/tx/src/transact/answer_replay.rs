@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, Sectio
 use rtdb_index::section::SectionKey;
 use rtdb_typed::{model::Defined, read::AggregateReplay, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use crate::typed::derive::TypedDerivation;
 

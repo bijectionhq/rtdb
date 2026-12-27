@@ -8,7 +8,7 @@ use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, scope::RowAccess, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis}, rtdb_domain::scope::RowAccess,
     rtdb_value::coord::{TimedCut as Cut, Version},
 };
 
@@ -161,7 +161,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
         text_statistics(self.head.fold(), &self.erasures, self.cut, key, place, terms, access, live_at, limit)
     }
@@ -210,7 +210,7 @@ impl<'a> OrderedRanges<'a> {
 
 pub(crate) fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
-    access: rtdb_value::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+    access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     rtdb_fold_persisted::read::published_text_statistics_at_clock(
         head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, live_at, limit,

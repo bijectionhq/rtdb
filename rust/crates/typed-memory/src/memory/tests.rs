@@ -9,7 +9,7 @@ use rtdb_typed::{
     submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
 use rtdb_index::total::TotalFrame;
-use rtdb_value::{scope::ScopeGrant, key_id::GenerationUnit};
+use {rtdb_domain::scope::ScopeGrant, rtdb_value::key_id::GenerationUnit};
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
 mod decided_submits;
@@ -489,11 +489,11 @@ fn indexed_history_matches_scanned_windows_across_overwrites_and_gaps() {
 
 fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
-fn perpetual_key(tag: u8) -> rtdb_value::retry_identity::RetryIdentity {
+fn perpetual_key(tag: u8) -> rtdb_domain::retry_identity::RetryIdentity {
     let mut payload = [tag; 16];
     payload[0] = 1;
     payload[1] = tag;
-    rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap()
+    rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap()
 }
 
 fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
@@ -653,7 +653,7 @@ fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
 #[test]
 fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::scope::WriteLabels;
+    use rtdb_domain::scope::WriteLabels;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     db.witness_time(Timestamp(0));
@@ -735,7 +735,7 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
 #[test]
 fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit};
-    use rtdb_value::scope::{ScopeGrant, ProtectedRowUnreadable};
+    use rtdb_domain::scope::{ScopeGrant, ProtectedRowUnreadable};
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut parent, 1, vec![definition(), Mutation::DefineGoverned {
@@ -844,7 +844,7 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
 #[test]
 fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::scope::WriteLabels;
+    use rtdb_domain::scope::WriteLabels;
 
     let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
     parent.witness_time(Timestamp(0));
@@ -1009,7 +1009,7 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
     let request = |horizon, value| Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(horizon), [7; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(horizon), [7; 16]).unwrap(),
         guards: vec![],
         ops: vec![Mutation::SetGlobal { key: b"installed-program".to_vec(), value_digest: [value; 32] }],
         alternative: None,
@@ -1020,7 +1020,7 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
     database.witness_time(Timestamp(99));
     assert_eq!(database.submit(&request(100, 1), principal, &scope, Timestamp(120)).unwrap(), first);
     let fresh = Submit {
-        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(100), [8; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(100), [8; 16]).unwrap(),
         ..request(100, 2)
     };
     let second = database.submit(&fresh, principal, &scope, Timestamp(121)).unwrap();
@@ -1062,9 +1062,9 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     let mut database = MemoryDatabase::create([1; 16], [2; 32]);
     let principal = [3; 32];
     let scope = DecisionScope::unrestricted();
-    let bounded_key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(100), [7; 16]).unwrap();
-    let perpetual_key = rtdb_value::retry_identity::RetryIdentity::perpetual([0xff; 16]).unwrap();
-    let submit = |db_id: [u8; 16], retry_key: rtdb_value::retry_identity::RetryIdentity, value: u8| Submit {
+    let bounded_key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(100), [7; 16]).unwrap();
+    let perpetual_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([0xff; 16]).unwrap();
+    let submit = |db_id: [u8; 16], retry_key: rtdb_domain::retry_identity::RetryIdentity, value: u8| Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key,
@@ -1801,11 +1801,11 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
         ops: Vec::new(), alternative: None, within: None,
     };
     let scope = DecisionScope::unrestricted();
-    let expected = rtdb_value::table_versions::VersionExpectation::new(None, Some(local), vec![]).unwrap();
+    let expected = rtdb_domain::table_versions::VersionExpectation::new(None, Some(local), vec![]).unwrap();
     let attempt = request(8, vec![affected.clone()]);
     assert!(matches!(child.submit_ordered_with_versions(
         &attempt, [4; 32], &scope, Timestamp(8), &reservation::Order::default(), None, None, Some(&expected),
-    ), Err(rtdb_value::table_versions::VersionRefusal::Refused(_))));
+    ), Err(rtdb_domain::table_versions::VersionRefusal::Refused(_))));
     assert_eq!(child.retry_route([4; 32], &attempt.retry_key, None), RetryRoute::Fresh);
     assert_eq!(child.submit(&request(8, vec![clear.clone(), future.clone(), affected.clone()]), [4; 32], &scope, Timestamp(8)),
         Err(Refusal::BasisAfterPredecessor { guard: 1, predecessor }));
@@ -1982,7 +1982,7 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
 /// holds nothing. A reader whose label is the row's place is judged by the place.
 #[test]
 fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
     let follow_from = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
@@ -2031,7 +2031,7 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
 #[test]
 fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
     use rtdb_typed::filter::{Column, Compare, Filter};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -2128,7 +2128,7 @@ fn whole_feeds_drain_split_commits_in_receipt_order_before_releasing_ranges() {
 fn an_embedded_feed_tells_each_new_definition_and_goes_on_over_a_drop() {
     use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed::interest::ChangeProjection;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(first) = definition() else { panic!("a table definition") };
@@ -2307,7 +2307,7 @@ fn a_placement_outlives_a_drop() {
 /// resumes after the marker, where nothing tells of it, so each reader who may hold the row is refused as at the erase.
 #[test]
 fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scoped = |label: &[u8]| ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), ..Default::default() });
     let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ScopeFilter| {
@@ -3001,7 +3001,7 @@ fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
 fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_version() {
     use rtdb_typed::filter::{Column, Filter};
     use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut issuer, 1, vec![definition()]);
@@ -3110,7 +3110,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
 #[test]
 fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
     use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
     let mut child = issuer.fork([2; 16], issuer.head, [8; 32], ForkShare::Branch(None)).unwrap();
@@ -3323,7 +3323,7 @@ fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of
 fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold() {
     use rtdb_typed::filter::{Column, Filter};
     use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let closed_generation = GenerationUnit { protection: [8; 32], generation: 1 };
@@ -3867,7 +3867,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
 fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
     use rtdb_typed::filter::{Column, Keyset, OrderKey};
     use rtdb_typed::query::Staged;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"public".to_vec()].into(), ..Default::default() });
     for descending in [false, true] {
@@ -3945,7 +3945,7 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
 #[test]
 fn hidden_rows_change_no_page_cursor_or_refusal_of_a_restricted_reader() {
     use rtdb_typed::filter::{Column, Keyset, OrderKey};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"public".to_vec()].into(), ..Default::default() });
     let id = |n: u16| n.to_be_bytes().to_vec();
@@ -4428,7 +4428,7 @@ fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
     assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(7)), Ok(receipt));
     let blind = ScopeFilter::PublicOnly.for_decision();
     assert_eq!(db.submit(&request(8, 3), [4; 32], &blind, Timestamp(8)), Err(Refusal::ProtectedRowUnreadable));
-    let blind = blind.with_write_labels(rtdb_value::scope::WriteLabels::Only([b"one".to_vec()].into()));
+    let blind = blind.with_write_labels(rtdb_domain::scope::WriteLabels::Only([b"one".to_vec()].into()));
     assert_eq!(db.submit(&request(8, 3), [4; 32], &blind, Timestamp(8)),
         Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
 }
@@ -4436,7 +4436,7 @@ fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
 #[test]
 fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm() {
     use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition, UniqueGroup};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -4600,7 +4600,7 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
 fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() {
     use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
     use rtdb_typed::submit::Instant;
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut data) = definition() else { unreachable!() };
@@ -5709,7 +5709,7 @@ fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_
 fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_inside_dense_matches() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed::{model::F64, query::{JoinCursor, JoinRight, SpatialArea, SpatialRelation}};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -5892,7 +5892,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
 #[test]
 fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_resumes_only_its_ranking() {
     use rtdb_typed::{model::{F32, F64}, query::{JoinRight, Nearness}};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -6238,7 +6238,7 @@ fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
 
 #[test]
 fn a_scoped_flat_vector_answer_guard_compares_an_approximate_continuation() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     vector_answer_guard(
         rtdb_typed::query::Nearness::Approximate { recall: rtdb_typed::model::F64(0.9) },
@@ -6393,7 +6393,7 @@ fn scoped_vector_pages(
 #[test]
 fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
     use rtdb_typed::query::Staged;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed::model::PLACE)]);
@@ -6428,7 +6428,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
 #[test]
 fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base() {
     use rtdb_typed::query::Staged;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let mut definition = scoped_vector_table(rtdb_typed::model::PLACE);
@@ -6469,7 +6469,7 @@ fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base(
 #[test]
 fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_reference() {
     use rtdb_typed::query::Staged;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![scoped_vector_table(rtdb_typed::model::PLACE)]);
@@ -6513,7 +6513,7 @@ fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_referen
 
 #[test]
 fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unobservable() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![scoped_vector_table("label")]);
@@ -6608,7 +6608,7 @@ fn a_place_scoped_spatial_rank_ignores_unadmitted_places_in_its_candidates_and_p
 #[test]
 fn an_approximate_request_answered_exactly_names_its_own_reason() {
     use rtdb_typed::query::Nearness;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let world = |visibility: &str, hidden: u8| {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -6641,7 +6641,7 @@ fn an_approximate_request_answered_exactly_names_its_own_reason() {
 /// Two worlds differ only in the rows at a place the reader's place label does not admit.
 fn place_scoped_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
     use rtdb_typed::{model::F64, query::RankedCursor};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let Mutation::Define(def) = definition else { unreachable!() };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } };
@@ -6768,7 +6768,7 @@ fn a_place_scoped_spatial_rank_never_opens_an_unadmitted_place_between_admitted_
 /// Two worlds differ only in the rows of a place that sorts between the two places the reader's place label admits.
 fn between_places_rank(definition: Mutation, row: impl Fn(&[u8], u8) -> Mutation, shape: Shape) {
     use rtdb_typed::{model::F64, query::RankedCursor};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let Mutation::Define(def) = definition else { unreachable!() };
     let governed = Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } };
@@ -6820,7 +6820,7 @@ fn least_budget_of(admits: impl Fn(usize) -> bool) -> usize {
 fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed::filter::{Column, Compare, Filter};
     use rtdb_typed::optimizer::{Estimate, Reason};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
     let def = TableDef {
@@ -6949,7 +6949,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
 /// A database written before a put needed a label can hold a row without one.
 #[test]
 fn a_row_stored_without_a_label_is_hidden_from_scopes_and_can_be_deleted_and_erased() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let count = |db: &MemoryDatabase, scope: &ScopeFilter| {
         let query = Query { shape: Shape::Count, ..text() };
@@ -6977,7 +6977,7 @@ fn a_row_stored_without_a_label_is_hidden_from_scopes_and_can_be_deleted_and_era
 
 #[test]
 fn a_column_label_count_holds_only_its_admitted_label_ranges() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let def = TableDef {
         table: table(),
@@ -7248,7 +7248,7 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
 fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     use rtdb_typed::count_contributors::Request;
     use rtdb_typed::query::Staged;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { unreachable!() };
@@ -7713,10 +7713,10 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let later_yield = reservation::Order { attempt: Some(&first.ticket) };
     let neither = reservation::Order::default();
     let predecessor = db.cut();
-    let stale = rtdb_value::table_versions::VersionExpectation::new(Some(0), None, vec![]).unwrap();
+    let stale = rtdb_domain::table_versions::VersionExpectation::new(Some(0), None, vec![]).unwrap();
     assert!(matches!(db.submit_ordered_with_versions(
         &write(7), writer, &visibility, Timestamp(5), &later_yield, None, None, Some(&stale),
-    ), Err(rtdb_value::table_versions::VersionRefusal::Mismatch(_))));
+    ), Err(rtdb_domain::table_versions::VersionRefusal::Mismatch(_))));
     assert_eq!(db.cut(), predecessor);
     assert_eq!(db.retry_route(writer, &write(7).retry_key, None), RetryRoute::Fresh);
     assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
@@ -7743,14 +7743,14 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let previous = conflict(&mut db, 9);
     let lapsed = db.reserve_after_conflict(previous, Timestamp(9), Timestamp(11)).unwrap();
     let live = reservation::Order { attempt: Some(&lapsed.ticket) };
-    let stale = rtdb_value::table_versions::VersionExpectation::new(Some(99), None, Vec::new()).unwrap();
+    let stale = rtdb_domain::table_versions::VersionExpectation::new(Some(99), None, Vec::new()).unwrap();
     let changed = Submit { ops: vec![put(1, "other", b"unit/subject")], ..write(5) };
     assert!(matches!(db.submit_ordered_with_versions(&write(5), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
         Ok(SubmitOrder::Settled(replayed)) if replayed == original));
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(10), &live),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     assert!(matches!(db.submit_ordered_with_versions(&write(10), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
-        Err(rtdb_value::table_versions::VersionRefusal::Mismatch(_))));
+        Err(rtdb_domain::table_versions::VersionRefusal::Mismatch(_))));
     assert!(db.reservations.get(lapsed.ticket.sequence()).is_some());
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
         Err(Refusal::ReservationDeferred { until: Timestamp(11) })));
@@ -7771,7 +7771,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(15), &early_yield),
         SubmitOrder::Refused(Refusal::KeyConflict)));
     let bounded = Submit {
-        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(16), [7; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(16), [7; 16]).unwrap(),
         ..write(13)
     };
     assert_eq!(db.retry_route(writer, &bounded.retry_key, Some(Timestamp(16))), RetryRoute::Expired);
@@ -8402,7 +8402,7 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
 #[test]
 fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
     use rtdb_typed::submit::Instant;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -8450,7 +8450,7 @@ fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_t
 fn an_embedded_put_says_what_it_replaced() {
     use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed::changes::Replaced;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(def) = definition() else { panic!("a table definition") };
@@ -8537,7 +8537,7 @@ fn an_embedded_erase_puts_every_surviving_slice_of_a_row_again() {
 
 #[test]
 fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
-    use rtdb_value::{scope::ScopeGrant};
+    use rtdb_domain::scope::ScopeGrant;
     use rtdb_domain::{cell::KeyHashRange};
 
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
@@ -8875,7 +8875,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 /// The end of a feed says from where it goes on, whatever ended it and wherever the cursor stands in its commit.
 #[test]
 fn an_embedded_feed_that_ends_names_a_commit_after_its_cursor_from_which_it_goes_on() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
@@ -9058,7 +9058,7 @@ fn a_standalone_clock_decision_retires_bounded_receipts_and_lapsed_pins_without_
     apply(&mut db, 1, vec![definition()]);
     let submit = Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(50), [4; 24]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(50), [4; 24]).unwrap(),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "once", b"unit/one")],
     };
     db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(2)).unwrap();
@@ -10356,7 +10356,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
 #[test]
 fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
     use rtdb_typed::{model::{OnExpire, PLACE}, submit::Instant};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"one".to_vec()].into(), ..Default::default() });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -10397,7 +10397,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
 #[test]
 fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
     use rtdb_typed::model::PLACE;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let scope = ScopeFilter::scoped(ScopeGrant { read: [b"team\0a".to_vec(), b"team\0c".to_vec()].into(), ..Default::default() });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -10970,7 +10970,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(retry_key).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_key).unwrap(),
             guards: Vec::new(),
             alternative: None,
             within: None,
@@ -11093,10 +11093,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
 
 mod table_versions {
     use super::*;
-    use rtdb_value::{
-        id::TableRef,
-        table_versions::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation, VersionMask, VersionRefusal},
-    };
+    use {rtdb_value::id::TableRef, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation, VersionMask, VersionRefusal}};
 
     #[test]
     fn purge_excludes_remote_unaffected_and_previously_masked_events() {
@@ -11612,7 +11609,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(seq.to_be_bytes().repeat(2)).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(seq.to_be_bytes().repeat(2)).unwrap(),
             guards, alternative: None, within: None, ops,
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(time))
@@ -11732,7 +11729,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
             alternative: None,
             within: None,
@@ -11841,7 +11838,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
             alternative: None,
             within: None,
@@ -11932,7 +11929,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
             alternative: None,
             within: None,
@@ -12868,7 +12865,7 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
 #[test]
 fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_commit() {
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -13007,7 +13004,7 @@ fn a_snapshot_with_an_empty_series_opens_without_its_address() {
 #[test]
 fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -13460,7 +13457,7 @@ fn materialized_snapshot_size_excludes_superseded_rows_and_expired_receipts() {
         for i in 0..writes {
             let request = Submit {
                 fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
-                retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(1000), i128::from(i + 1).to_be_bytes()).unwrap(),
+                retry_key: rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(1000), i128::from(i + 1).to_be_bytes()).unwrap(),
                 guards: Vec::new(), alternative: None, within: None,
                 ops: vec![put((i % 10) as u8, "fox", b"unit/one")],
             };
@@ -13744,7 +13741,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(u128::from(seq).to_be_bytes()).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(u128::from(seq).to_be_bytes()).unwrap(),
             guards: Vec::new(),
             alternative: None,
             within: None,
@@ -14748,7 +14745,7 @@ fn durable_family_reopens_pending_erase_after_issuer_retirement() -> std::io::Re
 #[test]
 fn family_retry_compares_receipts_and_expiry_at_the_last_epoch() {
     use super::family::Families;
-    use rtdb_value::retry_identity::RetryIdentity;
+    use rtdb_domain::retry_identity::RetryIdentity;
     let id = [1; 16];
     let db = MemoryDatabase::create(id, [3; 32]);
     let mut directory = Families::default();

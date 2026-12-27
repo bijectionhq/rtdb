@@ -11,7 +11,7 @@ use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccou
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::Result;
-use rtdb_value::scope::ScopeGrant;
+use rtdb_domain::scope::ScopeGrant;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {

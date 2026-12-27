@@ -11,7 +11,7 @@ use rtdb_tx_contract::{returned_rows::ReturnedRows, write_intent::{WriteIntent, 
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::transaction_result::TransactionResult;
 use rtdb_tx_contract::values::TxOp;
-use rtdb_value::{error::{Anomaly, Result, WriteEnd}, scope::DecisionScope, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result, WriteEnd}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use tokio_util::sync::CancellationToken;
 
 use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
@@ -142,7 +142,7 @@ fn fingerprinted(options: SubmitOptions) -> SubmitOptions { SubmitOptions { user
 
 /// The receipt that `database`'s own log holds for this very commit under `key`. It decides nothing.
 pub(crate) async fn recorded_commit(
-    database: &Arc<Database>, operations: &[TxOp], options: &SubmitOptions, key: &rtdb_value::retry_identity::RetryIdentity,
+    database: &Arc<Database>, operations: &[TxOp], options: &SubmitOptions, key: &rtdb_domain::retry_identity::RetryIdentity,
     namespace: [u8; 32], cancellation: &CancellationToken,
 ) -> Result<rtdb_tx_contract::receipt::Receipt> {
     let fingerprint = intent_fingerprint(operations, &fingerprinted(options.clone()), &database.memory)?;

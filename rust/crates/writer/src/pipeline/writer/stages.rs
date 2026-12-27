@@ -23,7 +23,7 @@ pub(super) mod sparse;
 use super::*;
 use answer::{AcknowledgedEnd, Answer};
 use publish_order::Released;
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_domain::retry_identity::RetryIdentity;
 use crate::pipeline::cut_evidence::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 #[cfg(verus_keep_ghost)]
 use crate::pipeline::cut_evidence::obligations;

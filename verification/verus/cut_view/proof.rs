@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 mod production;
 
 mod laws;

@@ -134,7 +134,7 @@ mod tests {
         cell.create(db.0).await;
         let writer = cell.writer(db.0, 1).await;
         writer.transact(GuardedWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
             require: vec![], window: Window::default(), requires: vec![], guards: vec![],
             then: Effects::rows(vec![RowEffect::Put {
                 table: TableRef::new("public", "docs"),

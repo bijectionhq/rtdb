@@ -16,6 +16,7 @@ logkeeper-effects.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 parking_lot.workspace = true
 rtdb-client-api.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-embedded = { workspace = true, features = ["sim"] }
 rtdb-typed.workspace = true
@@ -33,7 +34,6 @@ rtdb-budget.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-records.workspace = true
 rtdb-columnar.workspace = true
-rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-host = { workspace = true, default-features = false, features = ["sim", "test-support"] }
 rtdb-identity.workspace = true

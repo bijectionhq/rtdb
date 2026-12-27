@@ -1,7 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
-use rtdb_value::{outcome::OutcomeEffect, retry_identity::RetryIdentity};
+use {rtdb_value::outcome::OutcomeEffect, rtdb_domain::retry_identity::RetryIdentity};
 use super::route_step::{Route, Standing, route};
 use super::stages::{Published, queue};
 #[cfg(test)]
@@ -1801,7 +1801,7 @@ mod tests {
         });
         let typed = |key, ops, alternative| GuardedWrite::adapter([4; 32], Submit {
             fence_lineage: None, blinding: None, database_id: [1; 32],
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
             guards: vec![], alternative, within: None, ops,
         });
         let condition = Alternative {
@@ -1963,7 +1963,7 @@ mod tests {
         cell.at(1_000);
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let id = database.database_id();
-        let vis = rtdb_value::scope::DecisionScope::unrestricted();
+        let vis = rtdb_domain::scope::DecisionScope::unrestricted();
         for setup in [
             typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
             typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 0)], None),
@@ -2381,7 +2381,7 @@ mod tests {
         cell.at(10_000);
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let id = writer.database_id();
-        let vis = rtdb_value::scope::DecisionScope::unrestricted();
+        let vis = rtdb_domain::scope::DecisionScope::unrestricted();
         let define = typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None);
         writer.writes().adapter_submit(epoch, [4; 32], define, vis.clone()).await.unwrap();
         let put = |n| typed_put(b"p", b"hot", b"same", n);
@@ -2559,7 +2559,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_concurrent_retry_with_stale_epochs_joins_the_original_and_a_distinct_key_refuses() {
-        use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
+        use rtdb_domain::table_versions::{VersionExpectation, VersionMismatch};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2588,7 +2588,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_version_mismatch_leaves_the_key_fresh() {
-        use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
+        use rtdb_domain::table_versions::{VersionExpectation, VersionMismatch};
         use rtdb_tx_contract::premises::FreshPremises;
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2851,7 +2851,7 @@ mod tests {
             let mut writer = cell.writer(DATABASE, 1).await;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let id = writer.database_id();
-            let vis = rtdb_value::scope::DecisionScope::unrestricted();
+            let vis = rtdb_domain::scope::DecisionScope::unrestricted();
             for setup in [
                 typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None),
                 typed_submit(id, 2, vec![typed_put(b"p", b"hot", b"same", 1)], None),

@@ -44,7 +44,7 @@ fn spill_region(limit: u64) -> Arc<SpillRegion> {
 fn receipt_reclamation_refuses_a_substituted_horizon_before_redaction() -> Result<()> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
     use rtdb_fold_persisted::live::receipt_horizon;
-    use rtdb_value::retry_identity::{INVALID_RETRY_IDENTITY, RetryIdentity};
+    use rtdb_domain::retry_identity::{INVALID_RETRY_IDENTITY, RetryIdentity};
 
     let receipt = |n, key| StoredEvent {
         admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
@@ -295,7 +295,7 @@ async fn a_rewrite_refuses_a_file_that_records_another_count_and_names_it_with_b
 #[tokio::test]
 async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnessed_bound_reached() -> Result<()> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_value::retry_identity::RetryIdentity;
+    use rtdb_domain::retry_identity::RetryIdentity;
 
     let receipt = |n: u8, key: Option<Vec<u8>>| StoredEvent {
         admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
@@ -320,7 +320,7 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
 async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpetual_receipts_stay() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_core::temporal::time_map::{RECEIPT_KEY, RECEIPT_UNITS, receipts_table};
-    use rtdb_value::{coord::Version, position::TxId, retry_identity::{BoundedIdentity, PerpetualIdentity}, time::EventPosition, key_id::KeyId};
+    use {rtdb_value::{coord::Version, position::TxId, time::EventPosition, key_id::KeyId}, rtdb_domain::retry_identity::{BoundedIdentity, PerpetualIdentity}};
 
     let memory = MemoryBudget::new(8 << 20);
     let compactor = SegmentCompactor::new(

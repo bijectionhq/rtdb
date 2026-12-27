@@ -3,12 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_value::{
-    claim::{ClaimFootprint, ClaimRegion},
-    error::Result,
-    id::{EntityId, Iid, Place, RowKeying},
-    value::Value,
-};
+use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_value::{error::Result, id::{EntityId, Iid, Place, RowKeying}, value::Value}};
 
 use crate::access_step::{
     self, ClaimScope, Coverage, IdentityRead, IdentityTag, ParameterArray, PointClause, PointRead, Restriction, ScanRoute, UuidCell,

@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/protocol/change_feed.rs"
       ],
       "require": {
-        "a typed feed is refused to a reader who is not granted every row": "pub fn require_every_row\\(scope: &rtdb_value::scope::ScopeFilter\\) -> Outcome<\\(\\)> \\{\\s*use rtdb_value::scope::ScopeFilter;\\s*match scope \\{\\s*ScopeFilter::Unrestricted => Ok\\(\\(\\)\\),\\s*ScopeFilter::PublicOnly \\| ScopeFilter::Scoped \\{ \\.\\. \\} => \\{\\s*Err\\(proto::refusal::Reason::Unsupported\\(proto::refusal::Unsupported \\{ feature: rtdb_principal::ROW_VISIBILITY\\.into\\(\\) \\}\\)\\)\\s*\\}\\s*\\}\\s*\\}"
+        "a typed feed is refused to a reader who is not granted every row": "pub fn require_every_row\\(scope: &rtdb_domain::scope::ScopeFilter\\) -> Outcome<\\(\\)> \\{\\s*use rtdb_domain::scope::ScopeFilter;\\s*match scope \\{\\s*ScopeFilter::Unrestricted => Ok\\(\\(\\)\\),\\s*ScopeFilter::PublicOnly \\| ScopeFilter::Scoped \\{ \\.\\. \\} => \\{\\s*Err\\(proto::refusal::Reason::Unsupported\\(proto::refusal::Unsupported \\{ feature: rtdb_principal::ROW_VISIBILITY\\.into\\(\\) \\}\\)\\)\\s*\\}\\s*\\}\\s*\\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/native-api/src/grpc/changes.rs"
       ],
       "require": {
-        "native feed refuses before reading a cut": "(?s)let admitted = self\\.admit_attached\\(.*?if \\*admitted\\.reader_scope\\(\\) != rtdb_value::scope::ScopeFilter::Unrestricted \\{\\s*return Err\\(status::unsupported\\(rtdb_auth::ROW_VISIBILITY\\)\\);.*?admitted\\.changes\\("
+        "native feed refuses before reading a cut": "(?s)let admitted = self\\.admit_attached\\(.*?if \\*admitted\\.reader_scope\\(\\) != rtdb_domain::scope::ScopeFilter::Unrestricted \\{\\s*return Err\\(status::unsupported\\(rtdb_auth::ROW_VISIBILITY\\)\\);.*?admitted\\.changes\\("
       }
     },
     {

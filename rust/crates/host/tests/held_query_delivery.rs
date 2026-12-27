@@ -102,7 +102,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, scope::ScopeGrant, ordered::StructFields, value::Value};
+    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_domain::scope::ScopeGrant};
     use tokio_util::sync::CancellationToken;
 
     const PASSWORD: &str = "noninterference-fixture";
@@ -110,7 +110,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     let notes = || TableRef::new("public", "notes");
     let write = |key: u8, then: Effects| GuardedWrite {
         adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
-        anchor: Default::default(), key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
+        anchor: Default::default(), key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: vec![], window: Window::default(), guards: vec![], requires: vec![], then, otherwise: Effects::default(),
     };
 

@@ -5,10 +5,7 @@ use rtdb_database::{feeds::{ChangePage, Changes}, held_read::HeldRead, read_capt
     read_progress::InflightBasis, serving::HostedDatabase, transaction::OrderedTransaction};
 use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{
-    error::{Anomaly, Key, Result},
-    scope::ScopeFilter, timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Key, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
 use crate::{AdmittedQuery, ServingScope, connection::Writer, statement_read::MaterializedDelivery};
@@ -159,7 +156,7 @@ impl WritePort<'_> {
             .await.ok_or_else(write_interrupted)?
     }
 
-    pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken) -> Result<Receipt> {
+    pub async fn tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity, cancellation: &CancellationToken) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             self.0.placed.handle().tx_status(key).await
         }).await.ok_or_else(interrupted)?
@@ -168,7 +165,7 @@ impl WritePort<'_> {
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, read at the shard owning that
     /// place (SHARD-v1 §7).
     pub async fn tx_status_at(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             self.0.placed.tx_status_at(key, Some(namespace), anchor).await
@@ -178,7 +175,7 @@ impl WritePort<'_> {
     /// The receipt under `key` its request anchored at the place a client's `anchor` names (SHARD-v1 §7, native
     /// `TxStatus`): the place is keyed by the database's lineage, then read as [`Self::tx_status_at`].
     pub(crate) async fn native_tx_status(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>, cancellation: &CancellationToken,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             match anchor {
@@ -194,7 +191,7 @@ impl WritePort<'_> {
 
     /// Refuses unless the log holds the receipt that the request with `fingerprint` got under `key`. It decides nothing.
     pub(crate) async fn require_recorded(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], place: rtdb_value::id::Place, fingerprint: [u8; 32],
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], place: rtdb_value::id::Place, fingerprint: [u8; 32],
         cancellation: &CancellationToken,
     ) -> Result<()> {
         cancellation.run_until_cancelled(self.0.placed.handle().require_recorded(key, namespace, place, fingerprint))
@@ -210,7 +207,7 @@ impl Writer for WritePort<'_> {
         self.transact(request, cancellation).await
     }
 
-    async fn tx_status_at(&self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<Receipt> {
         self.tx_status_at(key, namespace, anchor, cancellation).await
     }
 }
@@ -248,7 +245,7 @@ impl WritePort<'_> {
             .await.ok_or_else(write_interrupted)?
     }
 
-    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: &ServingScope,
+    pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, scope: &ServingScope,
                               cancellation: &CancellationToken) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             self.0.placed.handle().tx_status_scoped(key, &scope.labels, scope.receipt_namespace).await

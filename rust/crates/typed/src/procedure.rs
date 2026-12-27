@@ -1,6 +1,6 @@
 //! Passive, single-place counter procedures. Only the ordering judge can supply live inputs.
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_domain::retry_identity::RetryIdentity;
 use sha2::{Digest as _, Sha256};
 use crate::submit::{Alternative, BoundedAdd, BoundedAddGroup, Condition, HistoryWindow, Submit};
 

@@ -484,7 +484,7 @@ impl ParkedFloorReader for WriterParkedFloor {
         &self,
         log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        witnessed: rtdb_value::lapse::WitnessedLower,
+        witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<rtdb_log::restorable_floor::RestorableFloor> {
         self.0.retention_floor(log, head, witnessed).await
     }

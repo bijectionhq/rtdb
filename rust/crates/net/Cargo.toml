@@ -13,7 +13,7 @@ verify = true
 [features]
 # The fault decorator `faulty::Faulty`, over the one deterministic pipe (`logkeeper_net::SimWire`).
 test-support = ["dep:logkeeper-net", "logkeeper-net/sim-wire"]
-verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
 # `wire` is the byte-stream seam (`WireStream`).
@@ -25,6 +25,7 @@ async-trait.workspace = true
 logkeeper-net = { workspace = true, optional = true }
 parking_lot.workspace = true
 rtdb-crypto.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

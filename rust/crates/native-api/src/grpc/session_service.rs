@@ -251,7 +251,7 @@ impl NativeService {
         let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
         let client_admission_tag = request.client_admission_tag.take().as_ref()
-            .map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
+            .map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()
             .map_err(unasked)?;
         let (uses_erasure, right) = asked_right(&request);
         if uses_erasure {

@@ -15,13 +15,7 @@ use rtdb_typed::{
     submit::{Mutation, Refusal, Submit},
     view::ViewDef,
 };
-use rtdb_value::{
-    coord::LogId,
-    error::{Anomaly, Kind, NotFoundKind, Retry},
-    retry_identity::{BoundedIdentity, RetryIdentity},
-    scope::ScopeTagColumn,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::LogId, error::{Anomaly, Kind, NotFoundKind, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
 use crate::{Database, Decision, ReadRequest, Settlement, SubmitError};
 

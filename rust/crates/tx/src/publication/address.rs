@@ -3,10 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{big_endian, retry_identity::{RetryIdentity, split_derived}};
+use {rtdb_value::big_endian, rtdb_domain::retry_identity::{RetryIdentity, split_derived}};
 
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::retry_identity::{derived, derived_prefix}, vstd::prelude::*};
+use {rtdb_domain::retry_identity::{derived, derived_prefix}, vstd::prelude::*};
 
 /// A durable contribution has the same address when the owner of its cells moves.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd))]

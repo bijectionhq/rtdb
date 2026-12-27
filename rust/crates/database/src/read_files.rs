@@ -13,7 +13,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{scope::{ScopeGrant, ScopeFilter}, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_value::coord::TimedCut as Cut,
     rtdb_format::table_keys::TableSlug,
@@ -352,7 +352,7 @@ mod tests {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
-        use rtdb_value::{scope::ScopeTagColumn, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value};
+        use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, key_id::KeyId, value::Value}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);

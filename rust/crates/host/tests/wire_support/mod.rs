@@ -135,9 +135,9 @@ impl Running {
         let submit = rtdb_typed::submit::Submit {
             fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         };
-        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+        handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     }
 
     /// Ensure a retained root covers everything written so far.

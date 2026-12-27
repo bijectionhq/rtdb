@@ -3,7 +3,7 @@
 //! A checkpoint holds the state of its first cut whole, and each later cut as an edit of the one before it ([`cut`]).
 
 use super::{*, ended_rows::{Cuts, EndedRows, first_told}};
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_domain::retry_identity::RetryIdentity;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_step;

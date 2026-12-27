@@ -474,7 +474,7 @@ fn aggregate_label_constraint<'a>(
     let Some((name, labels)) = labels else { return Some(None); };
     let is_count = matches!(query.shape, Shape::Count | Shape::CompleteCount);
     let ordered_ok = crate::read::ordered_rows_admitted(
-        &query.predicate, Some(crate::model::PLACE), rtdb_value::scope::RowAccess::Labels(labels),
+        &query.predicate, Some(crate::model::PLACE), rtdb_domain::scope::RowAccess::Labels(labels),
     );
     match seek_step::place_label_count_verdict(name == crate::model::PLACE, is_count, ordered_ok) {
         seek_step::PlaceLabelCountVerdict::AdmittedPlaceCount => return Some(None),

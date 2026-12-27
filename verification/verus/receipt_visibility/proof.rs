@@ -7,8 +7,9 @@ pub mod sequence;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
+extern crate self as rtdb_domain;
 
-#[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/slot.rs"]
 mod retry_identity;
 
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
@@ -78,7 +79,7 @@ mod address;
 #[path = "../../../rust/crates/fold-core/src/ancestry.rs"]
 mod ancestry;
 
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 mod cut_selection;
 
 mod persisted {

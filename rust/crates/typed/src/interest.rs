@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
 
 use crate::{filter::{Filter, NamedPlaces, Predicate, ValidSelect, WitnessSelection, places::{self, Stands}}, model::{Defined, Row, TableDef, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/read/read_step.rs"]
 mod read_step;
-#[path = "../../../rust/crates/value/src/retry_identity/minted_step.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/minted_step.rs"]
 mod minted_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs"]
 mod footprint_step;
@@ -10,7 +10,8 @@ mod footprint_step;
 mod admission_step;
 
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/value/src/birth.rs"]
+extern crate self as rtdb_domain;
+#[path = "../../../rust/crates/domain/src/birth.rs"]
 pub mod birth;
 #[path = "../../../rust/crates/net/src/net_step.rs"]
 mod net_step;

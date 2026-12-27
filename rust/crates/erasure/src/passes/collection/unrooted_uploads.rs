@@ -12,7 +12,7 @@
 
 use super::*;
 use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};
-use rtdb_value::lapse::{WitnessedLower, lapsed};
+use rtdb_domain::lapse::{WitnessedLower, lapsed};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unrooted_step;

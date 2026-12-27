@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, scope::ScopeTagColumn};
+use {rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::status::Status;
 
 use crate::{

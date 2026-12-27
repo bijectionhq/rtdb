@@ -5,7 +5,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "an embedded receipt slot holds the digest of its key and never the key": "receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,"
+        "an embedded receipt slot holds the digest of its key and never the key": "receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,"
       }
     },
     {
@@ -76,7 +76,7 @@
         "rust/crates/typed/src/submit.rs",
         "rust/crates/typed/src/submit/recorded.rs",
         "rust/crates/value/src/id/table.rs",
-        "rust/crates/value/src/scope.rs",
+        "rust/crates/domain/src/scope.rs",
         "rust/crates/value/src/timestamp.rs",
         "rust/crates/value/src/key_id/stored.rs"
       ],
@@ -136,7 +136,7 @@
           "rust/crates/value/src/id/table.rs": {
             "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"
           },
-          "rust/crates/value/src/scope.rs": {
+          "rust/crates/domain/src/scope.rs": {
             "ScopeTagColumn": "Deserialize Serialize struct ScopeTagColumn { column : String }"
           },
           "rust/crates/value/src/timestamp.rs": {

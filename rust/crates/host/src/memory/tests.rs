@@ -1240,7 +1240,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let principal = server.authenticator().verify_password(name, "secret").await.unwrap();
     #[cfg(feature = "sim")]
     {
-        let unused = rtdb_value::retry_identity::RetryIdentity::perpetual([23; 16]).unwrap();
+        let unused = rtdb_domain::retry_identity::RetryIdentity::perpetual([23; 16]).unwrap();
         assert_eq!(node_handle.simulated_receipt(&attachment, &principal, &unused, [23; 32]).await.unwrap(), None);
         assert!(control_handle.simulated_receipt(&attachment, &principal, &unused, [23; 32]).await.is_err());
     }

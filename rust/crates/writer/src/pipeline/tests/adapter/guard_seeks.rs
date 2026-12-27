@@ -102,7 +102,7 @@ impl Schedule {
     fn request(&mut self, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
         self.retry += 1;
         let mut request = submission(&self.cell, &self.writer, 1, guards, ops);
-        request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(self.retry.to_be_bytes()).unwrap();
+        request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual(self.retry.to_be_bytes()).unwrap();
         request
     }
 

@@ -12,10 +12,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{
-    error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    timestamp::Timestamp,
-};
+use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 
 /// The part of an order digest carried beside its lifecycle issue stamp.
 pub fn lifecycle_nonce(identity: &[u8; 32]) -> [u8; 24] {
@@ -30,14 +27,14 @@ pub fn lifecycle_nonce(identity: &[u8; 32]) -> [u8; 24] {
 pub fn lifecycle_key(issued_at_millis: u64, nonce: [u8; 24]) -> [u8; 32] {
     let mut bytes = [0; 32];
     let (stamp, tail) = bytes.split_at_mut(8);
-    stamp.copy_from_slice(&crate::big_endian::encode(issued_at_millis));
+    stamp.copy_from_slice(&rtdb_value::big_endian::encode(issued_at_millis));
     tail.copy_from_slice(&nonce);
     bytes
 }
 
 /// Decode the exact wire shape before applying clock policy.
 pub fn lifecycle_parts(bytes: &[u8]) -> Option<(u64, [u8; 24])> {
-    let (stamp, tail) = crate::big_endian::split(bytes)?;
+    let (stamp, tail) = rtdb_value::big_endian::split(bytes)?;
     Some((stamp, tail.try_into().ok()?))
 }
 
@@ -189,7 +186,7 @@ impl RetryIdentity {
     }
 
     /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
-    pub fn receipt(&self, domain: &[u8], principal: &crate::hash::Digest) -> Result<Self> {
+    pub fn receipt(&self, domain: &[u8], principal: &rtdb_value::hash::Digest) -> Result<Self> {
         receipt::derived(self, domain, principal).map_err(invalid)
     }
 

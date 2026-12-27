@@ -461,7 +461,7 @@ impl LifecycleActs {
             let duration = Duration::from_secs(evidence.retain_for);
             let overflow = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
             if duration.as_micros() > i64::MAX as u128 { return Err(overflow()); }
-            let until = rtdb_value::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
+            let until = rtdb_domain::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
             evidence.retain_until_micros = Some(until.0);
         }
         let key = self.records.terminal_evidence_key(&self.cell, db, predecessor)?;

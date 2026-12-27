@@ -6,11 +6,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{hash::Digest, hashing::Hashing};
+use rtdb_value::{hash::Digest, hashing::Hashing};
 use super::ledger::{Invalid, RetryIdentity};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::hashing::sha256;
+use rtdb_value::hashing::sha256;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::ledger::{nonzero, opens_prefix};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]

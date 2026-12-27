@@ -82,7 +82,7 @@ impl DueRunner {
         let ceiling = self.config.escalation_ceiling;
         let bounds = self.config.clock_bounds;
         let elapsed_since = |send_tick: logkeeper_effects::Tick, send_boot: Option<Duration>| {
-            rtdb_value::lapse::held_for(
+            rtdb_domain::lapse::held_for(
                 self.monotonic.now().saturating_duration_since(send_tick),
                 send_boot,
                 self.monotonic.through_suspend(),
@@ -589,7 +589,7 @@ fn claim_monotonic_exhausted(
     bounds: rtdb_log::ClockBounds,
 ) -> bool {
     let holds = bounds.is_valid().then(|| {
-        rtdb_value::lapse::holder_lease_holds(elapsed, ceiling, skew_budget(ceiling, bounds), bounds.max_rate_ppm)
+        rtdb_domain::lapse::holder_lease_holds(elapsed, ceiling, skew_budget(ceiling, bounds), bounds.max_rate_ppm)
     });
     firing_step::is_spent(holds)
 }
@@ -613,7 +613,7 @@ fn claim_lease_exhausted(
 mod tests {
     use super::*;
     use rtdb_log::ClockBounds;
-    use rtdb_value::lapse::held_for;
+    use rtdb_domain::lapse::held_for;
 
     #[test]
     fn a_backwards_wall_clock_jump_cannot_extend_an_expired_due_claim() {

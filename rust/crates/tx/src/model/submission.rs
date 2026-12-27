@@ -9,10 +9,7 @@
 
 use std::sync::Arc;
 
-use rtdb_value::{
-    admission::ClientAdmissionTag, error::Result, id::Place, scope::DecisionScope, retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_domain::{admission::client_tag::ClientAdmissionTag, scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_value::{error::Result, id::Place, timestamp::Timestamp}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

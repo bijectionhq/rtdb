@@ -966,8 +966,8 @@ class HistoryShellTests(ShellCase):
              'self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await',
              ('self.plan_compactions(db_id, root, |job| job.certifies_pruning, true).await',)),
             ('the legal deadline of an erase is its stamp armed by the one rule under the stated legal bound, refused past the range (K11, G3)',
-             'rtdb_value::lapse::arm(system_time, bound)',
-             ('rtdb_value::lapse::arm(system_time, LEGAL_ERASURE_BOUND)',
+             'rtdb_domain::lapse::arm(system_time, bound)',
+             ('rtdb_domain::lapse::arm(system_time, LEGAL_ERASURE_BOUND)',
               'Some(Timestamp(system_time.0.saturating_add(i64::try_from(bound.as_micros()).unwrap_or(i64::MAX))))')),
             ("a regime's bounds must fit inside its legal bound (K11)",
              'window.as_nanos(), legal_bound.as_nanos(), rewrite_throughput,',
@@ -1427,8 +1427,8 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "a pin holds strictly before the witnessed lower bound reaches expiry"),
         ):
             self.check_rejected_replacements(
-                shell, law, "!rtdb_value::lapse::lapsed(self.expires, witnessed_lo)",
-                ("rtdb_value::lapse::lapsed(self.expires, witnessed_lo)", "witnessed_lo.is_none_or(|lo| lo <= self.expires)"))
+                shell, law, "!rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)",
+                ("rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)", "witnessed_lo.is_none_or(|lo| lo <= self.expires)"))
 
     def test_history_erasure_bound_cannot_be_extended(self):
         self.check_rejected_replacements(

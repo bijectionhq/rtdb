@@ -523,7 +523,7 @@ fn the_prefix_endpoint_is_exact_across_gaps_and_mixed_retirements() {
     };
     let key = |n: u8| TxKey {
         namespace: None,
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual([n; 16]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual([n; 16]).unwrap(),
     };
     let offer = |v, n| Pending::new(at(v), key(n), n, ());
     let mut q = Queue::new();

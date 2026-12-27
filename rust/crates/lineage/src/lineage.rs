@@ -18,7 +18,7 @@ use rtdb_blob::{CreateOutcome, Gathering, Listing, ListingWalk, ReplaceOutcome, 
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
-use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
+use {rtdb_domain::lapse::WitnessedLower, rtdb_value::timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -110,7 +110,7 @@ impl ForkEdge {
         matches!(
             self.owner,
             EdgeOwner::BirthAttempt { expires_at, .. }
-                if rtdb_value::lapse::lapsed(Timestamp(expires_at), Some(witnessed_lower))
+                if rtdb_domain::lapse::lapsed(Timestamp(expires_at), Some(witnessed_lower))
         )
     }
 }

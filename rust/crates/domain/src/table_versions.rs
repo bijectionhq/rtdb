@@ -31,7 +31,7 @@ pub use expected::{ObservedVersions, TableExpectation, VersionChange, VersionExp
 pub use mask::VersionMask;
 use stated_step::{carried_places, carried_version, either, is_fresh, is_well_formed};
 
-use crate::{error::Anomaly, id::TableRef, lookup};
+use rtdb_value::{error::Anomaly, id::TableRef, lookup};
 
 /// The most tables that one expectation names.
 pub const MAX_EXPECTED_TABLES: usize = 256;

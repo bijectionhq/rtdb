@@ -8,7 +8,7 @@ use rtdb_typed::{
     workspace::Account,
 };
 use rtdb_budget::admission::Admission;
-use rtdb_value::{coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
+use {rtdb_value::{coord::TimedCut as Cut, error::Result}, rtdb_domain::scope::ScopeFilter};
 
 use super::{TypedReadOptions, read_typed_at};
 use crate::{errors::broken_read, read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};

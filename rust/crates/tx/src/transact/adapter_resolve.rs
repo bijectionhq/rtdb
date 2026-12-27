@@ -13,7 +13,7 @@ use rtdb_typed::place_census;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
-use rtdb_value::scope::RowAccess;
+use rtdb_domain::scope::RowAccess;
 
 use super::candidate::{Candidate, Decided, NotApplied};
 use super::decide::{Decision, TypedArtifacts};
@@ -39,7 +39,7 @@ use rtdb_typed::recorded_answer::RecordedAnswer;
 
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.
-pub use rtdb_value::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;
+pub use rtdb_domain::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;
 
 /// The retention of an adapter receipt configured to `configured` in a database keeping `history_window`: bounded by the
 /// window, past which the guards a retry was judged under are no longer readable, and by [`ADAPTER_RECEIPT_RETENTION`],
@@ -52,7 +52,7 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
     }
 }
 
-pub(super) use rtdb_value::lapse::expired_deadline;
+pub(super) use rtdb_domain::lapse::expired_deadline;
 
 fn entity_id(id: &[u8]) -> EntityId {
     EntityId::Binary(id.to_vec())

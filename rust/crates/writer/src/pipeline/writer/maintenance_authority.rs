@@ -2,13 +2,7 @@ use rtdb_typed::{
     model::IndexStageExpiry,
     submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
 };
-use rtdb_value::{
-    coord::{DatabaseId, LogId},
-    error::{Anomaly, ForbiddenKind, Kind, Result},
-    scope::DecisionScope,
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, ForbiddenKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, plan_step, ports::AfterCutControl};
 

@@ -77,7 +77,7 @@ pub fn retry_key(key: &[u8]) -> Result<(), Status> {
     )
 }
 
-pub fn retry_identity(wire: Option<&proto::RetryKey>) -> Result<rtdb_value::retry_identity::RetryIdentity, Status> {
+pub fn retry_identity(wire: Option<&proto::RetryKey>) -> Result<rtdb_domain::retry_identity::RetryIdentity, Status> {
     rtdb_adapter_api::typed::retry_key_from_wire(wire)
 }
 

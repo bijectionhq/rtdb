@@ -25,7 +25,7 @@
         "publication and hold judgement share the hold identity and projected cut": "let publication = match scope_filter_step::sought_publication\\(head\\.fold\\(\\)\\.meta\\.scoped_hold\\(id, receipt_namespace\\), raw\\.timed\\(\\)\\) \\{\\s*Some\\(\\(hold, cut\\)\\) => scoped_hold_publication\\(head, storage, hold, cut, labels\\)\\.await\\?,\\s*None => None,\\s*\\};\\s*head\\.fold\\(\\)\\.meta\\.check_scoped_hold_view\\(id, receipt_namespace, now, basis, publication\\.as_ref\\(\\)\\)",
         "the image declaration uses the version at the admitted head": "let definition = head\\.fold\\(\\)\\.meta\\.definition_at_version\\(table, at\\.version\\(\\)\\);\\s*scope_filter_step::row_rule\\(\\s*ScopeTagColumn::builtin\\(table\\), definition\\.map\\(\\|definition\\| \\(definition\\.dropped, definition\\.visibility\\.as_ref\\(\\)\\)\\),\\s*\\)",
         "only put cells and the declared column reach the image check": "let rule = declared_rule\\(head, table, head\\.cut\\(\\)\\.basis\\);\\s*let put = match &event\\.operation \\{\\s*StoredOperation::Put\\(cells\\) => Some\\(cells\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Erase \\| StoredOperation::Redacted => None,\\s*\\};\\s*let Some\\(\\(cells, visibility\\)\\) = scope_filter_step::image_candidate\\(rule, put\\) else \\{ return false \\};\\s*readable_cells\\(cells, scope, visibility\\)",
-        "a scoped image requires a column and the reader must admit its label": "if scope_filter_step::hides_unlabelled\\(visibility\\.is_some\\(\\), matches!\\(scope, rtdb_value::scope::ScopeFilter::Scoped \\{ \\.\\. \\}\\)\\) \\{\\s*return false;\\s*\\}\\s*scope\\.for_table\\(visibility\\.is_some\\(\\)\\)\\.admits\\(visibility\\.and_then\\(\\|column\\| column\\.label\\(cells\\)\\)\\)"
+        "a scoped image requires a column and the reader must admit its label": "if scope_filter_step::hides_unlabelled\\(visibility\\.is_some\\(\\), matches!\\(scope, rtdb_domain::scope::ScopeFilter::Scoped \\{ \\.\\. \\}\\)\\) \\{\\s*return false;\\s*\\}\\s*scope\\.for_table\\(visibility\\.is_some\\(\\)\\)\\.admits\\(visibility\\.and_then\\(\\|column\\| column\\.label\\(cells\\)\\)\\)"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/effects/src/lib.rs"
       ],
       "require": {
-        "a window held since both clocks were read ends by its ticks and the suspend on top of them": "(?s)pub fn until\\(&self, window: Duration, clock: &\\(impl Monotonic \\+ \\?Sized\\)\\) -> Option<Tick> \\{\\s*let counted = clock\\.through_suspend\\(\\);\\s*let now = clock\\.now\\(\\);\\s*let ticks = now\\.saturating_duration_since\\(self\\.tick\\);\\s*let suspended = rtdb_value::lapse::held_for\\(ticks, self\\.counted, counted\\)\\.saturating_sub\\(ticks\\);\\s*let until = self\\.tick\\.saturating_add\\(window\\.saturating_sub\\(suspended\\)\\);\\s*\\(now < until\\)\\.then_some\\(until\\)"
+        "a window held since both clocks were read ends by its ticks and the suspend on top of them": "(?s)pub fn until\\(&self, window: Duration, clock: &\\(impl Monotonic \\+ \\?Sized\\)\\) -> Option<Tick> \\{\\s*let counted = clock\\.through_suspend\\(\\);\\s*let now = clock\\.now\\(\\);\\s*let ticks = now\\.saturating_duration_since\\(self\\.tick\\);\\s*let suspended = rtdb_domain::lapse::held_for\\(ticks, self\\.counted, counted\\)\\.saturating_sub\\(ticks\\);\\s*let until = self\\.tick\\.saturating_add\\(window\\.saturating_sub\\(suspended\\)\\);\\s*\\(now < until\\)\\.then_some\\(until\\)"
       }
     },
     {

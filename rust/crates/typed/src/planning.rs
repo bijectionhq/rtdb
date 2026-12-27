@@ -9,10 +9,7 @@
 
 use std::cell::Cell;
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    scope::{ScopeFilter, RowAccess},
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use crate::{
     algebra::{AccessPredicate, FastPathRefusal, MaintainedAdmissionEvidence, Properties, ValidTime},
@@ -3075,7 +3072,7 @@ mod tests {
             model::TableName,
             query::equijoin::Mode,
         };
-        use rtdb_value::scope::{ScopeFilter, RowAccess};
+        use rtdb_domain::scope::{ScopeFilter, RowAccess};
 
         let public = Properties::index_scan(
             vec!["k".into()],
@@ -3686,7 +3683,7 @@ mod tests {
             model::TableName,
             query::equijoin::Mode,
         };
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
 
         let table_step = |parents: Vec<usize>, name: &str| JoinOrderStepSpec {
             parents,

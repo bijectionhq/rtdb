@@ -172,7 +172,7 @@ impl Adapter {
         for (retry, report_work) in [(10, true), (11, false)] {
             let mut retry_key = self.scope.as_bytes().to_vec();
             retry_key.push(retry);
-            let retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(retry_key)?;
+            let retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
                 fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {

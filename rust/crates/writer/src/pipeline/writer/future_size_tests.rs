@@ -15,7 +15,7 @@ use super::{
 use rtdb_domain::claim::evidence::ClaimVerifier;
 use rtdb_log::append_capacity::AppendKind;
 use rtdb_typed::submit::{Submit, SubmitGrant};
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use tokio::sync::mpsc;
 
 fn check_future_budget<A, F: Future>(

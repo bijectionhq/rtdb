@@ -8,15 +8,23 @@
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audience_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod birth;
 pub mod cell;
 pub mod cell_account;
 pub mod claim;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod cut_selection;
+pub mod end_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod erase_observation;
 pub mod erasure_assurance;
+pub mod errors;
+pub mod lapse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod liveness;
 pub mod names;
+pub mod pause;
 pub mod placement;
 pub mod pool;
 pub mod principal_revocation;
@@ -24,7 +32,11 @@ pub mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod region_answer;
 pub mod rendezvous;
+pub mod retry_identity;
 pub mod revision;
+pub mod scope;
 pub mod storage_domain;
+pub mod table_versions;
 pub mod tenant;
+pub mod traffic_lane;
 pub mod typed_tables;

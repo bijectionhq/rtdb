@@ -4,9 +4,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::id::TableRef;
+use rtdb_value::id::TableRef;
 #[cfg(verus_keep_ghost)]
-use crate::lawful_keys::{one_table, tables_are_ordered};
+use rtdb_value::lawful_keys::{one_table, tables_are_ordered};
 use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};

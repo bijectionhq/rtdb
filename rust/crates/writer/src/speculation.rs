@@ -99,8 +99,8 @@ impl PreResolved {
 
 struct ResolverContext {
     features: &'static [&'static str],
-    authority: Option<([u8; 32], Option<rtdb_value::scope::ScopeGrant>)>,
-    visibility: Option<rtdb_value::scope::DecisionScope>,
+    authority: Option<([u8; 32], Option<rtdb_domain::scope::ScopeGrant>)>,
+    visibility: Option<rtdb_domain::scope::DecisionScope>,
     epoch: rtdb_value::coord::WriterEpoch,
     retention: std::time::Duration,
     erasure_bound: std::time::Duration,
@@ -159,7 +159,7 @@ impl DecisionSnapshot {
     fn build_preresolved(
         &self, prepared: PreparedAppend, request: &GuardedWrite, reads: &ReadSet, keys: BTreeSet<ReadKey>,
         features: &'static [&'static str], authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_value::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
         needed_armings: bool,
     ) -> Result<Option<PreResolved>> {
         if !speculation_step::prefetch_preresolved_eligible(epoch.is_some(), needed_armings) {
@@ -180,7 +180,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     fn prefetch_write_context<'a>(
         &'a self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_value::scope::DecisionScope>,
+        authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
         epoch: Option<rtdb_value::coord::WriterEpoch>,
         replays: Option<&'a rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<DecisionContext<'a>> {
@@ -208,7 +208,7 @@ impl DecisionSnapshot {
     fn dispatch_prefetch_round(
         &self, kernel: &Request, reads: &ReadSet, cut: Cut, features: &'static [&'static str],
         claims: &(dyn ClaimVerifier + Sync), authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_value::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
         replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<Option<Dispatched>> {
         let context = self.prefetch_write_context(cut, features, claims, authority, visibility, epoch, replays)?;
@@ -223,7 +223,7 @@ impl DecisionSnapshot {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
-        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_value::scope::DecisionScope>,
+        authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_domain::scope::DecisionScope>,
         epoch: Option<rtdb_value::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
@@ -1096,8 +1096,8 @@ mod tests {
     }
 
     fn delete(key: &[u8]) -> GuardedWrite {
-        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key)
-            .unwrap_or_else(|_| rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap());
+        let key = rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(key)
+            .unwrap_or_else(|_| rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap());
         GuardedWrite {
             key,
             require: Vec::new(),
@@ -1216,7 +1216,7 @@ mod tests {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let mut write = literal_put(5, 1);
-        write.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(110), [5; 16]).unwrap();
+        write.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(110), [5; 16]).unwrap();
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         pipeline.fold_witness(Timestamp(100))?;
@@ -1265,7 +1265,7 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_after_disjoint_put() -> Result<()> {
         compare_rebound(guarded_insert()).await?;
         let mut sql_style = literal_put(3, 2);
-        sql_style.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_style.key.as_bytes()).unwrap();
+        sql_style.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_style.key.as_bytes()).unwrap();
         if let RowEffect::Put { rows, .. } = &mut sql_style.then.rows[0] {
             rows[0].valid = Some(rtdb_tx_contract::valid_time::ValidTime::new(
                 rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
@@ -1382,11 +1382,11 @@ mod tests {
     async fn judge_preresolved_matches_fresh_dispatch_for_multi_row_puts() -> Result<()> {
         compare_rebound(multi_row_put(3, 100, 8, false, false)).await?;
         let mut sql_8 = multi_row_put(4, 200, 8, true, false);
-        sql_8.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_8.key.as_bytes()).unwrap();
+        sql_8.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_8.key.as_bytes()).unwrap();
         compare_rebound(sql_8).await?;
 
         let mut sql_32 = multi_row_put(5, 300, 32, true, false);
-        sql_32.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_32.key.as_bytes()).unwrap();
+        sql_32.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(30_000_000), sql_32.key.as_bytes()).unwrap();
         compare_rebound(sql_32).await?;
 
         let mut multi_delete = delete(&[6; 16]);
@@ -1662,7 +1662,7 @@ mod tests {
     async fn receipt_row_is_readable_after_the_first_ordered_write() -> Result<()> {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
-        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
         let decision = decide_at(&mut head, &store, Frame::at(Version(5)), &delete(key.as_bytes())).await?;
         assert!(matches!(decision, Decision::Append { position: 5, .. }));
         let committed = head.acknowledge(5)?.remove(0);
@@ -2098,13 +2098,13 @@ mod tests {
         let submit = rtdb_typed::submit::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId([1; 16])).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,
             ops,
             alternative,
             within,
         };
-        GuardedWrite::adapter_admitted([7; 32], submit, rtdb_value::scope::DecisionScope::unrestricted())
+        GuardedWrite::adapter_admitted([7; 32], submit, rtdb_domain::scope::DecisionScope::unrestricted())
     }
 
     async fn setup_adapter_pipeline(
@@ -2148,7 +2148,7 @@ mod tests {
 
     fn adapter_judge_context<'a>(
         position: u64, predecessor_time: i64, observed: i64, witnessed_lower: i64, census: i64,
-        visibility: Option<&'a rtdb_value::scope::DecisionScope>,
+        visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
     ) -> DecisionContext<'a> {
         let frame = Frame::at(Version(position)).granted(rtdb_tx::transact::GrantedTime {
             predecessor: Some(Timestamp(predecessor_time)),

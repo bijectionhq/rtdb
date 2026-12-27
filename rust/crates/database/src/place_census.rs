@@ -10,7 +10,7 @@ use place_census_step as stamp_step;
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef, scope::{ScopeFilter, RowAccess}};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
 

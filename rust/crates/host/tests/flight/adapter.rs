@@ -1,6 +1,6 @@
 use rtdb_adapter_server::cell::heads::{collaborators::CellHeadsCollaborators, route::PoolWatch};
 use rtdb_cell::seat::Seat;
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -195,7 +195,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         model::{TableDef, TableName},
         submit::{Evidence, Mutation, PutRow, Submit},
     };
-    use rtdb_value::{coord::LogId, scope::ScopeTagColumn, timestamp::Timestamp};
+    use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
@@ -285,7 +285,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
         };
         let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionScope::unrestricted())
             .await.unwrap();
@@ -769,7 +769,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let table = TableName::new("app", "owner_rows").unwrap();
     let submit = |retry, op| handle.adapter_submit(
         epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, Mutation::Define(TableDef {

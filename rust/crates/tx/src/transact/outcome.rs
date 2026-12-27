@@ -305,7 +305,7 @@ pub(super) fn receipt_of(bytes: &[u8]) -> Result<Receipt> {
     let system_time = Timestamp(origin.time);
     let head = evidence_head(Cut { basis, system_time });
     let decoded = Receipt {
-        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(origin.key)
+        key: rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(origin.key)
             .map_err(|_| crate::errors::invalid_record())?,
         basis,
         system_time,
@@ -1026,8 +1026,8 @@ mod tests {
 
     const TEST_KEY_LEDGER: [u8; 17] = [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 
-    fn test_key() -> rtdb_value::retry_identity::RetryIdentity {
-        rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()
+    fn test_key() -> rtdb_domain::retry_identity::RetryIdentity {
+        rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()
     }
 
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
@@ -1397,7 +1397,7 @@ mod tests {
         assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code.name, "rtdb.tx/record-encoding");
 
         let mut rekeyed = record(Vec::new(), Metadata::default());
-        rekeyed.receipt.key = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
+        rekeyed.receipt.key = rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
         let bytes = TransactionRecord::Tx(rekeyed).encode().unwrap();
         assert_eq!(TransactionRecord::decode(&bytes).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
 

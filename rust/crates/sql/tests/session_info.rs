@@ -14,7 +14,7 @@ fn context() -> Arc<QueryContext> {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 async fn query(source: &str) -> Result<Vec<Vec<V>>> { query_in(context(), source).await }
 async fn query_in(context: Arc<QueryContext>, source: &str) -> Result<Vec<Vec<V>>> {
@@ -66,7 +66,7 @@ async fn session_information_keywords_aliases_and_scalar_calls_share_reference_v
 #[tokio::test]
 async fn a_statement_without_an_account_or_a_session_makes_up_neither() {
     let of = |asker| {
-        let settings = rtdb_query::ReadSettings::at(Timestamp(0), "UTC", asker, rtdb_value::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
+        let settings = rtdb_query::ReadSettings::at(Timestamp(0), "UTC", asker, rtdb_domain::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal));
         QueryContext::hosted(context().catalog.clone(), rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, MemoryBudget::new(1 << 27), QueryOptions::default(), &CancellationToken::new(), &CancellationToken::new()).unwrap()
     };
     let refused = |error: rtdb_value::error::Anomaly| assert_eq!(error.code.name, "rtdb.lang/no-session-value");

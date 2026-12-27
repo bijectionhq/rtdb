@@ -16,7 +16,7 @@ use rtdb_typed::{
     },
 };
 
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 
 use super::{View, submit};
 
@@ -191,7 +191,7 @@ fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
 #[test]
 fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
     use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
-    use rtdb_value::{scope::WriteLabels, timestamp::Timestamp};
+    use {rtdb_domain::scope::WriteLabels, rtdb_value::timestamp::Timestamp};
 
     let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32],
         intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()) };
@@ -429,13 +429,13 @@ fn tenant_values(scope: &[&str]) -> Vec<Value> {
     scope.iter().map(|_| Value::Binary(b"low".to_vec())).collect()
 }
 
-fn judge_as(view: &View, visibility: &rtdb_value::scope::DecisionScope, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
+fn judge_as(view: &View, visibility: &rtdb_domain::scope::DecisionScope, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
     let at = rtdb_value::timestamp::Timestamp(NOW);
     super::Judge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
 fn scoped(label: &[u8]) -> DecisionScope {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
     ScopeFilter::scoped(ScopeGrant { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
 }
 

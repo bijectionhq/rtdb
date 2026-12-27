@@ -108,7 +108,7 @@ impl Submit {
 mod tests {
     use super::*;
     use crate::submit::{Alternative, AssertionGroup, Condition, SUBMIT_BATCH, EraseUnits, Refusal, SubmitSite};
-    use rtdb_value::retry_identity::RetryIdentity;
+    use rtdb_domain::retry_identity::RetryIdentity;
 
     fn erase(n: u32) -> Mutation {
         Mutation::Erase(EraseUnits {

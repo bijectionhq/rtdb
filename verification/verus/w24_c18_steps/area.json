@@ -6,7 +6,7 @@
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/typed-memory/src/memory/family/image.rs",
-    "rust/crates/value/src/claim.rs"
+    "rust/crates/domain/src/claim/footprint.rs"
   ],
   "flags": [
     "--edition",
@@ -68,15 +68,15 @@
     "proof::image_step::image_origin": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::member_history": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::image_step::roster_complete": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
-    "proof::claim_step::at_capacity": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::table_allowed": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::whole_table": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::bound_size": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::bad_range": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::oversized": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::keep_parts": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::bounded": "rust/crates/value/src/claim_step.rs",
+    "proof::limits::may_open_table": "rust/crates/domain/src/claim/footprint/limits.rs",
+    "proof::claim_step::at_capacity": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::table_allowed": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::whole_table": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::bound_size": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::bad_range": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::keep_parts": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::bounded": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::laws::a_removal_never_installs_a_copy": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::one_record_has_only_one_count_and_deadline": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::the_directory_distinguishes_partitions": "verification/verus/w24_c18_steps/laws.rs",
@@ -919,14 +919,14 @@
       "defect": "Admits the first table beyond the cap.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    !super::limits::may_open_table(count)\n",
           "replace": "    count > 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "at_capacity",
           "category": "postcondition not satisfied"
         }
@@ -936,14 +936,14 @@
       "defect": "Refuses further reads of a known table at capacity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    if known || !at_capacity(count) { Some(entry) } else { None }\n",
           "replace": "    if !at_capacity(count) { Some(entry) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "table_allowed",
           "category": "postcondition not satisfied"
         }
@@ -953,14 +953,14 @@
       "defect": "Ignores an explicit whole-table claim.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    whole || invalid\n",
           "replace": "    whole && invalid\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "whole_table",
           "category": "postcondition not satisfied"
         }
@@ -970,14 +970,14 @@
       "defect": "Charges a byte for an absent index bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    match length { Some(n) => n, None => 0 }\n",
           "replace": "    match length { Some(n) => n, None => 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "bound_size",
           "category": "postcondition not satisfied"
         }
@@ -987,14 +987,14 @@
       "defect": "Accepts a reversed interval.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    !fits || match reversed { Some(backwards) => backwards, None => false }\n",
           "replace": "    !fits\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "bad_range",
           "category": "postcondition not satisfied"
         }
@@ -1004,14 +1004,14 @@
       "defect": "Treats a missing region measurement as oversized.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    match measurement { Some(fits) => !fits, None => false }\n",
           "replace": "    match measurement { Some(fits) => !fits, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "oversized",
           "category": "postcondition not satisfied"
         }
@@ -1021,14 +1021,14 @@
       "defect": "Retains detail past the per-table limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    if coarsen { None } else { Some(parts) }\n",
           "replace": "    Some(parts)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "keep_parts",
           "category": "postcondition not satisfied"
         }
@@ -1038,14 +1038,14 @@
       "defect": "Returns a footprint over its byte allowance.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "    if fits { Some(regions) } else { None }\n",
           "replace": "    Some(regions)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }

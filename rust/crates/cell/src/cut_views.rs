@@ -24,11 +24,7 @@ use rtdb_database::{
 };
 use rtdb_log::PoolLog;
 use rtdb_store::register::Pool;
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut},
-    error::{Anomaly, Result},
-    scope::ScopeFilter,
-};
+use {rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Result}}, rtdb_domain::scope::ScopeFilter};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -280,7 +276,7 @@ mod tests {
             client_admission_tag: None,
             write_admission: None,
             anchor: Default::default(),
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
             require: vec![],
             window: Window::default(),
             guards: vec![],
@@ -330,7 +326,7 @@ mod tests {
         assert_eq!(fixed.cut().basis, cut.basis);
         assert!(fixed.contains_table(&TableRef::new("public", "analytics_t")));
         let later = writer.transact(GuardedWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(), ..write.clone()
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(), ..write.clone()
         }).await.unwrap();
         assert_eq!(hosted.handle().applied_head().await.unwrap().cut().basis, cut.basis);
         let ahead = hosted.handle().admitted_head(later.basis.position(), hosted.handle().monotonic().now()).await.unwrap_err();
@@ -366,7 +362,7 @@ mod tests {
         source.check_erased_since(&inflight).await.expect("nothing was erased after the capture");
         cell.pass_writes();
         let erased = writer.transact(GuardedWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
             then: RowEffect::Erase {
                 table: TableRef::new("public", "analytics_t"), ids: vec![EntityId::Integer(1)], permit_digest: None,
             }.into(),
@@ -407,7 +403,7 @@ mod tests {
             client_admission_tag: None,
             write_admission: None,
             anchor: Default::default(),
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
             require: vec![],
             window: Window::default(),
             guards: vec![],

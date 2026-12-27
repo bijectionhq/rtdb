@@ -2489,7 +2489,7 @@ entity CutView {
     -- The pool, head scope, standing and the seat are checked and opened at one head-register version.
     -- Admission then reads the floor in force and the committed family masks afresh from that register, after the seat has replayed, so a raise between the observation and the replay end is seen before any row is read.
     -- The floor in force comes from the head register the database was opened or seated at, whatever the seat: writer, follower, view, recorded, sealed or ended-member reader.
-    -- One decision selects the cut: retired below the floor in force, ahead past the replayed head, otherwise admitted (`rtdb_value::cut_selection::select_cut`, Lean `RTDB.Read.CutView.select`, Link and Verus area `cut_view`); every floor and head check of a cut read calls it.
+    -- One decision selects the cut: retired below the floor in force, ahead past the replayed head, otherwise admitted (`rtdb_domain::cut_selection::select_cut`, Lean `RTDB.Read.CutView.select`, Link and Verus area `cut_view`); every floor and head check of a cut read calls it.
     -- A database opened at no head register has no floor to admit under and refuses `rtdb/floor-unread` (Unavailable); no handle admits every cut for want of a floor.
     -- A cut below the floor refuses CutRetired; a cut above the captured head refuses BasisAhead at once, and the caller retries with a new view.
     -- The floor is decided first: a cut below the floor refuses CutRetired even when it is also above the captured head, as it can be for a recorded or ended head below a floor raised since.

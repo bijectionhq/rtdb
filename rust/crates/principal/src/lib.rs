@@ -33,11 +33,7 @@ use rtdb_trust::{
     rights::{Grant, Right, RightSet},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    scope::{ScopeFilter, ScopeGrant},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, ScopeGrant}};
 use serde::{Deserialize, Serialize};
 
 pub const ROOT_USERNAME: &str = "rtdb";
@@ -693,7 +689,7 @@ impl Principal {
         Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, "Erasure requires authority over the whole database"))
     }
 
-    pub fn decision_visibility(&self, database: &str) -> rtdb_value::scope::DecisionScope {
+    pub fn decision_visibility(&self, database: &str) -> rtdb_domain::scope::DecisionScope {
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
         self.labels_on(database).decision_visibility(rights)
     }

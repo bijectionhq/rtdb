@@ -36,7 +36,7 @@ use adapter_changes_w29_step as page_step;
 use adapter_changes_w33_step as erase_step;
 use super::window_events::oldest_first;
 use {
-    rtdb_value::{scope::{ScopeFilter, RowAccess}, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 #[path = "adapter_changes_w29_step.rs"]
@@ -1547,7 +1547,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     }
     for (index, event, at, receipt, version, mut change) in changes {
         let basis = Basis::new(head.cut().basis.database_id(), at);
-        let governed = rtdb_value::scope::ScopeTagColumn::builtin(table).is_some()
+        let governed = rtdb_domain::scope::ScopeTagColumn::builtin(table).is_some()
             || head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
         let admits_marker = admits_reader(scope, &Access { governed });
         let visible = match version.told() {
@@ -1971,7 +1971,7 @@ pub(crate) fn valid_slice(interval: Interval) -> ValidTime {
 }
 
 /// The visibility that a change at `time` is judged by. Only an earlier image that records no position is judged by its time.
-pub(super) fn scope_column_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_value::scope::ScopeTagColumn> {
+pub(super) fn scope_column_at_change<'a>(head: &'a CapturedHead, table: &TableRef, time: Timestamp, position: Option<u64>) -> Option<&'a rtdb_domain::scope::ScopeTagColumn> {
     match position {
         Some(position) => crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), position)),
         None => crate::scope_filter::scope_column_at(head, table, time),
@@ -2022,7 +2022,7 @@ async fn erase_ends_feed(
 }
 
 /// The place and the id that `key` names, where the table's label is its rows' place.
-fn labelled_place<'a>(key: Option<&'a [u8]>, visibility: Option<&rtdb_value::scope::ScopeTagColumn>) -> Option<(&'a [u8], &'a [u8])> {
+fn labelled_place<'a>(key: Option<&'a [u8]>, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) -> Option<(&'a [u8], &'a [u8])> {
     key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_place")).and_then(split_key)
 }
 
@@ -2475,7 +2475,7 @@ mod tests {
     async fn an_erase_that_names_its_rows_later_tells_a_reader_once_at_its_own_version() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use rtdb_value::{scope::{ScopeGrant, ScopeTagColumn}, position::{TransactionKey, TxId}};
+        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_value::position::{TransactionKey, TxId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2588,7 +2588,7 @@ mod tests {
     #[test]
     fn a_table_is_open_from_the_version_of_its_declaration_at_a_clock_tie() -> Result<()> {
         use rtdb_fold_persisted::meta::BranchTable;
-        use rtdb_value::scope::ScopeTagColumn;
+        use rtdb_domain::scope::ScopeTagColumn;
 
         let base = CapturedHead::empty_in_memory([1; 16]);
         let (table, time) = (TableRef::new("app", "inventory"), Timestamp(20));
@@ -2616,7 +2616,7 @@ mod tests {
     async fn a_declaration_judges_the_images_that_its_commit_replaces_at_a_clock_tie() -> Result<()> {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
-        use rtdb_value::{scope::{ScopeGrant, ScopeTagColumn}, position::{TransactionKey, TxId}, key_id::KeyId};
+        use {rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}, rtdb_value::{position::{TransactionKey, TxId}, key_id::KeyId}};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -2821,7 +2821,7 @@ mod tests {
     #[tokio::test]
     async fn a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
         let table = TableRef::new("rtdb", "held");
@@ -2901,7 +2901,7 @@ mod tests {
     #[tokio::test]
     async fn a_masked_delete_names_its_row_to_a_whole_table_reader_and_to_a_reader_of_the_image_it_ended() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
         let table = TableRef::new("rtdb", "held");
@@ -3073,7 +3073,7 @@ mod tests {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::{scope::ScopeGrant, position::{TransactionKey, TxId}, time::EventPosition as RowPosition};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::{TransactionKey, TxId}, time::EventPosition as RowPosition}};
 
         let database = [1; 16];
         let table = TableRef::new("rtdb", "held");
@@ -3155,7 +3155,7 @@ mod tests {
     #[tokio::test]
     async fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-        use rtdb_value::{scope::ScopeGrant, position::TxId, time::EventPosition as RowPosition};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
         let table = TableRef::new("rtdb", "held");
@@ -3643,7 +3643,7 @@ mod tests {
 
     #[test]
     fn a_scoped_feed_finds_a_prior_put_at_the_same_commit_time() {
-        use rtdb_value::{scope::ScopeGrant, ordered::StructFields, position::TxId, time::EventPosition as RowPosition};
+        use {rtdb_domain::scope::ScopeGrant, rtdb_value::{ordered::StructFields, position::TxId, time::EventPosition as RowPosition}};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
         let table = TableRef::new("rtdb", "held");

@@ -160,7 +160,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         rtdb_auth::ChainBearer::Account(configured.proved_account().unwrap()), roots, wall_now,
     ).unwrap();
     let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
-        RightSet::only(Right::Read), rtdb_value::scope::ScopeGrant::default(),
+        RightSet::only(Right::Read), rtdb_domain::scope::ScopeGrant::default(),
     )).await;
     let not_applied = proto::Refusal::new(Reason::Unauthorized(Default::default()), crate::protocol::RefusalEffect::NotApplied);
     for denied_principal in [beside, empty_labels] {
@@ -188,7 +188,7 @@ async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let issue = route_feed_chains(&fixture, store).await;
     let chain = |right| issue(rtdb_auth::Coverage::Cell, RightSet::only(right));
-    let scoped = |rights| rtdb_auth::PolicyGrant::scoped(rights, rtdb_value::scope::ScopeGrant::default());
+    let scoped = |rights| rtdb_auth::PolicyGrant::scoped(rights, rtdb_domain::scope::ScopeGrant::default());
     let not_applied = |reason| proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied);
     let asks = |principal: Arc<rtdb_auth::Principal>, ids: Vec<&'static [u8]>| {
         let heads = fixture.heads.bind(principal, None);
@@ -224,7 +224,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
     use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     use rtdb_trust::capability::Coverage;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));

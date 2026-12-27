@@ -42,7 +42,7 @@ enum Fresh<'s> {
     Validated(Evidence),
     Append {
         decided: Box<DecidedSubmit>,
-        advance: rtdb_value::table_versions::VersionMask,
+        advance: rtdb_domain::table_versions::VersionMask,
         reflected: Cow<'s, CarryBook>,
         erased: BTreeSet<KeyId>,
     },
@@ -83,7 +83,7 @@ impl MemoryDatabase {
     }
 
     pub(crate) fn submission_time(
-        &self, stamp: Timestamp, incoming: Option<rtdb_value::lapse::WitnessedLower>,
+        &self, stamp: Timestamp, incoming: Option<rtdb_domain::lapse::WitnessedLower>,
     ) -> SubmissionTime {
         let lower = submissions_step::submission_lower(
             stamp.0, self.retention.witnessed_lower().map(|t| t.0), incoming.map(|t| t.as_micros()),
@@ -95,7 +95,7 @@ impl MemoryDatabase {
     /// lower bound is the incoming witness, never an assigned future commit time.
     /// A retained key must still pass SubmitJudge's comparison and redaction.
     pub fn retry_route(
-        &self, principal: Digest, key: &rtdb_value::retry_identity::RetryIdentity, witnessed: Option<Timestamp>,
+        &self, principal: Digest, key: &rtdb_domain::retry_identity::RetryIdentity, witnessed: Option<Timestamp>,
     ) -> RetryRoute {
         let expired = key.expired(self.retention.witnessed_lower().max(witnessed));
         retry_route(expired, !expired && self.receipts.contains_key(&rtdb_typed::submit::receipt_key(&principal, key)))
@@ -192,8 +192,8 @@ impl MemoryDatabase {
     pub fn submit_ordered_with_versions(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
-        expected: Option<&rtdb_value::table_versions::VersionExpectation>,
-    ) -> Result<SubmitOrder, rtdb_value::table_versions::VersionRefusal> {
+        expected: Option<&rtdb_domain::table_versions::VersionExpectation>,
+    ) -> Result<SubmitOrder, rtdb_domain::table_versions::VersionRefusal> {
         if self.publication.require_standalone().is_err() {
             return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
@@ -214,8 +214,8 @@ impl MemoryDatabase {
     pub(crate) fn submit_ordered_recording(
         &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
-        expected: Option<&rtdb_value::table_versions::VersionExpectation>,
-    ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::table_versions::VersionRefusal> {
+        expected: Option<&rtdb_domain::table_versions::VersionExpectation>,
+    ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_domain::table_versions::VersionRefusal> {
         let unrecorded = |answer| Ok((answer, None));
         if self.check_fault("submit").is_err() {
             return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
@@ -293,7 +293,7 @@ impl MemoryDatabase {
     }
 
     fn retained_receipt(
-        &self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, principal: &Digest, key: &rtdb_domain::retry_identity::RetryIdentity,
         family: &purge::Family, erased: &BTreeSet<KeyId>,
     ) -> Option<RetainedReceipt<&Recorded>> {
         self.receipts.get(&rtdb_typed::submit::receipt_key(principal, key)).map(|receipt| {
@@ -468,7 +468,7 @@ impl MemoryDatabase {
     /// Admits the definitions of a decision, and says which versions it advances.
     fn admitted_advance(
         &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<KeyId>,
-    ) -> Result<rtdb_value::table_versions::VersionMask, Refusal> {
+    ) -> Result<rtdb_domain::table_versions::VersionMask, Refusal> {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };

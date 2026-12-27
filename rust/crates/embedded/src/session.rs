@@ -18,11 +18,7 @@ use rtdb_typed::{
     workspace::Account,
 };
 use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version},
-    error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest,
-    scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}, timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
 use crate::{EmbeddedDatabase, database, inline::run_inline, upkeep::Upkeep};

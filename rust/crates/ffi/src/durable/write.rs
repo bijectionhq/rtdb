@@ -13,7 +13,7 @@ use rtdb_typed::{
     judge::judge_step::RetryRoute, purge::ErasureState,
     submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
 };
-use rtdb_value::{coord::LogId, scope::DecisionScope, timestamp::Timestamp};
+use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
 use super::{Durable, OWNER, malformed, storage};
 

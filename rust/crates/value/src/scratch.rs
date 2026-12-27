@@ -1,4 +1,4 @@
-//! Synchronous byte storage shared by row lookup and read footprint encoding.
+//! Synchronous byte storage that a row lookup reuses.
 
 use std::cell::Cell;
 

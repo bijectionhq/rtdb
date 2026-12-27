@@ -417,7 +417,7 @@ impl AdmittedCapability {
         }
     }
 
-    pub fn reader_scope(&self) -> rtdb_value::scope::ScopeFilter {
+    pub fn reader_scope(&self) -> rtdb_domain::scope::ScopeFilter {
         self.label_coverage().reader_scope(self.rights())
     }
 
@@ -449,7 +449,7 @@ impl AdmittedCapability {
         Ok(trust_roots_w38_step::raises_floor(
             self.admits_lifecycle(AccessVerb::RaiseFloor, now)?,
             self.may_cover_database(database),
-            self.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted,
+            self.reader_scope() == rtdb_domain::scope::ScopeFilter::Unrestricted,
             rights.contains(Right::Read),
             rights.contains(Right::Write),
         ))
@@ -710,7 +710,7 @@ mod tests {
     #[test]
     fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
         use rtdb_domain::{admission::PermitOrigin, tenant::TenantSelector};
-        use rtdb_value::scope::{RowWrites, ScopeGrant, ScopeFilter};
+        use rtdb_domain::scope::{RowWrites, ScopeGrant, ScopeFilter};
 
         let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
@@ -1163,7 +1163,7 @@ mod tests {
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, wrong_realm, now).is_err());
         let no_export = RightSet::only(Right::Read).with(Right::ReadProtected);
         let no_protected = RightSet::only(Right::Read).with(Right::Export);
-        let scoped = LabelCoverage::Only(rtdb_value::scope::ScopeGrant { read: [b"one".to_vec()].into(), write: Default::default() });
+        let scoped = LabelCoverage::Only(rtdb_domain::scope::ScopeGrant { read: [b"one".to_vec()].into(), write: Default::default() });
         for refused in [
             admit(LabelCoverage::All, no_export, access),
             admit(LabelCoverage::All, no_protected, access),

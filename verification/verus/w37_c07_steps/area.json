@@ -4,7 +4,7 @@
     "rust/crates/client/src/answers.rs",
     "rust/crates/log/src/served/journal/rule.rs",
     "rust/crates/log/src/served/ledger/codec.rs",
-    "rust/crates/value/src/retry_identity/idempotency.rs"
+    "rust/crates/domain/src/retry_identity/idempotency.rs"
   ],
   "flags": [
     "--edition",
@@ -35,9 +35,9 @@
     "proof::codec_step::put_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
     "proof::codec_step::read_word": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
     "proof::codec_step::read_id": "rust/crates/log/src/served/ledger/codec/codec_step.rs",
-    "proof::idempotency_step::has_length": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
-    "proof::idempotency_step::has_content": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
-    "proof::idempotency_step::is_key": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+    "proof::idempotency_step::has_length": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
+    "proof::idempotency_step::has_content": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
+    "proof::idempotency_step::is_key": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
     "proof::laws::an_exact_page_is_new_enough": "verification/verus/w37_c07_steps/laws.rs",
     "proof::laws::doubt_settles_nothing_more": "verification/verus/w37_c07_steps/laws.rs",
     "proof::laws::an_open_outcome_is_never_told_as_final": "verification/verus/w37_c07_steps/laws.rs",
@@ -410,14 +410,14 @@
       "defect": "Takes a key that is too long.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "find": "    least <= len && len <= most\n",
           "replace": "    least <= len\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "function": "has_length",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "Takes a key of zeros.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "find": "        at += 1;\n    }\n    false",
           "replace": "        at += 1;\n    }\n    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "function": "has_content",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Takes a key of zeros that is long enough.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "find": "    has_length(bytes.len(), least, most) && has_content(bytes)",
           "replace": "    has_length(bytes.len(), least, most)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs",
           "function": "is_key",
           "category": "postcondition not satisfied"
         }

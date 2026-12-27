@@ -6,7 +6,7 @@
 //!
 //! Freshness is the same decision in another coordinate: an expected version is a cut view whose coordinate is the
 //! version, its floor and its head the expected one and its position the one in force at the read's cut
-//! ([`select_epoch`]; `rtdb_value::table_versions::TableVersions::check` judges every version through it). Below the floor the
+//! ([`select_epoch`]; `rtdb_domain::table_versions::TableVersions::check` judges every version through it). Below the floor the
 //! cut is older than what the caller derived from; past the head a change advanced it since.
 //!
 //! Lean: `RTDB.Read.CutView.select` and `RTDB.Read.CutView.epochSelect` (RTDB Link area `cut_view`), an instance of

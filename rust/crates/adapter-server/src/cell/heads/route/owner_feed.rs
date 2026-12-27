@@ -85,7 +85,7 @@ impl OwnerAuthority {
         Reason::Moved(proto::refusal::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
     }
 
-    fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_value::scope::ScopeFilter> {
+    fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_domain::scope::ScopeFilter> {
         let scope = match principal.capability() {
             None => principal.authorize_scoped(self.name()?, Right::Read).map_err(|error| refusal(&error))?,
             // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
@@ -313,7 +313,7 @@ impl OwnerFeedPort {
         Ok(())
     }
 
-    async fn check_interest(&self, principal: &Principal) -> Reply<rtdb_value::scope::ScopeFilter> {
+    async fn check_interest(&self, principal: &Principal) -> Reply<rtdb_domain::scope::ScopeFilter> {
         let binding = self.current_binding(principal).await?;
         binding.admit_reader(principal, &self.local_pool, self.wall.now())
     }
@@ -568,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_owner_feed_refuses_a_configured_reader_with_restricted_labels() {
-        let labels = rtdb_value::scope::ScopeGrant { read: [b"team".to_vec()].into(), ..Default::default() };
+        let labels = rtdb_domain::scope::ScopeGrant { read: [b"team".to_vec()].into(), ..Default::default() };
         let grant = rtdb_auth::PolicyGrant::scoped(RightSet::only(Right::Read).with(Right::ReadProtected), labels);
         let auth = Authenticator::open(
             AuthConfig::UserList {

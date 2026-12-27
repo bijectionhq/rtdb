@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/table_versions.rs"
+        "rust/crates/domain/src/table_versions.rs"
       ],
       "require": {
         "an expectation holds only where each version that it names holds": "let catalog = Self::held\\(expected\\.catalog, self\\.catalog\\)\\?;\\s*let erasure = Self::held\\(expected\\.erasure, self\\.erasure\\)\\?;\\s*let tables = all_hold\\(&expected\\.tables, \\|entry\\| Self::held\\(entry\\.version, self\\.table\\(&entry\\.table\\)\\)\\)\\?;\\s*Ok\\(catalog && erasure && tables\\)",

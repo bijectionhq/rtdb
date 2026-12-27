@@ -16,7 +16,7 @@ use rtdb_trust::{
     rights::{Right, RightSet, WritePath, WriteUse},
 };
 use rtdb_attachment::access::AttachmentAccess;
-use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -393,7 +393,7 @@ impl Admitted<'_> {
     ///
     /// [`KeyOrigin::Unanswered`]: crate::key_births::KeyOrigin::Unanswered
     pub async fn recorded(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, again: Option<&NativeWrite>,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, again: Option<&NativeWrite>,
     ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
@@ -409,7 +409,7 @@ impl Admitted<'_> {
     /// where it names none. Any other answer leaves the key open: the first send can still be on its way, or wait at the writer.
     pub async fn tx_status(
         &self,
-        key: rtdb_value::retry_identity::RetryIdentity,
+        key: rtdb_domain::retry_identity::RetryIdentity,
         anchor: Option<request::Anchor>,
     ) -> std::result::Result<NativeReceipt, WriteEnd> {
         let ports = &self.ports;
@@ -473,7 +473,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
 
     let detached = Anomaly::gone("The original attachment moved");
     assert_eq!(detached.effect(), OutcomeEffect::NotApplied);
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap();
+    let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap();
     let receipt = || NativeReceipt {
         key: key.clone(), basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,

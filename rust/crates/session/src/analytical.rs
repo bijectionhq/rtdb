@@ -30,7 +30,7 @@ pub struct AnalyticalStatementSettings {
 /// on a disaggregated stateless analytical reader node.
 pub struct StatelessDatabaseGrant {
     pub database_id: rtdb_value::coord::DatabaseId,
-    pub reader_scope: rtdb_value::scope::ScopeFilter,
+    pub reader_scope: rtdb_domain::scope::ScopeFilter,
     pub release: rtdb_trust::release::AnswerRelease,
 }
 

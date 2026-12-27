@@ -19,7 +19,7 @@ use rtdb_typed::{
     submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}, timestamp::Timestamp};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
 
 mod common;
 use common::*;

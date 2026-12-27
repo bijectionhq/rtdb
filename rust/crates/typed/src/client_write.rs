@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn only_the_writer_submits_a_page_of_its_maintenance_and_only_alone() {
         use crate::submit::ExpiryEntry;
-        use rtdb_value::{place::row_key, retry_identity::RetryIdentity};
+        use {rtdb_value::place::row_key, rtdb_domain::retry_identity::RetryIdentity};
 
         let sweep = |id: &[u8]| Mutation::SweepExpired(vec![ExpiryEntry {
             table: TableName::new("app", "docs").unwrap(), key: row_key(b"place", id), expires: 1,

@@ -2886,7 +2886,7 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
         ("reader".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
         ("labelled".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::scoped(
             RightSet::only(Right::Read).with(Right::ReadProtected),
-            rtdb_value::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() },
+            rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() },
         ))])),
         ("outsider".to_owned(), BTreeMap::from([
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
@@ -3515,7 +3515,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         }
     };
     let setup = GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
         then: Effects {
             catalog: vec![CatalogEffect::Declare {
                 table: protected_rows.clone(), change: fixtures::fold::label_visibility("label"),

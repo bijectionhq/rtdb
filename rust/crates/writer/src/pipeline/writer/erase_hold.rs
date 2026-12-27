@@ -10,7 +10,7 @@
 //! (Lean `RTDB.Erase.Hold`).
 //! The hold refuses nothing and closes only a fast path: it costs latency, never safety.
 
-use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
+use {rtdb_domain::lapse::WitnessedLower, rtdb_value::timestamp::Timestamp};
 use std::time::Duration;
 
 /// How long past a refusal's excess the hold waits for the erase's retry, judged on keeper-witnessed lower bounds.
@@ -31,7 +31,7 @@ impl EraseHold {
     pub(super) fn closes_append_bound(self, lower: Option<WitnessedLower>) -> bool {
         match self {
             Self::Open => false,
-            Self::Held { lapses_at } => !rtdb_value::lapse::lapsed(Timestamp(lapses_at), lower),
+            Self::Held { lapses_at } => !rtdb_domain::lapse::lapsed(Timestamp(lapses_at), lower),
             Self::UntilDecided => true,
         }
     }
@@ -43,7 +43,7 @@ impl EraseHold {
         let seen = match outcome {
             Err(error) if error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => {
                 let wait = error.retry_after().unwrap_or_default().saturating_add(ERASE_HOLD_GRACE);
-                Seen::Pending { until: lower.and_then(|lower| rtdb_value::lapse::arm(lower.as_timestamp(), wait)).map(|armed| armed.0) }
+                Seen::Pending { until: lower.and_then(|lower| rtdb_domain::lapse::arm(lower.as_timestamp(), wait)).map(|armed| armed.0) }
             }
             Ok(decided) => hold_step::decision(may_erase, decided),
             Err(_) => Seen::Other,

@@ -128,7 +128,7 @@ pub fn verify(order: DiscardOrder<'_>, receipt: ForkDiscarded) -> Result<(Digest
     let fence = receipt.fence.ok_or_else(|| Invalid::Malformed.anomaly())?;
     if let Fence::RetiredUnborn(bytes) = &fence {
         // An omitted wire key becomes the database id at birth.
-        let key = rtdb_value::birth::feed_key(order.feed_key, &order.child);
+        let key = rtdb_domain::birth::feed_key(order.feed_key, &order.child);
         verify_unborn(bytes, order.cell, order.pool, order.child, key, expected.reservation, expected.decision)
             .map_err(Invalid::anomaly)?;
     }

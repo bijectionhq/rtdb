@@ -3,7 +3,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -3991,7 +3991,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
     let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None, lineage::BornOn::default()).await;
     assert!(linked.is_ok() || linked.unwrap_err().code == rtdb_lineage::errors::LINEAGE_UNLINKED);
     assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
-    let late = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX)));
+    let late = Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX)));
     let left = lineage::close_birth_edge(&objects, parent.0, child.0, stalled, late).await.unwrap();
     assert_ne!(left, lineage::AttemptEdge::Unsettled, "the deadline settles the birth");
     wait_for_storage_disposal(&cell, &node, &[parent]).await;
@@ -5002,7 +5002,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
         writer.adapter_submit(epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis
     }
 
@@ -5140,7 +5140,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     });
     let (seeded, _) = writer.adapter_submit(writer_epoch, [7; 32], Submit {
         fence_lineage: None, blinding: None,
-        database_id: LogId::of(db_id).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(), guards: vec![],
+        database_id: LogId::of(db_id).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(), guards: vec![],
         ops: std::iter::once(define).chain(rows).collect(), alternative: None, within: None,
     }, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");

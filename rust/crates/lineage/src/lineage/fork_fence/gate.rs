@@ -36,7 +36,7 @@ const UNREAD: HoldRecord = HoldRecord { told: true, handed: false, decided: fals
 
 /// `FENCE_POLL`: 1 ms doubling to 50 ms (H.15.11). Answers the pause after `pause`.
 pub fn fence_poll(pause: Option<Duration>) -> Duration {
-    rtdb_value::pause::next_pause(pause, Duration::from_millis(1), Duration::from_millis(50))
+    rtdb_domain::pause::next_pause(pause, Duration::from_millis(1), Duration::from_millis(50))
 }
 
 /// Which closed units an ancestor's erase ledger holds through its mark.

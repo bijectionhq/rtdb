@@ -8,11 +8,7 @@ use rtdb_typed::{
     submit::{Evidence, Mutation, Submit},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
-use rtdb_value::{
-    coord::{DatabaseId, LogId},
-    scope::DecisionScope,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
@@ -63,7 +59,7 @@ fn guarded_insert_budget() {
     let request = |tag, guards, ops| Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(id).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([tag; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([tag; 16]).unwrap(),
         guards,
         alternative: None,
         within: None,

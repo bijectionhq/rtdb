@@ -1,6 +1,6 @@
 //! The single retry-receipt ledger (`rtdb$receipts`), keyed by `(receipt namespace, retry key)`.
 //!
-//! A retry key carries its own horizon or none ([`rtdb_value::retry_identity`]). A fresh request whose horizon lies past
+//! A retry key carries its own horizon or none ([`rtdb_domain::retry_identity`]). A fresh request whose horizon lies past
 //! `min(configured_max_window, history_window)` is refused `KeyWindowTooLong` (never clamped), and one whose horizon the
 //! keeper-witnessed lower bound has reached is refused `KeyExpired` (unreceipted). Its receipt answers retries until that
 //! same bound, judged from the key before any row is read, so a retry is never applied twice, and compaction may drop the
@@ -14,13 +14,7 @@ mod ledger_step;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_value::{
-    coord::Cut,
-    error::{Anomaly, Result},
-    scope::ScopeGrant,
-    retry_identity::{RetryIdentity, RetryWindow},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::Cut, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
 
 use rtdb_tx_contract::{receipt::Receipt, retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired}};
 

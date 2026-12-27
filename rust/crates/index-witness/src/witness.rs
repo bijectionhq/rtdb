@@ -7,7 +7,7 @@ use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_value::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_index::total::{Overflow, TotalFrame};
@@ -1272,7 +1272,7 @@ mod tests {
 
     #[test]
     fn a_witness_is_bounded_and_checks_the_read_scope_and_incarnation() {
-        use rtdb_value::{coord::Cut, scope::ScopeGrant};
+        use {rtdb_value::coord::Cut, rtdb_domain::scope::ScopeGrant};
         let scope = |read, write| ScopeFilter::scoped(ScopeGrant {
             read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
         });

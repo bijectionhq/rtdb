@@ -18,7 +18,7 @@ use crate::read_capture_step::{
     needs_left_rows_reload, needs_residency_load, pin_above_floor, pin_precedes_time,
     residency_within_budget,
 };
-use rtdb_value::{cut_selection::FloorHeld, error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use {rtdb_domain::cut_selection::FloorHeld, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -82,7 +82,7 @@ pub enum FeedHold {
 
 fn resolve_feed_hold(
     name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
-    witnessed: rtdb_value::lapse::WitnessedLower, floor: u64, bound: Option<&PlaceCensusHold>,
+    witnessed: rtdb_domain::lapse::WitnessedLower, floor: u64, bound: Option<&PlaceCensusHold>,
 ) -> FeedHold {
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
     let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
@@ -101,7 +101,7 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     use rtdb_value::timestamp::Timestamp;
 
     let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
-    let lower = |micros| rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros));
+    let lower = |micros| rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros));
     let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, lower(seen), 2, None);
     let hold = resolve(Some(pin), 3, 19);
     assert!(matches!(hold, FeedHold::Live(_)));
@@ -160,13 +160,13 @@ impl UnopenedHead {
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 { self.0.pins_before(time) }
 
     pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::lapse::WitnessedLower,
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> rtdb_history::history_pin::PinRegister {
         self.0.pin_register(asked, witnessed)
     }
 
     pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_value::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
+        &self, name: &str, after: u64, witnessed: rtdb_domain::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
     ) -> FeedHold {
         self.0.named_feed_hold(name, after, witnessed, bound)
     }
@@ -278,7 +278,7 @@ impl CapturedHead {
 
     pub async fn live_witness(
         &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_value::scope::ScopeFilter, now: rtdb_value::timestamp::Timestamp,
+        scope: &rtdb_domain::scope::ScopeFilter, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx_contract::premises::LiveWitness> {
         let mut tables = vec![witness.selection().table.table_ref()];
         tables.extend(witness.footprint().memberships().map(|membership| membership.section.table.clone()));
@@ -310,7 +310,7 @@ impl CapturedHead {
     /// at `witnessed`, a fresh keeper witness's lower bound, so a pin past its expiry is not counted though nothing folded
     /// its lapse.
     pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::lapse::WitnessedLower,
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> rtdb_history::history_pin::PinRegister {
         self.0.meta.pin_register(asked, Some(witnessed))
     }
@@ -318,7 +318,7 @@ impl CapturedHead {
     /// Resolves the same named history hold as a place census, using this page's keeper time. A reader that began under a hold
     /// passes it as `bound`.
     pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_value::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
+        &self, name: &str, after: u64, witnessed: rtdb_domain::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
     ) -> FeedHold {
         let floor = self.history_floor();
         let pin = self.0.meta.pin(name).filter(|pin| pin_above_floor(pin.time.0, floor.0));
@@ -575,7 +575,7 @@ pub fn require_erasure_digest(actual: Option<[u8; 32]>, expected: [u8; 32]) -> R
 ///
 /// Holds no writer tenure and no Logkeeper write seat. Executes cut-pinned reads directly
 /// from shared sealed object storage (`UnitStore` + `rtdb-read-tiers`) under an isolated
-/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit [`rtdb_value::scope::ScopeFilter`],
+/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit [`rtdb_domain::scope::ScopeFilter`],
 /// and pinned live erasure mask digest.
 #[derive(Clone)]
 pub struct StatelessAnalyticalReader {
@@ -583,7 +583,7 @@ pub struct StatelessAnalyticalReader {
     storage: DatabaseFiles,
     cut: Cut,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    reader_scope: rtdb_value::scope::ScopeFilter,
+    reader_scope: rtdb_domain::scope::ScopeFilter,
     erase_mask_digest: [u8; 32],
 }
 
@@ -597,7 +597,7 @@ impl StatelessAnalyticalReader {
         storage: DatabaseFiles,
         cut: Cut,
         memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reader_scope: rtdb_value::scope::ScopeFilter,
+        reader_scope: rtdb_domain::scope::ScopeFilter,
     ) -> Result<Self> {
         head.fold().meta.require_database_id(cut.basis)?;
         head.check_not_undone(cut.basis.position())?;
@@ -612,7 +612,7 @@ impl StatelessAnalyticalReader {
         head: CapturedHead,
         storage: DatabaseFiles,
         memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reader_scope: rtdb_value::scope::ScopeFilter,
+        reader_scope: rtdb_domain::scope::ScopeFilter,
     ) -> Self {
         let cut = head.cut();
         let erase_mask_digest = head.erasure_fingerprint();
@@ -624,7 +624,7 @@ impl StatelessAnalyticalReader {
     pub fn head(&self) -> &CapturedHead { &self.head }
     pub fn storage(&self) -> &DatabaseFiles { &self.storage }
     pub fn memory(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> { &self.memory }
-    pub fn reader_scope(&self) -> &rtdb_value::scope::ScopeFilter { &self.reader_scope }
+    pub fn reader_scope(&self) -> &rtdb_domain::scope::ScopeFilter { &self.reader_scope }
     pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
@@ -716,15 +716,7 @@ mod tests {
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
         use rtdb_unit_store::cache::BufferPool;
-        use rtdb_value::{
-            scope::{ScopeGrant, ScopeFilter, ScopeTagColumn},
-            ordered::StructFields,
-            position::{TransactionKey, TxId},
-            time::Interval,
-            timestamp::Timestamp,
-            key_id::KeyId,
-            value::Value,
-        };
+        use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value}};
 
         let database = [9u8; 16];
         let base = CapturedHead::empty_in_memory(database);

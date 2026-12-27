@@ -400,9 +400,9 @@ fn unexpired_rows(job: &CompactionJob, mut events: Vec<PageEvent>, tally: &mut T
         let retry_floor = job.retry_floor.map(|floor| floor.0);
         for event in &mut events {
             event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
-            row_stays(tally, &Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, retry_floor) });
+            row_stays(tally, &Found::Retry { expired: rtdb_domain::retry_identity::expired(event.retry_horizon, retry_floor) });
         }
-        rtdb_value::retry_identity::retain_unexpired(&mut events, retry_floor, |event| event.retry_horizon);
+        rtdb_domain::retry_identity::retain_unexpired(&mut events, retry_floor, |event| event.retry_horizon);
     }
     Ok(events)
 }

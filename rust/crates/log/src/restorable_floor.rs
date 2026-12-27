@@ -274,11 +274,11 @@ mod tests {
         assert!(record_release(&mut annex, 7, now(0)).unwrap());
         let mut reopened = HeadAnnex::decode(&annex.encode().unwrap()).unwrap();
         let bare = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
-        let own_wait = rtdb_value::lapse::rate_inflated(
+        let own_wait = rtdb_domain::lapse::rate_inflated(
             logkeeper_contract::L_KEY,
             bounds.max_rate_ppm,
         );
-        let wait = rtdb_value::lapse::rate_inflated(
+        let wait = rtdb_domain::lapse::rate_inflated(
             crate::time::KEY_COPY_HOLD,
             logkeeper_contract::MAX_CLOCK_RATE_PPM,
         );

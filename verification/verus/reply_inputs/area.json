@@ -9,7 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/value/src/hashing.rs",
-    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/principal/src/receipt_owner.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
@@ -19,10 +19,10 @@
     "rust/crates/trust/src/actor.rs"
   ],
   "required_functions": {
-    "proof::receipt::derived": "rust/crates/value/src/retry_identity/receipt.rs",
-    "proof::ledger::opens_prefix": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::derive_key": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::derive_key": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::receipt_binds": "verification/verus/reply_inputs/proof.rs",
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::part": "verification/verus/reply_inputs/hashing.rs",
@@ -135,14 +135,14 @@
       "defect": "The receipt key leaves out the principal, so two principals share a receipt.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/receipt.rs",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
           "find": "    input.part(principal);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/receipt.rs",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
           "function": "derived",
           "category": "assertion failed"
         }
@@ -152,14 +152,14 @@
       "defect": "The contract gives the receipt key of a bounded key the tag of a perpetual one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/receipt.rs",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
           "find": "{ key.take(8) }",
           "replace": "{ seq![0u8] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/receipt.rs",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
           "function": "derived",
           "category": "postcondition not satisfied"
         }

@@ -85,7 +85,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
     let selection = WitnessSelection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
     let grant = SignedEntry {
         key, version: VersionId { iid: [1; 16], system_from: 60, version: 0, ordinal: 0 },
         at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
@@ -126,7 +126,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     let selection = WitnessSelection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
     };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(50));
     let signed = |grant, sign| {
         let mut key = prefix(grant);
         assert!(ordered_field(&FieldValue::Binary(b"family\0member"), &mut key));
@@ -168,7 +168,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         table: table(), places: BTreeSet::from([left.clone(), right.clone()]), families: BTreeSet::new(), valid: ValidSelect::All,
     };
     let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
-    let witness = WitnessEvidence::new(cut, 0, &rtdb_value::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(60));
+    let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(60));
     let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
         let entry = SignedEntry {
             key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
@@ -206,7 +206,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     assert!(stable(judge(inserted_then_removed(), 5)));
     assert!(invalidated(judge(inserted_then_removed(), 7), 6));
     assert_eq!(judge_unchanged_witness_parts(&witness, inserted_then_removed(), Version(7)).unwrap(), Some(Version(6)));
-    assert!(witness.check_context([1; 16], 1, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
+    assert!(witness.check_context([1; 16], 1, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
 
     let changed = |at| WitnessPart { first_change: Some(Version(at)), ..part(vec![]) };
     for (before, after) in [(7, 9), (9, 7)] {
@@ -580,7 +580,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     };
     let submit = adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None,
+        database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None,
         guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
     };
     let mut keys = BTreeSet::new();
@@ -604,7 +604,7 @@ fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
 }
 
 fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
-    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None, guards };
+    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
@@ -625,7 +625,7 @@ fn arm_observations_are_absent_from_the_initial_read_set() {
     let fallback = unchanged(b"fallback", 3);
     let submit = adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
+        database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
         ops: vec![Mutation::Observe(primary.clone())],
         alternative: Some(Alternative {
             condition: Condition::Guards(AssertionGroup::new(vec![selection.clone()]).unwrap()),
@@ -654,7 +654,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
-    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
+    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into(), absent_guards: Default::default() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
@@ -676,7 +676,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![], None).unwrap();
-    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
+    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
     let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: Default::default(), absent_guards: [0].into() };
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
@@ -701,7 +701,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
     for (guards, absence_index) in [(vec![absent.clone(), unchanged.clone()], 0), (vec![unchanged, absent], 1)] {
         let part = Part::new(guards, vec![], None).unwrap();
         for (absence, history) in [(true, true), (true, false), (false, true)] {
-            let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+            let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
             let submit = publication::join(LogId::from_bytes([1; 32]), key, None, [&part]).unwrap();
             let prefix = StagedUnchangedPrefix {
                 through: 7, mask: [3; 32],

@@ -5,7 +5,7 @@
 //! The commitment also binds the digest of the request as the caller sent it, so a decision of another request recorded
 //! under the same retry key cannot pass as the answer.
 
-use rtdb_value::{hash::Digest, retry_identity::RetryIdentity};
+use {rtdb_value::hash::Digest, rtdb_domain::retry_identity::RetryIdentity};
 
 use super::{Refusal, WindowSide};
 

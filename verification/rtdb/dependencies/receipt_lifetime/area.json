@@ -18,7 +18,7 @@
     "contract/src/positions.rs"
   ],
   "caller_sources": [
-    "rust/crates/value/src/lapse.rs",
+    "rust/crates/domain/src/lapse.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/value/Cargo.toml",
@@ -56,7 +56,7 @@
     "rust/crates/tx-contract/src/receipt.rs",
     "rust/crates/reclaim-ledger/src/receipt_seals.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs",
-    "rust/crates/value/src/retry_identity.rs"
+    "rust/crates/domain/src/retry_identity.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -85,16 +85,16 @@
     "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::deadline::checked_micros_up": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::arm": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::with_rate_margin": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::lapsed": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::before": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::expired_deadline": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::deadline::checked_micros_up": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::arm": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::lapsed": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::before": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::expired_deadline": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::kernel_step::retention_hold_step": "rust/crates/reclaim/src/kernel_step.rs",
-    "proof::ledger::expired": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::horizon": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::delivery::read": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
     "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs",
@@ -171,8 +171,8 @@
     "proof::imposed": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::additional_restore": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::delivery::Scope::accepts": "verification/verus/receipt_visibility/delivery.rs",
-    "proof::retry_identity::same_slot": "rust/crates/value/src/retry_identity/slot.rs",
-    "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
+    "proof::retry_identity::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
+    "proof::cut_selection::on_history": "rust/crates/domain/src/cut_selection.rs",
     "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
     "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
     "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
@@ -320,9 +320,9 @@
     "proof::transaction::request_only": "rust/crates/tx-contract/src/transaction_api/settlement.rs",
     "proof::read_rounds": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::deadline::answering": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::arm_less": "rust/crates/value/src/lapse/deadline.rs",
-    "proof::deadline::before_reserve": "rust/crates/value/src/lapse/deadline.rs"
+    "proof::deadline::answering": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::arm_less": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::deadline::before_reserve": "rust/crates/domain/src/lapse/deadline.rs"
   },
   "controls": {
     "foreign_opening_reserves_a_slot": {
@@ -893,14 +893,14 @@
       "defect": "A fractional microsecond permits early expiry.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "(duration.1 as u128 + 999) / 1_000",
           "replace": "duration.1 as u128 / 1_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "checked_micros_up",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "An unrepresentable wait becomes an arming from i64::MIN.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "if micros > u64::MAX as u128 { None }",
           "replace": "if micros > u64::MAX as u128 { Some(u64::MAX) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "checked_micros_up",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "A fresh grant forgets the recorded origin.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "Lease::<()>::grant(Some(ceiling.0), length)?",
           "replace": "Lease::<()>::grant(Some(0), length)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "arm",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "A stopped or slow clock is treated as exact.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "logkeeper_law::checked_key_lease_wait_us(length, rate)?",
           "replace": "logkeeper_law::checked_key_lease_wait_us(length, 0)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "with_rate_margin",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Absence supplies a spurious floor at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "Some(t) => Some(t.0), None => None",
           "replace": "Some(t) => Some(t.0), None => Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "lapsed",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "The holder judges the fence against a reversed upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))",
           "replace": "Lease::<()>::pending_at(witnessed_upper.0).usable(WitnessedTime::at_most(deadline.0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "before",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "An expired answer returns the origin instead of the deadline.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "if lapsed(deadline, witnessed) { Some(deadline) }",
           "replace": "if lapsed(deadline, witnessed) { Some(ceiling) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "expired_deadline",
           "category": "postcondition not satisfied"
         }
@@ -1053,7 +1053,7 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "lapsed",
           "category": "postcondition not satisfied"
         }
@@ -1250,14 +1250,14 @@
       "defect": "The same key from another namespace aliases this receipt.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/slot.rs",
+          "file": "rust/crates/domain/src/retry_identity/slot.rs",
           "find": "same && namespace == owner",
           "replace": "same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/slot.rs",
+          "file": "rust/crates/domain/src/retry_identity/slot.rs",
           "function": "same_slot",
           "category": "postcondition not satisfied"
         }
@@ -1267,14 +1267,14 @@
       "defect": "A different key in the same namespace aliases this receipt.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/slot.rs",
+          "file": "rust/crates/domain/src/retry_identity/slot.rs",
           "find": "same && namespace == owner",
           "replace": "namespace == owner"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/slot.rs",
+          "file": "rust/crates/domain/src/retry_identity/slot.rs",
           "function": "same_slot",
           "category": "postcondition not satisfied"
         }
@@ -3252,14 +3252,14 @@
       "defect": "Without a witness the archive lets a live retry's evidence go.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "if lapsed(until, witnessed) { Answering::Ended }",
           "replace": "if witnessed.is_none() || lapsed(until, witnessed) { Answering::Ended }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "answering",
           "category": "postcondition not satisfied"
         }
@@ -3269,14 +3269,14 @@
       "defect": "The archive lets evidence go once its last decision is past, before that decision's receipt lapses.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "if lapsed(until, witnessed) { Answering::Ended }",
           "replace": "if lapsed(last, witnessed) { Answering::Ended }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "answering",
           "category": "postcondition not satisfied"
         }
@@ -3286,14 +3286,14 @@
       "defect": "Evidence whose deadline the timestamp range cannot hold ends at once.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "return Answering::Until(None)",
           "replace": "return Answering::Ended"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "answering",
           "category": "postcondition not satisfied"
         }
@@ -3303,14 +3303,14 @@
       "defect": "A bound whose deadline the range does not hold still leaves time.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "    Lease::<()>::grant(Some(ceiling.0), recorded)?;\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "arm_less",
           "category": "postcondition not satisfied"
         }
@@ -3320,14 +3320,14 @@
       "defect": "The bound is armed whole, so nothing is left for the delivery.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "find": "Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?",
           "replace": "Lease::<()>::grant(Some(ceiling.0), recorded)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "arm_less",
           "category": "postcondition not satisfied"
         }

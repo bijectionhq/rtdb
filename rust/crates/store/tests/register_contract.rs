@@ -615,9 +615,14 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
 
 #[tokio::test]
 async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchange_settles_write_id() {
-    use rtdb_store::register::{
-        Attempts, GrantClass, RegisterFamily, RemovableRegister, Ruling, SendOutcome, UpdateOutcome, WriteDiscipline,
+    use rtdb_store::{
+        fork_upload::staging::ForkStaging,
+        register::{
+            Attempts, Db, GrantClass, RegisterFamily, RemovableRegister, Ruling, SendOutcome, UpdateOutcome,
+            WriteDiscipline,
+        },
     };
+    use uuid::Uuid;
 
     let (faulty, store) = ContentTaggedStore::open();
     const FAMILY: RegisterFamily = RegisterFamily::new(
@@ -683,6 +688,28 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
         .unwrap_err();
     assert_eq!(err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
     assert_eq!(reg.read(&upd_key).await.unwrap().unwrap().value, 2);
+
+    // 3. ForkStaging::settle_identified settles a lost-ack delete cleanly via settle_delete,
+    //    refuses if the attempt was recreated under a new WriteId, and preserves OUTCOME_UNKNOWN
+    //    when settle_delete's read-back is interrupted.
+    let staging = ForkStaging::new(&store, "domain", Db(Uuid::from_u128(1))).unwrap();
+    let a1 = Uuid::from_u128(11);
+    staging.prepare(a1, 50).await.unwrap();
+    let obs1 = staging.observe_identified(a1).await.unwrap().unwrap();
+    faulty.push_fault(WriteFault::LandedThenUnknown);
+    staging.settle_identified(&obs1).await.unwrap();
+    assert!(staging.observe(a1).await.unwrap().is_none());
+
+    let a2 = Uuid::from_u128(12);
+    staging.prepare(a2, 50).await.unwrap();
+    let obs2 = staging.observe_identified(a2).await.unwrap().unwrap();
+    faulty.push_fault(WriteFault::DroppedUnknown);
+    faulty.push_read_fault(rtdb_blob::error::Error::PermissionDenied {
+        key: "fork-staging".into(),
+        message: "readback denied".into(),
+    });
+    let fs_err = staging.settle_identified(&obs2).await.unwrap_err();
+    assert_eq!(fs_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
 }
 
 #[tokio::test]

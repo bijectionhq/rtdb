@@ -8,7 +8,7 @@
 use vstd::prelude::*;
 
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 
 pub(crate) enum DatabaseAdmission {
     Configured(ScopeFilter),

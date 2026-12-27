@@ -38,7 +38,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
-use rtdb_value::{scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, key_id::KeyId};
+use {rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels}, rtdb_value::key_id::KeyId};
 
 use super::*;
 use crate::test_support::cell::RegionCopies;
@@ -819,7 +819,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
 
     let binding = root.writes().adapter_writer().await.unwrap();
     let id = PublicationId {
-        database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap(),
+        database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap(),
     };
     let part = Part::new(vec![], vec![put_unit(b"staged", b"value", NAME)], None).unwrap();
     root.stage_publication_part(

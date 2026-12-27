@@ -1,4 +1,4 @@
-use crate::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use sha2::{Digest, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

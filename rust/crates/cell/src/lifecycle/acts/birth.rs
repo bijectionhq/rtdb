@@ -42,7 +42,7 @@ fn fork_conflict(child: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
         "{child} is already bound to another fork order. If that fork is not attached, its \
          reservation ends by itself at most {} minutes after it was made, and the id is spent then. Fork under another id",
-        rtdb_value::birth::FORK_RESERVATION_MILLIS / 60_000,
+        rtdb_domain::birth::FORK_RESERVATION_MILLIS / 60_000,
     ))
 }
 

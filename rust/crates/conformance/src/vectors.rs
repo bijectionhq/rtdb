@@ -24,7 +24,7 @@ use rtdb_typed::{
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
     },
 };
-use rtdb_value::{scope::ScopeTagColumn, place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit};
+use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit}};
 
 use crate::{
     Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,

@@ -17,7 +17,7 @@ use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_store::StoredObject;
-use rtdb_value::{error::Result, lapse::{Lease, Verdict, WitnessedTime}};
+use {rtdb_value::error::Result, rtdb_domain::lapse::{Lease, Verdict, WitnessedTime}};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

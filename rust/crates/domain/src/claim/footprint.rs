@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{Iid, TableRef};
+use rtdb_value::id::{Iid, TableRef};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,10 +105,21 @@ fn fits_footprint(regions: &BTreeSet<ClaimRegion>) -> bool {
 }
 
 fn encoded_len(value: &impl Serialize) -> serde_json::Result<usize> {
-    crate::scratch::with_bytes(|bytes| {
-        serde_json::to_writer(&mut *bytes, value)?;
+    let mut length = Length(0);
+    serde_json::to_writer(&mut length, value)?;
+    Ok(length.0)
+}
+
+/// Counts what is written to it.
+struct Length(usize);
+
+impl std::io::Write for Length {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
         Ok(bytes.len())
-    })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
 #[cfg(test)]
@@ -169,7 +180,7 @@ mod tests {
 
     #[test]
     fn nested_footprint_encoding_preserves_the_outer_point_and_the_next_miss() {
-        use crate::place::{row_key, with_row_key};
+        use rtdb_value::place::{row_key, with_row_key};
 
         let region = ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX, standing: true };
         let expected = ClaimFootprint::from_regions([region.clone()]);

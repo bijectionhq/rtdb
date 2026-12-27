@@ -9,10 +9,7 @@ use rtdb_client_api::{
 };
 use rtdb_embedded::{Bound, EmbeddedDatabase};
 use rtdb_typed::{filter::Keyset, submit::Submit};
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}, scope::ScopeFilter,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use crate::{database::{Lost, Machine}, trace::Call};
 

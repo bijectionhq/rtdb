@@ -255,7 +255,7 @@ class TrustShellTests(ShellCase):
              ("principal.authorize_whole(database.name(), needed).map(|()| ScopeFilter::Unrestricted)",)),
             ("owner feed interests project under their admitted scoped right",
              "let scope = self.check_interest(&principal).await?;",
-             ("let scope = rtdb_value::scope::ScopeFilter::Unrestricted;",)),
+             ("let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;",)),
             ("sealed reads admit a configured scope and apply it to interests",
              "decoded.interests.admit(scope.clone())",
              ("decoded.interests.admit(ScopeFilter::Unrestricted)",)),

@@ -7,7 +7,7 @@
 
 use super::{*, ancestry::{Ancestry, Step}, decided_step};
 use rtdb_typed::submit::{ArmEffects, Branch, Commitments, HistoryWindow, Part, WindowSide};
-use rtdb_value::{retry_identity::RetryIdentity, table_versions::VersionMask};
+use rtdb_domain::{retry_identity::RetryIdentity, table_versions::VersionMask};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_w29_step;

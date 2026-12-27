@@ -562,7 +562,7 @@ impl TimeWatch {
 }
 
 /// Fixed deadlines armed from one stamp: the first witness stamps (01's `logkeeper_law::stamp`, Lean
-/// `Logkeeper.WitnessedTime.Stamp.assign`, through the production `rtdb_value::lapse::stamp`) and each deadline is armed
+/// `Logkeeper.WitnessedTime.Stamp.assign`, through the production `rtdb_domain::lapse::stamp`) and each deadline is armed
 /// after it (`Stamp::arm`, `Stamp.cutoff_not_early`), carrying the stamp's span start as its origin. Each deadline is
 /// judged at every later witness twice: by the production judgement of the fresh witness, and by the rule over the
 /// witness accumulated across every sample (`meet_floor`, `meet_ceiling`), whose `Past` verdicts must never retract.
@@ -746,12 +746,12 @@ impl LeaseWatch {
 /// The production leases sampled from both sides, each a `Logkeeper.Lease` instance judged by its own production rule,
 /// which the caller passes:
 /// - witness leases (`LeaseProbe::observe`), granted `PROBE_LEASE_US` after the first witness's ceiling
-///   (`Lease::grant`, `arm_deadline`): the generation lease (holder `rtdb_value::lapse::before`, granter
+///   (`Lease::grant`, `arm_deadline`): the generation lease (holder `rtdb_domain::lapse::before`, granter
 ///   `WitnessedDeadline::judge` is `Past`) and the pin lease (holder `lapse::before` at the fence, granter
 ///   `rtdb_history::history_pin::past_fence`, `PinFenceSettlement`);
 /// - host-monotonic leases (`LeaseProbe::observe_monotonic`), armed at their send on the holder's own clock (X-5): the
 ///   head lease (`head_lease_rule`, the scalar of `logkeeper_law::head_lease_holds`) and the holder lease
-///   (`rtdb_value::lapse::holder_lease_holds`, `logkeeper_law::holder_lease_holds_us`).
+///   (`rtdb_domain::lapse::holder_lease_holds`, `logkeeper_law::holder_lease_holds_us`).
 ///
 /// The stage lease is not sampled: it is a history-time deadline serialized by log order, outside `Logkeeper.Lease`
 /// (Phase 20 06-final, 09 G7). The host clock reading is recorded, and a reboot of the judging process forgets every
@@ -771,7 +771,7 @@ pub struct LeaseProbe {
 /// this copy goes once the scalar rule is re-exported (08-to-05).
 pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
     rate_max_elapsed_us(count_us, rate_ppm)
-        .and_then(|inflated| inflated.checked_add(rtdb_value::lapse::LEASE_PRECISION_US))
+        .and_then(|inflated| inflated.checked_add(rtdb_domain::lapse::LEASE_PRECISION_US))
         .is_some_and(|ceiling| lease_holds_us(ceiling, quiet_us))
 }
 

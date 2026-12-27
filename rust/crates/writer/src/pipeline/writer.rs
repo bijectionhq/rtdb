@@ -115,7 +115,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{scope::{DecisionScope, ScopeGrant}, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_value::{error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::{Version, Cut as Basis}},
     rtdb_budget::memory::MemoryReservation,
     rtdb_domain::claim::evidence::ClaimVerifier,
 };
@@ -170,7 +170,7 @@ pub type Reply<T> = oneshot::Sender<Result<T>>;
 
 #[derive(Clone, Copy)]
 struct AnchoredReceipt<'a> {
-    key: &'a rtdb_value::retry_identity::RetryIdentity,
+    key: &'a rtdb_domain::retry_identity::RetryIdentity,
     namespace: Option<[u8; 32]>,
     anchor: rtdb_value::id::Place,
     wanted: rtdb_tx::transact::ReceiptMatch,
@@ -180,14 +180,14 @@ struct AnchoredReceipt<'a> {
 /// in that burst. Neither observation is an append acknowledgement.
 #[cfg(feature = "test-support")]
 pub struct PairArrival {
-    pub first: rtdb_value::retry_identity::RetryIdentity,
+    pub first: rtdb_domain::retry_identity::RetryIdentity,
     pub prepared: oneshot::Receiver<[PreparedMember; 2]>,
 }
 
 #[cfg(feature = "test-support")]
 #[derive(Debug)]
 pub struct PreparedMember {
-    pub key: rtdb_value::retry_identity::RetryIdentity,
+    pub key: rtdb_domain::retry_identity::RetryIdentity,
     pub position: Lsn,
     pub commitment: logkeeper_contract::Digest32,
     pub retained_charge: u64,
@@ -1026,7 +1026,7 @@ impl WriterHandle {
     /// The answer carries its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
@@ -1039,7 +1039,7 @@ impl WriterHandle {
     /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
@@ -1048,7 +1048,7 @@ impl WriterHandle {
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::scope::DecisionScope,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
@@ -1607,7 +1607,7 @@ impl WriterHandle {
 impl WriterHandle {
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this database's active log handle, if a seated or fresh-probed log is attached.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
         if let Some(seat) = self.status.borrow().seat.as_ref() {
             return Some(seat.log.fleet_clock_bounds());
         }
@@ -1928,7 +1928,7 @@ impl RecoveryShipSchedule {
             writer_w32_step::ShipmentEnd::Dropped => return,
             writer_w32_step::ShipmentEnd::Settled => RecoveryShipment::Settled,
             writer_w32_step::ShipmentEnd::Retried => {
-                let pause = rtdb_value::pause::next_pause(self.pause(id), Self::FIRST_PAUSE, Self::LONGEST_PAUSE);
+                let pause = rtdb_domain::pause::next_pause(self.pause(id), Self::FIRST_PAUSE, Self::LONGEST_PAUSE);
                 RecoveryShipment::Failed { due: now.saturating_add(pause), pause }
             }
         };
@@ -1973,7 +1973,7 @@ impl WriterRecoverySchedule {
     const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
     fn wait(previous: Option<&RecoveryWait>, now: Tick) -> RecoveryWait {
-        let pause = rtdb_value::pause::next_pause(previous.map(|wait| wait.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        let pause = rtdb_domain::pause::next_pause(previous.map(|wait| wait.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
         RecoveryWait { due: now.saturating_add(pause), pause }
     }
 
@@ -3914,12 +3914,12 @@ impl Writes<'_> {
         seat.phase.occupy(writer, serving, &mut seat.epochs)
     }
 
-    pub async fn tx_status(&mut self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
+    pub async fn tx_status(&mut self, key: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Receipt> {
         self.tx_status_in(key, None).await
     }
 
     pub(super) async fn anchored_receipt(
-        &mut self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &mut self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         self.base_anchored_receipt(AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
@@ -3953,7 +3953,7 @@ impl Writes<'_> {
 
     pub async fn tx_status_scoped(
         &mut self,
-        key: &rtdb_value::retry_identity::RetryIdentity,
+        key: &rtdb_domain::retry_identity::RetryIdentity,
         scope: WriteAuthority<'_>,
     ) -> Result<Receipt> {
         self.tx_status_in(key, Some(scope)).await
@@ -3961,7 +3961,7 @@ impl Writes<'_> {
 
     async fn tx_status_in(
         &mut self,
-        key: &rtdb_value::retry_identity::RetryIdentity,
+        key: &rtdb_domain::retry_identity::RetryIdentity,
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -4350,7 +4350,7 @@ impl Writes<'_> {
 impl WriteView<'_> {
     /// The receipt recorded under `namespace`, or its proved absence, both under the evidence `current`.
     pub(crate) async fn original_receipt(
-        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
+        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let Some(receipt) = self.recorded_original(current, key, namespace, anchor).await? else { return Ok(None) };
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -4360,7 +4360,7 @@ impl WriteView<'_> {
     /// The receipt that the history lost along `chain` recorded under `namespace` and this database inherited, or `None`
     /// when the surviving history holds none. A receipt this database cannot place on that history is refused.
     pub(crate) async fn inherited_receipt(
-        &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, current: &ReceiptsNow, chain: &rtdb_log::lost_end::LossChain, key: &rtdb_domain::retry_identity::RetryIdentity,
         namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&ScopeGrant>,
     ) -> Result<Option<Receipt>> {
         let unplaced = |detail| Anomaly::from_code(
@@ -4383,7 +4383,7 @@ impl WriteView<'_> {
     }
 
     async fn recorded_original(
-        &self, current: &ReceiptsNow, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
+        &self, current: &ReceiptsNow, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place,
     ) -> Result<Option<Receipt>> {
         let applied = self.database.applied_prefix()?;
         let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
@@ -4402,7 +4402,7 @@ impl WriteView<'_> {
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
     /// writer reports a key it is still deciding as pending. What the lookup found, a miss included, waits for its evidence.
-    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Result<Receipt>>> {
+    pub(super) async fn current_tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Result<Receipt>>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.applied_prefix()?;
         let deciding = self.is_deciding(namespace, key);
@@ -4415,7 +4415,7 @@ impl WriteView<'_> {
     }
 
     /// Whether this serving writer is still deciding the key, at any anchor. A lookup of the durable state cannot say.
-    fn is_deciding(&self, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
+    fn is_deciding(&self, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity) -> bool {
         self.database.seat.phase.serving()
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }))
     }
@@ -4456,7 +4456,7 @@ impl WriteView<'_> {
     /// The refusal of a request whose key holds the receipt of another one. It tells of that write, so an erase waits for
     /// its masking mark here as in a status.
     pub(super) async fn retry_conflict(&self, receipt: Receipt, scope: Option<WriteAuthority<'_>>, request: &GuardedWrite) -> Anomaly {
-        use rtdb_value::scope::ScopeFilter;
+        use rtdb_domain::scope::ScopeFilter;
 
         if self.tells_of_own_erase(&receipt)
             && let Err(pending) = self.database.erasure().require_told(receipt.basis.position()).await

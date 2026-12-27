@@ -24,7 +24,7 @@ pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
     rtdb_fold_persisted::{meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition}, said_limits::{self, Ends, EndsTold}},
-    rtdb_value::scope::ScopeTagColumn,
+    rtdb_domain::scope::ScopeTagColumn,
 };
 use prost::Message as _;
 use rtdb_domain::claim::evidence::Claim;
@@ -72,7 +72,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
 pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWrite> {
     let WriteFields { key, require, window, guards, then, otherwise, requires, adapter } = kept_fields::write(message);
     Ok(GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(key, "a request's key")?)
+        key: rtdb_domain::retry_identity::RetryIdentity::decode_ledger_bytes(&required(key, "a request's key")?)
             .map_err(|_| invalid("a request's key is not a valid retry identity"))?,
         require,
         window: window_of(required(window, "a request's window")?),
@@ -103,7 +103,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 publication_settlement: None, publication_live_until: None,
                 staged_unchanged: Default::default(),
                 staged_absent: Default::default(),
-                visibility: rtdb_value::scope::DecisionScope::unrestricted(),
+                visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
                 turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None,
             })
@@ -676,13 +676,7 @@ impl GuardedWrite {
 mod tests {
     use super::*;
     use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
-    use rtdb_value::{
-        admission::ClientAdmissionTag,
-        coord::Cut,
-        id::{EntityId, TableRef},
-        retry_identity::RetryIdentity,
-        value::Value,
-    };
+    use {rtdb_domain::{admission::client_tag::ClientAdmissionTag, retry_identity::RetryIdentity}, rtdb_value::{coord::Cut, id::{EntityId, TableRef}, value::Value}};
 
     #[test]
     fn a_request_holds_exactly_the_nesting_its_decoder_reads() {

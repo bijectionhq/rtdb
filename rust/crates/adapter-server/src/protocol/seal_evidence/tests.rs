@@ -380,7 +380,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed::submit::{self as tx, decision};
-    use rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp};
+    use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, empty());
@@ -546,7 +546,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::refusal::{self, Reason, outside_window::Side};
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed::submit::{self as tx, decision};
-    use rtdb_value::{coord::DatabaseId, retry_identity::RetryIdentity};
+    use {rtdb_value::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, empty());

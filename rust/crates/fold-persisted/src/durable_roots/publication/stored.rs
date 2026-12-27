@@ -1,7 +1,7 @@
 //! Evidence that an object was put under a claim, and that the claim outlives the append which publishes it.
 //!
 //! A collector removes an unpublished object only once a keeper's floor reaches the claim's deadline
-//! (`rtdb_value::lapse::lapsed`), or once the writer epoch that claimed it ended. The publication therefore waits for
+//! (`rtdb_domain::lapse::lapsed`), or once the writer epoch that claimed it ended. The publication therefore waits for
 //! the put, and then asks a fresh keeper ceiling whether the claim still has the commit margin left. An answer above
 //! that ceiling says the object is there now, and stays there for the margin. The answer names the claim, so the append
 //! learns whose claim it is and when it ends.

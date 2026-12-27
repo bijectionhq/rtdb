@@ -141,10 +141,10 @@ impl<'a> DiscardOrder<'a> {
         match fence {
             DiscardFence::LocalUnborn(claim) => self.require_claim(claim)?,
             DiscardFence::RetiredUnborn(bytes) => verify_unborn(
-                bytes, self.cell, self.pool, self.child, rtdb_value::birth::feed_key(self.feed_key, &self.child),
+                bytes, self.cell, self.pool, self.child, rtdb_domain::birth::feed_key(self.feed_key, &self.child),
                 supplied.reservation, supplied.decision,
             )?,
-            DiscardFence::Ended { head_version, position, unreadable_by, birth } => require_ended(&rtdb_value::birth::EndedFork {
+            DiscardFence::Ended { head_version, position, unreadable_by, birth } => require_ended(&rtdb_domain::birth::EndedFork {
                 head_version, position, unreadable_by, parent_cut: self.source.cut.position, birth: self.ended_birth(birth)?,
             })?,
         }
@@ -164,8 +164,8 @@ impl<'a> DiscardOrder<'a> {
     }
 
     /// The birth that the fence tells of, under what the order inherits. A control frame names its own source.
-    fn ended_birth(&self, birth: DiscardBirth) -> Result<rtdb_value::birth::EndedBirth, Invalid> {
-        use rtdb_value::birth::EndedBirth;
+    fn ended_birth(&self, birth: DiscardBirth) -> Result<rtdb_domain::birth::EndedBirth, Invalid> {
+        use rtdb_domain::birth::EndedBirth;
         let inherits_all = !self.source.filtered;
         Ok(match birth {
             DiscardBirth::BeforeSeal => EndedBirth::BeforeSeal,
@@ -178,8 +178,8 @@ impl<'a> DiscardOrder<'a> {
     }
 }
 
-fn require_ended(ended: &rtdb_value::birth::EndedFork) -> Result<(), Invalid> {
-    if !rtdb_value::birth::ended_as_ordered(ended) { return Err(Invalid::Identity); }
+fn require_ended(ended: &rtdb_domain::birth::EndedFork) -> Result<(), Invalid> {
+    if !rtdb_domain::birth::ended_as_ordered(ended) { return Err(Invalid::Identity); }
     Ok(())
 }
 

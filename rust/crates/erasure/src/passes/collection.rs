@@ -523,7 +523,7 @@ impl ByReachability {
     }
 
     pub fn close_fork_edge_attempt<'a>(
-        &'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
+        &'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
         Box::pin(async move {
             Reclamation::over(storage, KeeperTime::new(parent))
@@ -1779,7 +1779,7 @@ impl Reclamation<'_> {
     /// A collection pass follows only when the edge was removed. A birth that cannot be settled keeps its edge, and every
     /// try raises an incident with the reason.
     pub async fn close_fork_edge_attempt(
-        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
+        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<bool> {
         let database = parent.database();
         match lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt, Some(lower)).await {
@@ -2314,7 +2314,7 @@ impl Reclamation<'_> {
     /// pass.
     fn review_owed_pack(
         &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack,
-        lower: rtdb_value::lapse::WitnessedLower,
+        lower: rtdb_domain::lapse::WitnessedLower,
     ) -> Option<Timestamp> {
         let appended = match head.map(|head| &head.value) { Some(Head::Open { genesis, .. }) => Some(genesis.id().0), _ => None };
         if pass_step::is_appended(appended, pack.segment) { return None; }
@@ -2328,7 +2328,7 @@ impl Reclamation<'_> {
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
     /// only the database's folded witness judges its pins then, which retires late, never early.
-    async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_value::lapse::WitnessedLower> {
+    async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_domain::lapse::WitnessedLower> {
         match self.time.witness_scope().await {
             Ok(witnessed) => Some(witnessed.witnessed_lower()),
             Err(error) => {
@@ -4099,7 +4099,7 @@ impl Reclamation<'_> {
 
     async fn check_condemned_key(
         &self, family: &mut Reachability<'_>, db_id: Uuid, key: ObjectKey,
-        lower: Option<rtdb_value::lapse::WitnessedLower>,
+        lower: Option<rtdb_domain::lapse::WitnessedLower>,
     ) -> Result<(Option<Timestamp>, Option<super::erasure::ErasureIncident>)> {
         let store = self.storage.store().as_ref();
         let has_any = family.reader(db_id, &key, ReachReaders::Any).await?.is_some();
@@ -4573,7 +4573,7 @@ async fn named_objects(store: &UnitStore, db: Uuid) -> Result<(BTreeSet<ObjectKe
 
 /// One stored claim as the kernel's evidence.
 fn claim_evidence(
-    claim: &Claim, witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
+    claim: &Claim, witnessed_lower: Option<rtdb_domain::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
 ) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,
@@ -4581,7 +4581,7 @@ fn claim_evidence(
             Claimant::WriterEpoch { epoch, expires, .. } => ClaimantKind::WriterEpoch {
                 epoch: epoch.0,
                 lapsed: expires > 0
-                    && rtdb_value::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+                    && rtdb_domain::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
                 rooted: covers.is_some_and(|covers| covers.reaches(claim)),
             },
             Claimant::LogTail { position, .. } => ClaimantKind::LogTail(position),
@@ -4590,7 +4590,7 @@ fn claim_evidence(
                 issuer,
                 position,
                 lapsed: expires > 0
-                    && rtdb_value::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+                    && rtdb_domain::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
             },
         },
         object: claim.object.clone(),

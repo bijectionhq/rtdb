@@ -5,7 +5,7 @@
 //! to it for a reader.
 
 use logkeeper_contract::Refusal;
-use rtdb_value::end_order::EndOrder;
+use rtdb_domain::end_order::EndOrder;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 

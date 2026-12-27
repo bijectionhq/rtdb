@@ -6,7 +6,7 @@ mod serving_fixture;
 
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_trust::rights::{Right, RightSet};
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
@@ -264,7 +264,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
         epoch, [4; 32],
         adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+            database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
             guards: vec![], ops: vec![define()], alternative: None, within: None,
         },
         None, DecisionScope::unrestricted(),
@@ -313,7 +313,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database)).bytes();
     let submit = |retry, ops| writer.adapter_submit(
         epoch, [4; 32],
-        adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None },
+        adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None },
         None, DecisionScope::unrestricted(),
     );
     let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
@@ -383,7 +383,7 @@ impl ParkedOwner {
         writer.adapter_submit(epoch, [4; 32], adapter::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, alternative: None, within: None,
         }, None, DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     }
@@ -589,7 +589,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,
@@ -750,7 +750,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let submit = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,
@@ -773,7 +773,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false)
     };
     assert!(bounded(Some(below), None).await.is_ok());
     assert!(bounded(None, Some(below)).await.is_ok());
@@ -830,7 +830,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let parent_submit = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: parent_database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,
@@ -846,7 +846,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: child_database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,
@@ -876,7 +876,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false)
     };
     let rtdb_database::serving::CommittedRead { rows, delivery, .. } = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
@@ -902,7 +902,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let child = Arc::new(cell.writer(child_db.0, 3).await);
     let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
-        &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
+        &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
@@ -948,7 +948,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::query::Answer;
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -963,7 +963,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
     let submit = |db: Db, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
         None, DecisionScope::unrestricted()).await.unwrap();
@@ -998,7 +998,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
 #[tokio::test]
 async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1013,7 +1013,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let submit = |retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
         None, DecisionScope::unrestricted()).await.unwrap();
@@ -1041,7 +1041,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 
 #[tokio::test]
 async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -1064,7 +1064,7 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     let (receipt, _) = writer.adapter_submit(epoch, [4; 32], adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
-        within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None,
+        within: None, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![8; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
             define(), adapter::Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "value".into() } },
             put(b"public", b"visible", b"public-unit"), hidden,
@@ -1164,7 +1164,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops: match retry {
             0 => vec![define(), put(b"gone", b"private", b"unit-gone")],
@@ -1271,7 +1271,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_future_puts() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::place_census::{Next, Request, Start};
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
 
@@ -1287,7 +1287,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
     let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     };
     let temporal = |place: &[u8], from, to| {
@@ -1336,7 +1336,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
 async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
     use rtdb_typed::place_census::{Next, Request, Start};
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::ScopeFilter};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
 
@@ -1352,7 +1352,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     };
     let at_place = |id: &[u8], place: &[u8], unit: &[u8]| {
@@ -1422,7 +1422,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |retry: u8, ops: Vec<adapter::Mutation>| {
         clock.store(100 + i64::from(retry), Ordering::SeqCst);
-        let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None };
+        let write = adapter::Submit { fence_lineage: None, blinding: None, database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None };
         writer.adapter_submit(epoch, [4; 32], write, None,
             DecisionScope::unrestricted()).await.unwrap().0.basis.position()
     };
@@ -1530,7 +1530,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit},
         filter::{Predicate, ValidSelect},
     };
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::{ProtectedRowUnreadable, ScopeFilter, ScopeTagColumn}};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeFilter, ScopeTagColumn}};
     use rtdb_domain::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;
 
@@ -1551,7 +1551,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let child_id = Uuid::from_u128(78);
     let batch = |database, retry, ops| adapter::Submit {
         fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     };
     cell.create(parent_id).await;
@@ -1635,11 +1635,11 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let root_only = over_root(reads.feed_key(family_root).await.unwrap());
     assert!(reads.admit_family_member(family_root, None, &root_only).await.is_ok());
     let refused = reads.admit_family_member(family_root, None, &over_root(b"another birth".to_vec())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::scope::ProtectedRowUnreadable).code,
+    assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_domain::scope::ProtectedRowUnreadable).code,
         "a capability for another birth under the same id");
     for hidden in [child, DatabaseId::from(Uuid::from_u128(0x5eed))] {
         let refused = reads.admit_family_member(hidden, None, &root_only).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_value::scope::ProtectedRowUnreadable).code, "{hidden:?}");
+        assert_eq!(refused.code, rtdb_value::error::Anomaly::from(rtdb_domain::scope::ProtectedRowUnreadable).code, "{hidden:?}");
     }
     let read_parked = async || {
         let FamilyMember::Dormant(view) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };

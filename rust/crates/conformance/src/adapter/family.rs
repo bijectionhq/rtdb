@@ -7,7 +7,7 @@ use rtdb_typed::{
     erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
     submit::{Mutation, Refusal},
 };
-use rtdb_value::{coord::DatabaseId, scope::ScopeTagColumn, place::row_key};
+use {rtdb_value::{coord::DatabaseId, place::row_key}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::grpc::pool;
 use tonic::Request;
 

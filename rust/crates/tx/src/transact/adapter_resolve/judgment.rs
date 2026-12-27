@@ -191,7 +191,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         }
         Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
         Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
-        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::scope::ProtectedRowUnreadable.into()),
+        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
         Err(refusal) => {
             if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable {
                 if let Some(error) = predecessor.awaited.take() { return Err(error); }

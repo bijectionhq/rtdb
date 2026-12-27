@@ -45,14 +45,7 @@ use rtdb_typed::{
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
-use rtdb_value::{
-    coord::{DatabaseId, LogId},
-    error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind},
-    scope::DecisionScope,
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-    value::Value,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 use crate::{backoff, history_law, support::CellMedia};
 
 /// Abstract cluster protocol states in the RTDB distributed failover formal model:

@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_crypto::{KeyDigest, Signer, signed::Signed};
-use rtdb_value::{birth::feed_key, error::Result, scope::ScopeGrant, timestamp::Timestamp};
+use {rtdb_domain::{birth::feed_key, scope::ScopeGrant}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use super::{Chain, Coverage, LabelCoverage, Leaf, MAX_LEAF_MICROS, Prefix, invalid_capability};
 use crate::{access::Access, rights::{Right, RightSet}};

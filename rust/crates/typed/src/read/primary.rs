@@ -7,14 +7,7 @@ use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
-use rtdb_value::{
-    budget::Budget,
-    error::{Anomaly, Result},
-    index_key::KeyRange,
-    scope::RowAccess,
-    place::row_key,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{budget::Budget, error::{Anomaly, Result}, index_key::KeyRange, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Page, Predicate, masked},

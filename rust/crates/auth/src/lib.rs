@@ -850,7 +850,7 @@ mod tests {
     use async_trait::async_trait;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_principal::ROW_VISIBILITY;
-    use rtdb_value::scope::{ScopeFilter, ScopeGrant};
+    use rtdb_domain::scope::{ScopeFilter, ScopeGrant};
     use logkeeper_effects::Monotonic;
     use rtdb_trust::{
         admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
@@ -1168,7 +1168,7 @@ mod tests {
 
     #[tokio::test]
     async fn decision_write_coverage_is_independent_of_protected_read_access() {
-        use rtdb_value::scope::{ProtectedRowUnreadable, RowAnswers, RowWrites};
+        use rtdb_domain::scope::{ProtectedRowUnreadable, RowAnswers, RowWrites};
 
         let read = RightSet::only(Right::Read);
         let write = read.with(Right::Write);

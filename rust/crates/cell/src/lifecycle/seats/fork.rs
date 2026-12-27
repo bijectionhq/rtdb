@@ -20,7 +20,7 @@ use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
 use rtdb_value::coord::TerminalCut;
-use rtdb_fork_staging::staging::{ForkStaging, PendingForkStaging, WritingForkStaging};
+use rtdb_store::fork_upload::staging::{ForkStaging, PendingForkStaging, WritingForkStaging};
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
@@ -870,10 +870,10 @@ impl Seats {
         };
         let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
-        if rtdb_value::lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) {
+        if rtdb_domain::lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) {
             return Ok(false);
         }
-        if !rtdb_value::lapse::before(Timestamp(until), witness.safe_upper()) {
+        if !rtdb_domain::lapse::before(Timestamp(until), witness.safe_upper()) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;

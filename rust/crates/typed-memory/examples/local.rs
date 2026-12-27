@@ -10,12 +10,7 @@ use rtdb_typed::{
     submit::{Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::durable::LocalDatabase;
-use rtdb_value::{
-    coord::{DatabaseId, LogId, Version},
-    scope::{DecisionScope, ScopeFilter},
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
 fn main() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("rtdb-{}", uuid::Uuid::new_v4()));

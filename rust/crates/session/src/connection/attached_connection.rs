@@ -243,7 +243,7 @@ impl Node {
         application_name: Option<&str>,
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
-        let unrestricted = *authority.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted;
+        let unrestricted = *authority.reader_scope() == rtdb_domain::scope::ScopeFilter::Unrestricted;
         let [partition] = snapshot.partitions() else {
             return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
         };

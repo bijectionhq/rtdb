@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, ops::Deref};
 
 use rtdb_blob::{Listing, key::ObjectKey};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
-use rtdb_value::{error::Result, lapse::WitnessedLower};
+use {rtdb_value::error::Result, rtdb_domain::lapse::WitnessedLower};
 use uuid::Uuid;
 
 type Claims = Listing<BTreeMap<ObjectKey, Vec<Claim>>>;

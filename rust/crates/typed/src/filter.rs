@@ -1344,7 +1344,7 @@ mod witness_tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
-    use rtdb_value::{coord::{Cut, TimedCut}, scope::ScopeFilter, timestamp::Timestamp};
+    use {rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
     #[test]
     fn only_a_condition_on_the_whole_answer_moves_the_expiry_instant() {

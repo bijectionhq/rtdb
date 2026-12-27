@@ -43,16 +43,7 @@ use rtdb_typed::{
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
 };
-use rtdb_value::{
-    coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
-    error::{Anomaly, Result},
-    id::{EntityId, Iid, Place, TableRef, TypedRange},
-    index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place},
-    place::{row_key, split_key},
-    scope::{ScopeFilter, RowAccess, ScopeTagColumn},
-    time::{EventHeader, EventOp},
-    value::Value,
-};
+use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
 use tokio_util::sync::CancellationToken;
@@ -1235,7 +1226,7 @@ impl SectionSource for DurableSections<'_> {
     }
 
     fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
         self.range.text_statistics(key, place, terms, access, live_at, limit)
     }

@@ -8,7 +8,7 @@ use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, lapse, retry_identity::RECEIPT_RETENTION, timestamp::Timestamp},
+    rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,

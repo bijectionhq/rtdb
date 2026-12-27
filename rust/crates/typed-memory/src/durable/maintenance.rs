@@ -3,13 +3,7 @@
 use std::time::Duration;
 
 use rtdb_typed::submit::{Head, Refusal, SWEEP_PRINCIPAL, Submit, maintenance_key};
-use rtdb_value::{
-    coord::{DatabaseId, LogId, TimedCut},
-    error::{Anomaly, IncorrectKind, Kind, Result},
-    scope::DecisionScope,
-    lapse::WitnessedLower,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower}};
 
 use super::LocalSubmission;
 use crate::memory::family::register::Mutation;

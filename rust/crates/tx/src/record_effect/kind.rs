@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::table_versions::Entry;
+use rtdb_domain::table_versions::Entry;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

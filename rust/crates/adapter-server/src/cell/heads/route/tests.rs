@@ -1,4 +1,4 @@
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use rtdb_trust::rights::{Right, RightSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -148,7 +148,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
     let fixture = Fixture::new();
     let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
     let read = RightSet::only(Right::Read);
-    let labels = rtdb_value::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() };
+    let labels = rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), ..Default::default() };
     for grant in [
         rtdb_auth::PolicyGrant::rights(read),
         rtdb_auth::PolicyGrant::scoped(read.with(Right::ReadProtected), labels),
@@ -156,7 +156,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
             Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }));
-        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::scope::ScopeFilter::Unrestricted);
+        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_domain::scope::ScopeFilter::Unrestricted);
     }
 }
 
@@ -216,7 +216,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.into_bytes())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: Vec::new(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: Vec::new(),
         ops: vec![
             rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
                 table: table.clone(),
@@ -567,7 +567,7 @@ async fn private_restore_retry() {
     let order = |key: u8, mutation| rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], alternative: None, within: None,
     };
     let define = rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
         table: table.clone(),
@@ -1622,7 +1622,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     };
     use rtdb_attachment::access::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
-    use rtdb_value::end_order::{DropOrdered, EndOrder};
+    use rtdb_domain::end_order::{DropOrdered, EndOrder};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
@@ -2379,7 +2379,7 @@ async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db
 async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
     use rtdb_attachment::tenant_access::TenantAccess;
     use rtdb_trust::capability::{Coverage, DUE_TICKET_MICROS, LabelCoverage};
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));

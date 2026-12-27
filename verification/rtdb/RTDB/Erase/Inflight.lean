@@ -10,7 +10,7 @@ abbrev Time := Int
 def withinBounds (bound rewrite : Nat) : Prop :=
   60000000 ≤ bound ∧ bound ≤ 86400000000 ∧ bound + rewrite ≤ 2592000000000
 
-/-- `EraseInflight::deadline`: `T_INFLIGHT` armed on `t_e` by the one arming rule (`rtdb_value::lapse::arm`, Logkeeper
+/-- `EraseInflight::deadline`: `T_INFLIGHT` armed on `t_e` by the one arming rule (`rtdb_domain::lapse::arm`, Logkeeper
 `arm_deadline`, `Witness.arm`), and where the rule refuses, past the `i64` carrier, the window is refused: the cutoff is
 `t_e` itself (`unwrap_or(t_e)`). It never saturates to the end of the range (Phase 20 G3, Phase 21 owner decision 3). -/
 def deadline (time : Time) (micros : Nat) : Time :=
@@ -143,7 +143,7 @@ def deliveryWindow : Nat := 30000000
 def acknowledgeBy (entry : Entry) (margin : Nat) : Time := entry.cutoff - (margin : Int)
 
 /-- `EraseInflight::require_acknowledged` on a fresh keeper witness: Logkeeper's "not yet" judgement at
-the witness's ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_value::lapse::before`)
+the witness's ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_domain::lapse::before`)
 of `acknowledgeBy`. No witness has no ceiling, so it is refused. -/
 def acknowledgeable (entry : Entry) (margin : Nat) (witnessUpper : Option Time) : Prop :=
   canon.before ⟨none, witnessUpper⟩ (acknowledgeBy entry margin) = true

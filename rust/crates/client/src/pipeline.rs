@@ -131,7 +131,7 @@ mod tests {
 
     fn row(id: u8) -> Footprint {
         let mut submit = request(vec![], vec![delete("a", id)]);
-        submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
+        submit.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
         Footprint::of(&submit)
     }
 

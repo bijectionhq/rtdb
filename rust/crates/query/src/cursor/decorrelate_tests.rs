@@ -459,7 +459,7 @@ fn context_over_an_empty_partition() -> Arc<QueryContext> {
 
 fn context_over(database: DatabaseSnapshot, options: QueryOptions) -> Arc<QueryContext> {
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, options, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, options, &CancellationToken::new()).unwrap()
 }
 
 async fn run_in_order(query: &PreparedQuery) -> std::result::Result<Vec<String>, String> {

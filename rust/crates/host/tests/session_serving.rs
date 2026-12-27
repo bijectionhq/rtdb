@@ -4,7 +4,7 @@ use rtdb_cell::seat::Seat;
 use rtdb_database::serving::HostedDatabase;
 mod fixtures;
 
-use rtdb_value::scope::{DecisionScope, ScopeFilter};
+use rtdb_domain::scope::{DecisionScope, ScopeFilter};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,7 +40,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: vec![],
         window: Window {
             not_before: None,
@@ -72,7 +72,7 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())
         .unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
@@ -180,7 +180,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut() {
     assert_eq!(scope.cut().basis, first.basis);
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_value::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
+        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_query::Asker::nobody(), rtdb_domain::scope::ScopeFilter::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
@@ -222,7 +222,7 @@ async fn a_linearizable_read_at_a_followed_database_holds_every_commit_acknowled
         assert!(certified.position() >= written.basis.position());
         let until = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(10));
         let read = follower.placed().adapter_read_replica(Vec::new(), ReplicaRead::from_read_index(certified), until,
-            AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
+            AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
         assert_eq!(read.rows.cut.basis, certified);
     }
 }
@@ -245,7 +245,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         .unwrap();
     assert_eq!(second.outcome, Outcome::Then);
     assert_eq!(second.basis.position(), first.basis.position() + 1);
-    assert!(driver.write().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap(), &cancel).await.unwrap().replayed);
+    assert!(driver.write().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap(), &cancel).await.unwrap().replayed);
 
     let view = driver.query().admit(ReadSelector::linearizable(), Timestamp(11), &cancel).await.unwrap();
     assert_eq!(view.cut().basis, second.basis);
@@ -269,7 +269,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         Arc::clone(&cell.memory),
         Timestamp(11),
         "UTC",
-        rtdb_value::scope::ScopeFilter::Unrestricted,
+        rtdb_domain::scope::ScopeFilter::Unrestricted,
         QueryOptions::default(),
         &cancel,
     )
@@ -343,7 +343,7 @@ async fn a_waiting_change_page_answers_when_the_next_write_applies() {
 #[tokio::test]
 async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     use rtdb_tx::transact::{Guard, Version};
-    use rtdb_value::{error::ForbiddenKind, scope::ScopeGrant};
+    use {rtdb_value::error::ForbiddenKind, rtdb_domain::scope::ScopeGrant};
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -385,7 +385,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap().page;
     assert_eq!(page.through, receipt.basis);
     assert!(page.groups.is_empty());
-    let key2 = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
+    let key2 = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![2; 16]).unwrap();
     let status = driver.write().tx_status_scoped(&key2, &scope, &cancel).await.unwrap();
     assert_eq!(status.basis, receipt.basis);
     assert!(status.replayed);
@@ -423,7 +423,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(driver.write().tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
     assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
-    transaction.key = rtdb_value::retry_identity::RetryIdentity::perpetual(vec![5; 16]).unwrap();
+    transaction.key = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![5; 16]).unwrap();
     transaction.requires.truncate(1);
     let query = driver.query();
     let next_visible = rtdb_value::coord::Cut::new(receipt.basis.database_id(), 2);
@@ -447,7 +447,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 /// written rows alone, both batches are passed in silence and the reader keeps the row.
 #[tokio::test]
 async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let (_cell, clock, writer, _) = clocked_writer().await;
     let cancel = CancellationToken::new();
@@ -509,7 +509,7 @@ async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
 #[tokio::test]
 async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before() {
     use rtdb_database::feeds::CHANGE_IMAGE_READ_BYTES;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     const VERSIONS: u64 = 1_200;
     let (_cell, _clock, writer, seat) = clocked_writer().await;
@@ -523,7 +523,7 @@ async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before
     let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
     for version in 1..=VERSIONS {
         let mut next = write(1, &title(version), None);
-        next.key = rtdb_value::retry_identity::RetryIdentity::perpetual([&[2; 8][..], &version.to_be_bytes()].concat()).unwrap();
+        next.key = rtdb_domain::retry_identity::RetryIdentity::perpetual([&[2; 8][..], &version.to_be_bytes()].concat()).unwrap();
         let RowEffect::Put { rows, .. } = &mut next.then.rows[0] else { unreachable!() };
         rows[0].valid = Some(Interval::ALL.into());
         rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
@@ -559,7 +559,7 @@ async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before
 /// unrestricted reader pass the erase in silence and keep the row.
 #[tokio::test]
 async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let (cell, clock, writer, _) = clocked_writer().await;
     let cancel = CancellationToken::new();
@@ -623,7 +623,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
 /// The record that reflects a parent's erase in a fork names no label. Every reader of a label is told of it.
 #[tokio::test]
 async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_label() {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let (cell, clock, parent, seat) = clocked_writer().await;
     let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -698,9 +698,9 @@ async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place()
 async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     use rtdb_database::transaction::OrderedTransaction;
     use rtdb_domain::claim::evidence::ClaimEvidence;
-    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
+    use rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion};
     use rtdb_tx::transact::{Guard, Version};
-    use rtdb_value::{error::ForbiddenKind, scope::ScopeFilter};
+    use {rtdb_value::error::ForbiddenKind, rtdb_domain::scope::ScopeFilter};
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -1095,7 +1095,7 @@ async fn a_drop_ends_the_native_feed_of_its_table_once_and_wakes_a_waiting_follo
 #[tokio::test]
 async fn a_drop_of_a_table_with_labels_ends_the_feed_of_every_label_scope_once() {
     use rtdb_tx::transact::Declaration;
-    use rtdb_value::{scope::ScopeGrant, logical::{LogicalType, ScalarType}};
+    use {rtdb_domain::scope::ScopeGrant, rtdb_value::logical::{LogicalType, ScalarType}};
 
     let (_cell, clock, writer, _seat) = clocked_writer().await;
     let writer = Arc::new(writer);
@@ -1555,7 +1555,7 @@ async fn opened_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>> 
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1588,7 +1588,7 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &rtdb_xtql::Xtql, &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1819,7 +1819,7 @@ async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_a
 #[tokio::test]
 async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     use rtdb_tx::transact::Declaration;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -1843,7 +1843,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
         let (view, basis) = scope.query(&reply, writer.placed().files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
         assert_eq!(basis, raw.basis);
-        assert_eq!(view.reader_scope, rtdb_value::scope::ScopeFilter::scoped(scope.labels.clone()));
+        assert_eq!(view.reader_scope, rtdb_domain::scope::ScopeFilter::scoped(scope.labels.clone()));
         let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
         columns.push(unloaded.read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
     }
@@ -1986,7 +1986,7 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
-    let (read, view) = driver.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+    let (read, view) = driver.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
     assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
     let grant = view.grant(&CancellationToken::new()).await.unwrap();
@@ -2035,7 +2035,7 @@ fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::M
     rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
         alternative: None,
@@ -2143,7 +2143,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
     let (_cell, database) = notes_table(notes_definition(), &[(b"key", Some("value"))]).await;
     let (page, _) = database.adapter_read(
         vec![notes_rows(1, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None,
-        &rtdb_value::scope::ScopeFilter::Unrestricted, &CancellationToken::new(),
+        &rtdb_domain::scope::ScopeFilter::Unrestricted, &CancellationToken::new(),
         false,
     ).await.unwrap();
     let (rows, _) = answered_rows(&page);
@@ -2170,7 +2170,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     }
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = rtdb_value::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
     let mut after = None;
     for first in [0u16, 4] {
         let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after, include_system_from: false });
@@ -2212,7 +2212,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     writes.push((b"e", Some("live")));
     let (_cell, driver) = notes_table(notes_definition(), &writes).await;
     let cancel = CancellationToken::new();
-    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
+    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
     let (rows, resume) = answered_rows(&whole);
     assert_eq!(resume, None);
     let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
@@ -2225,7 +2225,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     assert_eq!((work.rows_examined, work.rows_returned), (7, 7));
 
     let (count, _) = driver.adapter_read(
-        vec![notes_query(rtdb_typed::query::Shape::Count)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel,
+        vec![notes_query(rtdb_typed::query::Shape::Count)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel,
         true,
     ).await.unwrap();
     assert!(matches!(count.answers[0].answer, rtdb_typed::query::Answer::Count(7)));
@@ -2273,7 +2273,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         (Some(before.basis.position()), (1.0_f64 + 2.5 / 1.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
         (None, (1.0_f64 + 0.5 / 1.5).ln()),
     ] {
-        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
         assert!(page.resume.is_none());
         let hits = &page.rows;
@@ -2315,7 +2315,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let scope = rtdb_value::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
     let probe = |query: &str| notes_query(Shape::Text {
         index: "by_text".into(), query: query.into(), project: Projection::All, limit: 0, after: None,
     });
@@ -2352,7 +2352,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 async fn typed_text_scores_follow_the_published_epoch_across_flush() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}, submit::Mutation};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -2401,7 +2401,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
 async fn restricted_text_scores_use_only_visible_documents() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}, submit::{Mutation, Term}};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -2495,7 +2495,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let mut query = notes_query(Shape::Text {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 0, after: None,
     });
-    let scope = rtdb_value::scope::ScopeFilter::Unrestricted;
+    let scope = rtdb_domain::scope::ScopeFilter::Unrestricted;
     let (default, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(default) = &default.answers[0].answer else { panic!("expected text hits") };
     assert_eq!(default.rows.len(), 128);
@@ -2644,7 +2644,7 @@ async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repe
 async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Mutation, Term}, filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -2716,7 +2716,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     use rtdb_adapter_api::typed::{ranked_cursor, ranked_cursor_to_wire};
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -2797,7 +2797,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
         query::{Answer, Nearness, Shape},
         submit::{Mutation, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -2882,7 +2882,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
 async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -2933,7 +2933,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation}, filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -3017,7 +3017,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         let mut after = None;
         let mut seen = Vec::new();
         loop {
-            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert!(rows.len() <= 2);
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
@@ -3040,7 +3040,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
 async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let mut definition = notes_definition();
     let Mutation::Define(def) = &mut definition else { unreachable!() };
@@ -3073,7 +3073,7 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
 async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_directions() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3124,7 +3124,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
 async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, OrderKey, ValidSelect}, model::{IndexDef, IndexKind}, query::{Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3189,7 +3189,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
 async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3260,7 +3260,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 async fn empty_hash_range_finds_a_removed_row_across_durable_section_runs() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Mutation, Term}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3293,7 +3293,7 @@ async fn empty_hash_range_finds_a_removed_row_across_durable_section_runs() {
 async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{query::{Answer, FirstExpiry, Shape}, submit::{Instant, Mutation}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -3402,7 +3402,7 @@ async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3457,7 +3457,7 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
 async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation, Term}, filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -3522,7 +3522,7 @@ async fn spatial_split_survives_restore_and_takeover() {
         read::AccessPath,
         submit::{Evidence, Instant, Mutation, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3630,7 +3630,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::filter::{Column, Compare, Filter};
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3698,7 +3698,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
 async fn covered_aggregate_work_reports_only_admitted_index_entries() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let mut definition = notes_definition();
     let Mutation::Define(def) = &mut definition else { unreachable!() };
@@ -3753,7 +3753,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     ]).await;
 
     let cancel = CancellationToken::new();
-    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
+    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, true).await.unwrap();
     for op in [Compare::Eq, Compare::Ge] {
         let filter = Filter::Compare {
             column: Column::Field("text".into()),
@@ -3766,7 +3766,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         let Shape::Rows { order, .. } = &mut query.shape else { unreachable!() };
         order.insert(0, OrderKey { column: Column::Field("text".into()), descending: false });
         let (seek, _) = driver.adapter_read(
-            vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel,
+            vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel,
             true,
         ).await.unwrap();
         let (hits, resume) = answered_rows(&seek);
@@ -3784,7 +3784,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
     use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Shape}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3839,7 +3839,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
 async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -3934,7 +3934,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Evidence, Mutation, Term}};
     use rtdb_index::total::Overflow;
-    use rtdb_value::{error::{IncorrectKind, Kind}, scope::ScopeFilter};
+    use {rtdb_value::error::{IncorrectKind, Kind}, rtdb_domain::scope::ScopeFilter};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4013,7 +4013,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
 async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     use {rtdb_typed::read::AdapterOrigin, rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence};
     use rtdb_typed::{submit::{Evidence, Mutation, Term}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4175,10 +4175,10 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     let cancel = CancellationToken::new();
 
     let ids = |read: &rtdb_database::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
-    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert!(head.cut.system_time.0 >= 150, "the head's cut is past the expiry");
     assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
-    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert!(earlier.cut.system_time.0 < 150, "the earlier cut is before the expiry");
     assert_eq!(ids(&earlier), vec![b"short".to_vec()], "the earlier cut still shows the row");
 }
@@ -4317,13 +4317,13 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 
     let reader = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     let seal = read.exact_seal.unwrap();
     assert!(read.frame_digest.is_some());
     assert_eq!(seal.genesis.base.0, marker);
     assert!(seal.seal.unwrap().verifies_batch(&seal.genesis.header()));
     assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap(), Some(seal));
-    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert!(read.exact_seal.is_some());
 }
 
@@ -4346,7 +4346,7 @@ async fn an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowe
         let (cell, cancel) = (&cell, &cancel);
         async move {
             let reader = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
-            let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, cancel, false).await.unwrap();
+            let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, cancel, false).await.unwrap();
             (read.cut.system_time, read.order_time.unwrap().timestamp())
         }
     };
@@ -4394,7 +4394,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
-    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(first.system_time, live.cut.system_time);
     let live_digest = live.frame_digest.expect("the committed frame has a digest");
     assert_ne!(live_digest, *batch_digest);
@@ -4429,7 +4429,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
 
-    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(read.frame_digest, Some(live_digest));
     assert_eq!(read.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
@@ -4443,7 +4443,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let (expired, seal) = reopened.adapter_submit(next_epoch, principal, initial, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(rtdb_typed::submit::Refusal::KeyExpired))), "{:?}", expired.adapter);
     assert!(seal.is_none());
-    let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (pinned, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(pinned.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&pinned).0[0].0), Some("one"));
 
@@ -4451,7 +4451,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     clock.advance_to(3_000);
     reopened.adapter_submit(next_epoch, principal, fourth, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
-    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.err().unwrap();
+    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
 }
 
@@ -4464,7 +4464,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         query::{Answer, Projection, Shape},
         submit::{Evidence, Instant, Mutation, Refusal},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -4589,7 +4589,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         query::{Answer, Projection, Query, Shape},
         submit::{EraseUnits, Evidence, Instant, Mutation, Term},
     };
-    use rtdb_value::{scope::ScopeFilter, key_id::KeyId};
+    use {rtdb_domain::scope::ScopeFilter, rtdb_value::key_id::KeyId};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4732,7 +4732,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
         model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape},
         submit::{Evidence, Instant, Mutation, Refusal},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -4811,7 +4811,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
         query::{Answer, Nearness, Projection, Shape},
         submit::{Evidence, Mutation, Refusal, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -4886,7 +4886,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
         query::{Answer, Nearness, Projection, Shape},
         submit::{Evidence, Instant, Mutation, Refusal, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new(Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst))));
@@ -4980,7 +4980,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
         query::{Answer, Shape},
         submit::{EraseUnits, Evidence, Mutation, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -5032,7 +5032,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
         query::{Answer, Shape},
         submit::{Evidence, Instant, Mutation, Term},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -5080,7 +5080,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
 #[tokio::test]
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let parent_id = Uuid::from_u128(1);
@@ -5144,7 +5144,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
 async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -5220,9 +5220,9 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let request = |after, scope: Option<rtdb_value::scope::ScopeGrant>| AdapterChangesRequest {
+    let request = |after, scope: Option<rtdb_domain::scope::ScopeGrant>| AdapterChangesRequest {
         columns: None, table: table.clone(), ranges: vec![], after, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None,
-        scope: scope.map_or(rtdb_value::scope::ScopeFilter::Unrestricted, rtdb_value::scope::ScopeFilter::scoped),
+        scope: scope.map_or(rtdb_domain::scope::ScopeFilter::Unrestricted, rtdb_domain::scope::ScopeFilter::scoped),
     };
     let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(defined.basis.position(), None), &cancel).await.unwrap() else {
         panic!("no restore lies under the cursor")
@@ -5239,7 +5239,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     ], "the flushed write and the live one, each at its position and under its place and id");
     assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
-    let outside = rtdb_value::scope::ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() };
+    let outside = rtdb_domain::scope::ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() };
     let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(defined.basis.position(), Some(outside)), &cancel).await.unwrap() else {
         panic!("no restore lies under the cursor")
     };
@@ -5250,7 +5250,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         touches.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
     );
 
-    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Exact, &rtdb_value::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
@@ -5309,7 +5309,7 @@ async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() 
 
     let request = |after, after_event, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
     let place = || vec![rtdb_value::place::place_key_range(b"public").unwrap()];
     let page = async |database: &HostedDatabase, after, after_event| {
@@ -5392,7 +5392,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5464,7 +5464,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     let cancel = CancellationToken::new();
     let request = |after, ranges| AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
     let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
     let cap = first.basis.position();
@@ -5520,7 +5520,7 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
     let cancel = CancellationToken::new();
     let page = async |after| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     }, &cancel).await.unwrap();
     clock.advance_by(10);
     seat.maintenance().restore_to(first.system_time).await.unwrap();
@@ -5585,7 +5585,7 @@ async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
             pinned_rows: Default::default(), scan_events: None,
-            scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+            scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
         }, &cancel).await.unwrap();
         assert_eq!(matches!(answer, AdapterChanges::Expired { .. }), ends, "{after} to {through}: {answer:?}");
     }
@@ -5631,7 +5631,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
     let cancel = CancellationToken::new();
     let page = async |after| driver.adapter_changes(AdapterChangesRequest {
         columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None,
-        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     }, &cancel).await;
     let answer = page(defined).await.unwrap();
     assert!(matches!(answer, AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == erased), "{answer:?}");
@@ -5658,7 +5658,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
 async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::{model::{ColumnDef, ColumnType, Value as TypedValue}, submit::{EraseUnits, Mutation, Term}};
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let scoped = |label: u8| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), write: BTreeSet::new() });
     // The label of the replacement, the reader, and whether the reader could read the first version, which has label 7.
@@ -5779,7 +5779,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
     let told = async |after, after_event| {
         let answer = driver.adapter_changes(AdapterChangesRequest {
             columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(written), after_event,
-            pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+            pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
         }, &cancel).await.unwrap();
         let AdapterChanges::Touches { touches, .. } = answer else { panic!("the page ends before the erase: {answer:?}") };
         let named = touches.iter().filter_map(|touch| match &touch.change {
@@ -5806,7 +5806,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
         pinned_rows: Default::default(), scan_events: None, scope,
     }, &cancel).await.unwrap();
     let other = vec![rtdb_value::place::place_key_range(b"other").unwrap()];
-    let AdapterChanges::Touches { touches, .. } = part(rtdb_value::scope::ScopeFilter::Unrestricted, other).await
+    let AdapterChanges::Touches { touches, .. } = part(rtdb_domain::scope::ScopeFilter::Unrestricted, other).await
         else { panic!("the page ends before the erase") };
     assert!(!touches.is_empty() && touches.iter().all(|touch| touch.key.is_empty() && touch.change == AdapterChange::ErasedSample));
 
@@ -5842,7 +5842,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let head = handle.applied_head().await.unwrap().unmasked();
     let files = handle.files();
     let request = |after, through| AdapterChangesRequest {
-        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::scope::ScopeFilter::Unrestricted,
+        columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
     let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Retired { floor }, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
@@ -5885,7 +5885,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
 #[tokio::test]
 async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     for pruned in [false, true] {
         let (cell, clock, _, seat) = clocked_writer().await;
@@ -5932,7 +5932,7 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
 #[tokio::test]
 async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_boundary_receipt() {
     use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(2);
@@ -6006,7 +6006,7 @@ fn notes_with_late(value: i64) -> rtdb_typed::model::TableDef {
 #[tokio::test]
 async fn a_labelled_change_page_shows_the_backfill_of_a_definition_that_it_passed() {
     use rtdb_typed::submit::Mutation;
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let (_cell, clock, attachment, seat) = clocked_writer().await;
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
@@ -6089,7 +6089,7 @@ async fn a_fork_and_a_restore_show_the_backfills_of_their_own_definitions() {
 async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_drop() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseUnits, Mutation}};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
 
     let (cell, clock, _, seat) = clocked_writer().await;
     let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -6173,7 +6173,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
     use rtdb_typed::{filter::{Column, Filter}, submit::{EraseUnits, Mutation}};
-    use rtdb_value::{scope::ScopeFilter, place::{place_key_range, row_key}, value::Value};
+    use {rtdb_domain::scope::ScopeFilter, rtdb_value::{place::{place_key_range, row_key}, value::Value}};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
         Mutation::Put { table, mut row } => { row.place = place.to_vec(); Mutation::Put { table, row } }
@@ -6472,7 +6472,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         }};
     }
     async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
-        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, cancel, false).await?;
+        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, cancel, false).await?;
         Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
     }
 
@@ -6559,7 +6559,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence};
     use rtdb_typed_memory::memory::MemoryDatabase;
     use rtdb_typed::{interest::Selection, query::Answer, submit::{Evidence, Guard, Refusal}};
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -6681,7 +6681,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         clock.advance_by(10);
         sent += 1;
         let mut request = typed_submit(writer.database_id(), 1, ops);
-        request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([vec![0; 12], sent.to_be_bytes().to_vec()].concat()).unwrap();
+        request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([vec![0; 12], sent.to_be_bytes().to_vec()].concat()).unwrap();
         let writer = Arc::clone(&writer);
         async move {
             writer.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted())
@@ -7278,7 +7278,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         query::Shape,
         submit::{Evidence, Mutation, Refusal},
     };
-    use rtdb_value::scope::ScopeFilter;
+    use rtdb_domain::scope::ScopeFilter;
 
     let clock = AtomicI64::new(100);
     let cell = HostedCell::new(Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst))));
@@ -7360,7 +7360,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         submit::{Evidence, Mutation, Refusal},
     };
     use rtdb_typed_memory::memory::MemoryDatabase;
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let runtime = DeterministicEffects::with_epoch(Seed(2902), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();

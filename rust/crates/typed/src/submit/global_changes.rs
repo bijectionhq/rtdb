@@ -2,11 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result},
-    scope::ScopeFilter,
-};
+use {rtdb_value::{coord::Version, error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result}}, rtdb_domain::scope::ScopeFilter};
 
 use crate::fence::FenceIncarnation;
 

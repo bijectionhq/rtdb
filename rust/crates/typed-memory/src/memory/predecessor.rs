@@ -53,7 +53,7 @@ pub(super) struct PredecessorView<'a> {
     pub(super) erased: &'a BTreeSet<KeyId>,
     pub(super) scope: &'a ScopeFilter,
     principal: Digest,
-    retry_key: &'a rtdb_value::retry_identity::RetryIdentity,
+    retry_key: &'a rtdb_domain::retry_identity::RetryIdentity,
     commit_time: Timestamp,
     changes: BTreeMap<Version, BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>>,
     indexed_guards: BTreeMap<Option<Version>, BTreeMap<&'a Predicate, Result<IndexedGuardSelection, IndexedGuardError>>>,
@@ -595,7 +595,7 @@ impl Predecessor for PredecessorView<'_> {
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
-    fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> {
+    fn receipt(&self, principal: &Digest, key: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> {
         // The exclusive owner routes occupied slots before building a fresh view.
         if !predecessor_step::receipt_context_matches(*principal == self.principal, key == self.retry_key) {
             return Err(Refusal::EvidenceUnavailable);

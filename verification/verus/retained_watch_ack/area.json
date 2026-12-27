@@ -10,7 +10,7 @@
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/tx/src/family/request.rs",
-    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/writer/src/speculation.rs",
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -103,7 +103,7 @@
     "proof::answer::AcknowledgedEnd::awaits": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
     "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
-    "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
+    "proof::cut_selection::on_history": "rust/crates/domain/src/cut_selection.rs",
     "proof::answer::AcknowledgedEnd::covers": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::judged::Judged::stage": "rust/crates/tx/src/transact/judged.rs",
     "proof::judged::Judged::rebind": "rust/crates/tx/src/transact/judged.rs",
@@ -166,16 +166,16 @@
     "proof::sparse_waiter": "verification/verus/retained_watch_ack/proof.rs",
     "proof::sparse::Slots::answer": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
     "proof::reply::same_key": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
-    "proof::ledger::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::PerpetualIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
     "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::canonical::RecordedRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
     "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::slot::same_slot": "rust/crates/value/src/retry_identity/slot.rs",
+    "proof::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
     "proof::retained_probe": "verification/verus/retained_watch_ack/proof.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
     "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
@@ -229,7 +229,7 @@
     "proof::identity::TxKey::cmp": "rust/crates/tx-contract/src/slot_order.rs",
     "proof::identity::TxKey::ordered_slots": "rust/crates/tx-contract/src/slot_order.rs",
     "proof::identity::TxKey::clone": "rust/crates/tx-contract/src/identity.rs",
-    "proof::ledger::RetryIdentity::clone": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::clone": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::order::Queue::new": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::Queue::entries": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::Queue::is_deciding": "rust/crates/writer/src/speculation/order.rs",
@@ -1254,12 +1254,12 @@
     },
     "same_length_key": {
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "find": "let same = key == recorded;",
         "replace": "let same = key.len() == recorded.len();"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "function": "same_slot",
         "category": "assertion failed"
       }]
@@ -1574,31 +1574,31 @@
     },
     "same_slot_waive_namespace": {
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "find": "same && namespace == owner",
         "replace": "same"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "function": "same_slot",
         "category": "postcondition not satisfied"
       }]
     },
     "same_slot_waive_key": {
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "find": "same && namespace == owner",
         "replace": "namespace == owner"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "function": "same_slot",
         "category": "postcondition not satisfied"
       }]
     },
     "drop_slot_equivalence": {
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "file": "rust/crates/domain/src/retry_identity/slot.rs",
         "find": "out == (key@ == recorded@ && namespace == owner)",
         "replace": "out ==> (key@ == recorded@ && namespace == owner)"
       }],
@@ -2897,12 +2897,12 @@
     "clone_drops_nonce": {
       "defect": "Lose the bounded nonce when a slot is cloned.",
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "file": "rust/crates/domain/src/retry_identity/ledger.rs",
         "find": "BoundedIdentity { bytes: b.bytes.clone() }",
         "replace": "BoundedIdentity { bytes: Vec::new() }"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "file": "rust/crates/domain/src/retry_identity/ledger.rs",
         "function": "clone",
         "category": "postcondition not satisfied"
       }]
@@ -2910,12 +2910,12 @@
     "clone_changes_lifetime": {
       "defect": "Reclassify the unmodified perpetual bytes as a bounded key.",
       "mutate": [{
-        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "file": "rust/crates/domain/src/retry_identity/ledger.rs",
         "find": "Self::Perpetual(PerpetualIdentity { bytes: p.bytes.clone() })",
         "replace": "Self::Bounded(BoundedIdentity { bytes: p.bytes.clone() })"
       }],
       "expect": [{
-        "file": "rust/crates/value/src/retry_identity/ledger.rs",
+        "file": "rust/crates/domain/src/retry_identity/ledger.rs",
         "function": "clone",
         "category": "postcondition not satisfied"
       }]

@@ -2,7 +2,7 @@
 
 use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
-use rtdb_value::retry_identity::same_slot;
+use rtdb_domain::retry_identity::same_slot;
 use super::*;
 use rtdb_typed::judge::bounded_add;
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
@@ -1063,7 +1063,7 @@ mod tests {
         };
         let submit = adapter::Submit {
             fence_lineage: None, blinding: None,
-            database_id: [1; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
+            database_id: [1; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
             ops: vec![Mutation::Add(add(group.clone(), Vec::new()))],
             alternative: Some(Alternative {
                 condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), vec![group.clone()])]).unwrap()),

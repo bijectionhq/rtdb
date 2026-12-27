@@ -25,14 +25,7 @@ use rtdb_store::{removable_family, register::{
     UpdateOutcome, WriteId, WriteSettlement, unsettled,
 }};
 use rtdb_trust::actor::{Purpose, digest, terminal_revocation};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    hash::Digest as ActorDigest,
-    lapse::{WitnessedLower, lapsed},
-    ordered_hex::hex_bytes,
-    retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, hash::Digest as ActorDigest, ordered_hex::hex_bytes, timestamp::Timestamp}, rtdb_domain::{lapse::{WitnessedLower, lapsed}, retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity}}};
 use serde::{Deserialize, Serialize};
 
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};

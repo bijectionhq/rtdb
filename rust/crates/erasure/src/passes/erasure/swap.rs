@@ -8,7 +8,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName, ending::{self, WriterKind}}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, lapse::WitnessedUpper, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedUpper, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_effects::plan::{drive, lent};
 use logkeeper_effects::Tick;
 use rtdb_log::{KeeperTime, Witnessed, WitnessedDeadline};
@@ -438,7 +438,7 @@ impl<'a> EraseSwap<'a> {
         // Under a floor far ahead the claims already end late enough, and only the time to send moves.
         if attempt.uploads.lease_expires() < lease_until { attempt.uploads.renew(lease_until).await?; }
         let claimed = self.time.witness_scope().await?;
-        let former_ahead = rtdb_value::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());
+        let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());
         attempt.renew_at = asked.saturating_add(RENEW_EVERY);
         // Where the end passed, `at` still names the piece before this one, which took the time.
         if !attempt.held.move_to(send_deadline, former_ahead) { return Ok(false); }
@@ -1295,7 +1295,7 @@ fn outlasts_lease(issuer: Uuid, position: u64, last: Option<&str>) -> Anomaly {
 /// Whether a swap may be sent under `deadline`. One that passed is no different from one that is near: the attempt is spent and
 /// the next one has the longer lease.
 fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
-    use rtdb_value::lapse::{arm, before};
+    use rtdb_domain::lapse::{arm, before};
     let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
     })?;

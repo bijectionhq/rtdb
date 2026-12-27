@@ -28,7 +28,7 @@ use std::convert::Infallible;
 use uuid::Uuid;
 
 /// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
-const ANSWER_LIFETIME: std::time::Duration = rtdb_value::retry_identity::RECEIPT_RETENTION;
+const ANSWER_LIFETIME: std::time::Duration = rtdb_domain::retry_identity::RECEIPT_RETENTION;
 
 use logkeeper_contract::{Checkpoint, DurablePoint, Head, HeadVersion, Lsn, NO_ROOT, Next, Refusal, Sealed, SegmentRef, Versioned};
 use rtdb_log::DatabaseLog;

@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/admission.rs"
+        "rust/crates/domain/src/admission/client_tag.rs"
       ],
       "require": {
         "the client tag commitment covers the original opaque bytes": "(?s)fn commitment\\(&self\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.client-admission/payload/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.payload\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\)\\s*\\}"

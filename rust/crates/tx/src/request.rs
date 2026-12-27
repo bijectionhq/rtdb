@@ -77,7 +77,7 @@ impl FamilyResolution {
             payload, &self.member, &self.erase.issuer, self.erase.position.to_be_bytes(), part.map(u64::to_be_bytes),
         );
         #[allow(clippy::expect_used, reason = "The payload is 53 or 61 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
-        let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
+        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual(payload)
             .expect("family-erase key has at most 61 non-zero bytes");
         let mut digest = Sha256::new();
         digest.update(request_step::fingerprint_domain(true).as_bytes());
@@ -129,7 +129,7 @@ pub(crate) fn retry_held_copies(member: [u8; 16], unit: [u8; 32], part: u64, rem
     let fingerprint: [u8; 32] = Sha256::new_with_prefix(request_step::fingerprint_domain(false).as_bytes())
         .chain_update(held_copies_admission(member, unit, part, removes)).finalize().into();
     #[allow(clippy::expect_used, reason = "The payload is 44 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
-    let key = rtdb_value::retry_identity::RetryIdentity::perpetual(request_step::append(
+    let key = rtdb_domain::retry_identity::RetryIdentity::perpetual(request_step::append(
         request_step::key_prefix(false).as_bytes().to_vec(), &fingerprint,
     ))
         .expect("held-copies key has 44 bytes that start with text");

@@ -19,14 +19,7 @@ use rtdb_typed::{
     summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    timestamp::Timestamp,
-    table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal},
-    error::{ForbiddenKind, Kind, Result},
-    scope::{DecisionScope, ScopeFilter},
-    retry_identity::RetryIdentity,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp, error::{ForbiddenKind, Kind, Result}}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -777,7 +770,7 @@ fn ranking(answer: Answer<AdapterRow>) -> Ranking {
 
 fn reader(labels: &[&[u8]]) -> ScopeFilter {
     let labels: BTreeSet<Vec<u8>> = labels.iter().map(|label| label.to_vec()).collect();
-    ScopeFilter::scoped(rtdb_value::scope::ScopeGrant { read: labels.clone(), write: labels })
+    ScopeFilter::scoped(rtdb_domain::scope::ScopeGrant { read: labels.clone(), write: labels })
 }
 
 /// [`define`] with a label in each row, which decides who may read it.
@@ -788,7 +781,7 @@ fn labelled() -> TableDef {
 }
 
 fn governed(def: TableDef, column: &str) -> Mutation {
-    Mutation::DefineGoverned { def, visibility: rtdb_value::scope::ScopeTagColumn { column: column.into() } }
+    Mutation::DefineGoverned { def, visibility: rtdb_domain::scope::ScopeTagColumn { column: column.into() } }
 }
 
 fn put_labelled(id: u32, seq: i64, label: &[u8]) -> Mutation {
@@ -1216,7 +1209,7 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
 /// Each engine reads the predecessor by its own means, and one judge decides over what they answer.
 pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode}, submit::UniqueCondition};
-    use rtdb_value::scope::{ScopeGrant, ScopeTagColumn, WriteLabels};
+    use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn, WriteLabels};
 
     const FOREVER: i64 = 1 << 50;
     const OTHER: &[u8] = b"two";
@@ -2083,7 +2076,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
         let published = |live_at| crate::ordered_reads::text_statistics(
             head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
-            rtdb_value::scope::RowAccess::All, live_at, 16,
+            rtdb_domain::scope::RowAccess::All, live_at, 16,
         ).unwrap().is_some();
         assert!(published(Timestamp(expiry.0 - 1)));
         assert!(!published(expiry));
@@ -2168,7 +2161,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         }
         use rtdb_fold_persisted::history::InstantSeriesManifest;
         use rtdb_typed::{read::series::Purpose, workspace::Workspace};
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let basis = cuts[2];
         let source = head.fold().meta.instant_series();
         let mut packed = source.clone();

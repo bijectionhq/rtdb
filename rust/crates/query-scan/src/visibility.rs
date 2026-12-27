@@ -13,10 +13,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_domain::liveness::{EXPIRES, expiry_live_at, judged_at};
 use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::{ShownRows, Snapshot}};
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_value::{
-    error::{Anomaly, Result}, id::TableRef, scope::{StatementScope, ScopeFilter, RowAccess},
-    time::{EventOp, TemporalBounds}, timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{EventOp, TemporalBounds}, timestamp::Timestamp}, rtdb_domain::scope::{StatementScope, ScopeFilter, RowAccess}};
 
 /// The instant a scan judges `_expires` at, where `scan` drops expired rows of a table that may hold some: the last
 /// one of its system window. That is the cut of a current read, `t` of `FOR SYSTEM_TIME AS OF t`, and the cut again of
@@ -175,7 +172,7 @@ fn stored_expiry(batch: &IndexBatch, row: usize) -> Result<Option<i64>> {
 mod tests {
     use std::ops::ControlFlow;
 
-    use rtdb_value::{id::Iid, scope::ScopeGrant, time::{EventHeader, Interval}};
+    use {rtdb_value::{id::Iid, time::{EventHeader, Interval}}, rtdb_domain::scope::ScopeGrant};
 
     use super::*;
 

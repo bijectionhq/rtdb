@@ -17,10 +17,7 @@ use rtdb_typed_memory::{
         family::{ManagedFamilies, Registered as RegisteredWriters, register::FiringPermit},
     },
 };
-use rtdb_value::{
-    coord::{TimedCut, Version}, error::Anomaly, scope::ScopeFilter, table_versions::VersionRefusal,
-    lapse::WitnessedLower, timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::VersionRefusal, lapse::WitnessedLower}};
 
 use crate::{EmbeddedDatabase, JournalDirectory, run_inline};
 use self::registered_step::ClockWork;

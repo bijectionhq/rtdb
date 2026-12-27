@@ -43,7 +43,7 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
 /// A feed pin's settling submission, before scoping its retry identity to the authenticated principal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FeedPinSettlement {
-    pub retry_key: rtdb_value::retry_identity::RetryIdentity,
+    pub retry_key: rtdb_domain::retry_identity::RetryIdentity,
     pub on: SettlesOn,
     /// The instant by which the submission is ordered or never ([`rtdb_history::history_pin::PinSettling::fence`]).
     pub fence: Timestamp,
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn settlement_receipt_precedes_fence_and_zero_is_explicit() {
-        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
         let mut request = PinFeedRequest {
             settlement: Some(crate::data::v1::PinSettlement {
                 retry_key: Some(super::super::retry_key_to_wire(&key)), ..Default::default()

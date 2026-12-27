@@ -16,17 +16,7 @@ use rtdb_typed::{
     filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
-use rtdb_value::{
-    coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion},
-    error::{Anomaly, Result},
-    hash::Digest,
-    id::{EntityId, TableRef},
-    scope::ScopeTagColumn,
-    logical::{LogicalType, TimeUnit},
-    ordered::StructFields,
-    timestamp::Timestamp,
-    value::Value,
-};
+use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, error::{Anomaly, Result}, hash::Digest, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::invalid_record;
@@ -357,7 +347,7 @@ impl GuardedWrite {
     }
 
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
-    pub fn read_scope(&self) -> Option<&rtdb_value::scope::ScopeFilter> {
+    pub fn read_scope(&self) -> Option<&rtdb_domain::scope::ScopeFilter> {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
     }
 

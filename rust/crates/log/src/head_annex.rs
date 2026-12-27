@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::{Digest32, Lsn, MAX_HEAD_ANNEX, Refusal};
-use rtdb_value::{coord::Version, end_order::EndOrder, field, format_tag};
+use {rtdb_value::{coord::Version, field, format_tag}, rtdb_domain::end_order::EndOrder};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

@@ -4,6 +4,7 @@ extern crate self as rtdb_format;
 extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
@@ -11,10 +12,10 @@ mod big_endian;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
-#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;
 
-#[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/slot.rs"]
 mod retry_identity;
 
 #[path = "../../../rust/crates/value/src/id/place.rs"]

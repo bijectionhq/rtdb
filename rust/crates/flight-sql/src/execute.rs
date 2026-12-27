@@ -1336,8 +1336,8 @@ mod tests {
         };
         let cut = crate::parse_cut_header("0123456789abcdef0123456789abcdef:99").unwrap();
         let valid_at = crate::parse_valid_at_header("1700000000123456").unwrap();
-        let scoped_digest = rtdb_value::scope::ScopeFilter::PublicOnly.read_fingerprint();
-        let unrestricted_digest = rtdb_value::scope::ScopeFilter::Unrestricted.read_fingerprint();
+        let scoped_digest = rtdb_domain::scope::ScopeFilter::PublicOnly.read_fingerprint();
+        let unrestricted_digest = rtdb_domain::scope::ScopeFilter::Unrestricted.read_fingerprint();
         assert_ne!(scoped_digest, unrestricted_digest);
 
         let slices = PartitionSlice::disjoint_slices(2, [0x22; 32]).unwrap();
@@ -1372,7 +1372,7 @@ mod tests {
 
     #[test]
     fn read_filter_narrowing_commits_effective_digest_and_refuses_widening_fail_closed() {
-        use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+        use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
         let memory = MemoryBudget::new(4 << 20);
         let ring = SessionStateKeyring::new(SessionStateKey::new(1, [0x82; 32]));

@@ -8,9 +8,7 @@ use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
     submit::{Evidence, Mutation, Submit},
 };
-use rtdb_value::{
-    error::{Anomaly, Result}, scope::DecisionScope, retry_identity::RetryIdentity, timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 use super::{Seat, Seats};
 
@@ -285,7 +283,7 @@ impl Seats {
     ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
         use rtdb_database::{feeds::AdapterReadEvidence, serving::HostedDatabase};
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
-        use rtdb_value::scope::ScopeFilter;
+        use rtdb_domain::scope::ScopeFilter;
         use tokio_util::sync::CancellationToken;
 
         let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.databases.opener().settings().memory));

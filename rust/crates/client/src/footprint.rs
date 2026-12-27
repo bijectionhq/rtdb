@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_typed::{filter::Predicate, submit::{Condition, Guard, Mutation, Submit}};
-use rtdb_value::{id::TableRef, place::row_key, retry_identity::RetryIdentity};
+use {rtdb_value::{id::TableRef, place::row_key}, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::submission_step;
 

@@ -141,7 +141,7 @@ pub struct ForkRetryKey {
 
 impl ForkRetryKey {
     pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let parts = rtdb_value::retry_identity::lifecycle_parts(bytes);
+        let parts = rtdb_domain::retry_identity::lifecycle_parts(bytes);
         let Some((word, nonce)) = parts else {
             return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes"));
         };
@@ -152,7 +152,7 @@ impl ForkRetryKey {
     }
 
     pub fn wire_bytes(self) -> [u8; 32] {
-        rtdb_value::retry_identity::lifecycle_key(self.issued_at_millis as u64, self.nonce)
+        rtdb_domain::retry_identity::lifecycle_key(self.issued_at_millis as u64, self.nonce)
     }
 
     pub fn receipt_key(self, principal: &str) -> ReceiptKey {

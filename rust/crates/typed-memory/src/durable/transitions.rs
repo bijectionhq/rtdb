@@ -1,6 +1,6 @@
 //! Exact owner-side export under a local keeper generation.
 use std::{collections::BTreeSet, io};
-use rtdb_value::{coord::TimedCut, scope::ScopeFilter};
+use {rtdb_value::coord::TimedCut, rtdb_domain::scope::ScopeFilter};
 use rtdb_typed::{filter::Keyset, query::{Answer, Query}, replication::{Frontier, observation::{self, Capture}}};
 pub use rtdb_typed::replication::observation::{
     Advancement, Baseline, Captured, Edit, Observation, PublicationSource, Record, Request, Turn,

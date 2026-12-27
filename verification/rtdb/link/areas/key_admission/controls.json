@@ -15,7 +15,7 @@
   },
   {
     "name": "a_weaker_folded_bound_wins",
-    "file": "rust/crates/value/src/retry_identity/ledger.rs",
+    "file": "rust/crates/domain/src/retry_identity/ledger.rs",
     "find": "Some(t) => if sample.0 < t.0 { t.0 } else { sample.0 },",
     "replace": "Some(t) => t.0,",
     "theorem": "link_admission"

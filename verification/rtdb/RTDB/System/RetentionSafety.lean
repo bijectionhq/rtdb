@@ -22,7 +22,7 @@ laws and named premises only, with no shape unfolded and no induction of its own
   stamp's round, `WitnessIsAnUpperBound` for that round (`stamped_claim_never_lapses_early`).
 
 The receipt reader `Retained::at_floor` and staging release call `adapter_resolve::expired_deadline`.
-It arms the stamped time through `rtdb_value::lapse::arm` and keeps the deadline only when `rtdb_value::lapse::lapsed` observes expiry at the folded floor.
+It arms the stamped time through `rtdb_domain::lapse::arm` and keeps the deadline only when `rtdb_domain::lapse::lapsed` observes expiry at the folded floor.
 These are `logkeeper_law::Lease::grant` and `Lease::expire`.
 A refused arming never lapses.
 An erasing receipt's time is its `t_e`,
@@ -88,7 +88,7 @@ example {w w' : Witness} {b e b' e' c origin x : Int} {retention : Nat}
 
 `LifecycleActs::seal_terminal` arms a positive hold at the sealing round's ceiling.
 `Seats::retained_terminal_cut` checks the same recorded deadline and the sealed parent's restorable floor.
-Both call `rtdb_value::lapse` (shell `terminal-disposal`).
+Both call `rtdb_domain::lapse` (shell `terminal-disposal`).
 The disposer uses `retention_hold_step` (`link_hold_until`) through `Reclaim.Kernel.verdict`.
 An admitted fork here means passing this gate, before the independent checks for an undone span and exact cut.
 The gate orders the start of the fork's witness round, without promising when the child finishes.

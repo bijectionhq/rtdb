@@ -43,7 +43,7 @@ impl ProbeRound {
         let Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread { bindings, .. })) = &receipt.adapter else {
             return Ok(ProbeProgress::Return);
         };
-        let reader = self.reader.as_ref().ok_or(rtdb_value::scope::ProtectedRowUnreadable)?;
+        let reader = self.reader.as_ref().ok_or(rtdb_domain::scope::ProtectedRowUnreadable)?;
         let descendant = bindings.first().and_then(|binding| binding.intent.descendant())
             .filter(|&member| bindings.iter().all(|binding| binding.intent.descendant() == Some(member)))
             .ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE, "The decision requested an invalid descendant probe"))?;
@@ -237,7 +237,7 @@ mod tests {
 
     fn unread(bindings: Vec<BindingRef>) -> Receipt {
         Receipt {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([0xad; 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([0xad; 16]).unwrap(),
             basis: Cut::new([4; 16], 1),
             system_time: Timestamp(10),
             outcome: Outcome::Then,

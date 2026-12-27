@@ -3,10 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{retry_identity::earlier_horizon, timestamp::Timestamp};
+use {rtdb_domain::retry_identity::earlier_horizon, rtdb_value::timestamp::Timestamp};
 
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::retry_identity::reached, vstd::prelude::*};
+use {rtdb_domain::retry_identity::reached, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {

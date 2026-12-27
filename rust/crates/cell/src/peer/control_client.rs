@@ -16,7 +16,7 @@ use rtdb_cell_records::{
 use logkeeper_effects::WallClock;
 use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
+use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
 
 use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, DatabaseCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};
@@ -272,7 +272,7 @@ fn served(heard: Heard, answer: Result<Answer>, node: &str) -> Option<std::resul
 /// The key as Control binds it. It also ranks the Control processes, so both calls about one key go to the same one first.
 fn birth_key(issued_key: &RetryIdentity) -> Result<BoundedIdentity> {
     let RetryIdentity::Bounded(key) = issued_key else {
-        return Err(Anomaly::from_code(rtdb_value::retry_identity::INVALID_RETRY_IDENTITY, "A key birth needs a retry key with a horizon"));
+        return Err(Anomaly::from_code(rtdb_domain::retry_identity::INVALID_RETRY_IDENTITY, "A key birth needs a retry key with a horizon"));
     };
     Ok(key.clone())
 }

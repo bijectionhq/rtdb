@@ -26,7 +26,7 @@ use rtdb_history::history_pin::{
     fold_cursor_pin, fold_pin, past_fence, placement_stands_until, settle_pin,
     settling_key,
 };
-use rtdb_value::{error::{Anomaly, Result}, lapse::WitnessedLower, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 
 use crate::history::DbHead;
 
@@ -167,7 +167,7 @@ impl Retention {
     }
 
     pub(crate) fn is_request_refused(&self, request: &[u8; 32], witnessed_lo: Option<WitnessedLower>) -> bool {
-        register_step::stays_fenced(self.refused.get(request).map(|until| rtdb_value::lapse::lapsed(*until, witnessed_lo)))
+        register_step::stays_fenced(self.refused.get(request).map(|until| rtdb_domain::lapse::lapsed(*until, witnessed_lo)))
     }
 
     pub(crate) fn reject_pin(&mut self, record: PinExpiry, lo: Option<WitnessedLower>) -> Result<()> {
@@ -256,7 +256,7 @@ impl Retention {
     /// The fences that the bound has passed go first. So the register that a series of witnesses leaves is the one that the
     /// greatest of them leaves, and it does not depend on how many of them a frame carried or a node folded.
     fn settle_past_fence(&mut self, witnessed_lo: Option<WitnessedLower>) {
-        self.refused = self.refused.iter().filter(|(_, until)| !rtdb_value::lapse::lapsed(**until, witnessed_lo))
+        self.refused = self.refused.iter().filter(|(_, until)| !rtdb_domain::lapse::lapsed(**until, witnessed_lo))
             .map(|(request, until)| (*request, *until)).collect();
         let past: std::collections::BTreeSet<[u8; 32]> = self.pins.values().filter_map(|pin| pin.settling)
             .filter(|settling| past_fence(*settling, witnessed_lo)).map(|settling| settling.request).collect();
@@ -509,12 +509,12 @@ mod tests {
 
     #[test]
     fn folding_a_widened_lower_bound_keeps_a_pin_when_raw_reaches_expiry_under_max_ahead() -> Result<()> {
-        let bounds = rtdb_value::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
+        let bounds = rtdb_domain::lapse::ClockBounds::DEFAULT; // max_ahead_us = 1.5s
         let expires = 10_000_000_i64;
         let held = pin(&DbHead::genesis([1; 16]), "cursor", 0, expires)?;
 
         // Raw keeper reading at `expires` widens once to `expires - 1.5s < expires`: pin stays held (F15-P8-2).
-        let raw_at_expiry = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(expires))
+        let raw_at_expiry = rtdb_domain::lapse::RawSignedLower::from_raw(Timestamp(expires))
             .widen_once(bounds)
             .unwrap();
         let folded_early = held.witnessed(raw_at_expiry.as_timestamp());
@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(folded_early.effective_retry_floor(), Some(raw_at_expiry.as_timestamp()));
 
         // Once the widened lower bound reaches `expires`, the pin lapses cleanly with zero double margin.
-        let raw_past_margin = rtdb_value::lapse::RawSignedLower::from_raw(Timestamp(expires + bounds.max_ahead_us as i64))
+        let raw_past_margin = rtdb_domain::lapse::RawSignedLower::from_raw(Timestamp(expires + bounds.max_ahead_us as i64))
             .widen_once(bounds)
             .unwrap();
         let folded_expired = folded_early.witnessed(raw_past_margin.as_timestamp());

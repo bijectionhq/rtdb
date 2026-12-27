@@ -120,7 +120,7 @@ impl crate::ParkedFloorReader for NoopParkedFloor {
         &self,
         _log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<Head>,
-        _witnessed: rtdb_value::lapse::WitnessedLower,
+        _witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
         rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_anomaly)
     }
@@ -2030,10 +2030,10 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     use super::disposal_evidence::{Ending, verdict};
     use rtdb_blob::{ForkUploadId, sha256};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
-    use rtdb_fork_staging::{
-        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase},
+    use rtdb_store::{
+        fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase}},
+        register::{Db, RegisterStore},
     };
-    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::SpaceId;
 
@@ -3789,8 +3789,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
         use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};
-        use rtdb_fork_staging::{ForkUpload, ForkUploadFence};
-        use rtdb_store::register::Db;
+        use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
@@ -3821,7 +3820,7 @@ mod erase_retirement {
             writing.authorize(&allocated).await.unwrap();
         }
         lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
-        let expired = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED + 100)));
+        let expired = Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED + 100)));
         for (owner, left) in [(first_owner, lineage::AttemptEdge::Absent), (replacement, lineage::AttemptEdge::Closed)] {
             assert_eq!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, owner, expired).await.unwrap(), left);
         }

@@ -13,7 +13,7 @@ use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerOb
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, scope::{ScopeGrant, ScopeFilter}, timestamp::Timestamp};
+use {rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use uuid::Uuid;
 use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 

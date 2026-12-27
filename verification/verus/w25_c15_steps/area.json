@@ -1,7 +1,7 @@
 {
   "summary": "Claim bounds, desk replies, zone masks, codec diagnostics, parked retention and custody mutations.",
   "caller_sources": [
-    "rust/crates/value/src/claim.rs",
+    "rust/crates/domain/src/claim/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
     "rust/crates/index/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
@@ -34,14 +34,14 @@
     "proof::errors_step::temporal_overflow": "rust/crates/pg-codec/src/errors_step.rs",
     "proof::lex::before_is_precedes": "rust/crates/scalar/src/lex.rs",
     "proof::lex::compare": "rust/crates/scalar/src/lex.rs",
-    "proof::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
-    "proof::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
-    "proof::range::charge": "rust/crates/value/src/claim/range.rs",
-    "proof::range::range_check": "rust/crates/value/src/claim/range.rs",
-    "proof::range::encoded_too_large": "rust/crates/value/src/claim/range.rs",
-    "proof::claim_step::bound_size": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::bad_range": "rust/crates/value/src/claim_step.rs",
-    "proof::claim_step::oversized": "rust/crates/value/src/claim_step.rs",
+    "proof::limits::region_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
+    "proof::limits::footprint_fits": "rust/crates/domain/src/claim/footprint/limits.rs",
+    "proof::range::charge": "rust/crates/domain/src/claim/footprint/range.rs",
+    "proof::range::range_check": "rust/crates/domain/src/claim/footprint/range.rs",
+    "proof::range::encoded_too_large": "rust/crates/domain/src/claim/footprint/range.rs",
+    "proof::claim_step::bound_size": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::bad_range": "rust/crates/domain/src/claim/claim_step.rs",
+    "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::parked_floor_step::cold_image": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
@@ -58,14 +58,14 @@
       "defect": "Charges an absent endpoint as one byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "find": "Some(bytes) => Some(bytes.len()), None => None",
           "replace": "Some(bytes) => Some(bytes.len()), None => Some(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "function": "charge",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "Charges the lower bound twice and skips the upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "find": "charge(lower), charge(upper)",
           "replace": "charge(lower), charge(lower)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "function": "range_check",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Coarsens a bounded point lookup as if its endpoints were reversed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "find": "Some(matches!(lex::compare(lo, hi), Ordering::Greater))",
           "replace": "Some(!matches!(lex::compare(lo, hi), Ordering::Less))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "function": "range_check",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Lets a missing order comparison override the raw byte limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "!fits || match reversed",
           "replace": "false || match reversed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "bad_range",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Counts an extra byte against each serialized region.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "find": "limits::region_fits(bytes, 0, 0)",
           "replace": "limits::region_fits(bytes, 0, 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim/range.rs",
+          "file": "rust/crates/domain/src/claim/footprint/range.rs",
           "function": "encoded_too_large",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Treats a missing region measurement as a measured overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "find": "Some(fits) => !fits, None => false",
           "replace": "Some(fits) => !fits, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim_step.rs",
+          "file": "rust/crates/domain/src/claim/claim_step.rs",
           "function": "oversized",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Certifies the final footprint after serialization failed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/claim/limits.rs",
+          "file": "rust/crates/domain/src/claim/footprint/limits.rs",
           "find": "None => false,",
           "replace": "None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/claim/limits.rs",
+          "file": "rust/crates/domain/src/claim/footprint/limits.rs",
           "function": "footprint_fits",
           "category": "postcondition not satisfied"
         }

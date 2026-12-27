@@ -12,12 +12,12 @@ use manifest::Image;
 use rtdb_crypto::symmetric::hkdf_sha256;
 
 use rtdb_typed::{purge::ErasureState, submit::Submit};
-use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, scope::DecisionScope, timestamp::Timestamp};
+use {rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use super::invalid;
 use rtdb_effects::journal::{CommitError, Expectation, JournalDirectory, Settlement};
 use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
-use rtdb_value::lapse::WitnessedLower;
+use rtdb_domain::lapse::WitnessedLower;
 use crate::memory::{
     ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
     family::{Birth, FamilySet, FamilyWriters, Registered, Standalone, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
@@ -901,7 +901,7 @@ impl LocalFamily {
     ) -> Result<Vec<Id>, FamilyError> {
         {
             let _answer = self.owner.answer_guard()?;
-            if limit == 0 || !self.state.next_reservation().is_some_and(|at| rtdb_value::lapse::lapsed(at, Some(lower))) {
+            if limit == 0 || !self.state.next_reservation().is_some_and(|at| rtdb_domain::lapse::lapsed(at, Some(lower))) {
                 return Ok(Vec::new());
             }
         }
@@ -1057,7 +1057,7 @@ mod tests {
             assert!(matches!(&seal.route, crate::memory::family::transition::TerminalRoute::Successor { child, .. } if *child == successor));
             assert_eq!(seal.retention(), Some(hold));
             assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
-            assert!(parent.feed_span(Version(0), None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
             state.prepare_fork(root, 0, copy(5), ForkShare::Branch(None), lower(29))?;
@@ -1073,7 +1073,7 @@ mod tests {
             assert!(!expired.readable());
             assert!(!expired.forkable());
             assert!(!expired.newly_expired());
-            assert!(parent.feed_span(Version(0), None, &rtdb_value::scope::ScopeFilter::Unrestricted).is_err());
+            assert!(parent.feed_span(Version(0), None, &rtdb_domain::scope::ScopeFilter::Unrestricted).is_err());
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
             assert!(state.member([5; 16]).is_some());
             assert!(state.next_reservation().is_none());
@@ -1097,7 +1097,7 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (root, key) = ([1; 16], [2; 32]);
         let lower = |value| WitnessedLower::from_persisted_widened(Timestamp(value));
-        let due = rtdb_value::birth::reservation_end(1) * 1_000;
+        let due = rtdb_domain::birth::reservation_end(1) * 1_000;
         let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(0))?;
         db.transaction(|| Timestamp(1_000), |state| {
             state.create_root(root, [3; 32])?;

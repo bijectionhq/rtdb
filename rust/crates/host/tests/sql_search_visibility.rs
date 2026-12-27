@@ -8,11 +8,11 @@ use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead, meta::
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 use rtdb_value::logical::{LogicalType, ScalarType};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{scope::ScopeGrant, id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
+use {rtdb_domain::scope::ScopeGrant, rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: Timestamp = Timestamp(3);
@@ -105,7 +105,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let key = rtdb_fold_persisted::index::sql::targets(&declaration, 0)?.remove(0).key;
     let definition = BranchTable {
         side_indexes: [(declaration.name.clone(), declaration)].into(),
-        visibility: Some(rtdb_value::scope::ScopeTagColumn { column: "label".into() }),
+        visibility: Some(rtdb_domain::scope::ScopeTagColumn { column: "label".into() }),
         ..BranchTable::default()
     };
     let mut meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;

@@ -6,7 +6,7 @@ use crate::timestamp::Timestamp;
 /// in-place restore took back included. An in-place restore does not lower it.
 ///
 /// It is not the time of the data, which goes back with a restore, and it is not a keeper witness: a commit can be timed
-/// ahead of true time, so nothing may be released or destroyed by it (`crate::lapse`).
+/// ahead of true time, so nothing may be released or destroyed by it (`rtdb_domain::lapse`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderTime(Timestamp);
 

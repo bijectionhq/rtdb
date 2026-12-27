@@ -2,11 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
-    coord::{Cut as Basis, TimedCut as Cut},
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_typed::submit::Evidence;
 use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]

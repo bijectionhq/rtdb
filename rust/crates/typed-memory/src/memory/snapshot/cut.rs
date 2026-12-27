@@ -15,7 +15,7 @@ use rtdb_typed::{
     checkpoint::Catalog, generation_floor::GenerationFloor, instant::{Op, Reduction, Sample},
     submit::{RowDeadlineAddress, interest::DeclaredInterest},
 };
-use rtdb_value::{id::TableRef, table_versions::TableVersions};
+use {rtdb_value::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::{*, stats::StatsStep};

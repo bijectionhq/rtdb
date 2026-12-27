@@ -2,10 +2,7 @@ use crate::summary_witness::SummaryWitness;
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use bincode::Options;
-use rtdb_value::{
-    coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, scope::{ScopeFilter, RowAccess},
-    timestamp::Timestamp, key_id::KeyId,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::{IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

@@ -42,20 +42,20 @@
     ]
   },
   "logkeeper-key-lease": {
-    "caller": "rust/crates/value/src/lapse.rs",
+    "caller": "rust/crates/domain/src/lapse.rs",
     "functions": [
       "holder_lease_holds_us",
       "renewal_notice_sufficient"
     ]
   },
   "logkeeper-key-lease-checked-wait": {
-    "caller": "rust/crates/value/src/lapse/deadline.rs",
+    "caller": "rust/crates/domain/src/lapse/deadline.rs",
     "functions": [
       "checked_key_lease_wait_us"
     ]
   },
   "logkeeper-key-lease-wait": {
-    "caller": "rust/crates/value/src/lapse.rs",
+    "caller": "rust/crates/domain/src/lapse.rs",
     "functions": [
       "key_lease_wait_us"
     ]
@@ -73,7 +73,7 @@
     ]
   },
   "logkeeper-stamp": {
-    "caller": "rust/crates/value/src/lapse.rs",
+    "caller": "rust/crates/domain/src/lapse.rs",
     "functions": [
       "stamp"
     ]

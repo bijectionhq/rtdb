@@ -10,7 +10,7 @@ use rtdb_typed::{
     },
     interest::Selection,
 };
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
 

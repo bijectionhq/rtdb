@@ -42,7 +42,7 @@ pub fn window_pending(retry_after: Duration) -> Anomaly {
 }
 
 /// The stamp an erase decided at `time` takes under the decision's keeper witness, whose upper bound is `ceiling`:
-/// Logkeeper's origin ([`rtdb_value::lapse::stamp`], Lean `Logkeeper.WitnessedTime.Stamp.assign`). An erase is admitted
+/// Logkeeper's origin ([`rtdb_domain::lapse::stamp`], Lean `Logkeeper.WitnessedTime.Stamp.assign`). An erase is admitted
 /// only when its time is that ceiling, so its `t_e` carries the ceiling it was assigned under and every cutoff armed from
 /// it (the in-flight deadline, the acknowledgement bound, the legal erase-by bound) is judged from a bounded origin:
 /// never early (`Stamp.cutoff_not_early`), never later than the ceiling plus its length (`Stamp.cutoff_bounded`).
@@ -53,11 +53,11 @@ pub fn window_pending(retry_after: Duration) -> Anomaly {
 /// A decision with no ceiling, or below it, was not granted at a witness and refuses
 /// ([`crate::errors::ERASE_UNWITNESSED`]): a `t_e` below the ceiling could expire early
 /// (`Origin.Independence.floorAssign_cutoff_early`).
-pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_value::lapse::Stamp, Anomaly> {
+pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_domain::lapse::Stamp, Anomaly> {
     let unwitnessed = || Anomaly::from_code(crate::errors::ERASE_UNWITNESSED,
         "An erase is admitted only at its keeper-witnessed ceiling, and this decision was not granted there");
     let Some(ceiling) = ceiling else { return Err(unwitnessed()) };
-    match rtdb_value::lapse::stamp(Some(ceiling), time) {
+    match rtdb_domain::lapse::stamp(Some(ceiling), time) {
         Some(stamp) if opening::agrees(time.0, ceiling.0, stamp.time(), stamp.ceiling()) => Ok(stamp),
         Some(_) => Err(unwitnessed()),
         None => {
@@ -70,7 +70,7 @@ pub fn erase_stamp(time: Timestamp, ceiling: Option<Timestamp>) -> Result<rtdb_v
 }
 
 /// The legal deadline of an erase stamped at `t_e` under `bound`: the one arming rule
-/// ([`rtdb_history::erasure_time::legal_erase_by_bound`], `rtdb_value::lapse::arm`, Logkeeper `Stamp.arm`). Refuses
+/// ([`rtdb_history::erasure_time::legal_erase_by_bound`], `rtdb_domain::lapse::arm`, Logkeeper `Stamp.arm`). Refuses
 /// [`crate::errors::ERASE_BY_UNARMED`] where it would pass the timestamp range: an erase owes a deadline it can state, so
 /// it is not admitted with none, and never with a saturated one (Phase 20 G3).
 pub fn erase_by(t_e: Timestamp, bound: Duration) -> Result<Timestamp, Anomaly> {
@@ -136,7 +136,7 @@ mod tests {
 
     fn plain(window: Window) -> GuardedWrite {
         GuardedWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), require: Vec::new(), window, guards: Vec::new(), then: Effects::default(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), require: Vec::new(), window, guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: rtdb_value::id::Place::Home,
         }

@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
-    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery fork-staging keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -53,7 +53,7 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-local-log', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-effects', 'rtdb-history', 'rtdb-local-log', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
@@ -100,8 +100,7 @@ USES = {
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob',
     'delivery': 'blob',
-    'fork-staging': 'blob store',
-    'unit-store': 'blob dr-recovery fork-staging keys read-tiers reclaim recovery-proof scratch store',
+    'unit-store': 'blob dr-recovery keys read-tiers reclaim recovery-proof scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
     'lineage': 'blob keys reclaim recovery-proof store unit-store',
@@ -153,7 +152,7 @@ EXCLUSIVE = {
 CLI_USES = {'adapter-api', 'deploy', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
-SIM_USES = {'client-api', 'effects', 'embedded', 'typed', 'value'}
+SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed', 'value'}
 # Foundation crates that own the storage model. Another repository reaches an archive, a pin or a replication cursor through
 # `rtdb-client-api`, and names neither crate.
 INTERNAL = {'rtdb-derivation', 'rtdb-history'}

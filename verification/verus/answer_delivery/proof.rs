@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_auth;
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 /// The permit of a chain and the labels that a reader may see. That a permit names the labels of its own chain is assumed.
 mod carried {

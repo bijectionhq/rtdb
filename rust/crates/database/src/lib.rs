@@ -241,7 +241,7 @@ impl DatabaseHandle {
     }
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this database handle across its active replica or writer log.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
         let followed = self.followed().and_then(|followed| followed.replica.fleet_clock_bounds());
         handle_step::governing(followed, self.writes.fleet_clock_bounds())
     }

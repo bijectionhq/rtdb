@@ -23,9 +23,7 @@ use rtdb_keys::{memory::register_bucket, names::LineageId};
 use rtdb_log::PoolLog;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
-use rtdb_value::{
-    coord::{Version, WriterEpoch}, error::ConflictKind, id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value,
-};
+use {rtdb_value::{coord::{Version, WriterEpoch}, error::ConflictKind, id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 
 use super::{

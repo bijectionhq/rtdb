@@ -16,8 +16,8 @@ use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_database::scope_filter::{admit_scoped, event_visible, project_event_at_cut, scope_column_at_cut};
 use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
-use rtdb_value::scope::ScopeFilter;
-use rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_domain::scope::ScopeFilter;
+use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_attachment::read_selector::ReadSelector;
 

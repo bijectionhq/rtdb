@@ -1,12 +1,14 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/value/src/claim/limits.rs"]
+#[path = "../../../rust/crates/domain/src/claim/footprint/limits.rs"]
 mod limits;
-#[path = "../../../rust/crates/value/src/claim_step.rs"]
+#[path = "../../../rust/crates/domain/src/claim/claim_step.rs"]
 mod claim_step;
-#[path = "../../../rust/crates/value/src/claim/range.rs"]
+#[path = "../../../rust/crates/domain/src/claim/footprint/range.rs"]
 mod range;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/reads_step.rs"]
 mod reads_step;

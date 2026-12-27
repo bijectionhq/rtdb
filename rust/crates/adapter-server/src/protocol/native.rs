@@ -17,7 +17,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{admission::ClientAdmissionTag, error::Anomaly, id::TableRef, timestamp::Timestamp};
+use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
 use tonic::Status;
 
 use crate::protocol::{
@@ -276,7 +276,7 @@ pub struct SubmitOrder {
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
     /// The versions a fresh decision requires.
-    pub versions: Option<rtdb_value::table_versions::VersionExpectation>,
+    pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
     pub request: rtdb_value::hash::Digest,
 }
@@ -308,7 +308,7 @@ impl DecodedSubmit {
 }
 
 pub struct SubmitTransaction {
-    retry_key: rtdb_value::retry_identity::RetryIdentity,
+    retry_key: rtdb_domain::retry_identity::RetryIdentity,
     pub(crate) guards: Vec<tx::Guard>,
     pub(crate) ops: Vec<tx::Mutation>,
     pub(crate) alternative: Option<tx::Alternative>,
@@ -319,7 +319,7 @@ pub struct SubmitTransaction {
 
 impl SubmitTransaction {
     /// The client's retry key, which scopes the submission's receipt and the pins armed on it.
-    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity { &self.retry_key }
+    pub fn retry_key(&self) -> &rtdb_domain::retry_identity::RetryIdentity { &self.retry_key }
 
     pub fn required_rights(&self) -> RightSet {
         let ops = || self.ops.iter().chain(self.alternative.iter().flat_map(|branch| &branch.on_false));
@@ -725,7 +725,7 @@ mod tests {
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![],
             ops: vec![],
             alternative: Some(tx::Alternative {
@@ -750,7 +750,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None, requested_at: None }),
         ];
-        let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
+        let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().0, ops);
@@ -774,7 +774,7 @@ mod tests {
         ];
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
-            database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
+            database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
@@ -904,7 +904,7 @@ mod tests {
         });
         let single = tx::Submit {
             fence_lineage: None, blinding: None, database_id: db_log.bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![], ops: vec![delta.clone()], alternative: None, within: None,
         };
         let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), None).unwrap();
@@ -951,7 +951,7 @@ mod tests {
         for condition in [guard_condition, add_condition, unique_condition, unique_group] {
             let submit = tx::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
+                database_id: db_log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
@@ -1037,7 +1037,7 @@ mod tests {
         })).collect();
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
-            database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+            database_id: db_log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
         };
         let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
         let bytes = wire.encode_to_vec();

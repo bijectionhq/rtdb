@@ -8,7 +8,7 @@ mod held_copies_step;
 
 use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Preparation, HeldCopiesStep};
 use rtdb_typed::{erase::ErasedUnits as _, model::{Row, retention_hold_definition}, submit::Write};
-use rtdb_value::{retry_identity::same_slot, key_id::{KeyId, is_held_unit}};
+use {rtdb_domain::retry_identity::same_slot, rtdb_value::key_id::{KeyId, is_held_unit}};
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
 use super::super::adapter_resolve::{all_read, erasure::removal_ops, lower};

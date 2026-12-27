@@ -16,7 +16,7 @@ use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
-use rtdb_fork_staging::staging::WritingForkStaging;
+use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::fork_scope::ForkScopeFilter,
@@ -46,11 +46,11 @@ pub(super) enum WriterControl {
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
-    TxStatus { key: rtdb_value::retry_identity::RetryIdentity, reply: Reply<Receipt> },
+    TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
-        key: rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
+        key: rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
-        TxStatusScoped { key: rtdb_value::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
+        TxStatusScoped { key: rtdb_domain::retry_identity::RetryIdentity, labels: ScopeGrant, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     AuthenticatedHeadMeta(Reply<Arc<rtdb_fold_persisted::history::DbHead>>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
@@ -133,7 +133,7 @@ pub(super) enum WriterControl {
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     TableTotalsAt { time: Option<Timestamp>, reply: Reply<(TableTotals, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
-    RetentionFloor { witnessed: Option<rtdb_value::lapse::WitnessedLower>, reply: Reply<RestorableFloor> },
+    RetentionFloor { witnessed: Option<rtdb_domain::lapse::WitnessedLower>, reply: Reply<RestorableFloor> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -933,19 +933,19 @@ impl WriterHandle {
 
     /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again
     /// may never settle it: a caller that must know repeats the write under the same key.
-    pub async fn tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Receipt> {
+    pub async fn tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatus { key, reply }).await
     }
 
     pub async fn anchored_receipt(
-        &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
         let key = key.clone();
         self.call_control(|reply| WriterControl::TxStatusAt { key, namespace, anchor, wanted, reply }).await
     }
 
-    pub async fn tx_status_scoped(&self, key: &rtdb_value::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
+    pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.clone(), labels.clone());
         self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
     }
@@ -1548,7 +1548,7 @@ impl WriterHandle {
         Ok(confirmed.then_some(region))
     }
 
-    pub async fn retention_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Result<RestorableFloor> {
+    pub async fn retention_floor(&self, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Result<RestorableFloor> {
         self.call_control(|reply| WriterControl::RetentionFloor { witnessed, reply }).await
     }
 }

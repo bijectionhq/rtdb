@@ -46,7 +46,7 @@ use rtdb_typed::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use logkeeper_effects::WallTime;
 use rtdb_typed::model::TableName;
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 use tonic::Status;
 
 use crate::protocol::{Outcome, lapse_step::micros_until_lapse, proto};
@@ -1043,7 +1043,7 @@ mod tests {
     }
 
     fn scoped(read: &[u8]) -> ScopeFilter {
-        ScopeFilter::scoped(rtdb_value::scope::ScopeGrant { read: [read.to_vec()].into(), write: Default::default() })
+        ScopeFilter::scoped(rtdb_domain::scope::ScopeGrant { read: [read.to_vec()].into(), write: Default::default() })
     }
 
     fn admitted(authority: &'static str, scope: ScopeFilter, lapses_at: Option<i64>) -> Admission<&'static str> {

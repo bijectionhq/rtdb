@@ -6,7 +6,7 @@ use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, Ke
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, ended::HeadEnd, refusal::is_retired_unborn};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LostCut};
-use rtdb_value::{end_order::{DropOrdered, EndOrder}, error::{Anomaly, Code, Result}};
+use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::error::{Anomaly, Code, Result}};
 use uuid::Uuid;
 
 use super::{Db, FootprintInventory, HeadAccess, Pool, keeper_refusal};

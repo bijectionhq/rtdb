@@ -5,11 +5,7 @@ mod retry_key_step;
 
 use std::time::Duration;
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 /// Default upper bound on a retry key's horizon less the witnessed lower bound when a deployment names none (1 hour).
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);

@@ -10,7 +10,7 @@ use rtdb_embedded::{
 use rtdb_history::certificate::single_log;
 use rtdb_typed::{model::TableName, purge::ErasureState, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
-use rtdb_value::{coord::Version, scope::DecisionScope, timestamp::Timestamp};
+use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 fn decide(database: &mut EmbeddedDatabase, request: &Submit) -> Decided {
     let decided = database.submit(request, PRINCIPAL, &DecisionScope::unrestricted()).unwrap();

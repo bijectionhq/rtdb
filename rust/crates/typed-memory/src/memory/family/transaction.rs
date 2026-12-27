@@ -6,10 +6,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, PreparedSubmission, Refusal, Submit}, generation_floor::GenerationLease};
-use rtdb_value::{
-    coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, scope::DecisionScope,
-    lapse::WitnessedLower, retry_identity::RetryIdentity, timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower, retry_identity::RetryIdentity}};
 
 use crate::durable::LocalSubmission;
 use super::{Registered, Standalone, register::{Mutation, WritePermit}};
@@ -120,7 +117,7 @@ pub struct FamilyOrder<'a> {
 pub struct DecisionPolicy<'a> {
     pub visibility: &'a DecisionScope,
     pub lease: Option<&'a GenerationLease>,
-    pub versions: Option<&'a rtdb_value::table_versions::VersionExpectation>,
+    pub versions: Option<&'a rtdb_domain::table_versions::VersionExpectation>,
     pub cover: Option<u64>,
 }
 

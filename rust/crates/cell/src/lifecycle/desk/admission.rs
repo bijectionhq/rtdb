@@ -97,7 +97,7 @@ impl<'a> AskedFork<'a> {
 
     /// Whether `named` is what a discard of this fork writes when no preparation came before it.
     fn left_unborn(&self, named: &rtdb_cell_records::records::NamedRecord, order: ForkDiscard, target: &ForkDiscardTarget) -> bool {
-        let effective = rtdb_value::birth::feed_key(self.feed_key, self.child.0.as_bytes());
+        let effective = rtdb_domain::birth::feed_key(self.feed_key, self.child.0.as_bytes());
         told::left_unborn(
             named.statement.is_some(), named.preparation.is_some(), named.birth_access.is_some(),
             named.fork_reservation_pool.as_ref() == Some(self.pool),

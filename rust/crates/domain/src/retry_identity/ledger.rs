@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{big_endian, timestamp::Timestamp};
+use rtdb_value::{big_endian, timestamp::Timestamp};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

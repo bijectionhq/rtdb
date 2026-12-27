@@ -13,7 +13,7 @@ use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};
 use rtdb_typed::judge::BatchOutcome;
 use rtdb_typed::submit::{BoundedAdd, Branch, Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
-use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
+use {rtdb_value::{error::Result, hash::Digest, id::Place}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::kept_arm::{self, Answered, KeptArm, SubmissionKind};

@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn both_codecs_apply_the_same_indivisible_erase_limit() {
         use rtdb_typed::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
-        use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
+        use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
         let database = DatabaseId([6; 16]);
         let erase = |n: u32| Mutation::Erase(EraseUnits {
             units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], hold: None, requested_at: None,

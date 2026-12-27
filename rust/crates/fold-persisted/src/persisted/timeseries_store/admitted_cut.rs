@@ -10,8 +10,8 @@
 #[cfg(verus_keep_ghost)]
 use super::SlotEnd;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::cut_selection::cut_retired_spec;
-use rtdb_value::{coord::Version, cut_selection::cut_retired};
+use rtdb_domain::cut_selection::cut_retired_spec;
+use {rtdb_value::coord::Version, rtdb_domain::cut_selection::cut_retired};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -80,8 +80,8 @@ mod tests {
             let admitted = admit(floor, at);
             assert_eq!(admitted.map(AdmittedCut::version), (floor <= cut).then_some(at));
             assert_eq!(admitted.map(|held| held.floor), (floor <= cut).then_some(Version(floor)));
-            let shared = rtdb_value::cut_selection::select_cut(floor, u64::MAX, cut);
-            assert_eq!(admitted.is_some(), matches!(shared, rtdb_value::cut_selection::CutSelection::Admitted));
+            let shared = rtdb_domain::cut_selection::select_cut(floor, u64::MAX, cut);
+            assert_eq!(admitted.is_some(), matches!(shared, rtdb_domain::cut_selection::CutSelection::Admitted));
         }
     }
 }

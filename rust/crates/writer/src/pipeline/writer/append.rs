@@ -1651,7 +1651,7 @@ mod tests {
         use crate::pipeline::writer::{decisions::{DecisionInput, GroupDecision}, transact_kind_tests::{add, erase}};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
         use rtdb_typed::submit::{BoundedAdd, Mutation, Submit};
-        use rtdb_value::{error::OutcomeEffect, retry_identity::RetryIdentity};
+        use {rtdb_value::error::OutcomeEffect, rtdb_domain::retry_identity::RetryIdentity};
 
         let cell = TestCell::new();
         cell.create(DATABASE).await;

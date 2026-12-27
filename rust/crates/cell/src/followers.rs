@@ -516,7 +516,7 @@ mod tests {
             client_admission_tag: None,
             write_admission: None,
             anchor: Default::default(),
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
             require: vec![],
             window: Window::default(),
             guards: vec![],

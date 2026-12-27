@@ -165,7 +165,7 @@ impl FinalWriter<'_> {
             self.may_hold_erase |= events.header(row)?.op == EventOp::Erase;
             if is_receipts {
                 let horizon = rtdb_fold_persisted::live::receipt_horizon(&event)?;
-                self.earliest_retry_horizon = rtdb_value::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
+                self.earliest_retry_horizon = rtdb_domain::retry_identity::earlier_horizon(self.earliest_retry_horizon, horizon);
             }
             let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
             self.ownership.observe(&units);

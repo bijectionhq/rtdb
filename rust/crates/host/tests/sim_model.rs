@@ -1100,7 +1100,7 @@ impl World {
     /// complete is not judged.
     ///
     /// The same witness drives `storage_law::LeaseProbe` (`RTDB.System.Sim.leaseWatch`): a lease granted on the first
-    /// witness is judged by the holder's production rule (the generation lease's `rtdb_value::lapse::before` at the
+    /// witness is judged by the holder's production rule (the generation lease's `rtdb_domain::lapse::before` at the
     /// witnessed upper bound) and the granter's (`WitnessedDeadline::judge` is `Past`), with this process's own clock
     /// (`started.elapsed()`, which runs at its own rate and is never synchronised to the keepers) recorded as the host
     /// reading no rule may read, and every restart judged as a reboot that forgets the ceiling (`World::restart`). A
@@ -1129,7 +1129,7 @@ impl World {
             host,
             begun,
             decided_at,
-            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.witnessed_upper()),
+            |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
             |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
@@ -1141,7 +1141,7 @@ impl World {
             host,
             begun,
             decided_at,
-            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.witnessed_upper()),
+            |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
             |fence| {
                 let settling = rtdb_history::history_pin::PinSettling {
                     request: [0; 32],
@@ -1157,7 +1157,7 @@ impl World {
             self.lease.lock().unwrap().observe_monotonic(phase, "head", begun, storage_law::PROBE_LEASE_US, head);
         self.verdict(phase, verdict);
         let holder = |count| {
-            rtdb_value::lapse::holder_lease_holds(
+            rtdb_domain::lapse::holder_lease_holds(
                 std::time::Duration::from_micros(count),
                 std::time::Duration::from_micros(storage_law::PROBE_LEASE_US),
                 std::time::Duration::from_micros(storage_law::PROBE_SKEW_US),
@@ -1961,7 +1961,7 @@ async fn typed_batches(world: &World) {
     use batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
     use rtdb_typed::{erase::binding, submit::{Alternative, Evidence, Mutation, Submit}};
-    use rtdb_value::{coord::{DatabaseId, LogId}, scope::DecisionScope, retry_identity::RetryIdentity};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
     const QUARTER: i64 = 5_000;
     const ROWS: &str = "SELECT _id, amount, note FROM app.pairs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME ALL";
@@ -3299,7 +3299,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
         submit::{self as adapter, Evidence, Guard, Refusal, Term},
     };
-    use rtdb_value::scope::DecisionScope;
+    use rtdb_domain::scope::DecisionScope;
 
     for seed in 1..=6u64 {
         let (deterministic, clock) = ticking_effects(seed ^ 0xCA55_0000);
@@ -3343,13 +3343,13 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
             let mut retry_seq = 1u64;
             let mut next_retry = || {
                 retry_seq += 1;
-                rtdb_value::retry_identity::RetryIdentity::perpetual(retry_seq.to_be_bytes().repeat(2)).unwrap()
+                rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_seq.to_be_bytes().repeat(2)).unwrap()
             };
 
             async fn submit_one(
                 world: &World,
                 database_id: [u8; 32],
-                retry: rtdb_value::retry_identity::RetryIdentity,
+                retry: rtdb_domain::retry_identity::RetryIdentity,
                 guards: Vec<Guard>,
                 ops: Vec<adapter::Mutation>,
             ) -> adapter::AdapterReceipt {

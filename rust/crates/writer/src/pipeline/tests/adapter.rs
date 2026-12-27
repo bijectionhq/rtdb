@@ -1,6 +1,6 @@
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_history::commit_proof::CommitRequirement;
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
@@ -32,7 +32,7 @@ fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::scope::{ScopeFilter, ScopeTagColumn, WriteLabels};
+    use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -547,7 +547,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
 async fn a_fence_write_needs_write_over_every_label() {
     use std::{num::NonZeroU64, sync::Mutex};
     use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_value::{coord::DatabaseId, scope::{ScopeFilter, WriteLabels}};
+    use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -593,7 +593,7 @@ async fn a_fence_write_needs_write_over_every_label() {
 #[tokio::test]
 async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label() {
     use rtdb_typed::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
-    use rtdb_value::{coord::{DatabaseId, Version}, scope::{ScopeFilter, WriteLabels}};
+    use {rtdb_value::coord::{DatabaseId, Version}, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -665,7 +665,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     assert!(matches!(submit(&mut writer, binding.epoch, confirmed).await.adapter, Some(Evidence::Applied { .. })));
 
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let lease = rtdb_tx::publication::StageLease::Requested { until: writer.longest_lease().await };
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap().with_stage_lease(Some(lease));
@@ -1073,7 +1073,7 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     }];
     cell.at(2_000);
     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes();
-    let sweep = adapter::Submit::sweep(database, rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), entries.clone());
+    let sweep = adapter::Submit::sweep(database, rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), entries.clone());
     let denied = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, sweep, DecisionScope::unrestricted())
         .await.unwrap_err();
     assert!(denied.is(&Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)));
@@ -1200,7 +1200,7 @@ async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
 
     let (mut child, child_epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
     let write = submission(&cell, &child, 7, vec![], vec![document(6)]);
-    let refused = child.writes().adapter_submit(child_epoch, PRINCIPAL, write, rtdb_value::scope::DecisionScope::unrestricted()).await
+    let refused = child.writes().adapter_submit(child_epoch, PRINCIPAL, write, rtdb_domain::scope::DecisionScope::unrestricted()).await
         .err().expect("the counts fit no record");
     assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE, "{refused}");
 }
@@ -1503,7 +1503,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_index::lifecycle::StageLease;
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
-    use rtdb_value::scope::ScopeTagColumn;
+    use rtdb_domain::scope::ScopeTagColumn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2414,7 +2414,7 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 
 #[tokio::test]
 async fn fresh_versions_use_the_staged_catalog_and_never_a_departed_writers_prefix() {
-    use rtdb_value::table_versions::{VersionExpectation, VersionMismatch};
+    use rtdb_domain::table_versions::{VersionExpectation, VersionMismatch};
     use rtdb_tx_contract::premises::FreshPremises;
 
     let cell = Cell::new();
@@ -2799,7 +2799,7 @@ async fn batch_labels(database: &WriterCore) -> std::collections::BTreeMap<u64, 
 #[tokio::test]
 async fn an_erase_by_id_answers_for_the_labels_of_the_dropped_table_of_its_name() {
     use rtdb_tx::transact::{Declaration, WriteAuthority};
-    use rtdb_value::{scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, logical::{LogicalType, ScalarType}};
+    use {rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn}, rtdb_value::logical::{LogicalType, ScalarType}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2855,7 +2855,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW,
         persisted::{history::ForkFrom, projected_basis},
     };
-    use rtdb_value::{coord::TimedCut, scope::{ScopeGrant, ScopeTagColumn}};
+    use {rtdb_value::coord::TimedCut, rtdb_domain::scope::{ScopeGrant, ScopeTagColumn}};
     use std::collections::BTreeSet;
 
     let cell = Cell::new();
@@ -2919,8 +2919,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     use rtdb_fold_persisted::{
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::{ReadKey, history::ForkFrom, prefetch},
     };
-    use rtdb_fork_staging::staging::ForkStaging;
-    use rtdb_store::register::{Db, RegisterStore};
+    use rtdb_store::{fork_upload::staging::ForkStaging, register::{Db, RegisterStore}};
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::{coord::TimedCut, time::Interval};
 
@@ -2962,7 +2961,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
         let attempt = stages.start(stages.prepare(Uuid::from_u128(17), 50).await.unwrap()).await.unwrap();
         if db == CHILD { attempt.clone().abort().await.unwrap(); }
         let refused = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, Some(&attempt), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_fork_staging::errors::FORK_STAGING_PENDING);
+        assert_eq!(refused.code, rtdb_store::errors::FORK_STAGING_PENDING);
         assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
     }
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
@@ -3182,7 +3181,7 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
 
     // An original that landed first keeps its receipt against the closing request.
     let mut landed = original;
-    landed.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    landed.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
     let applied = submit(&mut writer, epoch, landed.clone()).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
     let close = closing(&writer, 4);
@@ -3217,12 +3216,12 @@ async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
 
     let choose = submission(&cell, &writer, 3, vec![], vec![put_value(b"choose", b"v")]);
     submit(&mut writer, epoch, choose).await;
-    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
     let conflict = submit(&mut writer, epoch, request.clone()).await;
     assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2, competitor: Some(_) }))));
     assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
 
-    request.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
+    request.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap();
     request.ops[0] = Mutation::Observe(adapter::Guard::Witnessed { sealed: vec![0] });
     request.alternative.as_mut().unwrap().on_false[0] = Mutation::Observe(absent(b"free"));
     let fallback = submit(&mut writer, epoch, request).await;
@@ -3955,7 +3954,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     collect_past_uploads(&cell, &log).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(writer.head().meta.live_pins(Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
+    assert_eq!(writer.head().meta.live_pins(Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
     assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
@@ -4221,7 +4220,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     let (mut writer, _epoch) = writer_with_history(&cell).await;
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
     let unit = GenerationUnit { protection: [8; 32], generation: 1 };
     let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())], None).unwrap();
@@ -4254,7 +4253,7 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
     let (mut writer, _epoch) = writer_with_history(&cell).await;
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
+    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
     let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", UNIT)], None).unwrap();
     writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
@@ -4302,7 +4301,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let turn = Turn { attempt: Some(ticket.clone()) };
     let binding = writer.writes().adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }), request: None };
-    let publication = |key: u8| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
+    let publication = |key: u8| PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
     let id = publication(81);
     let key = PartKey { cell: PartCell::HOME, name: b"global".to_vec() };
     let register = b"publish-once";
@@ -4456,7 +4455,7 @@ async fn a_shared_writer_refuses_dedicated_turn_admission_only_after_receipt_com
         AdapterSubmitOptions { require_dedicated_turn: true, ..Default::default() });
     let (replayed, _) = with_dedicated_turn(write.clone()).await.unwrap();
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
-    let refused = with_dedicated_turn(adapter::Submit { retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), ..write }).await.unwrap_err();
+    let refused = with_dedicated_turn(adapter::Submit { retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), ..write }).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx_contract::errors::RESERVATION_DISABLED);
     assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
 }
@@ -4559,7 +4558,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 
     faults.inject(LogCall::Append, WriteError::Definite(logkeeper_contract::Refusal::Busy));
     let refused = writer.writes().adapter_submit_as(
-        epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), rtdb_value::scope::DecisionScope::unrestricted(),
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::APPEND_REFUSED);
     assert_eq!(refused.effect(), OutcomeEffect::NotApplied);
@@ -4572,7 +4571,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
     let segment = writer.db_log.seat().unwrap().segment().id;
     faults.inject(LogCall::SetAnnex, WriteError::unknown(logkeeper_contract::UnknownCause::Register));
     let unknown = writer.writes().adapter_submit_as(
-        epoch, PRINCIPAL, Some(FENCE_ACTOR), second.clone(), rtdb_value::scope::DecisionScope::unrestricted(),
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), second.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
     assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(faults.pending(LogCall::SetAnnex), 0);
@@ -5389,7 +5388,7 @@ async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
 /// Versions tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
 #[tokio::test]
 async fn an_expired_row_refuses_the_guard_and_leaves_an_expectation_of_versions_met() {
-    use rtdb_value::table_versions::{TableExpectation, VersionExpectation};
+    use rtdb_domain::table_versions::{TableExpectation, VersionExpectation};
     use rtdb_tx_contract::premises::FreshPremises;
 
     let cell = Cell::new();
@@ -5672,12 +5671,12 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
-    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap_err();
+    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
     assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
     assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap_err();
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
     let report = writer.seat.equivocation.take().expect("the writer reports equivocation to the acting cell");
     assert!(!report.genesis.is_empty());
@@ -5693,7 +5692,7 @@ async fn a_typed_table_takes_no_declaration_of_an_untyped_write() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     submit(&mut writer, epoch, write).await;
 
-    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_value::scope::ScopeTagColumn { column: "label".into() });
+    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_domain::scope::ScopeTagColumn { column: "label".into() });
     let declared = writer.apply_transaction(&request(2, CatalogEffect::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code.name == "rtdb/system-table"), "{declared:?}");
 }
@@ -8601,7 +8600,7 @@ async fn a_write_that_reads_more_than_the_unpublished_limit_is_refused_for_good_
     let limits = Limits { unpublished_bytes: 32 << 10, l0_files_per_table: 64 };
     let usual = std::mem::replace(&mut writer.write_state.unpublished, UnpublishedBudget::new(limits).unwrap());
     let refused = writer.writes().adapter_submit_as(
-        epoch, PRINCIPAL, Some(FENCE_ACTOR), small.clone(), rtdb_value::scope::DecisionScope::unrestricted(),
+        epoch, PRINCIPAL, Some(FENCE_ACTOR), small.clone(), rtdb_domain::scope::DecisionScope::unrestricted(),
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_budget::errors::READ_OVER_MEMORY, "{refused:?}");
     assert!(refused.context.is_empty(), "the bytes also count rows that the caller may not see");
@@ -8830,7 +8829,7 @@ async fn a_write_refused_over_an_erase_of_the_parent_has_the_fork_record_it() {
 
     let write = submission(&cell, &fork, 3, vec![], vec![put_value(b"copy", b"x")]);
     let guarded = |retry: u8, since| adapter::Submit {
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![Guard::Unchanged { predicate: ids_between(b"i", b"j"), since }], ..write.clone()
     };
     let fork = crate::WriterHandle::new(fork);
@@ -9117,7 +9116,7 @@ async fn a_retention_hold_waits_for_an_unresolved_descendant_lease_then_fails_cl
     let tag = lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap_err();
+    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
     assert!(rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
     assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
@@ -9148,7 +9147,7 @@ async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age
     lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap_err();
+    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
     assert!(refused.message.as_deref().unwrap_or_default().contains("TakeoverBlocked"));
     assert!(dues.report_of(CHILD).is_some(), "the eraser asked the child's pool for a successor seat");
@@ -9505,7 +9504,7 @@ fn drop_adapter_table() -> adapter::Mutation { adapter::Mutation::DropTable { ta
 
 #[tokio::test]
 async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion_before_a_drop_is_no_row() {
-    use rtdb_value::scope::ScopeTagColumn;
+    use rtdb_domain::scope::ScopeTagColumn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -10370,7 +10369,7 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"issuer-own", UNIT).await,
         "the issuer is never gated by its own instance (H.19 G2, HG5)");
     let put = submission(&cell, &grandchild, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
-    let write = grandchild.writes().adapter_submit(grandchild_epoch, PRINCIPAL, put, rtdb_value::scope::DecisionScope::unrestricted()).await;
+    let write = grandchild.writes().adapter_submit(grandchild_epoch, PRINCIPAL, put, rtdb_domain::scope::DecisionScope::unrestricted()).await;
     assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced), "a strict descendant of the issuer is gated");
     fence.close(cell.store.as_ref()).await.unwrap();
 }
@@ -10757,7 +10756,7 @@ async fn an_open_retention_hold_instance_gates_descendant_writes_and_never_refus
     fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap();
 
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
-    let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_value::scope::DecisionScope::unrestricted()).await;
+    let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await;
     assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
     let unheld = submission(&cell, &child, 2, vec![], vec![put_unit(b"other", b"row", b"unit/unrelated")]);
     assert!(matches!(submit(&mut child, child_epoch, unheld).await.adapter, Some(Evidence::Applied { .. })));
@@ -11067,7 +11066,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed::{model::{PLACE, TableDef, TableName}, submit::PutRow};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -11088,7 +11087,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let mut answers = Vec::new();
     for (key, (place, unit)) in (3_u8..).zip([(b"team", b"unit/gone"), (b"else", b"unit/gone"), (b"else", b"unit/open"), (b"team", b"unit/open")]) {
-        let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap() };
+        let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap() };
         let row = PutRow {
             id: b"row".to_vec(), place: place.to_vec(), units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None,
             columns: Default::default(), bound_debits: Default::default(),

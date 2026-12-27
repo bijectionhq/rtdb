@@ -2644,7 +2644,7 @@ mod tests {
     fn the_register_reads_the_order_of_every_drop_that_is_written_here() {
         use rtdb_cell_records::records::{DropBasis, DropRecord, DropCoverage, DropStatement};
         use rtdb_log::end_order::stated_order;
-        use rtdb_value::end_order::EndOrder;
+        use rtdb_domain::end_order::EndOrder;
 
         let db = Db(uuid::Uuid::from_u128(1));
         let evidence = |restore, coverage, scope| DropEvidence::Named {

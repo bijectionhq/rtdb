@@ -26,7 +26,7 @@ use member_step::{
 };
 
 /// The bound that the keepers judge for a record whose objects a collector may take from `end` on.
-pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_value::lapse::ClockBounds) -> i64 {
+pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_domain::lapse::ClockBounds) -> i64 {
     ceiling_before(end.0, decisions_w32_step::signed_bound(bounds.max_behind_us))
 }
 
@@ -1603,7 +1603,7 @@ impl WriterCore {
         let armed = self.require_prefix()?.transactions.head().meta.arm_fence(request.key.as_bytes());
         // Every later frame carries the newest witness, so a request whose fence it has reached can never be sealed again.
         let witnessed = self.db_log.seat().and_then(|seat| seat.witnessed.latest_safe_lower())
-            .map(rtdb_value::lapse::WitnessedLower::from_safe_lower);
+            .map(rtdb_domain::lapse::WitnessedLower::from_safe_lower);
         if let Some(armed) = armed && rtdb_history::history_pin::past_fence(armed, witnessed) {
             return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_OUTSIDE_FENCE,
                 "The fence of a history pin armed on this submission has passed, so it is not run again under that key")
@@ -2135,7 +2135,7 @@ pub(super) mod tests {
         let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
         let request = put(1, 1, "scoped");
         let labels = ScopeGrant::default();
-        let visibility = rtdb_value::scope::ScopeFilter::scoped(labels.clone()).for_decision();
+        let visibility = rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision();
         let scope = Scope { labels, namespace: [7; 32], visibility };
         let namespace = scope.namespace;
         let work = Work {
@@ -2561,7 +2561,7 @@ pub(super) mod tests {
             AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
             PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
         ).unwrap();
-        let tag = rtdb_value::admission::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
+        let tag = rtdb_domain::admission::client_tag::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
         let request = put(4, 4, "admitted").with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap();
         let committed = database.apply_transaction(&request).await.unwrap();
         assert!(!committed.replayed);
@@ -2715,7 +2715,7 @@ pub(super) mod tests {
         rtdb_typed::submit::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,
@@ -2899,7 +2899,7 @@ pub(super) mod tests {
                     for index in (client..TOTAL).step_by(clients) {
                         let key = (index as u128 + 1).to_be_bytes();
                         let mut submit = typed_submit(id, 2, vec![typed_put(b"p1", &key, &[7; 256], 1)], None);
-                        submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap();
+                        submit.retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap();
                         let start = Instant::now();
                         let (receipt, _) = writer.adapter_submit(
                             epoch, [4; 32], submit, None, DecisionScope::unrestricted(),
@@ -3075,7 +3075,7 @@ pub(super) mod tests {
             let submit = rtdb_typed::submit::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
-                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
+                retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],
                 ops: vec![typed_put(b"p1", id.as_bytes(), b"val12345", seq as i64)],
                 alternative: None,

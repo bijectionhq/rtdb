@@ -3,7 +3,7 @@
 //! The Data and the native service answer the same message, so that a host can compare it with its needs before it serves.
 
 use rtdb_auth::{AccessVerb, AdmittedCapability, Coverage, Holdings, PolicyGrant, Principal, Right, RightSet};
-use rtdb_value::{error::Result, scope::ScopeFilter};
+use {rtdb_value::error::Result, rtdb_domain::scope::ScopeFilter};
 use rtdb_wire::session::v1::{self as wire, effective_capabilities::Reach};
 
 pub fn effective_capabilities(principal: &Principal) -> Result<wire::EffectiveCapabilities> {
@@ -76,7 +76,7 @@ const ORDERS: [(AccessVerb, wire::DatabaseOrder); 9] = [
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     use super::*;
 

@@ -278,16 +278,7 @@ mod tests {
     };
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::{
-        coord::{Cut as Basis, SpaceId},
-        id::{EntityId, PlacementClass},
-        ordered::StructFields,
-        position::{TransactionKey, TxId},
-        retry_identity::RetryIdentity,
-        time::{EventPosition, Interval},
-        timestamp::Timestamp,
-        value::Value,
-    };
+    use {rtdb_value::{coord::{Cut as Basis, SpaceId}, id::{EntityId, PlacementClass}, ordered::StructFields, position::{TransactionKey, TxId}, time::{EventPosition, Interval}, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 
     fn docs_table() -> TableRef {
         TableRef::new("public", "docs")

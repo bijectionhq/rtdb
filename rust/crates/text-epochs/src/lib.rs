@@ -8,10 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{
-    error::{Anomaly, Kind, Result, UnsupportedKind}, index_key::split_ordered_place,
-    scope::RowAccess,
-};
+use {rtdb_value::{error::{Anomaly, Kind, Result, UnsupportedKind}, index_key::split_ordered_place}, rtdb_domain::scope::RowAccess};
 
 use rtdb_index::{
     derive::sliced_entry_key,

@@ -17,15 +17,7 @@ use rtdb_tx::{decide::{DecisionContext, Dispatched, WriteContext, dispatch_reque
     transact::{Cell as RowCell, Effects, Frame, GrantedTime, GuardedWrite, HeadState, Row, RowEffect, TransactState, Window}};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{
-    coord::{SpaceId, Version},
-    error::{Anomaly, Result},
-    id::{EntityId, TableRef},
-    ordered::StructFields,
-    retry_identity::RetryIdentity,
-    timestamp::Timestamp,
-    value::Value,
-};
+use {rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 
 struct CountingAlloc;
 

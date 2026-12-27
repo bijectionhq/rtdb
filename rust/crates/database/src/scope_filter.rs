@@ -1,5 +1,5 @@
 use {
-    rtdb_value::scope::ScopeTagColumn,
+    rtdb_domain::scope::ScopeTagColumn,
     rtdb_fold_persisted::{
         history::scoped_publication_version, persisted::visible_to_labels,
         read::ReadCut, scoped_hold::ScopedHold,
@@ -7,7 +7,7 @@ use {
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{scope::{ScopeGrant, ScopeFilter}, error::{ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{error::{ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -117,7 +117,7 @@ pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, ev
 }
 
 /// Authorizes a winning row image using the declaration at the admitted cut.
-pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_value::scope::ScopeFilter) -> bool {
+pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_domain::scope::ScopeFilter) -> bool {
     let rule = declared_rule(head, table, head.cut().basis);
     let put = match &event.operation {
         StoredOperation::Put(cells) => Some(cells),
@@ -129,10 +129,10 @@ pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredE
 
 pub(crate) fn readable_cells(
     cells: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>,
-    scope: &rtdb_value::scope::ScopeFilter,
+    scope: &rtdb_domain::scope::ScopeFilter,
     visibility: Option<&ScopeTagColumn>,
 ) -> bool {
-    if scope_filter_step::hides_unlabelled(visibility.is_some(), matches!(scope, rtdb_value::scope::ScopeFilter::Scoped { .. })) {
+    if scope_filter_step::hides_unlabelled(visibility.is_some(), matches!(scope, rtdb_domain::scope::ScopeFilter::Scoped { .. })) {
         return false;
     }
     scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))
@@ -180,8 +180,8 @@ mod tests {
         let table = TableRef::new("rtdb", "held");
         let visibility = scope_column_at(&head, &table, Timestamp::MIN).unwrap();
         assert_eq!(visibility.column, "hold");
-        let scope = rtdb_value::scope::ScopeFilter::PublicOnly;
-        assert_eq!(scope.for_table(scope_column_at(&head, &table, Timestamp::MIN).is_some()), rtdb_value::scope::RowAccess::Hidden);
+        let scope = rtdb_domain::scope::ScopeFilter::PublicOnly;
+        assert_eq!(scope.for_table(scope_column_at(&head, &table, Timestamp::MIN).is_some()), rtdb_domain::scope::RowAccess::Hidden);
     }
 
     #[test]
@@ -263,9 +263,9 @@ mod tests {
             generation: 2, ..BranchTable::default()
         }, Timestamp::MIN)?;
         let head = CapturedHead::from(empty.fold().clone().with_meta(Arc::new(meta)));
-        let scope = rtdb_value::scope::ScopeFilter::PublicOnly;
-        assert_eq!(scope.for_table(scope_column_at_cut(&head, &table, at(1).basis).is_some()), rtdb_value::scope::RowAccess::Hidden);
-        assert_eq!(scope.for_table(scope_column_at_cut(&head, &table, at(2).basis).is_some()), rtdb_value::scope::RowAccess::All);
+        let scope = rtdb_domain::scope::ScopeFilter::PublicOnly;
+        assert_eq!(scope.for_table(scope_column_at_cut(&head, &table, at(1).basis).is_some()), rtdb_domain::scope::RowAccess::Hidden);
+        assert_eq!(scope.for_table(scope_column_at_cut(&head, &table, at(2).basis).is_some()), rtdb_domain::scope::RowAccess::All);
         let storage = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
         for version in [1, 2] {
             let ranges = crate::ordered_reads::OrderedRanges::open(&head, &storage, at(version), &BTreeSet::new()).await?;

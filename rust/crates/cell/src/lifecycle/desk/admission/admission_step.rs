@@ -64,7 +64,7 @@ pub(super) fn another_reservation(same_feed: bool, same_source: bool, preparatio
         out >= began,
 ))]
 pub(super) fn reservation_end(began: i64) -> i64 {
-    rtdb_value::birth::reservation_end(began)
+    rtdb_domain::birth::reservation_end(began)
 }
 
 /// Whether a refusal must say that an earlier attempt may have taken effect. `on_its_way` says that the database is moving or

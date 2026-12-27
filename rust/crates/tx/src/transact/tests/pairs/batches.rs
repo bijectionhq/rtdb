@@ -15,9 +15,7 @@ use rtdb_typed::{
     submit::{Alternative, BoundDebits, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta, HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
 };
 use rtdb_domain::typed_tables::hold_unit;
-use rtdb_value::{
-    coord::{DatabaseId, HOME_OWNER}, scope::ScopeTagColumn, place::row_key, timestamp::Timestamp, key_id::GenerationUnit,
-};
+use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::scope::ScopeTagColumn};
 
 pub(super) const PLACE: &[u8] = b"home";
 /// The database that holds an attached unit, for the harness that has evidence of one.

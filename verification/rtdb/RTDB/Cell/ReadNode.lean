@@ -17,7 +17,7 @@ What a caller gets from a node that does not write the database.
   that reads it: `a_process_serves_nothing_once_it_could_notice`.
 
 `answers` is `rtdb_database::replica::answer` (area `replica_publication`), `CutView.select` is
-`rtdb_value::cut_selection` (area `cut_view`), `ReplicaPublication` is `rtdb_database::replica::publication`, and
+`rtdb_domain::cut_selection` (area `cut_view`), `ReplicaPublication` is `rtdb_database::replica::publication`, and
 `Membership.renew` and `Membership.holdsRecord` are `rtdb_cell_membership::membership::renew_step` (area
 `membership_step`).
 

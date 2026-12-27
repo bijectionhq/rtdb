@@ -2,7 +2,7 @@ use super::{MemoryDatabase, Mutation, ScopeTagColumn, apply, census_put, definit
 use crate::memory::{ForkShare, pending::{PendingOutcome, PendingPage}};
 use rtdb_history::row_deadline::{Edit, RowRange};
 use rtdb_typed::{pending::{PendingCut, PendingScope}, submit::{Key, RowDeadlineAddress, RowDeadlineEdit}};
-use rtdb_value::{scope::{ScopeGrant, ScopeFilter}, place::row_key, timestamp::Timestamp};
+use {rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{place::row_key, timestamp::Timestamp}};
 
 fn arm(place: &[u8], id: u8, role: &str, at_micros: i64) -> Mutation {
     Mutation::RowDeadline(RowDeadlineEdit {

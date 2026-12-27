@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/scope.rs"
+        "rust/crates/domain/src/scope.rs"
       ],
       "require": {
         "a plain query filters a hidden winning version": "Self::Query\\(scope\\) => Ok\\(scope\\.for_table\\(governed\\)\\.admits\\(label\\)\\),"

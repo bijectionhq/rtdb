@@ -15,7 +15,7 @@ fn context(memory_bytes: usize) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let options = QueryOptions { batch_rows: 64, ..Default::default() };
-    QueryContext::new(catalog, MemoryBudget::new(memory_bytes), Timestamp(0), "UTC", rtdb_value::scope::ScopeFilter::Unrestricted, options, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(memory_bytes), Timestamp(0), "UTC", rtdb_domain::scope::ScopeFilter::Unrestricted, options, &CancellationToken::new()).unwrap()
 }
 
 /// Nullable pairs with many duplicates, the copies of each pair spread over the whole input.

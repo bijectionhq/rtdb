@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;
@@ -9,7 +10,7 @@ pub mod coord;
 mod slot_end;
 use slot_end::SlotEnd;
 
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 pub mod cut_selection;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs"]
 mod admitted_cut;

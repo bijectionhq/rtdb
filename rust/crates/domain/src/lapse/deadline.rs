@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::timestamp::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use logkeeper_law::{Lease, Verdict, WitnessedTime};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

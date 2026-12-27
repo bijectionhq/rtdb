@@ -9,7 +9,7 @@ mod slot_order_step;
 
 use std::cmp::Ordering;
 
-use rtdb_value::{lex, retry_identity::same_slot};
+use {rtdb_value::lex, rtdb_domain::retry_identity::same_slot};
 
 use super::identity::TxKey;
 
@@ -176,7 +176,7 @@ impl TxKey {
 
 #[test]
 fn retry_slots_follow_namespace_then_the_complete_ledger_word() {
-    use rtdb_value::{retry_identity::RetryIdentity, timestamp::Timestamp};
+    use {rtdb_domain::retry_identity::RetryIdentity, rtdb_value::timestamp::Timestamp};
     use std::collections::BTreeSet;
 
     let mut keys = BTreeSet::new();

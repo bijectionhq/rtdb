@@ -4,24 +4,24 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome,
-    staging_step::{
-        Custody, Evidence, MAX_LIVE_UPLOADS, Next, Slot, Stage, aborting, admitting, admits_initial_fence, arming,
-        expiring, finishing, has_open_writers, is_logically_closed, is_writing, owes, paying, settling, visiting,
+    fork_upload::{
+        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome,
+        staging_step::{
+            Custody, Evidence, MAX_LIVE_UPLOADS, Next, Slot, Stage, aborting, admitting, admits_initial_fence, arming,
+            expiring, finishing, has_open_writers, is_logically_closed, is_writing, owes, paying, settling, visiting,
+        },
     },
+    register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected,
+        GrantClass, Identified, Millis, RegisterFamily, RegisterKey, RegisterPrefix,
+        RegisterStore, RemovableRegister, Ruling, Tag, Tagged, WriteDiscipline, is_outcome_unknown},
 };
 use rtdb_blob::{ForkUploadId, ForkUploadToken};
-use rtdb_store::register::{
-    Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected, GrantClass, Identified,
-    Millis, RegisterFamily, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, Tag, Tagged,
-    WriteDiscipline, is_outcome_unknown,
-};
 use rtdb_value::error::{Anomaly, Result};
 
 const SETTLEMENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(persisted "rtdb-store"), "fork-staging", 8,
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, crate::register_owner!(), "fork-staging", 8,
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,7 +299,7 @@ pub struct ForkStaging {
 impl ForkStaging {
     pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
         let child = child.to_string();
-        let register = store.removable(rtdb_store::removable_family!(FAMILY));
+        let register = store.removable(crate::removable_family!(FAMILY));
         let prefix = register.prefix(domain, &[&child])?;
         Ok(Self { register, domain: domain.to_owned(), child, prefix })
     }
@@ -497,7 +497,7 @@ pub fn staging_pending() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{UploadOutcome, UploadReceipt};
+    use crate::fork_upload::{UploadOutcome, UploadReceipt};
     use rtdb_blob::key::ObjectKey;
 
     fn registers() -> RegisterStore { RegisterStore::in_memory() }
@@ -548,7 +548,7 @@ mod tests {
         let old_phase = ForkStagingPhase::Writing { deadline: 50, uploads: BTreeMap::new() };
         let key = staging.key(attempt).unwrap();
         assert_eq!(key.as_str(), "rtdb/domain/domain/domain-mutable/rtdb-store/fork-staging/00000000000000000000000000000001/00000000000000000000000000000002");
-        let bytes = rtdb_store::register::encode_envelope(7, &old_phase).unwrap();
+        let bytes = crate::register::encode_envelope(7, &old_phase).unwrap();
         let old = registers.create(key.as_str(), bytes).await.unwrap();
         assert!(matches!(old, CasOutcome::Applied(_)));
         assert!(staging.observe(attempt).await.is_err());

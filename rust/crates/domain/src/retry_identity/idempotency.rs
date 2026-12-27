@@ -8,7 +8,7 @@
 mod idempotency_step;
 
 use super::{INVALID_RETRY_IDENTITY, MAX_NONCE_BYTES, MIN_NONCE_BYTES, RetryIdentity};
-use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 /// Opaque bytes that name one request of one principal: 16 to 56, not all zero. A key of that size fits with a horizon and
 /// without one.

@@ -910,8 +910,8 @@ impl Committed {
 
 
     /// The lower bound on now that the head folded from every witness of its log, equal wherever the replay began.
-    pub fn witnessed_bound(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
-        self.transactions.head().meta.witnessed_lo().map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)
+    pub fn witnessed_bound(&self) -> Option<rtdb_domain::lapse::WitnessedLower> {
+        self.transactions.head().meta.witnessed_lo().map(rtdb_domain::lapse::WitnessedLower::from_persisted_widened)
     }
 
     /// The state as one of `db_log`: what its frames assert, and the replication its seals are verified under.

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for table versions, regional replacements, scan filters, join windows, ended heads and gathered put columns.",
   "caller_sources": [
-    "rust/crates/value/src/table_versions.rs",
+    "rust/crates/domain/src/table_versions.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/history.rs",
     "rust/crates/query/src/scan.rs",
     "rust/crates/typed/src/query/join_chain.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::stated_step::either": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::is_fresh": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::names_any": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::names_once": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::is_well_formed": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::carried_place": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::carried_places": "rust/crates/value/src/table_versions/stated_step.rs",
-    "proof::stated_step::carried_version": "rust/crates/value/src/table_versions/stated_step.rs",
+    "proof::stated_step::either": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::is_fresh": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::names_any": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::names_once": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::is_well_formed": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::carried_place": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::carried_places": "rust/crates/domain/src/table_versions/stated_step.rs",
+    "proof::stated_step::carried_version": "rust/crates/domain/src/table_versions/stated_step.rs",
     "proof::born_step::first_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
     "proof::born_step::next_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
     "proof::born_step::after_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
@@ -92,14 +92,14 @@
       "defect": "Forgets an epoch that the mask named already.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    named || adds\n",
           "replace": "    adds\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "either",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Takes an epoch that was folded already for a fresh one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    named && !folded\n",
           "replace": "    named\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "is_fresh",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Finds no epoch in an expectation of domains alone.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    catalog || erasure || entries > 0\n",
           "replace": "    catalog || erasure\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "names_any",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Takes an entry that stands there twice.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    distinct == entries && entries <= most\n",
           "replace": "    entries <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "names_once",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Takes an expectation that names nothing.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    names_once(entries, distinct, most) && names_any(catalog, erasure, entries)\n",
           "replace": "    names_once(entries, distinct, most)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "is_well_formed",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Takes a number that is no place for the first one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "Some(at as u32) } else { None }",
           "replace": "Some(at as u32) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "carried_place",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Forgets the entries that differed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "    Some(places)\n}",
           "replace": "    Some(Vec::new())\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "carried_places",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Takes an epoch that was not observed for one that was not carried.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "find": "        return Some(None);\n",
           "replace": "        return None;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/table_versions/stated_step.rs",
+          "file": "rust/crates/domain/src/table_versions/stated_step.rs",
           "function": "carried_version",
           "category": "postcondition not satisfied"
         }

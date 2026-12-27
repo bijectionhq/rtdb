@@ -8,7 +8,7 @@
 use rtdb_history::history_pin::{HistoryPinState, SettlesOn, owns_hold, past_fence};
 #[cfg(verus_keep_ghost)]
 use rtdb_history::history_pin::owned;
-use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
+use {rtdb_domain::lapse::WitnessedLower, rtdb_value::timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

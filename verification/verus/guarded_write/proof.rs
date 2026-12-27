@@ -7,11 +7,12 @@ extern crate self as rtdb_format;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 // A type that no checked function looks into has an opaque carrier of its own here, so each varies on its own.
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 
-#[path = "../../../rust/crates/value/src/admission/tag.rs"]
+#[path = "../../../rust/crates/domain/src/admission/client_tag/tag.rs"]
 pub mod admission;
 pub mod error {
     pub type Anomaly = crate::Payload<1>;

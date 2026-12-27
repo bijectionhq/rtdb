@@ -10,7 +10,7 @@ use rtdb_tx_contract::{
     transaction_api::submission::SubmitOptions,
     values::{SqlArguments, SqlBinding, TxOp},
 };
-use rtdb_value::{error::Result, scope::DecisionScope, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 pub trait Resolver: Send + Sync {
     fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionScope) -> Result<Box<dyn ResolutionBatch>>;
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn resolved_write_keeps_catalog_and_row_effects_typed_apart() {
         use rtdb_domain::claim::evidence::ClaimBinding;
-        use rtdb_value::claim::ClaimFootprint;
+        use rtdb_domain::claim::footprint::ClaimFootprint;
         use rtdb_value::{coord::Cut, id::{EntityId, TableRef}};
 
         let table = TableRef::new("public", "docs");

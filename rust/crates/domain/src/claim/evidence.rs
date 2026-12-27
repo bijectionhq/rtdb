@@ -3,7 +3,7 @@
 //! `rtdb-unit-store` seals and opens the token.
 
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::Result, claim::{ClaimFootprint, MAX_FOOTPRINT_BYTES}, coord::Cut as Basis, timestamp::Timestamp};
+use {rtdb_value::{error::Result, coord::Cut as Basis, timestamp::Timestamp}, crate::claim::footprint::{ClaimFootprint, MAX_FOOTPRINT_BYTES}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim(Vec<u8>);

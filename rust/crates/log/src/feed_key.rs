@@ -11,7 +11,7 @@ pub use selection::MAX_FEED_KEY;
 pub const MAX_FEED_INTERVALS: usize = 16;
 
 pub fn at_birth(provided: &[u8], database: Uuid) -> Vec<u8> {
-    rtdb_value::birth::feed_key(provided, database.as_bytes()).to_vec()
+    rtdb_domain::birth::feed_key(provided, database.as_bytes()).to_vec()
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

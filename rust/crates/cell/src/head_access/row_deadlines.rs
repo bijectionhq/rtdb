@@ -12,7 +12,7 @@ use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSel
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, UnsupportedKind}, scope::ScopeFilter};
+use {rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, UnsupportedKind}}, rtdb_domain::scope::ScopeFilter};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};

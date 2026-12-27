@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_value::{coord::TimedCut as Cut, scope::DecisionScope};
+use {rtdb_value::coord::TimedCut as Cut, rtdb_domain::scope::DecisionScope};
 use rtdb_value::walks;
 use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
@@ -1659,7 +1659,7 @@ fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
     let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(1_000) };
     let meta = DbHead::genesis([1; 16]).advance(cut).unwrap();
     let request = |guards, then: Effects| GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![1; 16]).unwrap(),
         require: Vec::new(),
         window: Window::default(),
         guards,

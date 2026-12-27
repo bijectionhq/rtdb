@@ -1,6 +1,6 @@
 //! Required evidence and actual changes in a refusal of moved versions.
 
-use rtdb_value::table_versions::VersionChange;
+use rtdb_domain::table_versions::VersionChange;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

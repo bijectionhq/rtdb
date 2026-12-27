@@ -105,7 +105,7 @@ macro_rules! writer_case_helpers {
                 request_digest: None,
                 request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
                 // A retry identity is never all zeros; a zero key would alias another test key.
-                key: rtdb_value::retry_identity::RetryIdentity::perpetual([std::num::NonZeroU8::new(key).expect("test keys start at 1").get(); 16]).unwrap(),
+                key: rtdb_domain::retry_identity::RetryIdentity::perpetual([std::num::NonZeroU8::new(key).expect("test keys start at 1").get(); 16]).unwrap(),
                 require: vec![],
                 window: Window::default(),
                 guards: vec![],
@@ -206,13 +206,13 @@ macro_rules! writer_case_helpers {
             let submit = adapter::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
+                retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
                 ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(key, b"kept", &[])],
                 alternative: None,
                 within: None,
             };
-            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
             assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{receipt:?}");
         }
     };
@@ -275,7 +275,7 @@ macro_rules! typed_submission_fixture {
             adapter::Submit {
                 fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage), blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
+                retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,
                 ops,
                 alternative: None,
@@ -370,7 +370,7 @@ macro_rules! typed_submission_fixture {
         }
 
         async fn submit(writer: &mut WriterCore, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), submit, rtdb_value::scope::DecisionScope::unrestricted())
+            writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), submit, rtdb_domain::scope::DecisionScope::unrestricted())
                 .await.unwrap()
         }
     };

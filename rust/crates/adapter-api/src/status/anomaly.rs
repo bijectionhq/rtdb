@@ -360,7 +360,7 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
 fn conflict_reason(error: &Anomaly) -> Reason {
     let passes = matches!(error.kind.retry(), rtdb_value::error::Retry::Later);
     let head_moved = matches!(error.kind, Kind::Conflict(ConflictKind::HeadMoved));
-    let structural = error.code == rtdb_value::errors::TABLE_VERSIONS_MOVED;
+    let structural = error.code == rtdb_domain::errors::TABLE_VERSIONS_MOVED;
     if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
         return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
     }
@@ -700,7 +700,7 @@ mod tests {
         use rtdb_history::history_pin::expiry_refusal;
         use rtdb_value::timestamp::Timestamp;
 
-        let late = expiry_refusal(Timestamp(20), Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(50))));
+        let late = expiry_refusal(Timestamp(20), Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(50))));
         let expected = proto::refusal::InvalidRequest {
             remedy: Some(proto::refusal::Remedy {
                 repeat: proto::refusal::remedy::Repeat::WithOtherValues.into(),

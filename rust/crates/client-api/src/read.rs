@@ -7,11 +7,7 @@ use rtdb_typed::{
     read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    table_versions::{ObservedVersions, VersionExpectation},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{VerifiedCut, Verify};
 

@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{claim_step, limits};
-use crate::lex;
+use rtdb_value::lex;
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

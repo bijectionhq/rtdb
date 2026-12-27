@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-fork-staging`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -45,7 +45,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 | `rtdb_flight_sql::ticket::Cut` | Sealed ticket's choice of a snapshot token or database visibility times for a query. |
 | `rtdb_catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, the log position and version of its root, and the evidence digest. |
 | `rtdb_lineage::lineage::ForkEdge` | Per-child lineage manifest entry that pins parent roots for collection while the fork is open. |
-| `rtdb_value::scope::ScopeFilter` | Opaque scopes whose rows a read admits. RTDB compares them and [knows no policy](trust.md#opaque-scope-isolation). |
+| `rtdb_domain::scope::ScopeFilter` | Opaque scopes whose rows a read admits. RTDB compares them and [knows no policy](trust.md#opaque-scope-isolation). |
 | `rtdb_value::key_id::KeyId` | Opaque identity of an erasure unit, which an erase closes. |
 
 ## Evidence types
@@ -102,9 +102,8 @@ External connectors submit data through RTDB's transaction surface and own upstr
 `rtdb-value` re-exports them under its own paths.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
 It also owns what the query engine and the PostgreSQL wire both read of PostgreSQL's values: the catalog of its types (`pg_type`), the lexer of an array text (`array_text`) and the reader of ISO-8601 intervals (`temporal_text::iso_interval`).
-Its [birth](../../rust/crates/value/src/birth.rs) and [retry identity](../../rust/crates/value/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec.
-The cell owns the clock evidence, receipt cutoff and reservation decision.
-Its `claim` module owns the passive bounded claim footprint used by bound plans.
+It owns no request, cell, scope or retention rule.
+Its `outcome` and `ending` modules stay, because the `Kind` of an error states whether the failed work took effect and how the answer ends.
 Its `algebra` module owns the laws proved once for every type, and the functions that rest on them: `algebra::cut` is the one bisection that ordered lookups call, over a slice or over places that the owner reads itself.
 `algebra::heap` is the one heap of ordered runs that compaction and the ordered page merge call.
 `algebra::join` owns the laws of what only rises and the raise of an optional mark, and `algebra::fold` the laws of a total over a sequence.
@@ -115,7 +114,12 @@ It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares 
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
-Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
+Its [birth](../../rust/crates/domain/src/birth.rs) and [retry identity](../../rust/crates/domain/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec, `end_order` names the order that ended a database, `pause` the pause between two attempts, and `traffic_lane` the header that a request names its lane in.
+The cell owns the clock evidence, receipt cutoff and reservation decision.
+Its `scope` module owns the scopes that a caller may read and write and the labels that they admit. The labels of stored cells need its feature `arrow`.
+Its `table_versions` module owns the versions that a database checks, and `cut_selection` the rule by which a version or a cut is admitted.
+Its `lapse` module owns when a leased claim ends. It stands here and not in `rtdb-reclaim`, because the effects, the history and the typed layer below that crate judge leases as well.
+Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads, `claim::footprint` the passive bounded claim footprint used by bound plans, and `admission::client_tag` the tag that a client's admission is bound to.
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-token-issuer` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and `rtdb-delivery` and the readers only take the value.
@@ -176,7 +180,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
+The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-value`'s `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -250,7 +254,7 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-fork-staging`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
@@ -283,7 +287,6 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays and object retirement.
-`rtdb-fork-staging` owns the durable custody of the uploads of a fork: the attempt that admits them, its fence against the collection, and the settlement that pays each one.
 `rtdb-delivery` owns plaintext release checks, deadlines and the transport handoff.
 `rtdb-lineage` owns fork-family manifests, birth records and descendant hold fencing.
 It gives the birth records to `rtdb_keys::family_secrets` through the port `FamilyRecords`, and holds no key itself.
@@ -313,8 +316,6 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-dr-recovery` for the certified image that its test-support store opens over, and `rtdb-unit-store -> rtdb-recovery-proof` for the control statements of a replaced region.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
-- `rtdb-unit-store -> rtdb-fork-staging` to admit each upload of a fork before its bytes are sent, and to settle one that was left.
-- `rtdb-fork-staging -> rtdb-blob` and `rtdb-store` for the provider's handle of an upload and the register that keeps an attempt.
 - `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
 - `rtdb-unit-store -> rtdb-reclaim` for the verdicts that its object retirement and its publication of a name act on.
 - `rtdb-record-payload -> rtdb-blob`, `rtdb-keys` and `rtdb-unit-store` for the seal and the puncture of a frame payload.
@@ -433,7 +434,7 @@ The cell, session and protocols use `rtdb-database` to serve. The registers of t
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It answers `rtdb-client-api::Database` and `rtdb-client-api::archive::ArchiveSource` with the `EmbeddedDatabase` that `bind` puts under an authority, and `ArchiveJournal` with its `DirectoryJournal`.
-It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
+It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-domain`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
 `rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
@@ -621,7 +622,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 **Allowed dependencies.** Every band below Assembly, plus these named edges.
 
 - `rtdb-cli`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
-- `rtdb-sim` takes only `rtdb-client-api`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
+- `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`. It reaches a cell through `rtdb_deploy::operator`, and never a cell crate, the adapter server or the network.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
 - `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-principal` and `rtdb-session` for its ephemeral one.

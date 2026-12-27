@@ -24,8 +24,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::retain_unexpired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::retain_unexpired": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::retained::above_floor": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::retained::selected_row": "rust/crates/tx/src/transact/receipts/retained.rs",
     "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",

@@ -12,13 +12,7 @@ use rtdb_typed::{
     erase::binding::{self, BindingRef, DescendantBindingProbe, MemberSubjectPosition, SubjectPage, SubjectScan, require_subject_routes},
     filter::Predicate,
 };
-use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, Version},
-    error::{Anomaly, Result},
-    hash::Digest,
-    scope::{DecisionScope, ProtectedRowUnreadable, ScopeFilter},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut, DatabaseId, TimedCut, Version}, error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ProtectedRowUnreadable, ScopeFilter}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -295,7 +289,7 @@ impl HostedDatabase {
 mod tests {
     use std::collections::BTreeSet;
     use super::*;
-    use rtdb_value::scope::ScopeGrant;
+    use rtdb_domain::scope::ScopeGrant;
 
     #[test]
     fn protected_member_routes_refuse_instead_of_filtering_out_units() {

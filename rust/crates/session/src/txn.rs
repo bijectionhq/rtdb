@@ -16,14 +16,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use logkeeper_effects::{Monotonic, Tick, WallClock};
-use rtdb_value::{
-    error::{
-        Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result, WriteEnd,
-    },
-    outcome::{Outcome, Standing},
-    retry_identity::{BoundedIdentity, RetryIdentity},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result, WriteEnd}, outcome::{Outcome, Standing}, timestamp::Timestamp}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 

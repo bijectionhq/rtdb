@@ -4,7 +4,7 @@
 mod premises_step;
 
 use rtdb_typed::fence::{FenceClaim, FenceIncarnation};
-use rtdb_value::{coord::Version, table_versions::VersionExpectation, timestamp::Timestamp};
+use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FencePremises {

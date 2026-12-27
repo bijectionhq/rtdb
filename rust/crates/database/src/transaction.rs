@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CatalogEffect, Effects, Guard, RowEffect, GuardedWrite, 
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::request::Anchor;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{error::{Anomaly, Result}, retry_identity::RetryIdentity};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx_contract::transaction_api::{NativeOutcome, NativeReceipt};
 use rtdb_domain::claim::evidence::Claim;
@@ -41,7 +41,7 @@ pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
 pub struct OrderedTransaction {
     request: GuardedWrite,
     anchor: Option<Anchor>,
-    visibility: Option<rtdb_value::scope::DecisionScope>,
+    visibility: Option<rtdb_domain::scope::DecisionScope>,
     namespace: Option<[u8; 32]>,
 }
 
@@ -76,7 +76,7 @@ impl OrderedTransaction {
     pub fn carries_client_tag(&self) -> bool { self.request.client_admission_tag.is_some() }
 
     /// Carries the admitted authority with the request through local ordered submission and retries.
-    pub fn with_visibility(mut self, visibility: rtdb_value::scope::DecisionScope) -> Self {
+    pub fn with_visibility(mut self, visibility: rtdb_domain::scope::DecisionScope) -> Self {
         self.visibility = Some(visibility);
         self
     }
@@ -88,7 +88,7 @@ impl OrderedTransaction {
 
     pub(super) fn receipt_namespace(&self) -> Option<[u8; 32]> { self.namespace }
 
-    pub(super) fn take_visibility(&mut self) -> Option<rtdb_value::scope::DecisionScope> {
+    pub(super) fn take_visibility(&mut self) -> Option<rtdb_domain::scope::DecisionScope> {
         self.visibility.take()
     }
 

@@ -14,7 +14,7 @@ mod request_step;
 /// A native guarded write as a client states it: guards, then the `then` [`Branch`] when they hold and the `otherwise`
 /// [`Branch`] when they do not.
 pub struct ClientWrite {
-    pub key: rtdb_value::retry_identity::RetryIdentity,
+    pub key: rtdb_domain::retry_identity::RetryIdentity,
     pub require: Vec<String>,
     pub window: Window,
     pub requires: Vec<Guard>,
@@ -23,7 +23,7 @@ pub struct ClientWrite {
     pub otherwise: Branch,
     /// The locality value the request anchors its receipt at (SHARD-v1 §3, §11 F8); `None` anchors it at `Home`.
     pub anchor: Option<Anchor>,
-    pub client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+    pub client_admission_tag: Option<rtdb_domain::admission::client_tag::ClientAdmissionTag>,
 }
 
 /// A request's anchor as a client names it: a locality value, under the locality group that places it, or the empty

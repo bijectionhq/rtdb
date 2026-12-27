@@ -15,12 +15,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_domain::claim::evidence::ClaimVerifier;
-use rtdb_value::{
-    coord::Cut as Basis,
-    error::Result,
-    scope::DecisionScope,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::Cut as Basis, error::Result, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use crate::{request::{PublicationDecision, PublicationView, Request}, transact::{ADAPTER_RECEIPT_RETENTION, Frame, HeadState,
     PreparedAppend, Resolved, WriteAuthority, db_writer, decide::{Decision as TxDecision, decide_request}, frame::order_error,
@@ -372,7 +367,7 @@ mod tests {
 
     fn put_doc(key: u8, id: i64) -> GuardedWrite {
         GuardedWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -716,7 +711,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_claimed_write_that_moves_to_an_earlier_time_sees_the_row_that_begins_between_the_two() {
-        use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, time::Interval};
+        use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_value::time::Interval};
         use crate::transact::Guard;
         use rtdb_tx_contract::valid_time::ValidTime;
 

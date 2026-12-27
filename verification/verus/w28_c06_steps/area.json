@@ -4,7 +4,7 @@
     "rust/crates/blob/src/contract.rs",
     "rust/crates/eval/src/run/column/calls.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
-    "rust/crates/value/src/end_order.rs"
+    "rust/crates/domain/src/end_order.rs"
   ],
   "flags": [
     "--edition",
@@ -14,8 +14,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::end_order_step::mark": "rust/crates/value/src/end_order_step.rs",
-    "proof::end_order_step::payload": "rust/crates/value/src/end_order_step.rs",
+    "proof::end_order_step::mark": "rust/crates/domain/src/end_order_step.rs",
+    "proof::end_order_step::payload": "rust/crates/domain/src/end_order_step.rs",
     "proof::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
     "proof::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
     "proof::calls_step::null_on_left": "rust/crates/eval/src/run/column/calls_step.rs",
@@ -35,14 +35,14 @@
       "defect": "Marks a value that is there as absent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/end_order_step.rs",
+          "file": "rust/crates/domain/src/end_order_step.rs",
           "find": "        Some(_) => 1,\n",
           "replace": "        Some(_) => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/end_order_step.rs",
+          "file": "rust/crates/domain/src/end_order_step.rs",
           "function": "mark",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "Leaves the bytes of a value out of the digest.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/end_order_step.rs",
+          "file": "rust/crates/domain/src/end_order_step.rs",
           "find": "        Some(bytes) => bytes.as_slice(),\n",
           "replace": "        Some(_) => &[],\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/end_order_step.rs",
+          "file": "rust/crates/domain/src/end_order_step.rs",
           "function": "payload",
           "category": "postcondition not satisfied"
         }

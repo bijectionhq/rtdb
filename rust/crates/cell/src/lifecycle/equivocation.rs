@@ -10,7 +10,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_store::register::Db;
-use rtdb_value::{error::{Anomaly, Result}, pause::next_pause};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::pause::next_pause};
 use rtdb_writer::{EquivocationRecorder, EquivocationReport};
 
 use super::{dispatch_unavailable, pool_heads::PoolHeads};

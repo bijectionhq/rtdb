@@ -144,13 +144,7 @@ use crate::{
     },
 };
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
-use rtdb_value::{
-    coord::{Cut, TimedCut, Version},
-    error::{Anomaly, Result},
-    id::TableRef,
-    lapse::WitnessedLower,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use crate::meta::BranchTable;
 use lineage_mask::LineageMask;
 use event_listener::Event;
@@ -761,7 +755,7 @@ impl IndexHead {
 
     fn fold_text_sample(&mut self, sample: TextSamplePublished) -> Result<()> {
         // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
-        let visibility = rtdb_value::scope::ScopeTagColumn::builtin(&sample.key.table)
+        let visibility = rtdb_domain::scope::ScopeTagColumn::builtin(&sample.key.table)
             .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
         self.text_epochs.publish_sample(&sample, visibility.as_deref())
     }

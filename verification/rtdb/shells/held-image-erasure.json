@@ -112,10 +112,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/scope.rs"
+        "rust/crates/domain/src/scope.rs"
       ],
       "require": {
-        "held reads are governed by hold ID": "pub fn builtin\\(table: &crate::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?ScopeTagColumn \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_retention_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
+        "held reads are governed by hold ID": "pub fn builtin\\(table: &rtdb_value::id::TableRef\\) -> Option<&'static Self> \\{\\s*static HELD:[^\\n]*?ScopeTagColumn \\{ column: \"hold\"\\.into\\(\\) \\}\\);\\s*table\\.is_retention_hold\\(\\)\\.then\\(\\|\\| &\\*HELD\\)"
       }
     },
     {

@@ -166,7 +166,7 @@ impl Entry {
     /// incidents.
     pub(crate) fn removal_due(&self) -> Timestamp {
         let earlier = self.requested_at.is_some_and(|requested| requested < self.t_e) || !self.resolves.is_empty() || self.part_of.is_some();
-        let window = rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW);
+        let window = rtdb_domain::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW);
         Timestamp(limits::removal_due(self.erase_by.0, earlier, window.map(|end| end.0)))
     }
 

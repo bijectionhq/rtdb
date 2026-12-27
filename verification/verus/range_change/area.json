@@ -8,7 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::birth::feed_key": "rust/crates/value/src/birth.rs",
+    "proof::birth::feed_key": "rust/crates/domain/src/birth.rs",
     "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
     "proof::selection::own": "rust/crates/log/src/feed_key/selection.rs",
     "proof::laws::owned_overlap": "verification/verus/range_change/laws.rs",
@@ -62,14 +62,14 @@
       "defect": "A one-byte explicit key is replaced by the database identity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/birth.rs",
+          "file": "rust/crates/domain/src/birth.rs",
           "find": "if provided.is_empty()",
           "replace": "if provided.len() <= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/birth.rs",
+          "file": "rust/crates/domain/src/birth.rs",
           "function": "feed_key",
           "category": "postcondition not satisfied"
         }

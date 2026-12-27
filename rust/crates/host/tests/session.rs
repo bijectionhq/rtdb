@@ -129,7 +129,7 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
             rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: StructFields::default() }],
         });
         let request = ClientWrite {
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), require: vec![],
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), require: vec![],
             window: Window::default(), requires: vec![], guards: vec![], then, otherwise: Branch::default(),
             anchor: None, client_admission_tag: None,
         };
@@ -756,18 +756,18 @@ struct SlowBirths {
 
 #[async_trait::async_trait]
 impl rtdb_session::key_births::KeyBirths for SlowBirths {
-    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_domain::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
         self.binds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.issuer.answers(self.then);
         tokio::time::sleep(self.lasts).await;
         Ok(rtdb_session::key_births::KeyOrigin::Current)
     }
 
-    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_domain::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
         panic!("a commit binds its key")
     }
 
-    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
+    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_domain::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
         panic!("no key is rebound")
     }
 }

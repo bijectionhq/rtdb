@@ -5,7 +5,7 @@
 //! It costs one derivation for a position and reads no state. A setting or a reclaim that takes no position is not in it.
 
 use super::*;
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_domain::retry_identity::RetryIdentity;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ancestry_step;

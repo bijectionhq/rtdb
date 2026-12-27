@@ -2,12 +2,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 
 use rtdb_index::section::IndexRead;
 use rtdb_index_witness::witness::DerivedFootprint;
-use rtdb_value::{
-    coord::{TimedCut, Version},
-    error::{Anomaly, ForbiddenKind, Kind, Result},
-    index_key::{KeyRange, KeyRanges},
-    scope::ScopeFilter,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, ForbiddenKind, Kind, Result}, index_key::{KeyRange, KeyRanges}}, rtdb_domain::scope::ScopeFilter};
 
 use crate::{
     index_projection::section_key,

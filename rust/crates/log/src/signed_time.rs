@@ -2,7 +2,7 @@ use logkeeper_contract::{
     BatchSeal, ClockBounds, DurableTimeFact, Lsn, SafeLowerBound, Stamps, TimeWitness, VerifiedAppend, VerifiedPacket,
     ZERO_NONCE,
 };
-use rtdb_value::lapse::WitnessedLower;
+use rtdb_domain::lapse::WitnessedLower;
 
 #[allow(clippy::indexing_slicing, reason = "The mark scan proves its index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

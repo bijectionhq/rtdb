@@ -15,14 +15,7 @@ use rtdb_text::{
 };
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}};
 use rtdb_text_epochs::{epochs, text_corpus_admission_error};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::TableRef,
-    index_key::{ordered_bytes, ordered_place, prefix_range, split_ordered_place},
-    scope::RowAccess,
-    time::TemporalBounds,
-    value::Value,
-};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{ordered_bytes, ordered_place, prefix_range, split_ordered_place}, time::TemporalBounds, value::Value}, rtdb_domain::scope::RowAccess};
 
 use crate::{execution::Execution, scan_admission::ScanAdmission, text_scores::{TextBindings, TextStatisticsFootprint, requires_index}};
 

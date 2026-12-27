@@ -16,7 +16,7 @@ use crate::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
     query::{Measure, Projection, Query, Shape},
 };
-use rtdb_value::scope::RowAccess;
+use rtdb_domain::scope::RowAccess;
 use std::collections::BTreeSet;
 
 /// The unit that each row of the table has to carry.

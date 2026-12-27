@@ -209,7 +209,7 @@
         "rust/crates/database/src/writes.rs"
       ],
       "require": {
-        "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &rtdb_value::retry_identity::RetryIdentity\\) -> Result<Receipt> \\{\\s*self\\.writes\\.tx_status\\(key\\)\\.await"
+        "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &rtdb_domain::retry_identity::RetryIdentity\\) -> Result<Receipt> \\{\\s*self\\.writes\\.tx_status\\(key\\)\\.await"
       }
     },
     {
@@ -349,7 +349,7 @@
       ],
       "require": {
         "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.transact\\(request\\)\\)\\.await\\.ok_or_else\\(write_interrupted\\)\\?",
-        "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &rtdb_value::retry_identity::RetryIdentity, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
+        "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &rtdb_domain::retry_identity::RetryIdentity, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> rtdb_database::read_progress::AppliedProgress \\{\\s*self\\.0\\.placed\\.watch_applied\\(\\)\\.await",
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
         "the attachment provides a concrete feed port": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}",
@@ -396,7 +396,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "receipt lookup waits on the actor before replying": "(?s)Self::TxStatus \\{ key, reply \\} => \\{\\s*let result = db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await;.*?pub async fn tx_status\\(&self, key: &rtdb_value::retry_identity::RetryIdentity\\) -> Result<Receipt> \\{\\s*let key = key\\.clone\\(\\);\\s*self\\.call_control\\(\\|reply\\| WriterControl::TxStatus \\{ key, reply \\}\\)\\.await"
+        "receipt lookup waits on the actor before replying": "(?s)Self::TxStatus \\{ key, reply \\} => \\{\\s*let result = db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await;.*?pub async fn tx_status\\(&self, key: &rtdb_domain::retry_identity::RetryIdentity\\) -> Result<Receipt> \\{\\s*let key = key\\.clone\\(\\);\\s*self\\.call_control\\(\\|reply\\| WriterControl::TxStatus \\{ key, reply \\}\\)\\.await"
       }
     },
     {
@@ -436,7 +436,7 @@
         "rust/crates/database/src/writes.rs"
       ],
       "require": {
-        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\s*\\&self,\\s*key:\\s*\\&rtdb_value::retry_identity::RetryIdentity,\\s*namespace:\\s*Option<\\[u8; 32\\]>,\\s*anchor:\\s*\\&rtdb_tx_contract::transaction_api::request::Anchor,\\s*\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*let\\s+place\\s*=\\s*crate::transaction::place_of\\(anchor,\\s*&self\\.lineage_keys\\);\\s*self\\.tx_status_at\\(key,\\s*namespace,\\s*place\\)\\.await\\s*\\}"
+        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\s*\\&self,\\s*key:\\s*\\&rtdb_domain::retry_identity::RetryIdentity,\\s*namespace:\\s*Option<\\[u8; 32\\]>,\\s*anchor:\\s*\\&rtdb_tx_contract::transaction_api::request::Anchor,\\s*\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*let\\s+place\\s*=\\s*crate::transaction::place_of\\(anchor,\\s*&self\\.lineage_keys\\);\\s*self\\.tx_status_at\\(key,\\s*namespace,\\s*place\\)\\.await\\s*\\}"
       }
     },
     {

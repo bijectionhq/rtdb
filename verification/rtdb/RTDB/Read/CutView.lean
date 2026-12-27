@@ -10,7 +10,7 @@ positions: a read selects a cut `c` of the retained interval `[floor, head]`.
 A cut below the floor in force is retired; a cut past the head the view
 replayed is ahead; every other cut is admitted.
 
-Rust owner: `rtdb_value::cut_selection::{cut_retired, cut_ahead, select_cut}`
+Rust owner: `rtdb_domain::cut_selection::{cut_retired, cut_ahead, select_cut}`
 (RTDB Link area `cut_view`, Verus area `cut_view`). Every cut read's floor
 and head check calls it: `rtdb_database::read::{require_floor, MinCut::admits}`,
 `rtdb_history::basis` (`select_basis`), `rtdb_fold_persisted::history::retention`
@@ -87,7 +87,7 @@ theorem longer_head {floor head head' position : Nat} (le : head ≤ head')
   omega
 
 /-- An epoch expectation is a cut view whose coordinate is the epoch
-(`select_epoch_spec`, `rtdb_value::table_versions::TableVersions::check`): the
+(`select_epoch_spec`, `rtdb_domain::table_versions::TableVersions::check`): the
 expected epoch is both its floor and its head, and its position is the epoch in
 force at the read's cut. -/
 def epochSelect (expected observed : Nat) : Selection := select expected expected observed

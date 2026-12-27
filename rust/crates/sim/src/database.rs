@@ -6,7 +6,7 @@ use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
 use rtdb_embedded::{Bound, EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Simulation, WhenAbsent};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio::sync::watch;
 
 use crate::{

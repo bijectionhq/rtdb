@@ -323,7 +323,7 @@ Staging and submission check current authority independently, so a simple pgwire
 Coalescing appends arguments only to identical SQL, and any unclassified operation requires inspecting the batch in order.
 Resolution still binds against the writer-confirmed catalog and seals the claim at that cut.
 A session's transaction is one `rtdb_session::session::TxnState` value (`Idle | Reading | Writing | Failed`), swapped whole: a failed transaction is its own phase holding no reads or writes and knows whether its client was told (`FailedBy`), there is no closed phase (`Session::close(self)` consumes the session; pgwire's `ProtocolSession::close(self)` consumes its frontend, and Flight's `ConnectionResource` and ffi's `SessionHandle` hold `Option<Session>`, taken on close), and only a writing transaction carries a client retry key, fixed before its first statement.
-Its commit reaches the writer under that typed `RetryIdentity` (or, without one, a `Session` bounded identity minted for the commit call), whose lifetime class and optional horizon are enforced by `rtdb_value::retry_identity::RetryIdentity`, through one call-local `rtdb_session::txn::Submitting` loop that resubmits after retryable non-deciding replies or in-doubt sends within `min(statement deadline, the key's horizon)`.
+Its commit reaches the writer under that typed `RetryIdentity` (or, without one, a `Session` bounded identity minted for the commit call), whose lifetime class and optional horizon are enforced by `rtdb_domain::retry_identity::RetryIdentity`, through one call-local `rtdb_session::txn::Submitting` loop that resubmits after retryable non-deciding replies or in-doubt sends within `min(statement deadline, the key's horizon)`.
 `Submitting::send` arms doubt before polling and restores the previous standing only when the writer returns a reply to classify.
 A dropped pending future leaves that doubt with the surviving caller.
 The session cannot observe the exact enqueue point inside the writer.
@@ -376,7 +376,7 @@ There it bounds how long an undecided commit is sent again.
 In pgwire it also ends the statement: `SessionState::begin_statement` starts a `StatementTime`, which cancels the token `SessionState::work` when it runs out and waits for the statement to end by itself.
 Flight SQL and native calls take the node's `statementTimeout` in `rtdb_grpc::deadline`, where `rtdb_value::ending::first_limit` picks the shorter of it and `grpc-timeout`.
 `rtdb_value::ending::ended` says what a statement is told that was stopped.
-`rtdb-value::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
+`rtdb_domain::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
 `SessionState` retains a funded `ReadFloor` keyed by database identity and advances it with the identity and position carried by the acknowledged submission.
 `SessionState::image` carries the floor, settings and SQL PREPARE definitions in `SessionImage`, and restore takes the per-database maximum even for databases the node does not currently hold.
 Each SQL PREPARE records its source, binding search path and timezone, and the receiving session can bind its logical plan on first use.

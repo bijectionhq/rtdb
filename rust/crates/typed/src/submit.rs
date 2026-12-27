@@ -69,7 +69,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::row_deadline::{Refusal as SlotRefusal, RowAddress, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
-use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, scope::ScopeFilter};
+use {rtdb_value::{counter::count, id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter}};
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
@@ -512,7 +512,7 @@ pub enum Mutation {
     InstantSeries(crate::instant::Edit),
     /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
-    DefineGoverned { def: TableDef, visibility: rtdb_value::scope::ScopeTagColumn },
+    DefineGoverned { def: TableDef, visibility: rtdb_domain::scope::ScopeTagColumn },
     /// Prepare new projections or withdraw only this owner's stages by supplying the active definition.
     PrepareIndex { def: TableDef, lease: StageLease },
     ExpireIndexStage(crate::model::IndexStageExpiry),
@@ -537,7 +537,7 @@ pub enum Mutation {
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
-    DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
+    DefineWithCoverage { def: TableDef, visibility: Option<rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: BTreeSet<String> },
     Fence(crate::fence::FenceWrite),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
     AddOwnerCounter(crate::owner_counter::Add),
@@ -1263,7 +1263,7 @@ impl Submit {
 
     /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
     /// both take Read and Write over every label.
-    pub fn admits_unlabelled_writes(&self, visibility: &rtdb_value::scope::DecisionScope) -> bool {
+    pub fn admits_unlabelled_writes(&self, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
         Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.asks(Ask::Unlabelled), visibility)
     }
 
@@ -1271,11 +1271,11 @@ impl Submit {
 
     /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
     /// label, so it takes Write over every label.
-    pub fn admits_fence_writes(&self, visibility: &rtdb_value::scope::DecisionScope) -> bool {
+    pub fn admits_fence_writes(&self, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
         Self::admits_writes_to(Unlabelled::Fence, self.has_fence_writes(), visibility)
     }
 
-    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_value::scope::DecisionScope) -> bool {
+    fn admits_writes_to(state: Unlabelled, writes: bool, visibility: &rtdb_domain::scope::DecisionScope) -> bool {
         scope_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
     }
 
@@ -2076,7 +2076,7 @@ pub enum Write {
         def: TableDef,
         #[serde(with = "crate::checkpoint::self_describing")]
         lineage: Lineage,
-        visibility: Option<rtdb_value::scope::ScopeTagColumn>,
+        visibility: Option<rtdb_domain::scope::ScopeTagColumn>,
         uncovered_fields: BTreeSet<String>,
     },
     Drop(TableName),

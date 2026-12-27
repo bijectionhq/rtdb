@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::hash::Digest;
 use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, retention_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
-use rtdb_value::{coord::Version, scope::DecisionScope, place::row_key, timestamp::Timestamp};
+use {rtdb_value::{coord::Version, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use super::SubmitFrame;
 
 
@@ -102,7 +102,7 @@ impl Predecessor for View {
 
     fn label_column(&self, table: &TableName) -> Option<&str> { self.label_columns.get(table).map(String::as_str) }
 
-    fn receipt(&self, _: &Digest, _: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> { Ok(None) }
+    fn receipt(&self, _: &Digest, _: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> { Ok(None) }
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
 
@@ -218,7 +218,7 @@ fn binding_view() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {
@@ -286,7 +286,7 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
 
 #[test]
 fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let mut protected = counter_row(1, None);
     protected.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
@@ -1273,7 +1273,7 @@ fn a_put_of_a_copy_carries_the_unit_of_the_record_that_its_image_and_its_row_nam
 #[test]
 fn a_typed_visibility_declaration_requires_a_binary_column_or_the_intrinsic_place() {
     let define = |column: &str| Mutation::DefineGoverned {
-        def: def(), visibility: rtdb_value::scope::ScopeTagColumn { column: column.into() },
+        def: def(), visibility: rtdb_domain::scope::ScopeTagColumn { column: column.into() },
     };
     for column in ["owner", "missing"] {
         assert_eq!(decide(&View::default(), &submit(vec![define(column)])).unwrap_err(),
@@ -1755,7 +1755,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.0.generation_floor(protection) }
         fn head(&self) -> Head { self.0.head() }
         fn label_column(&self, table: &TableName) -> Option<&str> { self.0.label_column(table) }
-        fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> { self.0.receipt(principal, key) }
+        fn receipt(&self, principal: &Digest, key: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> { self.0.receipt(principal, key) }
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
         fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { self.0.row(table, id) }
         fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> { self.0.versions(table, id) }
@@ -1801,7 +1801,7 @@ fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, R
 #[test]
 fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_units() {
     use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::{scope::{ScopeFilter, WriteLabels}, key_id::GenerationUnit};
+    use {rtdb_domain::scope::{ScopeFilter, WriteLabels}, rtdb_value::key_id::GenerationUnit};
 
     let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
         intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [19; 10]).unwrap()) };
@@ -1928,7 +1928,7 @@ fn ordered_binding_creates_a_bound_counter_and_keeps_a_live_one_inside_its_unit(
 #[test]
 fn ordered_binding_does_not_read_an_unused_arm() {
     use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::scope::WriteLabels;
+    use rtdb_domain::scope::WriteLabels;
     let view = binding_view();
     let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
     let mut request = submit(vec![put(b"b", "selected")]);
@@ -1978,7 +1978,7 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
 }
 
 fn scoped(read: &[u8], write: &[u8]) -> DecisionScope {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     ScopeFilter::scoped(ScopeGrant { read: [read.to_vec()].into(), write: [write.to_vec()].into() }).for_decision()
 }
@@ -1995,7 +1995,7 @@ fn id_is(id: &[u8]) -> Predicate {
 /// conflict. One who only writes a named place, or whose label was a column, hears that something there is unreadable.
 #[test]
 fn a_restricted_guard_hears_an_erase_only_at_places_that_its_caller_reads() {
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let mut away = put(b"k9", "bob");
     let Mutation::Put { row, .. } = &mut away else { panic!("a put") };
@@ -2080,8 +2080,8 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
     // A put over the held row needs the label that it replaces, and may then change it.
     let relabel = || labelled(b"c", Some(b"team"));
     assert_eq!(judged(&by_column, b"team", relabel()).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    let both = rtdb_value::scope::ScopeFilter::PublicOnly.for_decision()
-        .with_write_labels(rtdb_value::scope::WriteLabels::Only([b"team".to_vec(), b"other".to_vec()].into()));
+    let both = rtdb_domain::scope::ScopeFilter::PublicOnly.for_decision()
+        .with_write_labels(rtdb_domain::scope::WriteLabels::Only([b"team".to_vec(), b"other".to_vec()].into()));
     assert!(matches!(judge_scoped(&by_column, &both, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
     assert!(matches!(decide_with(&by_column, &submit(vec![relabel()])), Ok(Resolution::Append(_))));
     let mut ended = view("label");
@@ -2175,7 +2175,7 @@ fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
     labelled.label_columns.insert(table(), "_place".to_owned());
     let mut wider = def();
     wider.columns.push(ColumnDef { name: "note".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_value::scope::ScopeTagColumn { column: "_place".into() } };
+    let governed = Mutation::DefineGoverned { def: def(), visibility: rtdb_domain::scope::ScopeTagColumn { column: "_place".into() } };
     let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
     for (view, op) in [
         (&unlabelled, Mutation::Define(def())), (&unlabelled, Mutation::Define(wider.clone())), (&unlabelled, governed),
@@ -2281,7 +2281,7 @@ fn a_written_key_guard_ignores_hidden_images_at_other_keys() {
 fn ordered_binding_checks_all_selected_write_labels_before_disclosing_expiry() {
     use std::time::Duration;
     use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BindingTime, BoundUnit};
-    use rtdb_value::scope::WriteLabels;
+    use rtdb_domain::scope::WriteLabels;
 
     let mut view = binding_view();
     view.binding_time = BindingTime::new(Some(Timestamp(39_000_000)),
@@ -2349,7 +2349,7 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
 #[test]
 fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     use rtdb_typed::erase::binding::{BindingEvidence, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_value::scope::{ScopeFilter, WriteLabels};
+    use rtdb_domain::scope::{ScopeFilter, WriteLabels};
 
     let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
         intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [19; 10]).unwrap()) };
@@ -2562,8 +2562,8 @@ fn sweep(view: &View, page: Vec<ExpiryEntry>) -> Result<Resolution, Refusal> {
     decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.bytes(), page_key(), page))
 }
 
-fn page_key() -> rtdb_value::retry_identity::RetryIdentity {
-    rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(1_000), [5; 16]).unwrap()
+fn page_key() -> rtdb_domain::retry_identity::RetryIdentity {
+    rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(1_000), [5; 16]).unwrap()
 }
 
 fn swept_writes(view: &View, page: Vec<ExpiryEntry>) -> Vec<Write> {
@@ -2797,7 +2797,7 @@ fn a_publication_closes_units_over_all_of_its_parts() {
         requested_at: None,
     })], None).unwrap();
     for (mutation, parts) in [(0, [&write, &erase]), (1, [&erase, &write])] {
-        let submit = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, parts).unwrap();
+        let submit = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, parts).unwrap();
         assert_eq!(decide(&defined(), &submit).unwrap_err(), Refusal::Erased { mutation, unit: subject.clone() });
     }
 }
@@ -2813,12 +2813,12 @@ fn a_publication_selects_one_arm_for_all_of_its_parts() {
     ).unwrap();
     let first = fragment(counter(1, None), b"a", b"x");
     let second = fragment(BoundedAdd { id: b"d".to_vec(), ..counter(-1, None) }, b"b", b"y");
-    let request = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &second]).unwrap();
+    let request = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &second]).unwrap();
     let BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } = outcome(&defined(), &request)
         else { panic!("fallback writes") };
     assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
         [row_key(b"home", b"x"), row_key(b"home", b"y")]);
-    assert_eq!(publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &first]), Err(PartError::DuplicateAddCell));
+    assert_eq!(publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&first, &first]), Err(PartError::DuplicateAddCell));
 }
 
 #[test]
@@ -2835,8 +2835,8 @@ fn a_publication_combines_a_local_condition_add_with_false_arm_continuations() {
     let continuation = Part::fragment(Vec::new(), Vec::new(), None, vec![put(b"continuation", "remote")]).unwrap();
     let continuation = Part::decode(&continuation.encode()).unwrap();
 
-    assert_eq!(publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&continuation]), Err(PartError::MissingCondition));
-    let joined = publication::join(DATABASE_ID, rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&with_condition, &continuation]).unwrap();
+    assert_eq!(publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&continuation]), Err(PartError::MissingCondition));
+    let joined = publication::join(DATABASE_ID, rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&with_condition, &continuation]).unwrap();
     let BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. } = outcome(&defined(), &joined)
         else { panic!("false arm") };
     assert!(condition_adds.is_empty());
@@ -3195,10 +3195,10 @@ fn finite_transition_reads_the_predecessor_and_keeps_erasure_checks() {
     private.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
     let mut protected = holding(private);
     protected.label_columns.insert(table(), "label".to_owned());
-    let visibility = rtdb_value::scope::ScopeFilter::PublicOnly.for_decision();
+    let visibility = rtdb_domain::scope::ScopeFilter::PublicOnly.for_decision();
     assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
     let read_only = DecisionScope::unrestricted()
-        .with_write_labels(rtdb_value::scope::WriteLabels::Only(BTreeSet::new()));
+        .with_write_labels(rtdb_domain::scope::WriteLabels::Only(BTreeSet::new()));
     assert_eq!(judge_scoped(&protected, &read_only, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
     protected.rows.clear();
     assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);

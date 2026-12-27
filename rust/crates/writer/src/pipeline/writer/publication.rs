@@ -9,7 +9,7 @@ use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_sto
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
 use rtdb_domain::admission::WriteAdmission;
 use rtdb_effects::plan::{Outcome, drive, lent};
-use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, key_id::ProtectedUnits};
+use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, key_id::ProtectedUnits}};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
@@ -301,7 +301,7 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-        if !may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
+        if !may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A stage lease must expire after the keeper witness and within thirty seconds"));
         }

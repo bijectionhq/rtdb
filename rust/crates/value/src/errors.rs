@@ -1,7 +1,7 @@
 //! The codes this crate raises, each bound to its kind at declaration. A code that a contract names is written as its
 //! fields, which Verus reads as a value.
 
-use crate::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
+use crate::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
 #[path = "errors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -99,12 +99,6 @@ pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
     "rtdb.format/unresolvable-object-name",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-/// A fresh decision or read whose expected versions differ from those in force; nothing was applied.
-pub const TABLE_VERSIONS_MOVED: Code = Code::new("rtdb.versions/moved", Kind::Conflict(ConflictKind::HeadMoved));
-/// An expected version is at its limit, where it no longer tells successive writes apart.
-pub const TABLE_VERSIONS_EXHAUSTED: Code = Code::new("rtdb.versions/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
-/// An expected erasure version on a database with ancestors, whose masks can change it without a local commit.
-pub const TABLE_VERSIONS_ANCESTRY: Code = Code::new("rtdb.versions/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
 
 /// A text that is no value of the PostgreSQL type it is read as.
 pub const INVALID_COLUMN_VALUE: Code = Code::new("rtdb.pg-codec/invalid-column-value", Kind::Incorrect(IncorrectKind::Invalid));

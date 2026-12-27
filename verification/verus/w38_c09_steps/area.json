@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the pages of an analytical client and for the obligation of a cancelled upload.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/analytical.rs",
-    "rust/crates/fork-staging/src/staging.rs"
+    "rust/crates/store/src/fork_upload/staging.rs"
   ],
   "flags": [
     "--edition",
@@ -18,7 +18,7 @@
     "proof::analytical_step::is_of_page": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
     "proof::analytical_step::observed": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
     "proof::analytical_step::cut_time": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
-    "proof::cancellation::settle_cancel_obligation": "rust/crates/fork-staging/src/cancellation.rs",
+    "proof::cancellation::settle_cancel_obligation": "rust/crates/store/src/fork_upload/cancellation.rs",
     "proof::laws::a_granted_limit_is_granted_again": "verification/verus/w38_c09_steps/laws.rs",
     "proof::laws::a_lower_ceiling_grants_no_more": "verification/verus/w38_c09_steps/laws.rs",
     "proof::laws::an_absence_is_never_read_as_a_version": "verification/verus/w38_c09_steps/laws.rs",
@@ -134,14 +134,14 @@
       "defect": "Discharges an upload that may still land.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/cancellation.rs",
+          "file": "rust/crates/store/src/fork_upload/cancellation.rs",
           "find": "            } else {\n                CancelObligation::Open\n            }\n        }\n        settled =>",
           "replace": "            } else {\n                CancelObligation::PhysicallyDischarged(settlement)\n            }\n        }\n        settled =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/cancellation.rs",
+          "file": "rust/crates/store/src/fork_upload/cancellation.rs",
           "function": "settle_cancel_obligation",
           "category": "postcondition not satisfied"
         }

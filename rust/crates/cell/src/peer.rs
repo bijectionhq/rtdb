@@ -25,7 +25,7 @@ use logkeeper_effects::WallClock;
 #[cfg(test)]
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
 use rtdb_identity::{Certified, NodeIdentity, NodePool, PoolAddress, Usage, PeerPolicy, PoolRole};
-use rtdb_value::{error::{Anomaly, Result}, retry_identity::BoundedIdentity};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use rustls::{ClientConfig, pki_types::ServerName};

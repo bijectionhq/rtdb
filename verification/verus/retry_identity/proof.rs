@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
@@ -12,7 +13,7 @@ mod timestamp;
 #[path = "../../../rust/crates/session/src/txn/budget.rs"]
 mod budget;
 
-#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;
 
 use ledger as retry_identity;

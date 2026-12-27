@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs"]
 mod finish_step;
-#[path = "../../../rust/crates/value/src/lapse/lapse_w33_step.rs"]
+#[path = "../../../rust/crates/domain/src/lapse/lapse_w33_step.rs"]
 mod lapse_w33_step;
 #[path = "../../../rust/crates/writer/src/recovery/recovery_w33_step.rs"]
 mod recovery_w33_step;

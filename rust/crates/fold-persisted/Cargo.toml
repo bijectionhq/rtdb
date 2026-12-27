@@ -16,7 +16,7 @@ verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", 
 
 [dependencies]
 logkeeper-effects.workspace = true
-rtdb-domain.workspace = true
+rtdb-domain = { workspace = true, features = ["arrow"] }
 rtdb-dr-recovery.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-record-payload.workspace = true

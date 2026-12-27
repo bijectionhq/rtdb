@@ -2,7 +2,7 @@
   "summary": "Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/read.rs",
-    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/net/src/lib.rs",
@@ -34,7 +34,7 @@
     "proof::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::floor_raised": "rust/crates/fold-persisted/src/read/read_step.rs",
-    "proof::minted_step::minted_horizon": "rust/crates/value/src/retry_identity/minted_step.rs",
+    "proof::minted_step::minted_horizon": "rust/crates/domain/src/retry_identity/minted_step.rs",
     "proof::footprint_step::reach": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
     "proof::footprint_step::marker_version": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
     "proof::admission_step::expired_through": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
@@ -305,14 +305,14 @@
       "defect": "A horizon before the epoch keeps its sign and so has no canonical key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/minted_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/minted_step.rs",
           "find": "if horizon < 0 { 0 } else { horizon }",
           "replace": "horizon"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/minted_step.rs",
+          "file": "rust/crates/domain/src/retry_identity/minted_step.rs",
           "function": "minted_horizon",
           "category": "postcondition not satisfied"
         }
@@ -459,7 +459,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-          "find": "rtdb_value::birth::reservation_end(began)",
+          "find": "rtdb_domain::birth::reservation_end(began)",
           "replace": "began"
         }
       ],

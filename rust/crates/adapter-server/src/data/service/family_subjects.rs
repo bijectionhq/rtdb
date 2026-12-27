@@ -20,10 +20,7 @@ use rtdb_typed::{
     query::effective_limit,
     read::SubjectCandidatePosition,
 };
-use rtdb_value::{
-    error::{Kind, NotFoundKind, UnavailableKind},
-    scope::{ProtectedRowUnreadable, ScopeFilter},
-};
+use {rtdb_value::error::{Kind, NotFoundKind, UnavailableKind}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeFilter}};
 use rtdb_domain::{
     names::PoolName,
 };

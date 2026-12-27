@@ -276,7 +276,7 @@ impl Pairs {
         let cut = head.cut();
         let counted = |identity| rtdb_fold_persisted::read::published_text_statistics_at_clock(
             head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, PLACE, &[],
-            rtdb_value::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
+            rtdb_domain::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
         ).expect("one place").is_some();
         def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
             .filter_map(|projection| Some([projection.identity(), *projection.other_identities().first()?].map(counted))).collect()

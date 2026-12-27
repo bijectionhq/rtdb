@@ -11,6 +11,7 @@ extern crate self as rtdb_format;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_row_deadlines;
+extern crate self as rtdb_domain;
 
 // The native Receipt and Evidence declarations are checked directly.
 // Payloads which no checked function inspects, compares or constructs
@@ -61,9 +62,9 @@ mod binding;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/ledger.rs"]
 mod ledger;
-#[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/slot.rs"]
 mod slot;
 mod retry_identity {
     pub use crate::{ledger::RetryIdentity, slot::same_slot};
@@ -125,7 +126,7 @@ mod held;
 mod seat { pub use crate::held::PacketsHeldNow; }
 use held::PacketsHeldNow;
 // Whose decisions this database's history holds.
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 mod cut_selection;
 #[path = "../../../rust/crates/fold-core/src/ancestry.rs"]
 mod ancestry;

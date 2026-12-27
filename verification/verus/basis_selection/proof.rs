@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;
@@ -8,7 +9,7 @@ pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
-#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+#[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 pub mod cut_selection;
 
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]

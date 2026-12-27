@@ -5,7 +5,7 @@ use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::changes::FeedEnd;
-use rtdb_value::{coord::WriterEpoch, id::TableRef, scope::ScopeFilter, page::Cursor, timestamp::Timestamp};
+use {rtdb_value::{coord::WriterEpoch, id::TableRef, page::Cursor, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

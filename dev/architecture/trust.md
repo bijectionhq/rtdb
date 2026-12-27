@@ -516,7 +516,7 @@ The absence of a valid label in a governed row leaves it protected.
 Ungoverned tables require ordinary Read.
 A query filters rows outside the caller's effective visibility.
 A guard, OCC basis or conflict check, count condition, or read used to compute a write is a decision observation and never filters an unreadable version away.
-`DecisionScope::clear` (`rtdb-value` `scope.rs`) is its one check, taken before any row is read.
+`DecisionScope::clear` (`rtdb-domain` `scope.rs`) is its one check, taken before any row is read.
 A table the decision scope admits wholesale is always cleared.
 A restricted governed table is cleared only for `DecisionSupport::Labels`, a closed set of places of a `_place`-labelled table that the scope reads, or `DecisionSupport::Written`, keys the same request writes in some arm with a label its own terms fix and the caller may write.
 `DecisionSupport::Open` refuses `ProtectedRowUnreadable` there, whatever the table holds, so the reply cannot depend on hidden content.

@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, Overload, Result};
 use lanes::{Exhausted, Lanes};
 pub use lanes::{LaneConcurrencyLimits, LaneConcurrencySnapshot, TrafficLane};
 
-use rtdb_value::traffic_lane::{BACKGROUND, BULK, INTERACTIVE};
+use rtdb_domain::traffic_lane::{BACKGROUND, BULK, INTERACTIVE};
 
 impl TrafficLane {
     pub const fn as_str(self) -> &'static str {
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn traffic_lane_parsing_is_case_insensitive_and_rejects_unknown_or_padded_labels() {
-        assert_eq!(rtdb_value::traffic_lane::HEADER, "x-rtdb-traffic-lane");
+        assert_eq!(rtdb_domain::traffic_lane::HEADER, "x-rtdb-traffic-lane");
         assert_eq!(TrafficLane::parse("interactive"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("INTERACTIVE"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("bulk"), Some(TrafficLane::Bulk));

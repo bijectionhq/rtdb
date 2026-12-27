@@ -5,7 +5,7 @@
 
 use rtdb_tx::transact::RecordedRequest;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::retry_identity::{RetryIdentity, same_slot};
+use rtdb_domain::retry_identity::{RetryIdentity, same_slot};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

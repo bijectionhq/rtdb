@@ -1,13 +1,8 @@
-//! Wire codecs between the versions of `rtdb_value::table_versions` and their `rtdb.data.v1` messages.
+//! Wire codecs between the versions of `rtdb_domain::table_versions` and their `rtdb.data.v1` messages.
 
 use bytes::Bytes;
 use rtdb_typed::client_write::keeps_version;
-use rtdb_value::{
-    coord::{Cut, TimedCut},
-    id::TableRef,
-    table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionMismatch},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionMismatch}};
 use rtdb_wire::status::Status;
 
 use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::{Lack, Refused, present}};
@@ -157,7 +152,7 @@ pub fn version_mismatch_from_wire(wire: &proto::refusal::VersionMismatch) -> Res
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::table_versions::{TableVersions, VersionMask, VersionRefusal};
+    use rtdb_domain::table_versions::{TableVersions, VersionMask, VersionRefusal};
 
     use super::*;
 

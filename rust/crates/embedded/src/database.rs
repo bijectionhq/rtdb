@@ -20,9 +20,7 @@ use rtdb_typed_memory::{
     },
     memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
 };
-use rtdb_value::{
-    coord::{TimedCut, Version}, error::Anomaly, hash::Digest, scope::{DecisionScope, ScopeFilter}, timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 

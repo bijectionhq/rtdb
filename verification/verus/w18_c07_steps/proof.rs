@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/table_versions/stated_step.rs"]
+#[path = "../../../rust/crates/domain/src/table_versions/stated_step.rs"]
 mod stated_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"]
 mod born_step;

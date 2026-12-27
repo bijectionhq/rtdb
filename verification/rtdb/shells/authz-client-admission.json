@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/value/src/admission.rs"
+        "rust/crates/domain/src/admission/client_tag.rs"
       ],
       "require": {
         "admit the supplied tag or report its exact refusal": "pub fn from_versioned\\(version: u32, payload: &\\[u8\\]\\) -> Result<Self> \\{\\s*match Self::checked\\(version, payload\\) \\{\\s*Ok\\(tag\\) => Ok\\(tag\\),\\s*Err\\(Refusal::Version\\) => Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagInvalid\\)\\.code\\(\\),\\s*\"[^\"]*\"\\)\\),\\s*Err\\(Refusal::Size\\) => Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::ClientAdmissionTagTooLarge\\)\\.code\\(\\),\\s*\"[^\"]*\"\\)\\),\\s*\\}\\s*\\}",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/admission/tag.rs"
+        "rust/crates/domain/src/admission/client_tag/tag.rs"
       ],
       "require": {
         "reject unsupported tag versions": "(?s)pub const VERSION: u32 = 1;.*?if version != Self::VERSION \\{\\s*return Err\\(Refusal::Version\\);",

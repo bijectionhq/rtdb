@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{
 use rtdb_cow_tree::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements, StoredPartBody}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, scope::{DecisionScope, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, key_id::KeyId};
+use {rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::{scope::{DecisionScope, RowAnswers}, retry_identity::split_derived}};
 
 use super::{
     balance::{Refusal, retire, revise},
@@ -715,7 +715,7 @@ mod tests {
     use rtdb_value::{coord::{DatabaseId, LogId}};
     use rtdb_tx::publication::PartCell;
     use rtdb_domain::cell::Cell;
-    use rtdb_value::retry_identity::RetryIdentity;
+    use rtdb_domain::retry_identity::RetryIdentity;
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
@@ -763,7 +763,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         let releases = [1u8, 2, 3, 4].map(|position| {
-            let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([position; 16]).unwrap() };
+            let id = PublicationId { database: LogId::of(DatabaseId([1; 16])), principal: [1; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([position; 16]).unwrap() };
             let key = id.receipt_key().into_bytes();
             let release = release_fact([position; 32], 10, u64::from(position),
                 Timestamp(i64::from(position) * 10), StagingDisposition::Abandoned).unwrap();
@@ -844,7 +844,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
@@ -923,7 +923,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
@@ -952,7 +952,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let target = PartKey { cell: PartCell::HOME, name: vec![4] };
         let unrelated = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |units_on_create| Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
@@ -1005,7 +1005,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let address = PartKey { cell: PartCell::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096).await.unwrap();
@@ -1026,7 +1026,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
         let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64 + LEASE_BYTES;
@@ -1043,7 +1043,7 @@ mod tests {
         assert!(anew.part != first.part && anew.manifest != first.manifest);
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
-        let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(), ..id.clone() };
+        let other = PublicationId { key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(), ..id.clone() };
         let full = directory.stage(&held, &other, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
 
@@ -1077,7 +1077,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let observe = |tag| Mutation::Observe(Guard::Witnessed { sealed: vec![tag; 32] });
         let mut root = StagingRoot::EMPTY;
         let mut last_manifest = [0; 32];
@@ -1109,7 +1109,7 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let store = rtdb_unit_store::memory::writer();
         let head = rtdb_tx::transact::HeadState::empty(
             rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
@@ -1134,7 +1134,7 @@ mod tests {
     async fn publication_directory_recovers_the_manifest_and_releases_only_its_parts() {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let directory = Directory::new(&pages, &memory);
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 50).await.unwrap();
@@ -1144,7 +1144,7 @@ mod tests {
             crate::errors::STAGING_EXHAUSTED);
         let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;
-        let other = PublicationId { key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(), ..id.clone() };
+        let other = PublicationId { key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(), ..id.clone() };
         let address = PartKey { cell: PartCell::HOME, name: vec![2] };
         let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 50).await.unwrap();
         let root = edit.unwrap().next;

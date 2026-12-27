@@ -15,7 +15,7 @@ use {
 };
 use logkeeper_effects::Entropy;
 use {
-    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_domain::claim::evidence::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier, MAX_CLAIM_PAYLOAD_BYTES},
     rtdb_value::coord::SpaceId,
 };
@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn query_claim_uses_the_shared_token_envelope_and_refuses_the_retired_format() {
         use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES};
-        use rtdb_value::claim::ClaimFootprint;
+        use rtdb_domain::claim::footprint::ClaimFootprint;
 
         let database = [1; 16];
         let key = [2; 32];
@@ -571,7 +571,7 @@ mod tests {
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
         use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow};
         use rtdb_index_witness::witness::{DerivedFootprint, TotalWitness};
-        use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, scope::ScopeFilter};
+        use {rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}}, rtdb_domain::scope::ScopeFilter};
 
         let database = Uuid::from_u128(42);
         let kms = service().await;

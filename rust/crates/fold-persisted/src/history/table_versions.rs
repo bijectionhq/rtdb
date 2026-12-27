@@ -23,9 +23,7 @@ use rtdb_value::{
     schema::{Schema, SchemaId},
 };
 
-pub use rtdb_value::table_versions::{
-    ObservedVersions, TableExpectation, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch, VersionRefusal,
-};
+pub use rtdb_domain::table_versions::{ObservedVersions, TableExpectation, TableVersions, VersionChange, VersionExpectation, VersionMask, VersionMismatch, VersionRefusal};
 
 use super::{snapshots::{invalid, malformed, SNAPSHOT}, stepped_line::{Reach, SteppedLine}, value_line::ValueLine};
 use crate::{
@@ -279,7 +277,7 @@ mod tests {
             let refused = exhausted.require(&expected, true);
             assert_eq!(refused, exhausted.check(&expected, true).map(drop));
             assert!(matches!(refused, Err(VersionRefusal::Refused(error))
-                if error.code == rtdb_value::errors::TABLE_VERSIONS_EXHAUSTED));
+                if error.code == rtdb_domain::errors::TABLE_VERSIONS_EXHAUSTED));
         }
         Ok(())
     }
@@ -422,7 +420,7 @@ mod tests {
             let Err(VersionRefusal::Refused(refusal)) = descendant.check_at(version, &erasure) else {
                 panic!("an ancestor's mask moves erasure")
             };
-            assert_eq!(refusal.code, rtdb_value::errors::TABLE_VERSIONS_ANCESTRY);
+            assert_eq!(refusal.code, rtdb_domain::errors::TABLE_VERSIONS_ANCESTRY);
         }
     }
 }

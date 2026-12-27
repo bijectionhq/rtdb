@@ -25,8 +25,8 @@
         "rust/crates/writer/src/pipeline/writer/erase_hold.rs"
       ],
       "require": {
-        "only a keeper lapse opens the dated hold and the unbounded hold stays closed": "pub\\(super\\) fn closes_append_bound\\(self, lower: Option<WitnessedLower>\\) -> bool \\{\\s+match self \\{\\s+Self::Open => false,\\s+Self::Held \\{ lapses_at \\} => !rtdb_value::lapse::lapsed\\(Timestamp\\(lapses_at\\), lower\\),\\s+Self::UntilDecided => true,\\s+\\}\\s+\\}",
-        "a stamp refusal arms the hold and other observations pass through the member decision": "let seen = match outcome \\{\\s+Err\\(error\\) if error\\.code == rtdb_tx::errors::ERASE_STAMP_PENDING => \\{\\s+let wait = error\\.retry_after\\(\\)\\.unwrap_or_default\\(\\)\\.saturating_add\\(ERASE_HOLD_GRACE\\);\\s+Seen::Pending \\{ until: lower\\.and_then\\(\\|lower\\| rtdb_value::lapse::arm\\(lower\\.as_timestamp\\(\\), wait\\)\\)\\.map\\(\\|armed\\| armed\\.0\\) \\}\\s+\\}\\s+Ok\\(decided\\) => hold_step::decision\\(may_erase, decided\\),\\s+Err\\(_\\) => Seen::Other,\\s+\\};\\s+\\*self = next\\(\\*self, seen\\);"
+        "only a keeper lapse opens the dated hold and the unbounded hold stays closed": "pub\\(super\\) fn closes_append_bound\\(self, lower: Option<WitnessedLower>\\) -> bool \\{\\s+match self \\{\\s+Self::Open => false,\\s+Self::Held \\{ lapses_at \\} => !rtdb_domain::lapse::lapsed\\(Timestamp\\(lapses_at\\), lower\\),\\s+Self::UntilDecided => true,\\s+\\}\\s+\\}",
+        "a stamp refusal arms the hold and other observations pass through the member decision": "let seen = match outcome \\{\\s+Err\\(error\\) if error\\.code == rtdb_tx::errors::ERASE_STAMP_PENDING => \\{\\s+let wait = error\\.retry_after\\(\\)\\.unwrap_or_default\\(\\)\\.saturating_add\\(ERASE_HOLD_GRACE\\);\\s+Seen::Pending \\{ until: lower\\.and_then\\(\\|lower\\| rtdb_domain::lapse::arm\\(lower\\.as_timestamp\\(\\), wait\\)\\)\\.map\\(\\|armed\\| armed\\.0\\) \\}\\s+\\}\\s+Ok\\(decided\\) => hold_step::decision\\(may_erase, decided\\),\\s+Err\\(_\\) => Seen::Other,\\s+\\};\\s+\\*self = next\\(\\*self, seen\\);"
       }
     },
     {

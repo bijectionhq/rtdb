@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
-use rtdb_value::{scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, timestamp::Timestamp};
+use {rtdb_domain::scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, rtdb_value::timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, HeldUnit, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
@@ -126,7 +126,7 @@ pub struct PreparedBatch {
     time: Timestamp,
     observed: Timestamp,
     principal: Digest,
-    retry_key: rtdb_value::retry_identity::RetryIdentity,
+    retry_key: rtdb_domain::retry_identity::RetryIdentity,
     fingerprint: Digest,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
@@ -195,7 +195,7 @@ impl PreparedBatch {
     pub fn principal(&self) -> &Digest {
         &self.principal
     }
-    pub fn retry_key(&self) -> &rtdb_value::retry_identity::RetryIdentity {
+    pub fn retry_key(&self) -> &rtdb_domain::retry_identity::RetryIdentity {
         &self.retry_key
     }
     pub fn fingerprint(&self) -> &Digest {
@@ -1117,7 +1117,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         Ok(())
     }
 
-    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&rtdb_value::scope::ScopeTagColumn>) {
+    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>) {
         let table = def.table.clone();
         if let Some(visibility) = visibility {
             self.visibility.insert(table.clone(), visibility.column.clone());

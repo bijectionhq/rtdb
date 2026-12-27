@@ -16,11 +16,7 @@ use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, MAX_CLOCK_RATE_PPM, OnlineBounds, RealTimeBounds, SafeLowerBound, SegmentRef, Stamps,
     VerifiedClockRound,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    lapse::{WitnessedLower, WitnessedUpper},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
 
@@ -126,7 +122,7 @@ impl Witnessed {
     /// its own clock under its own policy, which this round does not state, so the wait takes the largest rate any
     /// [`ClockBounds`] admits and not this round's.
     pub fn key_lease_wait(self) -> Duration {
-        rtdb_value::lapse::rate_inflated(KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM)
+        rtdb_domain::lapse::rate_inflated(KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM)
     }
 
     /// Whether this interval came from a live measured online round or offline verification.
@@ -162,7 +158,7 @@ impl WitnessedDeadline {
     /// Bounds leases started before this round, on any reader's clock ([`Witnessed::key_lease_wait`]). Sample after the
     /// last key retirement.
     pub fn after_key_lease(now: Witnessed) -> Result<Self> {
-        rtdb_value::lapse::deadline_with_rate_margin(
+        rtdb_domain::lapse::deadline_with_rate_margin(
             now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,
         ).map(Self::at).ok_or_else(Self::overflow)
     }
@@ -183,14 +179,14 @@ impl WitnessedDeadline {
     /// every object of a writer that stopped by this deadline. No number covers a process that was suspended before it sent
     /// its request. `None` where the timestamp range does not hold that time, so it never passes.
     pub fn after_late_writes(self) -> Option<Self> {
-        rtdb_value::lapse::arm(self.as_timestamp(), rtdb_store::register::REQUEST_IN_FLIGHT).map(Self::at)
+        rtdb_domain::lapse::arm(self.as_timestamp(), rtdb_store::register::REQUEST_IN_FLIGHT).map(Self::at)
     }
 
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
     /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
-        rtdb_value::lapse::arm(now.upper(), duration).map(Self::at).ok_or_else(Self::overflow)
+        rtdb_domain::lapse::arm(now.upper(), duration).map(Self::at).ok_or_else(Self::overflow)
     }
 
     fn overflow() -> Anomaly {
@@ -721,7 +717,7 @@ mod tests {
         ).unwrap();
         let deadline = WitnessedDeadline::after_key_lease(sample(90, 100)).unwrap();
         // `L_KEY + KEY_WATCH`, 35 s, on a clock that runs 5_000 ppm slow.
-        let until = 100 + 35_175_880 + i64::try_from(rtdb_value::lapse::LEASE_PRECISION_US).unwrap();
+        let until = 100 + 35_175_880 + i64::try_from(rtdb_domain::lapse::LEASE_PRECISION_US).unwrap();
         assert_eq!(deadline.as_micros(), until);
         assert_eq!(deadline.judge(sample(30_000_100, 30_000_101)), DeadlineVerdict::NotYet);
         assert_eq!(deadline.judge(sample(until - 1, until)), DeadlineVerdict::Undetermined);
@@ -735,7 +731,7 @@ mod tests {
             EvidenceOrigin::Online { round_duration_us: 10 },
         ).unwrap();
         assert_eq!(WitnessedDeadline::after_key_lease(own).unwrap().as_micros(), until);
-        let short = rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
+        let short = rtdb_domain::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
         assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
         assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= KEY_COPY_HOLD.as_micros());
         assert_eq!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap(), deadline, "one hold for every leased key");

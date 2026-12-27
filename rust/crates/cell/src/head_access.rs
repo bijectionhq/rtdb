@@ -197,7 +197,7 @@ impl SealedDatabase {
 
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this terminally sealed database's log handle.
-    pub fn fleet_clock_bounds(&self) -> rtdb_value::lapse::ClockBounds {
+    pub fn fleet_clock_bounds(&self) -> rtdb_domain::lapse::ClockBounds {
         self.log.fleet_clock_bounds()
     }
 
@@ -591,7 +591,7 @@ impl HeadAccess {
             return Err(SealedChangesError::HoldExpired);
         };
         let now = KeeperTime::new(&log).witness().await?;
-        if rtdb_value::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {
+        if rtdb_domain::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {
             return Err(SealedChangesError::HoldExpired);
         }
         if reader.views.opener().disposed(database).await? {
@@ -621,7 +621,7 @@ impl HeadAccess {
     }
 
     /// Checks pin expiry against a fresh keeper witness for a passive archive read.
-    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_value::lapse::WitnessedLower> {
+    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_domain::lapse::WitnessedLower> {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         Ok(KeeperTime::new(&log).witness().await?.witnessed_lower())
     }

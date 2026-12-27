@@ -14,10 +14,7 @@ use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
     submit::{Evidence, Head, Refusal, Submit},
 };
-use rtdb_value::{
-    codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
-    scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower, timestamp::Timestamp,
-};
+use {rtdb_value::{codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
 
 use super::{
     DecisionOutcome, DurableSession, ExpiryPage, LocalSubmission, Opening, Projection, Recovery, Restored,
@@ -798,7 +795,7 @@ mod tests {
     use super::*;
     use rtdb_typed::read::AnswerWitness;
     use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
-    use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity};
+    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
 
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [9; 32];
@@ -1058,7 +1055,7 @@ mod tests {
         use crate::durable::{LocalFamily, transitions as source};
         use crate::memory::LocalClock;
         use rtdb_typed::{model::PLACE, submit::PutRow};
-        use rtdb_value::scope::ScopeTagColumn;
+        use rtdb_domain::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_local_log::Directory::new(&path);
         let mut family = LocalFamily::create(dir(), ID, &[9; 32], || Timestamp(1))?;
@@ -1107,7 +1104,7 @@ mod tests {
         use crate::durable::{decisions::AttachmentJournal, transitions as source};
         use rtdb_derivation::population::{Failure, Input, Projection, Selection, maintain};
         use rtdb_typed::{model::PLACE, submit::PutRow};
-        use rtdb_value::scope::ScopeTagColumn;
+        use rtdb_domain::scope::ScopeTagColumn;
 
         struct Count;
         impl Projection for Count {
@@ -1186,7 +1183,7 @@ mod tests {
         use crate::durable::decisions::AttachmentJournal;
         use rtdb_derivation::checkpoint::{self as derivation, Registration};
         use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
-        use rtdb_value::scope::ScopeTagColumn;
+        use rtdb_domain::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut schema = request();

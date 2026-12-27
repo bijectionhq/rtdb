@@ -1599,7 +1599,7 @@ fn adapter_submit_body(
     let submit = rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(adapter_db_id()).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         guards: vec![],
         ops,
         alternative: None,

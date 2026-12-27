@@ -10,7 +10,7 @@ set_option autoImplicit false
 
 Freshness is one CutView floor whose coordinate is the epoch (RTDB Phase 21
 lane 19, owner unification 3). RTDB's one freshness primitive is the structural
-epochs (`spec/writer.allium` `TableVersions`, `rtdb_value::table_versions`); no
+epochs (`spec/writer.allium` `TableVersions`, `rtdb_domain::table_versions`); no
 committed position or request header stands in for an epoch.
 
 A read with an expectation `e` of one epoch composes two catalog CutViews:
@@ -20,7 +20,7 @@ A read with an expectation `e` of one epoch composes two catalog CutViews:
   `TableVersionHistory::at`, through `cut_retired`);
 * in the epoch coordinate, the expectation's view `⟨observed, e, e⟩`: the
   expected epoch is both floor and head (`RTDB.Read.CutView.epochSelect`,
-  `rtdb_value::cut_selection::select_epoch`, Link `select_epoch_spec`).
+  `rtdb_domain::cut_selection::select_epoch`, Link `select_epoch_spec`).
 
 Laws (each through the catalog's stated laws, no CutView unfold):
 * `select_admitted_iff_catalog`: RTDB's cut selection admits exactly what

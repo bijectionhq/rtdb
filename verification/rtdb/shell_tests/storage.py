@@ -817,7 +817,7 @@ class StorageShellTests(ShellCase):
              "now.lower(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,"),
             ("KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,",
              "KEY_COPY_HOLD, now.effective_bounds().max_rate_ppm,"),
-            ("rtdb_value::lapse::arm(now.upper(), duration)", "rtdb_value::lapse::arm(now.lower(), duration)"),
+            ("rtdb_domain::lapse::arm(now.upper(), duration)", "rtdb_domain::lapse::arm(now.lower(), duration)"),
             ("self.judge_interval(now.lower(), now.upper())",
              "self.judge_interval(now.upper(), now.upper())"),
         ):
@@ -1071,10 +1071,10 @@ class StorageShellTests(ShellCase):
     def test_bucket_signed_floor_mutants(self):
         for law, original, mutant in (
             ("live bucket admission preserves the inclusive signed restore floor",
-             "if rtdb_value::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {",
-             "if rtdb_value::cut_selection::cut_retired(at.0, self.live.restorable_floor.0) {"),
+             "if rtdb_domain::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {",
+             "if rtdb_domain::cut_selection::cut_retired(at.0, self.live.restorable_floor.0) {"),
             ("live bucket admission preserves the inclusive signed restore floor",
-             "if rtdb_value::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {",
+             "if rtdb_domain::cut_selection::cut_retired(self.live.restorable_floor.0, at.0) {",
              "if at <= self.live.restorable_floor {"),
             ("both registered regional readbacks and the keeper tenure precede signing",
              "let (stored, put) = recovery_step::after_create(put, read)?;",

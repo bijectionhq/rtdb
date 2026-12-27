@@ -499,7 +499,7 @@ mod tests {
             filter::{Predicate, ValidSelect}, instant::Reduction, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let old = put(10, 1);
         let mut replacement = old.clone();
         let Op::Put(row) = &mut replacement.op else { unreachable!() };
@@ -598,7 +598,7 @@ mod tests {
             filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape},
             read::series::Purpose, submit::{Hold, HoldAt}, workspace::Workspace,
         };
-        use rtdb_value::{coord::DatabaseId, scope::RowAccess};
+        use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::RowAccess};
 
         let first = put(20, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
@@ -692,7 +692,7 @@ mod tests {
         use rtdb_typed::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
         };
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
 
         let old = put(-8, 1);
         let key = InstantSeriesKey::new(old.table.table_ref(), old.place.clone(), old.series_id.clone());
@@ -1061,7 +1061,7 @@ mod tests {
             filter::{Keyset, Predicate, ValidSelect}, instant::Reduction, model::Value, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let edit = put(-5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let mut query = Query {
@@ -1146,7 +1146,7 @@ mod tests {
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
         use crate::history::RestoreRecord;
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let first = put(-10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
         let query = Query {
@@ -1369,7 +1369,7 @@ mod tests {
     #[test]
     fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 3);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
@@ -1446,7 +1446,7 @@ mod tests {
     #[test]
     fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
-        use rtdb_value::scope::RowAccess;
+        use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 1);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {

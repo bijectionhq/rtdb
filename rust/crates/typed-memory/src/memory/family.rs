@@ -12,10 +12,7 @@ use rtdb_typed::{
     filter::Predicate,
     query::effective_limit,
 };
-use rtdb_value::{
-    codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind},
-    scope::ScopeFilter, order_time::OrderTime, timestamp::Timestamp,
-};
+use {rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use std::sync::{Arc, Mutex, Weak};
 use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
@@ -262,7 +259,7 @@ impl MemberRoute {
 /// A lifecycle key carries an unsigned wire stamp in the signed millisecond
 /// range of the local store. Invalid keys cannot become unkeyed reservations.
 fn fork_issue(key: &[u8; 32]) -> Option<u64> {
-    let (issued, _) = rtdb_value::retry_identity::lifecycle_parts(key)?;
+    let (issued, _) = rtdb_domain::retry_identity::lifecycle_parts(key)?;
     i64::try_from(issued).ok()?;
     Some(issued)
 }
@@ -287,7 +284,7 @@ impl Preparation {
     /// The local clock stores whole milliseconds. A keyed preparation must
     /// start before the expiry of the admission key.
     pub fn valid(self) -> bool {
-        use rtdb_value::lapse::{ForkWindow, WitnessedLower};
+        use rtdb_domain::lapse::{ForkWindow, WitnessedLower};
         let began = self.began_millis;
         if !family_w30_step::began_in_range(began) { return false; }
         let Some(key) = self.key else { return true; };
@@ -297,16 +294,16 @@ impl Preparation {
     }
 
     pub fn deadline(self) -> Timestamp {
-        Timestamp(rtdb_value::birth::reservation_end(self.began_millis).saturating_mul(1_000))
+        Timestamp(rtdb_domain::birth::reservation_end(self.began_millis).saturating_mul(1_000))
     }
 
-    fn allows_attach(self, lower: rtdb_value::lapse::WitnessedLower) -> bool {
-        use rtdb_value::lapse::{AttachWindow, ForkWindow};
+    fn allows_attach(self, lower: rtdb_domain::lapse::WitnessedLower) -> bool {
+        use rtdb_domain::lapse::{AttachWindow, ForkWindow};
         match self.key {
             Some(key) => fork_issue(&key).is_some_and(|issued|
                 ForkWindow::attachment(issued, self.began_millis, lower) == AttachWindow::Open),
             None => family_w30_step::unkeyed_attach(
-                lower.as_micros().div_euclid(1_000), self.began_millis, rtdb_value::lapse::lapsed(self.deadline(), Some(lower)),
+                lower.as_micros().div_euclid(1_000), self.began_millis, rtdb_domain::lapse::lapsed(self.deadline(), Some(lower)),
             ),
         }
     }
@@ -330,8 +327,8 @@ pub enum ForkWindowRefusal {
 impl<A: FamilyWriters> FamilySet<A> {
     /// Resolve a keyed order under the same borrow as its birth or close.
     /// A caller must first match the host-specific terms of the order.
-    pub fn fork_window(&self, id: Id, key: [u8; 32]) -> Result<rtdb_value::lapse::ForkWindow, ForkWindowRefusal> {
-        use rtdb_value::lapse::ForkWindow;
+    pub fn fork_window(&self, id: Id, key: [u8; 32]) -> Result<rtdb_domain::lapse::ForkWindow, ForkWindowRefusal> {
+        use rtdb_domain::lapse::ForkWindow;
         if self.fork_key_conflicts(id, key) { return Err(ForkWindowRefusal::KeyConflict); }
         if self.retired.contains_key(&id) { return Err(ForkWindowRefusal::Spent); }
         if let Some(admission) = self.fork_admission(id) {
@@ -387,13 +384,13 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// have independent clocks, so rotate, even past a stationary parent.
     pub fn due_reservation(
         &mut self, clock: LocalClock, ordered: impl FnOnce(Id, Id) -> Option<Timestamp>,
-    ) -> Option<(Id, Preparation, rtdb_value::lapse::WitnessedLower)> {
+    ) -> Option<(Id, Preparation, rtdb_domain::lapse::WitnessedLower)> {
         let (deadline, id) = self.visited_reservation(clock)?;
         let lower = match clock {
             LocalClock::External(lower) => lower,
             LocalClock::Logical => clock.witness(ordered(self.fork_source(id)?.database, id))?,
         };
-        if !rtdb_value::lapse::lapsed(Timestamp(deadline), Some(lower)) { return None; }
+        if !rtdb_domain::lapse::lapsed(Timestamp(deadline), Some(lower)) { return None; }
         Some((id, self.preparation(id)?, lower))
     }
 
@@ -893,7 +890,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         let preparation = Preparation { key, began_millis };
         if !preparation.valid() || key.is_some_and(|k| self.orders.insert(k, id).is_some()) { return None; }
         match attached_at {
-            Some(at) => preparation.allows_attach(rtdb_value::lapse::WitnessedLower::from_persisted_widened(at)).then_some(())?,
+            Some(at) => preparation.allows_attach(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(at)).then_some(())?,
             None => { self.reservations.insert((preparation.deadline().0, id)); }
         }
         Some((kind, ForkAdmission { preparation, attached_at }))
@@ -1565,7 +1562,7 @@ mod tests {
     #[test]
     fn an_invalid_unborn_key_cannot_become_an_unkeyed_discard() {
         use transition::ForkReservation;
-        use rtdb_value::retry_identity::lifecycle_key;
+        use rtdb_domain::retry_identity::lifecycle_key;
 
         let child = [2; 16];
         let malformed = lifecycle_key(u64::MAX, [5; 24]);
@@ -1603,7 +1600,7 @@ mod tests {
     #[test]
     fn expiry_requires_the_original_clock_and_reopens_without_a_host_verdict() {
         use super::transition::{Discard, ForkReplay, ForkReservation};
-        use rtdb_value::{birth::LIFECYCLE_RETRY_MILLIS, lapse::WitnessedLower, retry_identity::lifecycle_key};
+        use rtdb_domain::{birth::LIFECYCLE_RETRY_MILLIS, lapse::WitnessedLower, retry_identity::lifecycle_key};
 
         let (root, child, vacant) = ([1; 16], [2; 16], [3; 16]);
         let key = lifecycle_key(0, [8; 24]);
@@ -1658,7 +1655,7 @@ mod tests {
     #[test]
     fn attachment_consumes_the_timer_without_losing_the_key_or_its_clock() {
         use transition::{ForkReplay, ForkReservation};
-        use rtdb_value::{birth::reservation_end, lapse::WitnessedLower, retry_identity::lifecycle_key};
+        use rtdb_domain::{birth::reservation_end, lapse::WitnessedLower, retry_identity::lifecycle_key};
 
         let lower = |micros| WitnessedLower::from_persisted_widened(Timestamp(micros));
         let key = lifecycle_key(0, [3; 24]);
@@ -1671,7 +1668,7 @@ mod tests {
             &db, 0, transition::ForkOrder { child: KeptCopy { id, token_key: [8; 32] }, feed_key: Some([9; 32]), preparation },
             ForkShare::Branch(None), Timestamp(1_000),
         );
-        use rtdb_value::lapse::ForkWindow;
+        use rtdb_domain::lapse::ForkWindow;
         assert_eq!(directory.fork_window(child, key), Ok(ForkWindow::Unseen { issued_millis: 0 }));
         let branch = prepare(&mut directory, child).unwrap();
         assert_eq!(directory.fork_window(child, key), Ok(ForkWindow::Prepared { began_millis: 1 }));
@@ -1741,7 +1738,7 @@ mod tests {
         directory.seal_successor(branch.standalone_writer(), closing, successor.standalone_writer(), transition::TerminalRetention::NONE).unwrap();
         assert_eq!(directory.replay_fork(child, Some(&branch), None, Some(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
-        let key = rtdb_value::retry_identity::lifecycle_key(0, [8; 24]);
+        let key = rtdb_domain::retry_identity::lifecycle_key(0, [8; 24]);
         directory.discard_fork(vacant, Some(genesis_claim(key)), ForkReservation::Unborn).unwrap();
 
         let bytes = directory.export_full_snapshot_bytes([&db, &successor]).unwrap();

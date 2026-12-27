@@ -1,7 +1,7 @@
 use super::{MemoryDatabase, Mutation, apply, complete, definition, erase_unit, put, table, text};
 use crate::memory::snapshot::encode_cut;
 use rtdb_typed::{model::Value, query::{Answer, Projection, Query, Shape}, read::AdapterRow};
-use rtdb_value::{place::row_key, scope::ScopeFilter, timestamp::Timestamp};
+use {rtdb_value::{place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 const KEY: [u8; 32] = [9; 32];
 const GENESIS: u64 = 2;

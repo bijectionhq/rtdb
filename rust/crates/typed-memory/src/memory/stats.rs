@@ -14,10 +14,7 @@ use rtdb_typed::{
     model::{ID, IndexKind, PLACE, Row, TableDef, TableName, Value},
     planning::{RelationStats, RelationStatsProbe, SnapshotStatsSource},
 };
-use rtdb_value::{
-    scope::{ScopeFilter, RowAccess, ScopeTagColumn},
-    key_id::KeyId,
-};
+use {rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}, rtdb_value::key_id::KeyId};
 use sha2::{Digest as _, Sha256};
 
 use super::{EventList, EventOperation, Result, State, Table};

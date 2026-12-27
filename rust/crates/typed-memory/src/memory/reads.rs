@@ -272,7 +272,7 @@ impl MemoryDatabase {
                     name == &routes.table, table.is_some(), label_column == Some(rtdb_typed::model::PLACE),
                 ) {
                     SubjectAccess::Skip => continue,
-                    SubjectAccess::Refuse => return Err(rtdb_value::scope::ProtectedRowUnreadable.into()),
+                    SubjectAccess::Refuse => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
                     SubjectAccess::CheckRoutes => require_subject_routes(scope, label_column, &routes.places, &routes.families)?,
                 }
             }

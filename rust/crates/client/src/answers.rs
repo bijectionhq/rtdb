@@ -11,12 +11,7 @@ use rtdb_adapter_api::{
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
-use rtdb_value::{
-    coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind},
-    table_versions::{ObservedVersions, VersionExpectation},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
 use crate::evidence::HandleEvidence;
@@ -368,7 +363,7 @@ mod tests {
         assert!(observed_versions(Some(&expecting(Some(3), None)), None).is_err(), "a checked version is told");
         assert!(observed_versions(Some(&expecting(Some(3), None)), Some(&told(4, None))).is_err(), "a page at another version");
         assert!(observed_versions(Some(&expecting(Some(3), Some(1))), Some(&told(3, None))).is_err(), "a checked version is observed");
-        let watched = rtdb_value::table_versions::TableExpectation {
+        let watched = rtdb_domain::table_versions::TableExpectation {
             table: rtdb_value::id::TableRef::new("app", "grants"), version: None,
         };
         let watching = VersionExpectation::new(None, None, vec![watched]).unwrap();
@@ -377,7 +372,7 @@ mod tests {
 
     #[test]
     fn a_version_that_moved_is_told_to_the_read_that_expected_it() {
-        use rtdb_value::table_versions::{VersionChange, VersionMismatch};
+        use rtdb_domain::table_versions::{VersionChange, VersionMismatch};
         let expected = expecting(Some(3), None);
         let mismatch = VersionMismatch {
             observed: ObservedVersions { catalog: 4, erasure: None, tables: vec![] },

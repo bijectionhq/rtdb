@@ -536,7 +536,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
         series_query::{Input, Operator, Reduction, encode_fields_with_attachment}, workspace::Workspace,
     };
     use rtdb_budget::admission::Admission;
-    use rtdb_value::{coord::{Cut, TimedCut}, scope::RowAccess};
+    use {rtdb_value::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(media.writer());

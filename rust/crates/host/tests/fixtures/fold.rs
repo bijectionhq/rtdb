@@ -10,7 +10,7 @@ use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::Read};
 use rtdb_catalog::{CatalogEvent, TableCatalog};
-use rtdb_value::scope::ScopeTagColumn;
+use rtdb_domain::scope::ScopeTagColumn;
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
     trie::TrieConfig,

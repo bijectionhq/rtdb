@@ -567,9 +567,9 @@ impl ResolvedTransact {
         let expected = self.request.as_ref().map(super::RecordedRequest::client_admission_digest).transpose()?.flatten();
         let actual = self.write_admission.as_ref().map(|section| {
             let admission = rtdb_wire::admission::decode_write_admission(section.encoded())?;
-            admission.client_tag.as_ref().map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()
+            admission.client_tag.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()
         }).transpose()?.flatten();
-        if actual.as_ref().map(rtdb_value::admission::ClientAdmissionTag::commitment) != expected {
+        if actual.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::commitment) != expected {
             return Err(invalid_record());
         }
         Ok(())

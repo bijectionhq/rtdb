@@ -362,7 +362,7 @@ impl DurableSession<KeeperMedium, Destination> {
     /// poll issues no observation and must not grow the WAL with clock-only
     /// entries. A released cursor can free keys at an unchanged floor.
     pub fn advance_retention(
-        &mut self, policy: RetentionPolicy, lower: Option<rtdb_value::lapse::WitnessedLower>,
+        &mut self, policy: RetentionPolicy, lower: Option<rtdb_domain::lapse::WitnessedLower>,
     ) -> io::Result<()> {
         require!(!self.stopped(), "cannot collect on a stopped writer");
         let mut candidate = self.database.fork_snapshot();
@@ -446,7 +446,7 @@ mod tests {
 
     #[test]
     fn a_replacement_names_its_own_prefix_even_when_the_suffix_advances() -> io::Result<()> {
-        use rtdb_value::lapse::WitnessedLower;
+        use rtdb_domain::lapse::WitnessedLower;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_local_log::Directory::new(&path);
         let installation = Installation::create(dir(), [1; 16], [2; 32], [3; 32], &[])?;

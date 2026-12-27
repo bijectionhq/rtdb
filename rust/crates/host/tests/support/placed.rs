@@ -331,7 +331,7 @@ impl Placed {
     /// Commits `effects` to `name` as one guarded write through its writer, under a retry key of its own: their
     /// declarations, then their rows.
     pub async fn transact(&self, name: &str, effects: impl IntoIterator<Item = impl Into<Effects>>) -> Receipt {
-        let key = rtdb_value::retry_identity::RetryIdentity::perpetual(
+        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual(
             self.keys.fetch_add(1, Ordering::Relaxed).wrapping_add(1).to_be_bytes().repeat(2),
         )
         .unwrap();

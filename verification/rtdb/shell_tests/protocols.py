@@ -374,7 +374,7 @@ class ProtocolsShellTests(ShellCase):
     def test_client_admission_ingress_mutants(self):
         for law, original, mutant in (
             ("Native validates the tag before obtaining the database",
-             ".map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
+             ".map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()", ".map(|_| Ok::<(), Anomaly>(())).transpose()"),
             ("Data decodes the first tag before routing",
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
             ("Publish compares the client's tag commitment before any fresh effect",
@@ -541,7 +541,7 @@ class ProtocolsShellTests(ShellCase):
     def test_raw_change_feed_scope_mutants(self):
         for law, original, mutant in (
             ("native feed refuses before reading a cut",
-             "if *admitted.reader_scope() != rtdb_value::scope::ScopeFilter::Unrestricted {", "if false {"),
+             "if *admitted.reader_scope() != rtdb_domain::scope::ScopeFilter::Unrestricted {", "if false {"),
             ("named Data feeds refuse restricted readers before routing or opening history",
              "require_every_row(&admitted.principal().reader_scope(&open.database))", "Ok::<(), Reason>(())"),
             ("change interests check their own scope before opening authority",

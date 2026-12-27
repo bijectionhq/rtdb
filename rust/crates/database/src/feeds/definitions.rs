@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
 use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, retention_hold_definition}, read::unknown_table};
-use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, scope::ScopeFilter};
+use {rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}}, rtdb_domain::scope::ScopeFilter};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
 use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}, retained_batches::recorded_position};

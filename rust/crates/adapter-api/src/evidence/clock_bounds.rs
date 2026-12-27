@@ -14,10 +14,7 @@ use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::{
-    error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    lapse::ClockBounds,
-};
+use {rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result}, rtdb_domain::lapse::ClockBounds};
 
 use crate::data::v1 as proto;
 use clock_bounds_step::Refusal;

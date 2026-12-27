@@ -6,12 +6,7 @@ use rtdb_typed::{
     read::AdapterRow,
     view::{ViewContent, ViewDef, ViewKind},
 };
-use rtdb_value::{
-    coord::TimedCut,
-    error::{Anomaly, FaultKind, Kind},
-    table_versions::{ObservedVersions, VersionExpectation},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::TimedCut, error::{Anomaly, FaultKind, Kind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, Verify, invalid};
 

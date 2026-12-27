@@ -1,35 +1,35 @@
 [
   {
     "name": "unrelated_origin_admitted",
-    "file": "rust/crates/value/src/cut_selection.rs",
+    "file": "rust/crates/domain/src/cut_selection.rs",
     "find": "pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => false,",
     "replace": "pub open spec fn on_history_spec(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => true,",
     "theorem": "link_on_history_spec"
   },
   {
     "name": "floor_admits_the_cut_below_it",
-    "file": "rust/crates/value/src/cut_selection.rs",
+    "file": "rust/crates/domain/src/cut_selection.rs",
     "find": "pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {\n    position < floor",
     "replace": "pub open spec fn cut_retired_spec(floor: u64, position: u64) -> bool {\n    position + 1 < floor",
     "theorem": "link_cut_retired_spec"
   },
   {
     "name": "head_admits_the_cut_past_it",
-    "file": "rust/crates/value/src/cut_selection.rs",
+    "file": "rust/crates/domain/src/cut_selection.rs",
     "find": "pub open spec fn cut_ahead_spec(head: u64, position: u64) -> bool {\n    head < position",
     "replace": "pub open spec fn cut_ahead_spec(head: u64, position: u64) -> bool {\n    head + 1 < position",
     "theorem": "link_cut_ahead_spec"
   },
   {
     "name": "selection_ignores_the_head",
-    "file": "rust/crates/value/src/cut_selection.rs",
+    "file": "rust/crates/domain/src/cut_selection.rs",
     "find": "    } else if cut_ahead_spec(head, position) {\n        CutSelection::Ahead",
     "replace": "    } else if false {\n        CutSelection::Ahead",
     "theorem": "link_select_cut_spec"
   },
   {
     "name": "epoch_selection_admits_every_later_epoch",
-    "file": "rust/crates/value/src/cut_selection.rs",
+    "file": "rust/crates/domain/src/cut_selection.rs",
     "find": "pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {\n    select_cut_spec(expected, expected, observed)",
     "replace": "pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {\n    select_cut_spec(expected, observed, observed)",
     "theorem": "link_select_epoch_spec"

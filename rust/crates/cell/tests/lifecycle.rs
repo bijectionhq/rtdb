@@ -919,9 +919,9 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         let (receipt, _) = seat.handle().adapter_submit(epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db.0)).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, alternative: None, within: None,
-        }, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+        }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry} applies");
     };
     submit(1, vec![

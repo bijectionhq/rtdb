@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn ordered_capacity_requires_clearance_of_the_declared_domain() {
-        use rtdb_value::{error::{ForbiddenKind, Kind}, scope::ScopeFilter};
+        use {rtdb_value::error::{ForbiddenKind, Kind}, rtdb_domain::scope::ScopeFilter};
         let low = ScopeFilter::scoped(ScopeGrant {
             read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into(),
         }).for_decision();

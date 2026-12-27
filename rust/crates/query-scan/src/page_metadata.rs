@@ -849,7 +849,7 @@ mod tests {
     fn visibility_page_test_prunes_unreadable_labels_on_l0_bounds_and_l1_blooms_without_false_negatives() {
         use std::collections::{BTreeMap, BTreeSet};
         use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use rtdb_value::{id::TableRef, scope::{ScopeGrant, StatementScope, ScopeFilter}};
+        use {rtdb_value::id::TableRef, rtdb_domain::scope::{ScopeGrant, StatementScope, ScopeFilter}};
 
         let seed = rtdb_keys::memory::stats_seed();
         let table = TableRef::new("app", "docs");
@@ -946,7 +946,7 @@ mod tests {
     #[test]
     fn a_page_skipped_for_its_labels_holds_no_row_that_the_reader_may_read() {
         use rtdb_fold_persisted::{live::LiveIndex, snapshot::Snapshot};
-        use rtdb_value::{id::TableRef, scope::{ScopeGrant, StatementScope, ScopeFilter, RowAccess}};
+        use {rtdb_value::id::TableRef, rtdb_domain::scope::{ScopeGrant, StatementScope, ScopeFilter, RowAccess}};
         use std::collections::{BTreeMap, BTreeSet};
 
         let seed = rtdb_keys::memory::stats_seed();

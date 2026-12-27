@@ -3,9 +3,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{retry_identity::{RetryIdentity, RetryWindow}, timestamp::Timestamp};
+use {rtdb_domain::retry_identity::{RetryIdentity, RetryWindow}, rtdb_value::timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::retry_identity::{deadline, window}, vstd::prelude::*};
+use {rtdb_domain::retry_identity::{deadline, window}, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {

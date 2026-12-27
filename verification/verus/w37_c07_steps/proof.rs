@@ -6,7 +6,7 @@ mod answers_step;
 mod rule_step;
 #[path = "../../../rust/crates/log/src/served/ledger/codec/codec_step.rs"]
 mod codec_step;
-#[path = "../../../rust/crates/value/src/retry_identity/idempotency/idempotency_step.rs"]
+#[path = "../../../rust/crates/domain/src/retry_identity/idempotency/idempotency_step.rs"]
 mod idempotency_step;
 
 mod laws;

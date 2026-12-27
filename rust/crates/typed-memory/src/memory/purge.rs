@@ -480,7 +480,7 @@ impl Family {
     fn validate_probe_target(
         &self,
         parent: &MemoryDatabase,
-        visibility: &rtdb_value::scope::DecisionScope,
+        visibility: &rtdb_domain::scope::DecisionScope,
         bindings: &[BindingRef],
     ) -> Result<(DatabaseId, AdoptionBirth, Version, Arc<State>), Refusal> {
         let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or(Refusal::EvidenceUnavailable)?;
@@ -520,7 +520,7 @@ impl Family {
     }
 
     pub(super) fn probe_bindings(
-        &self, parent: &MemoryDatabase, visibility: &rtdb_value::scope::DecisionScope,
+        &self, parent: &MemoryDatabase, visibility: &rtdb_domain::scope::DecisionScope,
         bindings: &[BindingRef],
     ) -> Result<Vec<DescendantBindingProbe>, Refusal> {
         let (descendant, birth, position, state) = self.validate_probe_target(parent, visibility, bindings)?;
@@ -1213,7 +1213,7 @@ impl MemoryDatabase {
         units: &BTreeSet<KeyId>,
         addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed::model::ValidTime)>,
         labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
-        rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_value::scope::ScopeTagColumn>>,
+        rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_domain::scope::ScopeTagColumn>>,
     ) {
         for key in table.unit_row_keys(units) {
             let Some(history) = table.rows.get(&key) else { continue };

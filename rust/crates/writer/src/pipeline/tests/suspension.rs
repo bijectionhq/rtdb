@@ -19,7 +19,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     let mixed = rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![
             rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
@@ -34,7 +34,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
         alternative: None,
         within: None,
     };
-    let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap_err();
+    let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
     assert_eq!(refused.code.name, SUSPENDED, "an erase beside a delete is a write, refused whole");
     assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code.name, SUSPENDED);
     assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code.name, SUSPENDED, "no epoch is handed on");
@@ -54,7 +54,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let typed = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     let delete = || Mutation::Delete {
@@ -186,7 +186,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_typed::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
@@ -194,7 +194,7 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
         })],
         alternative: None,
         within: None,
-    }, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+    }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     let head = writer.require_prefix().unwrap().head;
     assert!(head.0 >= erased.basis.position() && head.0 > fence);
     assert_eq!(writer.write_view().non_erase_through(head).await.unwrap(), None, "an erase and its maintenance are erasure");

@@ -1295,7 +1295,7 @@ impl Node {
         let database = self.server.node().catalog().database(&name)?;
         let adapter = database.serving().placed();
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
-        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
         Ok(read.cut.basis.position())
     }
@@ -1312,7 +1312,7 @@ impl Node {
         let database = self.attached(db)?;
         let adapter = database.serving().placed();
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
-        let (read, _) = adapter.adapter_read(Vec::new(), Some(at), evidence, &rtdb_value::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), Some(at), evidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &self.cancellation, false).await?;
         Ok(read)
     }
 
@@ -1664,9 +1664,9 @@ impl Node {
         let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), alternative: None, within: None,
-        }, None, rtdb_value::scope::DecisionScope::unrestricted()).await?.0;
+        }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the fork fixture rows apply: {:?}", receipt.adapter);
         Ok(())
     }
@@ -1682,7 +1682,7 @@ impl Node {
         let submit = Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: vec![Mutation::AddOwnerCounter(Add {
                 key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
             })],
@@ -1690,7 +1690,7 @@ impl Node {
         };
         let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
-            handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_value::scope::DecisionScope::unrestricted(),
+            handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted(),
             Default::default(), None, options, Default::default(), None, None, None,
         ).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the counter applies: {:?}", receipt.adapter);
@@ -1727,12 +1727,12 @@ impl Node {
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
             ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], hold: None, requested_at: None })],
             alternative: None,
             within: None,
-        }, None, rtdb_value::scope::DecisionScope::unrestricted(),
+        }, None, rtdb_domain::scope::DecisionScope::unrestricted(),
         &CancellationToken::new()).await?;
         drop(hold);
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the typed erasure applies");
@@ -1759,7 +1759,7 @@ impl Node {
             adapter: None,
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
-            key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
+            key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
             require,
             window: Window::default(),
             guards: vec![],

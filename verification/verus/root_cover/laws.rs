@@ -21,7 +21,7 @@
 // - `let_go`: a rewrite, an erase or a restore takes a row out of the files only for a reason (`compact/account.rs`).
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
-// - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
+// - `lapsed`: a collector ends a claim only as `rtdb_domain::lapse::lapsed` says, on a keeper's floor.
 use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, is_lost, met, natural, oldest_lost, rebuilt, selects, table_leaving, timed_spec, told_lost, unfiled};
 use crate::page_statement::stores_every;
 use crate::coord::{DatabaseId, WriterEpoch};
@@ -1027,7 +1027,7 @@ pub proof fn rows_that_leave_early_are_lost(t: Table, next: Table, wrote: ISet<n
     assert(!next.live.contains(p) && !next.held.contains(p));
 }
 
-/// The collector's end of a claim: a keeper's floor at or past its deadline (`rtdb_value::lapse::lapsed`, called by
+/// The collector's end of a claim: a keeper's floor at or past its deadline (`rtdb_domain::lapse::lapsed`, called by
 /// `claim_evidence`, which has no deadline for zero and reads one past the keeper range as its last instant).
 pub open spec fn lapsed(expires: nat, floor: int) -> bool {
     expires > 0 && (if expires <= i64::MAX { expires as int } else { i64::MAX as int }) <= floor

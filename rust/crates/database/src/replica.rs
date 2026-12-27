@@ -950,7 +950,7 @@ impl ReplicaHandle {
 
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
     /// governing this followed replica's log handle, when seated.
-    pub fn fleet_clock_bounds(&self) -> Option<rtdb_value::lapse::ClockBounds> {
+    pub fn fleet_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
         self.db_log.seat().map(|seat| seat.log.fleet_clock_bounds())
     }
 

@@ -5,7 +5,7 @@
 //! such parts itself where its erase closed the units and left the rows to them.
 
 use rtdb_value::coord::Version;
-use rtdb_value::retry_identity::same_slot;
+use rtdb_domain::retry_identity::same_slot;
 
 use crate::request::{FamilyResolution, resolution_namespace};
 

@@ -10,21 +10,14 @@ use rtdb_history::history_pin::{
 };
 use rtdb_history::restored_claims::pin_stays;
 use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
-    hash::Digest,
-    lapse::{WitnessedLower, WitnessedUpper},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, PinnedChanges, WhyEnded, feed_hold_step::{Held, held}, feed_window},
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 
 use super::{MemoryDatabase, Result, Shared, StampRefusal, ended_rows::EndedRows, retention_step};
 
@@ -99,7 +92,7 @@ impl EvidenceRetention {
     /// Apply to existing headers only. A receipt can predate the floor.
     pub fn keeps_receipt(self, at: Version, horizon: Option<Timestamp>) -> bool {
         let lower = self.witness.map(WitnessedLower::from_persisted_widened);
-        let expired = horizon.is_some_and(|deadline| rtdb_value::lapse::lapsed(deadline, lower));
+        let expired = horizon.is_some_and(|deadline| rtdb_domain::lapse::lapsed(deadline, lower));
         let owed = super::family_step::receipt_evidence(self.inherits, self.birth.cut, self.head.0, at.0, expired);
         retention_w29_step::receipt_stays(self.birth.excludes(at.0), owed)
     }
@@ -177,8 +170,8 @@ fn observed_and_assigned_time_never_authorize_physical_expiry() {
     let head = Some(Timestamp(120));
     assert_eq!(physical.observation(head), Timestamp(120));
     assert_eq!(physical.next_stamp(head), Some(Timestamp(121)));
-    assert!(!rtdb_value::lapse::lapsed(Timestamp(100), physical.witness(head)));
-    assert!(rtdb_value::lapse::lapsed(Timestamp(100), LocalClock::Logical.witness(head)));
+    assert!(!rtdb_domain::lapse::lapsed(Timestamp(100), physical.witness(head)));
+    assert!(rtdb_domain::lapse::lapsed(Timestamp(100), LocalClock::Logical.witness(head)));
     assert_eq!(physical.next_stamp(Some(Timestamp(i64::MAX))), None);
     assert_eq!(physical.fresh_stamp(head, None, Some(Timestamp(122))), Err(StampRefusal::WindowPending));
     assert_eq!(physical.fresh_stamp(head, None, Some(Timestamp(121))), Ok(Timestamp(121)));
@@ -291,7 +284,7 @@ impl Retention {
     }
 
     pub(super) fn is_request_refused(&self, request: &[u8; 32]) -> bool {
-        self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.lapse_bound()))
+        self.refused.get(request).is_some_and(|until| !rtdb_domain::lapse::lapsed(*until, self.lapse_bound()))
     }
 
     fn extend_refused(&mut self, request: [u8; 32], until: Timestamp) {
@@ -371,8 +364,8 @@ impl Retention {
         let bound = self.lapse_bound();
         self.closed.prune(bound);
         // Keep the shared root when the witness moves without crossing a fence.
-        if self.refused.values().any(|until| rtdb_value::lapse::lapsed(*until, bound)) {
-            self.refused.retain(|_, until| !rtdb_value::lapse::lapsed(*until, bound));
+        if self.refused.values().any(|until| rtdb_domain::lapse::lapsed(*until, bound)) {
+            self.refused.retain(|_, until| !rtdb_domain::lapse::lapsed(*until, bound));
         }
         for request in past { self.settle_refused(&request); }
     }
@@ -842,14 +835,14 @@ impl MemoryDatabase {
     }
 
     /// The settling digest of a submission's pins: its receipt key, scoped to the principal as the adapter scopes it.
-    fn settling_request(principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> [u8; 32] {
+    fn settling_request(principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity) -> [u8; 32] {
         settling_key(rtdb_typed::submit::receipt_key(principal, retry_key).as_bytes())
     }
 
     /// Called only when a detached ordering attempt returned no decided submission.
     /// If it settled armed pins in place, the owner journals this record before installing that settlement.
     pub(crate) fn journal_refused_pins(
-        &self, proposal: &Self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity,
+        &self, proposal: &Self, principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity,
     ) -> Result<Option<Vec<u8>>> {
         if self.retention.armed.is_empty() { return Ok(None); }
         let request = Self::settling_request(principal, retry_key);
@@ -865,27 +858,27 @@ impl MemoryDatabase {
     }
 
     /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).
-    pub(super) fn settle_pins(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity, committed: bool) {
+    pub(super) fn settle_pins(&mut self, principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity, committed: bool) {
         self.retention.settle_request(&Self::settling_request(principal, retry_key), committed);
     }
 
     /// A definite refusal of the submission with no receipt: its pins settle as its refusal settles them, and the key is
     /// fenced until the latest expiry among the live placements this frees (`HistoryPinRequestRefused`).
-    pub(super) fn refuse_pin_request(&mut self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) {
+    pub(super) fn refuse_pin_request(&mut self, principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity) {
         self.retention.settle_refused(&Self::settling_request(principal, retry_key));
     }
 
     /// Whether a fresh attempt of the submission ends its window by the fence of every pin armed on it
     /// (`PinFenceSettlement`): otherwise it could be granted after the register settled it.
     pub(super) fn within_arm_fence(
-        &self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity, before: Option<Timestamp>,
+        &self, principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity, before: Option<Timestamp>,
     ) -> bool {
         self.retention.arm_fence(&Self::settling_request(principal, retry_key))
             .is_none_or(|armed| rtdb_history::history_pin::within_arm_fence(before, armed))
     }
 
     /// Whether a definite refusal fenced the submission's key and the fence still holds.
-    pub(super) fn pin_request_refused(&self, principal: &Digest, retry_key: &rtdb_value::retry_identity::RetryIdentity) -> bool {
+    pub(super) fn pin_request_refused(&self, principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity) -> bool {
         self.retention.is_request_refused(&Self::settling_request(principal, retry_key))
     }
 

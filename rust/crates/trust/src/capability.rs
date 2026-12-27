@@ -9,7 +9,7 @@ use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer, SigningKey,
     signed::{Signable, Signed, SigningDomain},
 };
-use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, scope::{DecisionScope, ScopeGrant, ScopeFilter, RowAnswers, RowWrites, WriteLabels}, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeGrant, ScopeFilter, RowAnswers, RowWrites, WriteLabels}};
 use rtdb_domain::admission::{AuthorityPosition};
 use rtdb_domain::{
     names::{CellName, PoolName, RootId},

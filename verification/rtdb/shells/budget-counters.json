@@ -56,7 +56,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/traffic_lane.rs"],
+      "paths": ["rust/crates/domain/src/traffic_lane.rs"],
       "require": {
         "the three lowercase lane names have the widths used by the parser law": "pub const INTERACTIVE: &str = \"interactive\";\\s*pub const BULK: &str = \"bulk\";\\s*pub const BACKGROUND: &str = \"background\";"
       }

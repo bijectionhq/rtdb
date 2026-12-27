@@ -54,12 +54,12 @@ pub use rtdb_buggify::{self as buggify, buggify, buggify_pick, planted};
 
 /// How far a host's wall clock may be behind the time (premise X-19): the bound that a keeper's clock keeps (X-7), because
 /// the same service disciplines both. A host that is further behind uses a certificate past its end by the rest.
-pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_value::lapse::DEFAULT_MAX_BEHIND_US);
+pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US);
 
 /// The host wall reading from which a certificate that ends at `not_after` counts as expired, because the time can then be
 /// at its end (Lean `RTDB.Trust.CertificateEnd`).
 pub fn certificate_cutoff(not_after: WallTime) -> WallTime {
-    let cutoff = certificate_end_step::earlier(not_after.as_micros(), rtdb_value::lapse::DEFAULT_MAX_BEHIND_US);
+    let cutoff = certificate_end_step::earlier(not_after.as_micros(), rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US);
     WallTime::from_micros(effects_step::expiry(cutoff, i64::MIN))
 }
 
@@ -132,10 +132,10 @@ impl HeldSince {
     pub fn counted(&self) -> Option<Duration> { self.counted }
 
     /// How long ago this was on `clock`, the port it was read from: the longest there is once a suspend count that was
-    /// there is lost or runs back (`rtdb_value::lapse::held_for`).
+    /// there is lost or runs back (`rtdb_domain::lapse::held_for`).
     pub fn elapsed(&self, clock: &(impl Monotonic + ?Sized)) -> Duration {
         let counted = clock.through_suspend();
-        rtdb_value::lapse::held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
+        rtdb_domain::lapse::held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
     }
 
     /// The tick `window` from here ends at, less what the host was suspended for since. `None` once it has passed. A
@@ -144,7 +144,7 @@ impl HeldSince {
         let counted = clock.through_suspend();
         let now = clock.now();
         let ticks = now.saturating_duration_since(self.tick);
-        let suspended = rtdb_value::lapse::held_for(ticks, self.counted, counted).saturating_sub(ticks);
+        let suspended = rtdb_domain::lapse::held_for(ticks, self.counted, counted).saturating_sub(ticks);
         let until = self.tick.saturating_add(window.saturating_sub(suspended));
         (now < until).then_some(until)
     }

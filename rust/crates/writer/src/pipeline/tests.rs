@@ -870,11 +870,11 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     child.flush_writer().park().await.unwrap();
 
     let mut reopened = cell.writer(CHILD, 2).await;
-    assert!(reopened.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the inherited row survives the child's own cut");
-    assert!(reopened.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the child's row is in its own root");
-    assert!(reopened.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the parent's later row is not the child's");
-    assert!(parent.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_err(), "the child's row is not the parent's");
-    assert!(parent.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
+    assert!(reopened.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the inherited row survives the child's own cut");
+    assert!(reopened.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the child's row is in its own root");
+    assert!(reopened.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the parent's later row is not the child's");
+    assert!(parent.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_err(), "the child's row is not the parent's");
+    assert!(parent.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
 
     // The parent goes, and only the child's registered roots name the inherited pages.
     let parked = parent.seat_lifecycle().park_cold().await.unwrap();
@@ -884,7 +884,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
     let mut reader = cell.reader(CHILD).await;
-    assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "collection kept the parent pages the child names");
+    assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "collection kept the parent pages the child names");
 }
 
 #[tokio::test]
@@ -989,7 +989,7 @@ async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reach
     }
     assert!(live(&cell, parents.clone()).await > 0, "the grandchild's root keeps the parent's keyrings");
     let mut reader = cell.reader(GRANDCHILD).await;
-    assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the grandchild still reads the files sealed under its ancestor's keyrings");
+    assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the grandchild still reads the files sealed under its ancestor's keyrings");
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(GRANDCHILD), cell.end(GRANDCHILD).await).await.unwrap();
     for step in 3..6 {
@@ -1036,13 +1036,13 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 
 #[tokio::test]
 async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its_slot() {
-    use rtdb_value::{scope::DecisionScope, id::Place};
+    use {rtdb_domain::scope::DecisionScope, rtdb_value::id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let before = cell.storage.receipt_directory(cell.logs.observer(DATABASE)).await.unwrap();
     let namespace = [4; 32];
-    let lookup_key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+    let lookup_key = rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
     assert!(before.lookup(&lookup_key, namespace, Place::Home, None).await.unwrap().is_none());
     let visibility = DecisionScope::unrestricted();
     let order = writer::TransactionOrder::Admitted(&visibility, Some(namespace));
@@ -1059,7 +1059,7 @@ async fn original_receipt_directory_confirms_a_remote_claim_and_replays_only_its
 #[tokio::test]
 async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_decision() {
     use rtdb_tx::transact::ReceiptMatch;
-    use rtdb_value::{scope::DecisionScope, id::Place};
+    use {rtdb_domain::scope::DecisionScope, rtdb_value::id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1081,7 +1081,7 @@ async fn a_recorded_write_is_told_from_another_request_under_its_key_without_a_d
 
 #[tokio::test]
 async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
-    use rtdb_value::{scope::DecisionScope, id::Place};
+    use {rtdb_domain::scope::DecisionScope, rtdb_value::id::Place};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1097,7 +1097,7 @@ async fn only_a_log_that_has_ended_opens_the_last_receipt_directory() {
     let last = cell.storage.ended_receipt_directory(cell.logs.observer(DATABASE)).await.unwrap().unwrap();
     assert!(last.ended());
     assert!(last.position() >= written.basis.position());
-    let key = |byte| rtdb_value::retry_identity::RetryIdentity::perpetual([byte; 16]).unwrap();
+    let key = |byte| rtdb_domain::retry_identity::RetryIdentity::perpetual([byte; 16]).unwrap();
     assert_eq!(last.lookup(&key(1), namespace, Place::Home, None).await.unwrap().unwrap().basis, written.basis);
     assert!(last.lookup(&key(2), namespace, Place::Home, None).await.unwrap().is_none());
 }
@@ -1146,11 +1146,11 @@ async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_f
 
     let budget = Arc::clone(writer.buffers.budget());
     let before = budget.record_batch_requests();
-    assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, written.basis);
+    assert_eq!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, written.basis);
     let cold = budget.record_batch_requests();
     assert!(cold > before);
     for key in 2..16 {
-        assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap_err().code, rtdb_tx_contract::errors::UNKNOWN_TRANSACTION);
     }
     assert_eq!(budget.record_batch_requests(), cold);
     let replay = writer.apply_transaction(&original).await.unwrap();
@@ -1159,9 +1159,9 @@ async fn a_warm_receipt_route_skips_new_keys_but_still_reads_retries_and_newer_f
     assert!(budget.record_batch_requests() > cold);
 
     let next = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().basis, next.basis);
+    assert_eq!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().basis, next.basis);
     writer.flush_writer().flush().await.unwrap();
-    assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().basis, next.basis);
+    assert_eq!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().basis, next.basis);
 }
 
 #[tokio::test]
@@ -1173,7 +1173,7 @@ async fn a_database_woken_on_a_cold_cache_with_an_empty_tail_reads_its_receipts_
     writer.flush_writer().park().await.unwrap();
 
     let mut woken = cell.writer(DATABASE, 2).await;
-    assert!(woken.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the receipt is read from the parked root's files");
+    assert!(woken.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the receipt is read from the parked root's files");
     assert_eq!(visible_docs(&woken).await, 1, "and so is the row");
 }
 
@@ -1210,7 +1210,7 @@ async fn a_fork_child_opens_from_its_birth_root_alone() {
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.root_lsn.0, pin.root)), Some((DATABASE, at, root)));
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child reads the parent's row through the basis its birth root names");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child reads the parent's row through the basis its birth root names");
     cell.create(Uuid::from_u128(9)).await;
     assert!(cell.writer(Uuid::from_u128(9), 1).await.state().forked.is_none(), "a database born empty is no fork child");
 }
@@ -1253,7 +1253,7 @@ async fn a_birth_edge_keeps_the_parent_root_before_the_child_is_born() {
     cell.child(DATABASE, at, root).await;
     rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let mut child = cell.writer(CHILD, 1).await;
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "collection kept the pinned parent root");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "collection kept the pinned parent root");
 }
 
 #[tokio::test]
@@ -1280,7 +1280,7 @@ async fn the_parent_files_go_once_the_child_has_published() {
     collect_all(&cell).await;
     assert!(pages(&cell).await < before, "the parent's own pages go in the next pass");
     let mut reader = cell.reader(CHILD).await;
-    assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the pages the child's root reaches stay");
+    assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the pages the child's root reaches stay");
 }
 
 #[tokio::test]
@@ -1304,7 +1304,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     cell.child(DATABASE, at, root).await;
     rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let mut child = cell.writer(CHILD, 1).await;
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the fork's edge keeps the basis though the parent never published it");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the fork's edge keeps the basis though the parent never published it");
     child.apply_transaction(&put(3, 3, "child only")).await.unwrap();
     child.flush_writer().park().await.unwrap();
 
@@ -1315,7 +1315,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     }
     assert!(pages(&cell).await < before, "once the child publishes, the birth reference goes and the parent's own pages follow");
     let mut reader = cell.reader(CHILD).await;
-    assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child's own root keeps what it inherited");
+    assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child's own root keeps what it inherited");
 }
 
 #[tokio::test]
@@ -1405,7 +1405,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     assert!(keyrings.is_disjoint(&rollup_keyrings), "no output of the rewrite is sealed under the tainted file's keyring");
     assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
     assert_eq!(tainted(&writer).await, 0);
-    assert!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the rows the erase spared still read");
+    assert!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the rows the erase spared still read");
 }
 
 /// The keyring each unit in `cell`'s store is sealed under, read from its header.
@@ -1648,7 +1648,7 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     assert_eq!(restored.cap, c);
     assert_eq!(writer.fork_history().last_restored().unwrap(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
     assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
-    assert!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
+    assert!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     writer.apply_transaction(&put(3, 3, "after the restore")).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 2, "writes go on above the restore");
     let refused = rtdb_fold_persisted::read::read(&writer.head(), None, undone).unwrap_err();
@@ -1661,7 +1661,7 @@ async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_
     use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_tx::transact::Guard;
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
-    use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, coord::Cut as Basis};
+    use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_value::coord::Cut as Basis};
 
     struct Read(Basis, ClaimRegion);
     impl ClaimVerifier for Read {
@@ -1960,7 +1960,7 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     let mut child = capped_fork(&cell, &mut parent, cut).await;
     assert_eq!(child.head().meta.fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
     assert_eq!(visible_docs(&child).await, 1, "before any compaction the child reads the row written before the cut, and not the one after");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     child.apply_transaction(&put(3, 3, "the child's own")).await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the child writes at once");
     materialize(&cell, CHILD, &mut child, 10).await;
@@ -1969,11 +1969,11 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert_eq!(child.head().meta.fork_edge(), None);
     assert!(child.head().meta.fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
     assert_eq!(visible_docs(&child).await, 3, "the same rows after compaction, with the one it wrote while materializing");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the write before the cut is the child's");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the write after the cut is not");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the child's own write survives its compaction");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([10; 16]).unwrap()).await.is_ok(), "and so does the one after its fork");
-    assert!(parent.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the parent keeps its own");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the write before the cut is the child's");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the write after the cut is not");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the child's own write survives its compaction");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([10; 16]).unwrap()).await.is_ok(), "and so does the one after its fork");
+    assert!(parent.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the parent keeps its own");
 }
 
 const DAY: i64 = 86_400_000_000;
@@ -2489,7 +2489,7 @@ async fn a_grandchild_of_a_child_that_never_wrote_forks_from_its_first_root_and_
     cell.child_for(GRANDCHILD, CHILD, at, root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     assert_eq!(visible_docs(&grandchild).await, 1);
-    assert!(grandchild.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && grandchild.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
+    assert!(grandchild.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && grandchild.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
 }
 
 #[tokio::test]
@@ -2514,7 +2514,7 @@ async fn a_grandchild_capped_inside_its_parents_range_reads_each_ancestors_rows_
     let mut grandchild = capped_fork_as(&cell, &mut child, child_cut, GRANDCHILD).await;
     assert_eq!(visible_docs(&grandchild).await, 2);
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
-        assert_eq!(grandchild.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), kept, "write {key}");
+        assert_eq!(grandchild.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), kept, "write {key}");
     }
 }
 
@@ -2534,13 +2534,13 @@ async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_ab
     cell.child(DATABASE, at, root).await;
     let mut at_cut = cell.writer(CHILD, 1).await;
     assert_eq!(visible_docs(&at_cut).await, 1, "the child born on the cut's root reads only the row under it");
-    assert!(at_cut.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the write between the cut and its publish is not the child's");
+    assert!(at_cut.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err(), "the write between the cut and its publish is not the child's");
 
     cell.at(30);
     parent.apply_transaction(&put(3, 3, "above the later cap")).await.unwrap();
     let mut above = capped_fork_as(&cell, &mut parent, cap, SIBLING).await;
     assert_eq!(visible_docs(&above).await, 2, "a fork capped above the write reads it");
-    assert!(above.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok() && above.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_err());
+    assert!(above.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok() && above.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_err());
 }
 
 #[tokio::test]
@@ -2581,7 +2581,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
-        assert_eq!(grandchild.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), kept, "write {key}");
+        assert_eq!(grandchild.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), kept, "write {key}");
     }
 }
 
@@ -2948,7 +2948,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
 
     writer.apply_transaction(&put(3, 3, "after")).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
-    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the log after the root replays onto it");
+    assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the log after the root replays onto it");
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
 }
 
@@ -2970,7 +2970,7 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
     writer.flush_writer().park().await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     assert!(follower.head().live().last_writes().is_empty(), "the follower opens from the parked root alone");
-    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the write is in the root's files");
+    assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.is_ok(), "the write is in the root's files");
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
 }
 
@@ -2997,7 +2997,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
     let mut reopened = cell.reader(DATABASE).await;
-    assert!(reopened.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "a database opens from the later root");
+    assert!(reopened.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "a database opens from the later root");
 }
 
 /// A follower checks a root against its page, since the digest alone hides what the page holds. One that is so late that
@@ -3024,7 +3024,7 @@ async fn a_follower_that_meets_the_record_of_a_collected_root_goes_on_from_a_new
     follower.refresh().await.unwrap();
     assert_eq!(follower.head().cut(), writer.head().cut());
     assert_eq!(follower.state().root_publishes.clone().unwrap().1.root, newest);
-    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
+    assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
 }
 
 #[tokio::test]
@@ -3064,7 +3064,7 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
     let head = child.head();
     assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000));
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok());
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok());
 }
 
 #[tokio::test]
@@ -3120,12 +3120,12 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     assert_eq!(newest.root_publish.t_through, cut.meta.head().system_time);
     assert_eq!(newest.root_publish.chain, chain);
     assert!(writer.state().cut.is_none());
-    assert!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the write after the cut stays live");
+    assert!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the write after the cut stays live");
     writer.apply_transaction(&put(4, 4, "after")).await.unwrap();
 
     let mut follower = cell.reader(DATABASE).await;
     for key in [1u8, 2, 4] {
-        assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "the follower has write {key}");
+        assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "the follower has write {key}");
     }
     let head = follower.head();
     assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
@@ -3157,8 +3157,8 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
     successor.flush_writer().flush().await.unwrap().expect("the successor publishes the cut it resumed");
     assert!(successor.state().cut.is_none());
     let mut follower = cell.reader(DATABASE).await;
-    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the published row is in the root's files");
-    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the later row replays from the log");
+    assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the published row is in the root's files");
+    assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the later row replays from the log");
 }
 
 #[tokio::test]
@@ -3380,12 +3380,12 @@ async fn read_commands_share_the_actor_without_appending_or_granting_write_autho
     assert!(applied.load(std::sync::atomic::Ordering::Relaxed) > 0);
     pipeline.shutdown().await.unwrap();
     assert_eq!(pipeline.status().role, Role::Follower);
-    assert_eq!(pipeline.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
+    assert_eq!(pipeline.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
     assert!(pipeline.transact(put(2, 2, "after shutdown")).await.is_err());
 
     let follower = cell.reader(DATABASE).await;
     let following = crate::WriterHandle::new(follower);
-    assert_eq!(following.tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
+    assert_eq!(following.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
     assert!(following.transact(put(2, 2, "follower")).await.is_err());
 }
 
@@ -3399,9 +3399,9 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     let pipeline = crate::WriterHandle::new(writer);
     let mut request = put(1, 1, "validation");
     request.then = Effects::default();
-    let labels = rtdb_value::scope::ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() };
+    let labels = rtdb_domain::scope::ScopeGrant { read: BTreeSet::new(), write: BTreeSet::new() };
 
-    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_value::scope::ScopeFilter::scoped(labels).for_decision()).await.unwrap();
+    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_domain::scope::ScopeFilter::scoped(labels).for_decision()).await.unwrap();
     assert_eq!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
     assert_eq!(log.head().await.unwrap(), before);
 }
@@ -3422,7 +3422,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
     assert_eq!(pipeline.status().role, Role::Follower);
     assert!(pipeline.transact(put(2, 2, "after fence")).await.is_err());
     let mut successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
+    assert_eq!(successor.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
 }
 
 #[tokio::test]
@@ -3474,7 +3474,7 @@ async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
         pipeline.fence_for_move(crate::MoveBasis::Unread).await.unwrap(), crate::FencedForMove::Unknown(_),
     ));
     let mut successor = cell.writer(DATABASE, 2).await;
-    let last = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
+    let last = rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
     assert_eq!(successor.writes().tx_status(&last).await.unwrap().basis, acknowledged);
 }
 
@@ -3823,7 +3823,7 @@ async fn policy_flush_remasks_an_overtaken_upload_and_accepts_writes_before_keyr
     }).await.unwrap();
     let mut reader = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&reader).await, 1);
-    reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.unwrap();
+    reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap()).await.unwrap();
 }
 
 #[tokio::test]
@@ -3917,7 +3917,7 @@ async fn checkpoint_preparation_allows_writes_and_publishes_only_the_frozen_pref
     }).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     for key in [1, 2] {
-        follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap();
+        follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.unwrap();
     }
 }
 
@@ -3937,7 +3937,7 @@ async fn checkpoint_preparation_is_cancelled_on_shutdown_and_resumed_by_the_succ
     let mut successor = cell.writer(DATABASE, 2).await;
     successor.flush_writer().flush().await.unwrap();
     assert!(successor.state().cut.is_none());
-    cell.reader(DATABASE).await.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap();
+    cell.reader(DATABASE).await.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap();
 }
 
 #[tokio::test]
@@ -3957,7 +3957,7 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
     assert!(published.is_ok(), "cuts ran between the groups with no explicit flush");
     let mut follower = cell.reader(DATABASE).await;
     for key in 1..=40u8 {
-        assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "the follower has write {key}");
+        assert!(follower.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "the follower has write {key}");
     }
 }
 
@@ -4175,7 +4175,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
     assert_eq!(writer.head().cut(), before);
     let mut prepare = create.clone();
-    prepare.key = rtdb_value::retry_identity::RetryIdentity::perpetual([0x91; 16]).unwrap();
+    prepare.key = rtdb_domain::retry_identity::RetryIdentity::perpetual([0x91; 16]).unwrap();
     prepare.then.rows.clear();
     let CatalogEffect::Declare { change: Declaration::SideIndex(side), .. } = &mut prepare.then.catalog[0] else { panic!("index") };
     side.prepare = Some(rtdb_index::lifecycle::StageLease { owner: b"builder".to_vec(), expires_at_micros: i64::MAX });
@@ -4414,7 +4414,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
         assert!(cell.stored(file).await, "the child's root reaches {file}");
     }
     let mut reader = cell.reader(CHILD).await;
-    assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child still reads what it inherited");
+    assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child still reads what it inherited");
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     for file in &inherited {
@@ -4451,7 +4451,7 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     second.unwrap();
     let mut reader = cell.reader(DATABASE).await;
     for key in 1..=4 {
-        assert!(reader.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "row {key}'s file and pages survive both passes");
+        assert!(reader.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap()).await.is_ok(), "row {key}'s file and pages survive both passes");
     }
     for file in current_files(&writer).await {
         assert!(cell.stored(&file).await, "{file} the current root names survives both passes");
@@ -5057,12 +5057,12 @@ async fn a_lost_database_opens_no_receipt_directory() {
 
 #[tokio::test]
 async fn a_successor_answers_only_the_receipts_that_survived_the_declared_loss() {
-    use rtdb_value::{id::Place, scope::DecisionScope};
+    use {rtdb_value::id::Place, rtdb_domain::scope::DecisionScope};
 
     let namespace = [4; 32];
     let visibility = DecisionScope::unrestricted();
     let order = || writer::TransactionOrder::Admitted(&visibility, Some(namespace));
-    let key = |id: u8| rtdb_value::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
+    let key = |id: u8| rtdb_domain::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
@@ -5710,7 +5710,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     rtdb_lineage::lineage::root_edge(cell.store.as_ref(), DATABASE, COPY, at, root).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.reader(CHILD).await;
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the edge alone kept the root's files");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the edge alone kept the root's files");
 }
 
 #[tokio::test]
@@ -5931,7 +5931,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
 
     assert!(cell.stored(&old).await, "the child's birth root names it");
     let mut child = cell.reader(CHILD).await;
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child reads through the old root");
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "the child reads through the old root");
 }
 
 /// Every object under `db`'s own prefixes.
@@ -6454,7 +6454,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
 
 /// `write` under the bounded key its own key is the nonce of.
 fn until(mut write: GuardedWrite, horizon: i64) -> GuardedWrite {
-    write.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(horizon), write.key.as_bytes()).unwrap();
+    write.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(horizon), write.key.as_bytes()).unwrap();
     write
 }
 

@@ -7,6 +7,8 @@ pub const CONTENDED: Code = Code::new(crate::register::CONTENDED, Kind::Busy(Bus
 pub const DELETE_VERSION: Code =
     Code::new("rtdb.directory/delete-version", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const WRITE_DISCIPLINE: Code = Code::new("rtdb.directory/write-discipline", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const FORK_STAGING_PENDING: Code =
+    Code::new("rtdb.multi/fork-staging-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORMAT_UNSUPPORTED: Code =
     Code::new("rtdb.directory/format-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY: Code = Code::new("rtdb.directory/key", Kind::Incorrect(IncorrectKind::Invalid));

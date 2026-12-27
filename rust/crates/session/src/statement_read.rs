@@ -17,7 +17,7 @@ use rtdb_columnar::{
         validate_argument_columns,
     },
 };
-use rtdb_value::claim::ClaimFootprint;
+use rtdb_domain::claim::footprint::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
@@ -396,7 +396,7 @@ impl StatementRead {
     /// A read over a database with no partition under its admitted scope.
     pub fn without_partitions(
         database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp,
-        reader_scope: rtdb_value::scope::ScopeFilter, delivery_guard: Arc<dyn QueryDeliveryGuard>, observation: Observation,
+        reader_scope: rtdb_domain::scope::ScopeFilter, delivery_guard: Arc<dyn QueryDeliveryGuard>, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
@@ -460,8 +460,8 @@ impl StatementRead {
 
     pub fn reader_scope_fingerprint(&self) -> [u8; 32] {
         match self.0.visibility() {
-            rtdb_value::scope::StatementScope::Query(scope) => scope.read_fingerprint(),
-            rtdb_value::scope::StatementScope::Decision(decision) => decision.read_scope().read_fingerprint(),
+            rtdb_domain::scope::StatementScope::Query(scope) => scope.read_fingerprint(),
+            rtdb_domain::scope::StatementScope::Decision(decision) => decision.read_scope().read_fingerprint(),
         }
     }
 

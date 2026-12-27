@@ -1,7 +1,7 @@
 {
   "summary": "The uploads of a fork under way, between its writer and the collection. An open attempt keeps its uploads until its deadline is certainly past. A closed one lets nothing new send, visits every upload that the provider has in turn, and is finished only when none is left.",
   "caller_sources": [
-    "rust/crates/fork-staging/src/staging.rs"
+    "rust/crates/store/src/fork_upload/staging.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,21 +11,21 @@
     "laws"
   ],
   "required_functions": {
-    "proof::staging_step::admitting": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::arming": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::settling": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::finishing": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::aborting": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::expiring": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::owes": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::is_logically_closed": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::has_open_writers": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::has_physical_obligations": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::is_writing": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::admits_initial_fence": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::next_turn": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::visiting": "rust/crates/fork-staging/src/staging_step.rs",
-    "proof::staging_step::paying": "rust/crates/fork-staging/src/staging_step.rs",
+    "proof::staging_step::admitting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::arming": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::settling": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::finishing": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::aborting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::expiring": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::owes": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::is_logically_closed": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::has_open_writers": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::has_physical_obligations": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::is_writing": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::admits_initial_fence": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::next_turn": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::visiting": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::paying": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::laws::an_open_attempt_keeps_its_uploads": "verification/verus/fork_staging/laws.rs",
     "proof::laws::a_closed_attempt_lets_nothing_new_send": "verification/verus/fork_staging/laws.rs",
     "proof::laws::an_attempt_ends_without_debt": "verification/verus/fork_staging/laws.rs",
@@ -39,14 +39,14 @@
       "defect": "An attempt records more uploads than one visit can hold.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "(Stage::Writing, Slot::Absent) if live < MAX_LIVE_UPLOADS =>",
           "replace": "(Stage::Writing, Slot::Absent) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "admitting",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "The right to send is given after the attempt was closed.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "(Stage::Writing, Custody::Unarmed | Custody::Attached) =>",
           "replace": "(Stage::Writing | Stage::Draining, Custody::Unarmed | Custody::Attached) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "arming",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "The attempt is finished with its first paid upload.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "(Stage::Owing, Slot::Named) if live <= 1 =>",
           "replace": "(Stage::Owing, Slot::Named) =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "A writer ends its attempt while uploads are recorded.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "matches!(stage, Stage::Writing) && live == 0",
           "replace": "matches!(stage, Stage::Writing)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "finishing",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "An aborted attempt is finished whatever it recorded.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "if live > 0 { Next::Unfinished } else { Next::Finished }",
           "replace": "Next::Finished"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "aborting",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "The collection closes an attempt at the last instant that its writer has.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "if witnessed > deadline =>",
           "replace": "if witnessed >= deadline =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "expiring",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "A closed attempt drops an upload that the provider has.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "        Custody::Unarmed => false,\n        Custody::Allocated | Custody::Attached => true,",
           "replace": "        Custody::Unarmed | Custody::Allocated => false,\n        Custody::Attached => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "owes",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "An upload that cannot be ended takes every turn.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "Some(last) => ids[turn] <= last,",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "next_turn",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "The collection ends the uploads of a writer that is still at work.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "        Stage::Preparing | Stage::Writing => Ruling::Refuse(()),\n        Stage::Draining | Stage::Owing => Ruling::Write(if",
           "replace": "        Stage::Preparing => Ruling::Refuse(()),\n        Stage::Writing | Stage::Draining | Stage::Owing => Ruling::Write(if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "visiting",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "An answer about an allocation removes an upload that may have sent.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "(Custody::Allocated, Evidence::Allocation { released: true }) | (Custody::Attached,",
           "replace": "(Custody::Allocated | Custody::Attached, Evidence::Allocation { released: true }) | (Custody::Attached,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "paying",
           "category": "postcondition not satisfied"
         }
@@ -209,7 +209,7 @@
       "defect": "The contract lets an attempt be closed at any time.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "    out is Write <==> stage is Writing && (deadline matches Some(deadline) && deadline < witnessed),",
           "replace": "    out is Write ==> stage is Writing,"
         }
@@ -231,7 +231,7 @@
       "defect": "The contract lets a visit take any upload.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "Ruling::Write(Some(turn)) => is_next_turn(ids@, after, turn as int),",
           "replace": "Ruling::Write(Some(turn)) => turn < ids@.len(),"
         }
@@ -248,7 +248,7 @@
       "defect": "The contract lets a visit finish an attempt that owes an upload.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "Ruling::Write(None) => ids@.len() == 0,",
           "replace": "Ruling::Write(None) => true,"
         }
@@ -275,14 +275,14 @@
       "defect": "A draining attempt is treated as logically closed before physical obligations are counted.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "        Stage::Owing | Stage::Finished => true,\n        Stage::Preparing | Stage::Writing | Stage::Draining => false,",
           "replace": "        Stage::Draining | Stage::Owing | Stage::Finished => true,\n        Stage::Preparing | Stage::Writing => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "is_logically_closed",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "A draining attempt is reported as having no open writers.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "        Stage::Writing | Stage::Draining => true,\n        Stage::Preparing | Stage::Owing | Stage::Finished => false,",
           "replace": "        Stage::Writing => true,\n        Stage::Preparing | Stage::Draining | Stage::Owing | Stage::Finished => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "has_open_writers",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "A logically closed attempt with unsettled handles reports no physical obligations.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "        Stage::Writing | Stage::Draining | Stage::Owing => true,\n        Stage::Preparing | Stage::Finished => false,",
           "replace": "        Stage::Writing | Stage::Draining => true,\n        Stage::Preparing | Stage::Owing | Stage::Finished => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "has_physical_obligations",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "A closed draining attempt passes the open-writing guard.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "pub(super) fn is_writing(stage: Stage) -> bool {\n    matches!(stage, Stage::Writing)",
           "replace": "pub(super) fn is_writing(stage: Stage) -> bool {\n    matches!(stage, Stage::Writing | Stage::Draining)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "is_writing",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "An already-allocated upload bypasses the unarmed admission fence.",
       "mutate": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "find": "pub(super) fn admits_initial_fence(custody: Custody) -> bool {\n    matches!(custody, Custody::Unarmed)",
           "replace": "pub(super) fn admits_initial_fence(custody: Custody) -> bool {\n    matches!(custody, Custody::Unarmed | Custody::Allocated)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fork-staging/src/staging_step.rs",
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
           "function": "admits_initial_fence",
           "category": "postcondition not satisfied"
         }

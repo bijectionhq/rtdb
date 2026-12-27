@@ -6,11 +6,7 @@ use std::time::Duration;
 use logkeeper_effects::{Monotonic, Tick};
 use logkeeper_contract::{ClockBounds, SafeLowerBound};
 use rtdb_store::register::Millis;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    lapse::{WitnessedLower, WitnessedUpper},
-    timestamp::Timestamp,
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 use serde::{Deserialize, Serialize};
 
 #[path = "timing_step.rs"]
@@ -18,7 +14,7 @@ use serde::{Deserialize, Serialize};
 mod timing_step;
 use timing_step::{Cutoff, Fault};
 
-pub const RETRY_FOR: Duration = Duration::from_millis(rtdb_value::birth::LIFECYCLE_RETRY_MILLIS);
+pub const RETRY_FOR: Duration = Duration::from_millis(rtdb_domain::birth::LIFECYCLE_RETRY_MILLIS);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The tick that a register read has to have answered by, with the clock that it is on.

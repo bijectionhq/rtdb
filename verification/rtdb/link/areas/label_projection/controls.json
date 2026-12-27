@@ -1,14 +1,14 @@
 [
   {
     "name": "a_public_reader_sees_protected_rows",
-    "file": "rust/crates/value/src/scope/reach.rs",
+    "file": "rust/crates/domain/src/scope/reach.rs",
     "find": "Reader::Public => ScopeReach::Hidden,",
     "replace": "Reader::Public => ScopeReach::Whole,",
     "theorem": "link_reach_spec"
   },
   {
     "name": "an_empty_label_admits_a_winner",
-    "file": "rust/crates/value/src/scope/reach.rs",
+    "file": "rust/crates/domain/src/scope/reach.rs",
     "find": "ScopeReach::ByLabel => held && named,",
     "replace": "ScopeReach::ByLabel => held,",
     "theorem": "link_admits_spec"

@@ -52,7 +52,7 @@ use futures::{Stream, StreamExt, TryStreamExt as _, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
-use rtdb_value::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
+use rtdb_domain::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
     memory::MemoryReservation,
     traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
@@ -80,7 +80,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly, scope::{DecisionScope, ScopeFilter}};
+use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::cell::Cell;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
@@ -2687,7 +2687,7 @@ mod tests {
 
     #[test]
     fn a_binding_minter_opens_its_exact_address_under_its_write_label() {
-        use rtdb_value::{scope::{ScopeFilter, WriteLabels}, place::row_key};
+        use {rtdb_domain::scope::{ScopeFilter, WriteLabels}, rtdb_value::place::row_key};
 
         let binding = rtdb_typed::erase::binding::table();
         let other = rtdb_typed::model::TableName::new("app", "rows").unwrap();
@@ -3031,7 +3031,7 @@ mod tests {
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,
@@ -3053,7 +3053,7 @@ mod tests {
         let learned = refused(client.read(read(None, expect(Some(u64::MAX), &[]))).await.err().unwrap());
         assert_eq!(
             rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&learned).unwrap().mismatch.changed,
-            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![] },
+            rtdb_domain::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![] },
         );
         assert_eq!(learned.cut.as_ref().map(|cut| cut.database_id.as_ref()), Some(db_id.0.as_slice()));
         assert!(!learned.history_truncated);
@@ -3095,7 +3095,7 @@ mod tests {
         let stale = refused(client.read(read(None, current.clone())).await.err().unwrap());
         assert_eq!(
             rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&stale).unwrap().mismatch.changed,
-            rtdb_value::table_versions::VersionChange { catalog: false, erasure: false, tables: vec![0] },
+            rtdb_domain::table_versions::VersionChange { catalog: false, erasure: false, tables: vec![0] },
         );
         assert_eq!(stale.expected.as_ref(), Some(&current));
         assert_eq!(stale.cut, applied.cut);
@@ -3123,7 +3123,7 @@ mod tests {
         };
         let mismatch = mismatch_of(refusal);
         assert_eq!(rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
-            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] });
+            rtdb_domain::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] });
         assert_eq!(mismatch.observed.unwrap().tables[1].version, Some(0));
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.witnessed_hi_micros, None);
@@ -3139,7 +3139,7 @@ mod tests {
         let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
             .with_attachment_access(AttachmentAccess::Open)
             .adapter_read_columnar(
-                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::scope::ScopeFilter::Unrestricted,
+                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted,
                 &CancellationToken::new(), false,
             ).await.unwrap();
         assert_eq!(overtaken.rows.cut.basis.position(), answered);
@@ -3298,7 +3298,7 @@ mod tests {
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,
@@ -3374,7 +3374,7 @@ mod tests {
         assert_eq!(mismatch.cut, Some(expected_cut.clone()));
         assert_eq!(
             rtdb_adapter_api::typed::table_versions::version_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
-            rtdb_value::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] },
+            rtdb_domain::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![0] },
         );
         let observed = mismatch.observed.unwrap();
         assert!(observed.catalog.unwrap() >= 1);
@@ -3400,7 +3400,7 @@ mod tests {
             vec![real_query.clone()],
             None,
             rtdb_database::feeds::AdapterReadEvidence::None,
-            &rtdb_value::scope::ScopeFilter::Unrestricted,
+            &rtdb_domain::scope::ScopeFilter::Unrestricted,
             &CancellationToken::new(),
             mismatch_report.clone(),
             None,
@@ -3577,7 +3577,7 @@ mod tests {
         let submit = |retry: u8, ops: Vec<Mutation>| Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(db_id).bytes(),
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards: vec![],
             ops,
             alternative: None,

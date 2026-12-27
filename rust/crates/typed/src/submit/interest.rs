@@ -10,14 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_history::row_deadline::{Armed, MAX_ROW_DEADLINE_KEY_BYTES, Refusal as SlotRefusal, RowAddress, Slots, removal::fallback_id_nonzero, valid_role};
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
-    hash::Digest,
-    id::TableRef,
-    place::{Selector, split_key},
-    scope::ScopeFilter,
-};
+use {rtdb_value::{coord::Version, error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result}, hash::Digest, id::TableRef, place::{Selector, split_key}}, rtdb_domain::scope::ScopeFilter};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;

@@ -18,7 +18,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, Scan, Schema};
 use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::algebra::cut;
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, scope::StatementScope, timestamp::Timestamp, value::Value, zone::ZoneId};
+use {rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value, zone::ZoneId}, rtdb_domain::scope::StatementScope};
 use rtdb_format::table_keys::TrieKey;
 
 use crate::partition_step::{self, LeafMatchVerdict};
@@ -1843,16 +1843,7 @@ mod pruning_tests {
         table_keys::TableSlug,
     };
     use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-    use rtdb_value::{
-        coord::Version,
-        id::TableRef,
-        scope::{ScopeGrant, ScopeFilter},
-        logical::{ListKind, LogicalType, ScalarType},
-        object::PhysicalObjectName,
-        ordered::StructFields,
-        time::Interval,
-        key_id::KeyId,
-    };
+    use {rtdb_value::{coord::Version, id::TableRef, logical::{ListKind, LogicalType, ScalarType}, object::PhysicalObjectName, ordered::StructFields, time::Interval, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 
     use crate::{
         JoinFilterBuild, PointRead, PointRowRead, PointVisitor, RangeMetadata,

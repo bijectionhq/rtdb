@@ -109,7 +109,7 @@ impl RouterCommit {
                 digest.update(router_key(id)?.as_bytes());
             }
         }
-        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_value::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
+        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_domain::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
     }
 
     pub fn admission_bytes(&self) -> u64 {
@@ -145,7 +145,7 @@ impl RouterCalibrationCommit {
         digest.update(router_key(&self.id)?.as_bytes());
         digest.update(self.calibration.encode());
         walks::visit(&mut digest, self.units.iter(), |digest: &mut Sha256, unit| digest.update(unit));
-        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_value::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
+        Ok(TxKey { namespace: Some(router_namespace()), key: rtdb_domain::retry_identity::RetryIdentity::perpetual_digest(digest.finalize().into())? })
     }
 
     pub fn admission_bytes(&self) -> u64 {

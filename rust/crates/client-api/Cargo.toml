@@ -11,6 +11,7 @@ arrow-array.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 rtdb-derivation.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true

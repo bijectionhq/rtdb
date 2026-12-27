@@ -16,7 +16,7 @@ variable {params : Params} {env : Environment}
 open Logkeeper.WitnessedTime in
 /-- `rtdb_fold_core::erasure::require_within`: work in flight whose masks miss an erase is served only while the
 witnessed upper bound of a fresh keeper round lies strictly before the erase's in-flight deadline. It is Logkeeper's
-"not yet" judgement at the ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_value::lapse::before`),
+"not yet" judgement at the ceiling (`canon.before`, `logkeeper_law::witness_before` through `rtdb_domain::lapse::before`),
 not an RTDB comparison. -/
 def inflightServed (deadline witnessedUpper : Int) : Bool :=
   canon.before ⟨none, some witnessedUpper⟩ deadline

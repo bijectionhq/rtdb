@@ -9,7 +9,7 @@ mod receipts_w35_step;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::retry_identity::{RetryIdentity, same_slot};
+use rtdb_domain::retry_identity::{RetryIdentity, same_slot};
 use rtdb_value::key_id::KeyId;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
@@ -142,7 +142,7 @@ impl Retained<StoredReceipt> {
     /// Project the selected row at the folded floor before comparing a request.
     /// Bounded keys were judged before lookup. For perpetual keys a lapsed
     /// answer still occupies its slot, even after undo or erasure.
-    pub(super) fn at_floor(self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Self {
+    pub(super) fn at_floor(self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Self {
         self.at_deadline(
             key.horizon(),
             |stored| stored.receipt.system_time,
@@ -303,7 +303,7 @@ pub(crate) fn lookup_view<T>(
 }
 
 pub fn require_retained_staging_release(
-    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>,
+    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<rtdb_domain::lapse::WitnessedLower>,
 ) -> Result<()> {
     if super::adapter_resolve::expired_deadline(release.decided_at, retention, witnessed).is_some() { return Err(expired_publication()); }
     Ok(())

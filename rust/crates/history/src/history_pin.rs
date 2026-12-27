@@ -29,7 +29,7 @@ mod history_pin_follow_step;
 mod history_pin_w29_step;
 use history_pin_rule_step::Window;
 use rtdb_value::budget::count_admits_one;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 ///
@@ -482,10 +482,10 @@ impl HistoryPinState {
         match self.after { Some(current) => requested.0 <= current, None => false }
     }
 
-    /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
+    /// Whether the pin still holds: it lapses only by [`rtdb_domain::lapse::lapsed`] at its expiry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.expires.passed(witnessed_lo)))]
     pub fn holds(&self, witnessed_lo: Option<WitnessedLower>) -> bool {
-        !rtdb_value::lapse::lapsed(self.expires, witnessed_lo)
+        !rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)
     }
 }
 
@@ -581,10 +581,10 @@ fn same_arming(left: PinSettling, right: PinSettling) -> bool {
 /// Whether an armed request is past its fence at the folded keeper-witnessed lower bound `witnessed_lo`: no grant orders
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
 /// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
-/// the fence ([`rtdb_value::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
+/// the fence ([`rtdb_domain::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settling.fence.passed(witnessed_lo)))]
 pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -> bool {
-    rtdb_value::lapse::lapsed(settling.fence, witnessed_lo)
+    rtdb_domain::lapse::lapsed(settling.fence, witnessed_lo)
 }
 
 /// Whether a fresh attempt of a request may be ordered against the fence of an arming on it: its window must end at or
@@ -706,7 +706,7 @@ impl CursorPinGrant {
         let enrollment = Version(pin.at?);
         let window = CursorPinWindow::from_expiry(pin.expires);
         (pin.cursor_started.is_some() && pin.after == Some(after.0)
-            && rtdb_value::lapse::before(window.warn_at, witnessed_upper))
+            && rtdb_domain::lapse::before(window.warn_at, witnessed_upper))
             .then_some(Self { enrollment, window, witnessed_upper: witnessed_upper.as_timestamp() })
     }
 }
@@ -715,8 +715,8 @@ impl CursorPinWindow {
     pub fn starting(now: Timestamp, cut_time: Option<Timestamp>) -> Result<Self> {
         // A cap beyond the timestamp carrier cannot win against a finite cap.
         // Refuse only when the minimum itself is unrepresentable.
-        let lifetime = rtdb_value::lapse::arm(now, CURSOR_PIN_MAX_LIFETIME);
-        let history = cut_time.and_then(|time| rtdb_value::lapse::arm(time, MAX_HISTORY_WINDOW));
+        let lifetime = rtdb_domain::lapse::arm(now, CURSOR_PIN_MAX_LIFETIME);
+        let history = cut_time.and_then(|time| rtdb_domain::lapse::arm(time, MAX_HISTORY_WINDOW));
         let expires = first_end(lifetime, history).ok_or_else(|| {
             Anomaly::from_code(OUT_OF_WINDOW, "The cursor expiry exceeds the timestamp range")
         })?;
@@ -738,13 +738,13 @@ impl CursorPinWindow {
         let window = Self::starting(started_lower.as_timestamp(), cut_time)?;
         if !pin_charge::enrollment_notice_valid(
             bounds.is_valid(),
-            rtdb_value::lapse::renewal_notice_sufficient(
+            rtdb_domain::lapse::renewal_notice_sufficient(
                 CURSOR_PIN_NOTICE,
                 bounds.max_behind_us,
                 bounds.max_ahead_us,
                 Duration::ZERO,
             ),
-            rtdb_value::lapse::before(window.warn_at, witnessed_upper),
+            rtdb_domain::lapse::before(window.warn_at, witnessed_upper),
         ) {
             return Err(Anomaly::from_code(
                 OUT_OF_WINDOW,
@@ -840,7 +840,7 @@ pub fn feed_renewal(
     }
     require_same_account(name, held, terms.account)?;
     check_window(HistoryPinState { expires: until, ..held }, witnessed)?;
-    if rtdb_value::lapse::lapsed(until, witnessed) { return Err(expiry_refusal(until, witnessed)); }
+    if rtdb_domain::lapse::lapsed(until, witnessed) { return Err(expiry_refusal(until, witnessed)); }
     Ok(longer(held, until, terms.settling))
 }
 
@@ -1339,7 +1339,7 @@ impl PinExpiry {
 
 /// Moves the end of the fence of a refused request, and answers whether it did.
 fn extend_refusal(end: &mut Timestamp, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
-    let holds = !rtdb_value::lapse::lapsed(*end, lo);
+    let holds = !rtdb_domain::lapse::lapsed(*end, lo);
     if !history_pin_w29_step::extends_fence(holds, Some(end.0), expires.0) { return false; }
     *end = expires;
     true
@@ -1390,7 +1390,7 @@ impl ClosedPins {
         let known = end.map(|known| known.0);
         if !history_pin_w29_step::extends_fence(closed_pin_holds(*end, lo), known, expires.0) { return false; }
         *end = Some(expires);
-        if rtdb_value::lapse::lapsed(expires, lo) { self.0.remove(name); }
+        if rtdb_domain::lapse::lapsed(expires, lo) { self.0.remove(name); }
         true
     }
 
@@ -1447,7 +1447,7 @@ fn refused_rejection(
     name: &str, arm: PinSettling, end: Option<Timestamp>, expires: Timestamp, lo: Option<WitnessedLower>,
 ) -> Option<PinRejection> {
     let end = end.filter(|end| history_pin_rule_step::pin_feed_refused_check(
-        arm.on == SettlesOn::Refusal, !rtdb_value::lapse::lapsed(*end, lo),
+        arm.on == SettlesOn::Refusal, !rtdb_domain::lapse::lapsed(*end, lo),
     ))?;
     Some(PinRejection {
         answer: refused_request_refusal(name),
@@ -1460,7 +1460,7 @@ fn refused_rejection(
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) ==> !end.passed(witnessed_lo))))]
 fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLower>) -> bool {
-    match until { Some(until) => !rtdb_value::lapse::lapsed(until, witnessed_lo), None => true }
+    match until { Some(until) => !rtdb_domain::lapse::lapsed(until, witnessed_lo), None => true }
 }
 
 /// Merges a closed-pin tombstone's existing expiry with a newly observed expiry (from a rejected late acquire or repeat close).

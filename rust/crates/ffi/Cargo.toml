@@ -11,6 +11,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [dependencies]
 rtdb-budget.workspace = true
+rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 # `database_open_ephemeral` runs a database in the memory of this process.

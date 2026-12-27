@@ -6,7 +6,7 @@
 use rtdb_fold_persisted::persisted::ReceiptVersion;
 use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
 use rtdb_value::id::Place;
-use rtdb_value::retry_identity::same_slot;
+use rtdb_domain::retry_identity::same_slot;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]

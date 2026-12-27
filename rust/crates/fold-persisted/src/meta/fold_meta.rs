@@ -1,4 +1,4 @@
-use rtdb_value::scope::ScopeTagColumn;
+use rtdb_domain::scope::ScopeTagColumn;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -383,7 +383,7 @@ impl DbHead {
     }
 
     /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
-    pub fn witnessed_lower(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
+    pub fn witnessed_lower(&self) -> Option<rtdb_domain::lapse::WitnessedLower> {
         self.index.witnessed_lower()
     }
 
@@ -964,7 +964,7 @@ impl DbHead {
 
     pub fn history_window(&self) -> Duration { self.index.retention.history_window() }
 
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Option<Timestamp> {
         self.index.retention.live_scoped_hold_floor(witnessed)
     }
 

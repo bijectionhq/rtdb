@@ -1,6 +1,6 @@
 //! The admission, basis and progress of one typed adapter submit.
 
-use rtdb_value::table_versions::VersionExpectation;
+use rtdb_domain::table_versions::VersionExpectation;
 
 use crate::premises::FreshPremises;
 

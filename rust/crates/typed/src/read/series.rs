@@ -1,7 +1,7 @@
 //! One passive selection for delivery and validation. Every recorded page witnesses the
 //! entire answer, including an unseen successor and currently vacant ids.
 use std::{cmp::Ordering, collections::BTreeMap};
-use rtdb_value::{coord::Version, error::Result, scope::RowAccess, timestamp::Timestamp, key_id::KeyId};
+use {rtdb_value::{coord::Version, error::Result, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},

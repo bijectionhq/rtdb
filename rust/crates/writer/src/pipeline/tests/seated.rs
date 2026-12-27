@@ -1490,7 +1490,7 @@ async fn a_read_while_a_keeper_holds_a_record_past_the_commit_is_unavailable_not
     writer.flush_writer().flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    assert_eq!(writer.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap_err().code.name, "rtdb/log-unavailable");
+    assert_eq!(writer.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap_err().code.name, "rtdb/log-unavailable");
     assert!(matches!(handle.head().await.unwrap().value, Head::Open { .. }));
 }
 
@@ -2614,7 +2614,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     assert!(reclaim.collect_db(&child).await.unwrap().revisit.is_some());
     assert_eq!(archive.birth().await.unwrap(), Some((frame, original)), "its commits still answer retries");
-    let retention = rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    let retention = rtdb_domain::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
     cell.at(2 * retention);
     log.set_time(2 * retention);
     assert_eq!(reclaim.collect_db(&child).await.unwrap().revisit, None);
@@ -3267,7 +3267,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
     assert!(!rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "the copy may still be born");
     let rtdb_lineage::lineage::EdgeOwner::BirthAttempt { attempt, .. } = edges[&rtdb_lineage::lineage::edge_key(COPY)].owner;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt, rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX))).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX))).await.unwrap();
     assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -3294,7 +3294,7 @@ async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_pa
     assert_eq!(born.value.recorded(), Lsn(0), "the child's log begins at position 0");
     let mut child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1, "the child reads the parent as of the cut");
-    assert!(child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && child.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
+    assert!(child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && child.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     child.apply_transaction(&put(4, 4, "the child's own")).await.unwrap();
     assert_eq!(super::visible_docs(&child).await, 2);
 }
@@ -3385,7 +3385,7 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
         handle.sibling(child).create(forked.root.clone()).await.unwrap();
         let mut woken = wake_db(&cell, &handle, child).await;
         assert_eq!(super::visible_docs(&woken).await, 1, "{from:?} reads the parked root as of the cut");
-        assert!(woken.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && woken.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
+        assert!(woken.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok() && woken.writes().tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_err());
     }
 }
 
@@ -5087,7 +5087,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
     use rtdb_value::id::{EntityId, TableRef};
     rtdb_tx::transact::GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
-        key: rtdb_value::retry_identity::RetryIdentity::perpetual([b"rtdb-shard-test/".as_slice(), key].concat()).unwrap(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
+        key: rtdb_domain::retry_identity::RetryIdentity::perpetual([b"rtdb-shard-test/".as_slice(), key].concat()).unwrap(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
         then: vec![rtdb_tx::transact::RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }].into(),
         otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor,
     }
@@ -5822,7 +5822,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     let defined = TableName::new("app", "never_flushed").unwrap();
     first.apply_transaction(&GuardedWrite::adapter([4; 32], Submit {
         database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None,
         ops: vec![Mutation::Define(TableDef {
             table: defined.clone(),
@@ -7912,7 +7912,7 @@ fn admitted(request: GuardedWrite, version: u64) -> GuardedWrite {
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap(), PermitOrigin::Configured { actor, grant: [3; 32] },
     ).unwrap();
-    let tag = rtdb_value::admission::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
+    let tag = rtdb_domain::admission::client_tag::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
     request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap()
 }
 
@@ -8001,7 +8001,7 @@ async fn submitted_exactly(
 ) -> (Receipt, rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>>) {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let receipt = writer.writes()
-        .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+        .adapter_submit(epoch, [4; 32], request.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     let sealed = writer.write_view().adapter_exact_seal(&receipt, rtdb_history::commit_proof::CommitRequirement::Standard).await.map_err(rtdb_value::error::Anomaly::from);
     (receipt, sealed)
 }
@@ -8025,7 +8025,7 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
     let request = adapter::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"kept", &[])],
         alternative: None,
@@ -8067,7 +8067,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let request = |retry: u8, ops| adapter::Submit {
         fence_lineage: None, blinding: None, database_id,
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     };
     let below = request(5, vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"first", &[])]);
@@ -8106,7 +8106,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     }
 
     drop(serving);
-    let later = passed.system_time.0 + 2 * rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    let later = passed.system_time.0 + 2 * rtdb_domain::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
     cell.at(later);
     log.set_time(later);
     let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
@@ -8114,7 +8114,7 @@ async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizo
     let mut last = n1_idle_floor_failover(&cell, &handle).await;
     let epoch = last.writes().adapter_writer().await.unwrap().epoch;
     let expired = last.writes()
-        .adapter_submit(epoch, [4; 32], below, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
+        .adapter_submit(epoch, [4; 32], below, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(expired.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::KeyExpired))), "{:?}", expired.adapter);
 }
 
@@ -8742,7 +8742,7 @@ async fn the_archive_keeps_the_pack_of_an_undropped_segment_and_reports_it() {
     let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
         units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard,
     );
-    let day = rtdb_value::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
+    let day = rtdb_domain::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
     let undropped = || cell.incidents.count(rtdb_erasure::incidents::SEGMENT_UNDROPPED_TOTAL);
     let mut base = base;
     for (pass, dropped) in [(1u8, false), (2, false), (3, true)] {

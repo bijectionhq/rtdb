@@ -3,10 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{retry_identity::{earlier_horizon, expired}, timestamp::Timestamp};
+use {rtdb_domain::retry_identity::{earlier_horizon, expired}, rtdb_value::timestamp::Timestamp};
 
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::retry_identity::{Deadlines, column, reached}, vstd::prelude::*};
+use {rtdb_domain::retry_identity::{Deadlines, column, reached}, vstd::prelude::*};
 
 /// Independent obligations visible in one published receipt catalog.
 #[derive(Clone, Copy)]

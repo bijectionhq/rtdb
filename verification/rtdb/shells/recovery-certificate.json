@@ -84,7 +84,7 @@
         "rust/crates/dr-recovery/src/family_head/recovery/opened.rs"
       ],
       "require": {
-        "live bucket admission preserves the inclusive signed restore floor": "fn check_cut\\([^\\n]+\\n\\s*self\\.check\\(expected\\)\\?;\\s*if rtdb_value::cut_selection::cut_retired\\(self\\.live\\.restorable_floor\\.0, at\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*Kind::NotFound\\(NotFoundKind::CutRetired\\)"
+        "live bucket admission preserves the inclusive signed restore floor": "fn check_cut\\([^\\n]+\\n\\s*self\\.check\\(expected\\)\\?;\\s*if rtdb_domain::cut_selection::cut_retired\\(self\\.live\\.restorable_floor\\.0, at\\.0\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*Kind::NotFound\\(NotFoundKind::CutRetired\\)"
       }
     },
     {

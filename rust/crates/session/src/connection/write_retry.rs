@@ -15,14 +15,7 @@ use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use logkeeper_effects::{Monotonic, WallClock};
 use {
-    rtdb_value::{
-        error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd},
-        id::Place,
-        scope::DecisionScope,
-        outcome::{Audience, Fate, Outcome as Fated, Recourse},
-        position::TransactionKey,
-        retry_identity::RetryIdentity,
-    },
+    rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, id::Place, outcome::{Audience, Fate, Outcome as Fated, Recourse}, position::TransactionKey}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
     rtdb_domain::claim::evidence::Claim,
 };
 use tokio_util::sync::CancellationToken;
@@ -500,11 +493,11 @@ mod tests {
         }
     }
 
-    async fn run(writer: &FakeWriter, resolutions: &mut Resolutions) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
+    async fn run(writer: &FakeWriter, resolutions: &mut Resolutions) -> Result<(rtdb_domain::retry_identity::RetryIdentity, Decided)> {
         run_within(writer, resolutions, None).await
     }
 
-    async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
+    async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_domain::retry_identity::RetryIdentity, Decided)> {
         let mut submitting = Submitting::new(client_key(), now(), timeout, clocks().monotonic.now());
         decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }

@@ -14,7 +14,7 @@ mod recorded_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::KeyId};
+use {rtdb_value::{hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

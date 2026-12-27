@@ -14,7 +14,7 @@ use rtdb_typed::{
     submit::{GlobalRef, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
-use rtdb_value::{error::Anomaly, hash::Digest, scope::{DecisionScope, ScopeFilter}};
+use {rtdb_value::{error::Anomaly, hash::Digest}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Decided, EmbeddedDatabase, SubmitError};
 

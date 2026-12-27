@@ -183,7 +183,7 @@ fn config(audience: Option<String>) -> OidcConfig {
         accepted_client_credentials: ["client".to_owned(), "service".to_owned()].into(),
         grants: [("granted".into(), [("tenant".into(), rtdb_auth::PolicyGrant::scoped(
             rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::ReadProtected),
-            rtdb_value::scope::ScopeGrant { read: [b"private".to_vec()].into(), write: Default::default() },
+            rtdb_domain::scope::ScopeGrant { read: [b"private".to_vec()].into(), write: Default::default() },
         ))].into())].into(),
         rules: vec![MethodRule::any(Method::Password)],
     }
@@ -631,7 +631,7 @@ async fn a_provisioning_grant_claim_confers_nothing_and_the_login_is_configured_
 #[tokio::test]
 async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     use rtdb_trust::rights::{Right, RightSet};
-    use rtdb_value::scope::{ScopeGrant, ScopeFilter};
+    use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
 
     let (auth, _, _) = setup(
         vec![

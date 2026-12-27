@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::cut_selection::on_history;
+use rtdb_domain::cut_selection::on_history;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

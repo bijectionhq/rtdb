@@ -1184,7 +1184,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
 async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
     use crate::end_order::shown_order;
     use logkeeper_contract::Lsn;
-    use rtdb_value::end_order::EndOrder;
+    use rtdb_domain::end_order::EndOrder;
 
     let cell = cell_named("cell");
     let pool = pool_named("pool");

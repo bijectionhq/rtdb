@@ -646,7 +646,7 @@ where
         if committed > applied || now >= until {
             return Ok(());
         }
-        let pause = rtdb_value::pause::next_pause(last, TAIL_POLL_FIRST_BACKOFF, TAIL_POLL_MAX_BACKOFF);
+        let pause = rtdb_domain::pause::next_pause(last, TAIL_POLL_FIRST_BACKOFF, TAIL_POLL_MAX_BACKOFF);
         clock.sleep_until(until.min(now + pause)).await;
         last = Some(pause);
     }

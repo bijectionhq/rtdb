@@ -667,10 +667,10 @@ class TransactionShellTests(ShellCase):
             ("fresh resolution verifies recorded tag custody before staging a new application event",
              "tx.receipt.admission = request.write_admission.clone();", "tx.receipt.admission = None;"),
             ("ordered and replayed records match presence and bytes to the canonical request commitment",
-             "actual.as_ref().map(rtdb_value::admission::ClientAdmissionTag::commitment) != expected",
+             "actual.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::commitment) != expected",
              "actual.is_some() != expected.is_some()"),
             ("ordered and replayed records match presence and bytes to the canonical request commitment",
-             "admission.client_tag.as_ref().map(rtdb_value::admission::ClientAdmissionTag::try_from).transpose()", "Ok(None)"),
+             "admission.client_tag.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()", "Ok(None)"),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 
@@ -4642,7 +4642,7 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "decisions-refuse", "SQL write admission uses the same decision visibility for open and submit",
-                dispatch, (dispatch.replace("visibility,", "rtdb_value::scope::DecisionScope::unrestricted(),"),),
+                dispatch, (dispatch.replace("visibility,", "rtdb_domain::scope::DecisionScope::unrestricted(),"),),
             )
 
     def test_native_decisions_refuse_unreadable_versions(self):
@@ -4655,7 +4655,7 @@ class TransactionShellTests(ShellCase):
              "let _ = version;\n        }"),
             ("native transactions carry the admitted principal scope",
              "ports.principal.decision_visibility(ports.database.name())",
-             "rtdb_value::scope::DecisionScope::unrestricted()"),
+             "rtdb_domain::scope::DecisionScope::unrestricted()"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -6029,7 +6029,7 @@ class TransactionShellTests(ShellCase):
         shell = "generation-floor"
         for law, original, mutant in (
             ("a generation publication expires at its exclusive cutoff",
-             "rtdb_value::lapse::before(self.before, rtdb_value::lapse::WitnessedUpper::from_decided(decided))", "decided <= self.before"),
+             "rtdb_domain::lapse::before(self.before, rtdb_domain::lapse::WitnessedUpper::from_decided(decided))", "decided <= self.before"),
             ("series masks derive from exact effects after folding edits",
              "let closed = crate::record_effect::closed_by(effects);",
              "let closed = Vec::new();"),
@@ -6356,8 +6356,8 @@ class TransactionShellTests(ShellCase):
             ("the embedded commitments are taken under the blinding of their own part",
              "&submit.retry_key, blinding.as_ref())", "&submit.retry_key, None)"),
             ("an embedded receipt slot holds the digest of its key and never the key",
-             "receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,",
-             "receipts: imbl::OrdMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,"),
+             "receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,",
+             "receipts: imbl::OrdMap<(Digest, rtdb_domain::retry_identity::RetryIdentity), MemoryReceipt>,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

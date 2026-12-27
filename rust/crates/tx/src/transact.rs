@@ -1,4 +1,4 @@
-use rtdb_value::admission::ClientAdmissionTag;
+use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -6,13 +6,13 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 pub(crate) use {
     rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition},
-    rtdb_value::scope::ScopeTagColumn,
+    rtdb_domain::scope::ScopeTagColumn,
 };
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::scope::DecisionScope;
+use rtdb_domain::scope::DecisionScope;
 use {
-    rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier}, rtdb_value::claim::ClaimRegion,
+    rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier}, rtdb_domain::claim::footprint::ClaimRegion,
 };
 use rtdb_schema_vocab::SystemColumn;
 
@@ -28,7 +28,7 @@ pub(crate) use crate::family::refusal::{adapter_refusal, adapter_refusal_of};
 use crate::{errors::invalid_record, record_effect::Effect};
 use rtdb_tx_contract::identity::TxKey;
 use rtdb_tx_contract::valid_time::ValidTime;
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_domain::retry_identity::RetryIdentity;
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -223,11 +223,11 @@ impl GuardedWrite {
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
-        Self::adapter_admitted(principal, submit, rtdb_value::scope::DecisionScope::unrestricted())
+        Self::adapter_admitted(principal, submit, rtdb_domain::scope::DecisionScope::unrestricted())
     }
 
     pub fn adapter_admitted(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_value::scope::DecisionScope,
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Self {
         Self::typed_request(principal, submit, None, visibility)
     }

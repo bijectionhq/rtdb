@@ -68,8 +68,8 @@ class WriterShellTests(ShellCase):
         clock = "the writer consults the current erase hold before taking an authenticated append witness"
         for law, original, mutant in (
             (lapse, "Self::UntilDecided => true,", "Self::UntilDecided => false,"),
-            (lapse, "!rtdb_value::lapse::lapsed(Timestamp(lapses_at), lower)", "lower.is_some()"),
-            (seen, "rtdb_value::lapse::arm(lower.as_timestamp(), wait)", "Some(lower.as_timestamp())"),
+            (lapse, "!rtdb_domain::lapse::lapsed(Timestamp(lapses_at), lower)", "lower.is_some()"),
+            (seen, "rtdb_domain::lapse::arm(lower.as_timestamp(), wait)", "Some(lower.as_timestamp())"),
             (seen, "hold_step::decision(may_erase, decided)", "hold_step::decision(may_erase, true)"),
             (clock, "append_may_witness(append_witness, erase_waits, request.uses_erasure())",
              "append_may_witness(append_witness, false, request.uses_erasure())"),
@@ -1226,7 +1226,7 @@ class WriterShellTests(ShellCase):
              "        })?;",
              "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
             ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
-             "let reader = self.reader.as_ref().ok_or(rtdb_value::scope::ProtectedRowUnreadable)?;",
+             "let reader = self.reader.as_ref().ok_or(rtdb_domain::scope::ProtectedRowUnreadable)?;",
              "let Some(reader) = self.reader.as_ref() else { return Ok(ProbeProgress::Retry); };"),
             ("AD2 a descendant transport failure ends the only member probe attempt",
              "release_probe(live, page.reply)", "release_probe(Some(true), page.reply)"),
@@ -2870,9 +2870,9 @@ class WriterShellTests(ShellCase):
         shell = "stage-leases"
         laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
         for prefix, original, mutants in (
-            ("a stage lease is admitted at the writer", "may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0)",
-             ("may_lease(rtdb_value::lapse::before(until, WitnessedUpper::from_widened(witnessed.lower())), until.0, witnessed.lower().0)",
-              "may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.upper().0)")),
+            ("a stage lease is admitted at the writer", "may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0)",
+             ("may_lease(rtdb_domain::lapse::before(until, WitnessedUpper::from_widened(witnessed.lower())), until.0, witnessed.lower().0)",
+              "may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.upper().0)")),
             ("Stage append rechecks", "self.require_live_publication_time(at, lease_cutoff).await?;",
              ("self.require_live_publication_time(witnessed.upper(), lease_cutoff).await?;", "let _ = lease_cutoff;")),
             ("lapse requires a committed cut", "lapse(at.0, cutoff.0, meta.publication_order_time().0)",
@@ -3001,7 +3001,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
-             "&& rtdb_value::lapse::before(window.warn_at, witnessed_upper)", ("&& true",)),
+             "&& rtdb_domain::lapse::before(window.warn_at, witnessed_upper)", ("&& true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

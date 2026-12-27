@@ -3,11 +3,7 @@ use rtdb_typed::{
     model::{TableDef, TableName},
     submit::{Evidence, Mutation, Submit},
 };
-use rtdb_value::{
-    coord::{DatabaseId, LogId},
-    scope::DecisionScope,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 #[test]
 fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
@@ -16,7 +12,7 @@ fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(id).bytes(),
-        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
         guards: Vec::new(),
         alternative: None,
         within: None,

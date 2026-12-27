@@ -9,7 +9,7 @@
   ],
   "caller_sources": [
     "rust/crates/session/src/txn.rs",
-    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/tx/src/ledger.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/fold-persisted/src/live/rows.rs",
@@ -43,29 +43,29 @@
     "proof::call_at_key": "verification/verus/retry_identity/proof.rs",
     "proof::remaining_is_necessary": "verification/verus/retry_identity/proof.rs",
     "proof::timestamp::Timestamp::micros_until": "rust/crates/value/src/timestamp.rs",
-    "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::open_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::prefix_opens": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::opens_prefix": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::has_payload": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::inspect": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::perpetual": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::bounded": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::decode": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::PerpetualIdentity::payload": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::PerpetualIdentity::into_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::horizon": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::nonce": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::into_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::BoundedIdentity::expired": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::horizon": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::expired": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::into_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::derive_key": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::expired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::header": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::open_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::prefix_opens": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::has_payload": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::inspect": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::perpetual": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::bounded": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::decode": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::PerpetualIdentity::payload": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::PerpetualIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::PerpetualIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::nonce": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::into_bytes": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::derive_key": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::expired": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::identity_injective": "verification/verus/retry_identity/proof.rs",
     "proof::perpetual_round_trip": "verification/verus/retry_identity/proof.rs",
     "proof::bounded_round_trip": "verification/verus/retry_identity/proof.rs",
@@ -73,18 +73,18 @@
     "proof::derived_key_retains_the_original_deadline": "verification/verus/retry_identity/proof.rs",
     "proof::compaction_and_retry_agree": "verification/verus/retry_identity/proof.rs",
     "proof::malformed_cannot_be_perpetual": "verification/verus/retry_identity/proof.rs",
-    "proof::ledger::RetryIdentity::check_window": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::check_window": "rust/crates/domain/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::fresh_window_is_exact": "verification/verus/retry_identity/proof.rs",
     "proof::fresh_sample_does_not_change_the_prior_lookup": "verification/verus/retry_identity/proof.rs",
-    "proof::ledger::receipt_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::receipt_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::visible_mismatch_aborts": "verification/verus/retry_identity/proof.rs",
     "proof::no_invented_expiry": "verification/verus/retry_identity/proof.rs",
-    "proof::ledger::retain_unexpired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::retain_unexpired": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::absorb_rewrite": "verification/verus/retry_identity/proof.rs",
     "proof::successive_jobs": "verification/verus/retry_identity/proof.rs",
     "proof::rollback_loses_a_live_receipt": "verification/verus/retry_identity/proof.rs",
-    "proof::ledger::earlier_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::earlier_horizon": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::summarize": "verification/verus/retry_identity/proof.rs",
     "proof::file_summary_quotient": "verification/verus/retry_identity/proof.rs",
     "proof::filter_changes": "verification/verus/retry_identity/proof.rs",
@@ -104,7 +104,7 @@
     "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
-    "proof::ledger::split_derived": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::split_derived": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::unique_address": "verification/verus/retry_identity/proof.rs",
     "proof::directory_round_trip": "verification/verus/retry_identity/proof.rs",
     "proof::first_difference": "verification/verus/retry_identity/proof.rs",
@@ -509,14 +509,14 @@
       "defect": "A reserved tag aliases a valid perpetual identity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "    if bytes[0] == PERPETUAL_TAG {",
           "replace": "    if bytes[0] < BOUNDED_BIT {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "inspect",
           "category": "postcondition not satisfied"
         }
@@ -526,14 +526,14 @@
       "defect": "A nonzero horizon masks an absent nonce.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "    if !has_payload(bytes, HORIZON_BYTES) {",
           "replace": "    if !has_payload(bytes, 0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "inspect",
           "category": "postcondition not satisfied"
         }
@@ -543,14 +543,14 @@
       "defect": "A perpetual key accepts a zero payload.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "    if !has_payload(payload, 0) {",
           "replace": "    if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "perpetual",
           "category": "postcondition not satisfied"
         }
@@ -560,14 +560,14 @@
       "defect": "Different deadlines share the same encoded word.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "(horizon.0 as u64) | 0x8000_0000_0000_0000",
           "replace": "((horizon.0 as u64) & !1) | 0x8000_0000_0000_0000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "header",
           "category": "postcondition not satisfied"
         }
@@ -577,14 +577,14 @@
       "defect": "Readers discard one extra bit of the timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "word & i64::MAX as u64",
           "replace": "word & 0x3fff_ffff_ffff_ffff"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "open_horizon",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "A key whose row was removed at equality can run again.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "(Some(h), Some(w)) => w.0 >= h.0,",
           "replace": "(Some(h), Some(w)) => w.0 > h.0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
         }
@@ -611,12 +611,12 @@
       "defect": "Making the contract strict too must still violate the independent round-trip law.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "(Some(h), Some(w)) => w.0 >= h.0,",
           "replace": "(Some(h), Some(w)) => w.0 > h.0,"
         },
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "(Some(h), Some(w)) => h.0 <= w.0,",
           "replace": "(Some(h), Some(w)) => h.0 < w.0,"
         }
@@ -628,7 +628,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "check_window",
           "category": "postcondition not satisfied"
         },
@@ -673,14 +673,14 @@
       "defect": "The derived key silently moves bounded requests to perpetual retention.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "Self::Bounded(b) => Ok(Self::Bounded(bounded(b.horizon(), digest)?)),",
           "replace": "Self::Bounded(_) => Ok(Self::Perpetual(perpetual(digest)?)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "derive_key",
           "category": "postcondition not satisfied"
         }
@@ -690,14 +690,14 @@
       "defect": "A decoder forgets the lifetime class of a recovered bounded identity.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "Some(_) => RetryIdentity::Bounded(BoundedIdentity { bytes: owned }),",
           "replace": "Some(_) => RetryIdentity::Perpetual(PerpetualIdentity { bytes: owned }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "decode",
           "category": "assertion failed"
         }
@@ -707,14 +707,14 @@
       "defect": "A lagging fresh sample can readmit a key reclaimed before restart.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "Some(t) if t.0 > sample.0 => t,",
           "replace": "Some(t) if t.0 > sample.0 => sample,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "check_window",
           "category": "postcondition not satisfied"
         }
@@ -724,14 +724,14 @@
       "defect": "A horizon exactly one cap away must be admissible.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "if span > max_micros {",
           "replace": "if span >= max_micros {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "check_window",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "A difference between opposite timestamp extrema cannot be narrowed to i64.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "let span = lower.micros_until(h) as u128;",
           "replace": "let span = lower.micros_until(h) as i64 as u128;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "check_window",
           "category": "postcondition not satisfied"
         }
@@ -775,14 +775,14 @@
       "defect": "Status after reclamation reports the later witness as the key deadline.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "if expired(horizon, witnessed) { horizon } else { None }",
           "replace": "if expired(horizon, witnessed) { witnessed } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "expired_horizon",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "A spurious earlier horizon overrides the visible key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "Some(t) if retained.0 >= 0 && t.0 == retained.0 => {}",
           "replace": "Some(t) if retained.0 >= 0 && t.0 >= retained.0 => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "receipt_horizon",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "An unmarked redacted row expires at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "ReceiptKey::Redacted => stored,\n        ReceiptKey::Missing => None,\n    };\n    if let Some(retained)",
           "replace": "ReceiptKey::Redacted => Some(Timestamp(0)),\n        ReceiptKey::Missing => None,\n    };\n    if let Some(retained)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "receipt_horizon",
           "category": "postcondition not satisfied"
         }
@@ -826,14 +826,14 @@
       "defect": "An invalid negative deadline survives redaction.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "Some(t) if retained.0 >= 0 && t.0 == retained.0 => {}",
           "replace": "Some(t) if t.0 == retained.0 => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "receipt_horizon",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "A missing key can be reclaimed on column authority alone.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "ReceiptKey::Missing => None,\n    };\n    if let Some(retained)",
           "replace": "ReceiptKey::Missing => stored,\n    };\n    if let Some(retained)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "receipt_horizon",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "Expired entries evade the pass.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "if !expired(read(&rows[at]), floor) {",
           "replace": "if !expired(read(&rows[at]), None) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "retain_unexpired",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -877,14 +877,14 @@
       "defect": "A reclaimed row survives in place of its live successor.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "rows.swap(kept, at);",
           "replace": "rows.swap(at, at);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "retain_unexpired",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -894,14 +894,14 @@
       "defect": "Rows marked for removal leak into the output page.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "rows.truncate(kept);",
           "replace": "rows.truncate(at);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "retain_unexpired",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "The planner cannot see the earlier of two deadlines.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "(Some(a), Some(b)) if a.0 <= b.0 => prior,",
           "replace": "(Some(a), Some(b)) if a.0 >= b.0 => prior,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "earlier_horizon",
           "category": "postcondition not satisfied"
         }
@@ -1081,14 +1081,14 @@
       "defect": "A bounded receipt loses its last byte to the part address.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "HORIZON_BYTES + 32 };",
           "replace": "HORIZON_BYTES + 31 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "split_derived",
           "category": "postcondition not satisfied"
         }
@@ -1098,14 +1098,14 @@
       "defect": "A directory key accepts a zero digest or an untagged prefix.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "if inspect(word).is_err() { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "split_derived",
           "category": "postcondition not satisfied"
         }
@@ -1448,14 +1448,14 @@
       "defect": "`payload` always ends with the answer `&[]`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "&self.bytes[1..]",
           "replace": "&[]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "payload",
           "category": "postcondition not satisfied"
         }
@@ -1465,14 +1465,14 @@
       "defect": "`nonce` always ends with the answer `&[]`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "&self.bytes[HORIZON_BYTES..]",
           "replace": "&[]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "nonce",
           "category": "postcondition not satisfied"
         }
@@ -1482,14 +1482,14 @@
       "defect": "`expired` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "expired(Some(self.horizon()), witnessed)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
         }
@@ -1499,14 +1499,14 @@
       "defect": "`horizon` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "match self {\n            Self::Perpetual(_) => None,\n            Self::Bounded(bounded) => Some(bounded.horizon()),\n        }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "horizon",
           "category": "postcondition not satisfied"
         }
@@ -1516,14 +1516,14 @@
       "defect": "`expired` calls `is_none` in place of `is_some` in `self.expired_horizon(witnessed).is_some()`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "self.expired_horizon(witnessed).is_some()",
           "replace": "self.expired_horizon(witnessed).is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
         }
@@ -1533,14 +1533,14 @@
       "defect": "`as_bytes` always ends with the answer `&[]`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.as_bytes(),\n            Self::Bounded(bounded) => bounded.as_bytes(),\n        }",
           "replace": "&[]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "as_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1550,14 +1550,14 @@
       "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "match self {\n            Self::Perpetual(perpetual) => perpetual.into_bytes(),\n            Self::Bounded(bounded) => bounded.into_bytes(),\n        }",
           "replace": "Vec::new()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "into_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1567,14 +1567,14 @@
       "defect": "`has_payload` omits the check `bytes[i] != 0`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "if bytes[i] != 0 {",
           "replace": "if false && bytes[i] != 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "has_payload",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -1584,14 +1584,14 @@
       "defect": "`bounded` refuses a nonce that it has judged good.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "find": "    Ok(BoundedIdentity { bytes })\n",
           "replace": "    Err(Invalid::ZeroNonce)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
           "function": "bounded",
           "category": "postcondition not satisfied"
         }

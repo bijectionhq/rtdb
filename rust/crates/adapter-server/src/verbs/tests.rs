@@ -1,6 +1,6 @@
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use crate::protocol::interests::SealedInterests;
-use rtdb_value::scope::ScopeFilter;
+use rtdb_domain::scope::ScopeFilter;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -4214,7 +4214,7 @@ fn arm_observations_round_trip_on_both_wire_arms() {
     let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
     let request = tx::Submit {
         fence_lineage: None, blinding: None,
-        database_id: log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![observed(1)], within: None,
+        database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), guards: vec![observed(1)], within: None,
         ops: vec![tx::Mutation::Observe(observed(2))],
         alternative: Some(tx::Alternative {
             condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
@@ -4235,7 +4235,7 @@ fn a_submit_carries_the_incarnation_that_its_caller_observed() {
     let database = DatabaseId([6; 16]);
     let submit = tx::Submit {
         fence_lineage: None, blinding: None,
-        database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+        database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
         guards: vec![], ops: vec![tx::Mutation::Observe(tx::Guard::Witnessed { sealed: vec![1; 32] })], alternative: None, within: None,
     };
     let incarnation = FenceIncarnation { database, marker: Version(2) };
@@ -4256,7 +4256,7 @@ fn a_write_of_a_fence_has_no_form_on_the_wire() {
     };
     let submit = |fence_lineage, ops| tx::Submit {
         fence_lineage, blinding: None,
-        database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
+        database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     };
     let encoded = |submit: &tx::Submit| typed_wire::submit_to_wire(submit, database, "ledger-data", None, None);
@@ -4266,7 +4266,7 @@ fn a_write_of_a_fence_has_no_form_on_the_wire() {
 
 #[test]
 fn adapter_read_page_validates_clock_bounds_evidence() {
-    let valid_bounds = rtdb_value::lapse::ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
+    let valid_bounds = rtdb_domain::lapse::ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
     let page = proto::ReadPage {
         cut: Some(cut(1)),
         complete: true,

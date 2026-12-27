@@ -9,7 +9,7 @@ use rtdb_typed::{
     submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
-use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
+use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::told::{holds::{Placement, placed}, reach::{Reach, reach}, unit::{Unit, UnitForm, unit_form}};
 use rtdb_wire::status::Status;
 

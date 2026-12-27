@@ -4,19 +4,19 @@
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/interest.rs",
     "rust/crates/typed/src/judge.rs",
-    "rust/crates/value/src/scope.rs"
+    "rust/crates/domain/src/scope.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::tag_step::named": "rust/crates/value/src/scope/tag_step.rs",
-    "proof::reach::admits": "rust/crates/value/src/scope/reach.rs",
-    "proof::reach::reach": "rust/crates/value/src/scope/reach.rs",
-    "proof::reach::narrowed": "rust/crates/value/src/scope/reach.rs",
+    "proof::tag_step::named": "rust/crates/domain/src/scope/tag_step.rs",
+    "proof::reach::admits": "rust/crates/domain/src/scope/reach.rs",
+    "proof::reach::reach": "rust/crates/domain/src/scope/reach.rs",
+    "proof::reach::narrowed": "rust/crates/domain/src/scope/reach.rs",
     "proof::laws::narrowing_reveals_no_row": "verification/verus/decision_support/laws.rs",
-    "proof::support::basis": "rust/crates/value/src/scope/support.rs",
-    "proof::support::supported": "rust/crates/value/src/scope/support.rs",
+    "proof::support::basis": "rust/crates/domain/src/scope/support.rs",
+    "proof::support::supported": "rust/crates/domain/src/scope/support.rs",
     "proof::laws::a_cleared_decision_tells_of_no_other_row": "verification/verus/decision_support/laws.rs",
     "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_support/laws.rs",
     "proof::places::naming": "rust/crates/typed/src/filter/places.rs",
@@ -30,14 +30,14 @@
       "defect": "A public-only read sees every row of a governed table.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "find": "(Reader::Public, true) => ScopeReach::Hidden,",
           "replace": "(Reader::Public, true) => ScopeReach::Whole,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -47,14 +47,14 @@
       "defect": "A scoped reader can read a row by holding an empty label.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "find": "ScopeReach::ByLabel => named && held,",
           "replace": "ScopeReach::ByLabel => held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -64,14 +64,14 @@
       "defect": "A scoped reader asking for a label it lacks is told it has no read scope.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "find": "else { Narrowing::Outside }",
           "replace": "else { Narrowing::Public }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/reach.rs",
+          "file": "rust/crates/domain/src/scope/reach.rs",
           "function": "narrowed",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "A decision over rows that nothing bounds is cleared, and its answer tells of a hidden row.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "find": "        Basis::Written => true,\n        Basis::Open => false,\n    }\n}\n\n}",
           "replace": "        Basis::Written => true,\n        Basis::Open => true,\n    }\n}\n\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "function": "supported",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A decision over a named place is cleared for a caller who may not read it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "find": "pub fn supported(basis: Basis, whole: bool, readable: bool) -> bool {\n    whole || match basis {\n        Basis::Labels => readable,",
           "replace": "pub fn supported(basis: Basis, whole: bool, readable: bool) -> bool {\n    whole || match basis {\n        Basis::Labels => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "function": "supported",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "A closed set of places bounds the labels of a table whose label is another column.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "find": "    } else if by_place && closed {",
           "replace": "    } else if closed {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "function": "basis",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "A guard over a family counts as one over named places.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "find": "    } else if by_place && closed {",
           "replace": "    } else if by_place {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/scope/support.rs",
+          "file": "rust/crates/domain/src/scope/support.rs",
           "function": "basis",
           "category": "postcondition not satisfied"
         }
