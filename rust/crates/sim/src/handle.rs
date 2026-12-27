@@ -10,7 +10,7 @@ use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{filter::Keyset, submit::Submit};
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
-use crate::{database::{Lost, Machine}, trace::Call};
+use crate::{database::Machine, link::{self, Lost}, trace::Call};
 
 /// The simulated database under one authority. A call can be lost on its way, as one to a hosted database can.
 #[derive(Clone)]
@@ -24,19 +24,17 @@ fn unavailable(message: &str) -> Anomaly { Anomaly::from_code(Kind::Unavailable(
 
 impl From<Lost> for Anomaly {
     fn from(lost: Lost) -> Self {
-        match lost {
-            Lost::Unreachable => unavailable("The simulated database cannot be reached"),
-            Lost::Unanswered => unavailable("The simulated database did not answer").with_prior_use_unknown(),
+        if link::prior_use_unknown(lost) {
+            unavailable("The simulated database did not answer").with_prior_use_unknown()
+        } else {
+            unavailable("The simulated database cannot be reached")
         }
     }
 }
 
 impl From<Lost> for SubmitError {
     fn from(lost: Lost) -> Self {
-        match lost {
-            Lost::Unreachable => Self::NotApplied(lost.into()),
-            Lost::Unanswered => Self::Unknown(lost.into()),
-        }
+        if link::prior_use_unknown(lost) { Self::Unknown(lost.into()) } else { Self::NotApplied(lost.into()) }
     }
 }
 
@@ -54,8 +52,8 @@ impl SimHandle {
     fn seat(&self, session: &EmbeddedDatabase) -> EmbeddedDatabase { session.with_authority(self.principal, self.scope.clone()) }
 
     fn ask<T, E: From<Lost>>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> Option<Result<T, E>>) -> Result<T, E> {
-        // A call that waited was dropped, so nobody has its answer.
-        self.machine.call(call, |session| work(&self.seat(session)))?.unwrap_or_else(|| Err(Lost::Unanswered.into()))
+        let answer = self.machine.call(call, |session| work(&self.seat(session)))?;
+        link::immediate(answer)?
     }
 }
 

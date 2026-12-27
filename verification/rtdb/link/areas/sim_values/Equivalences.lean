@@ -14,4 +14,16 @@ theorem link_end_mismatch (common left right : Nat) :
   unfold end_mismatch endMismatch
   split <;> split <;> first | rfl | omega
 
+theorem link_injects_spec (chance draw : Nat) :
+    injects_spec chance draw ↔ injects chance draw := by
+  rfl
+
+theorem link_can_reach (cut running : Bool) :
+    can_reach cut running ↔ reachable cut running := by
+  cases cut <;> cases running <;> simp [can_reach, reachable]
+
+theorem link_reply_visible (requestLost answerLost : Bool) :
+    reply_visible requestLost answerLost ↔ answered requestLost answerLost := by
+  cases requestLost <;> cases answerLost <;> simp [reply_visible, answered]
+
 end RTDB.Link.sim_values

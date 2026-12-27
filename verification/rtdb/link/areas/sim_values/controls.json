@@ -12,5 +12,26 @@
     "find": "common < left || common < right",
     "replace": "common < left && common < right",
     "theorem": "link_end_mismatch"
+  },
+  {
+    "name": "include_threshold",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "draw % 1000 < chance\n",
+    "replace": "draw % 1000 <= chance\n",
+    "theorem": "link_injects_spec"
+  },
+  {
+    "name": "ignore_cut",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "!cut && running",
+    "replace": "running",
+    "theorem": "link_can_reach"
+  },
+  {
+    "name": "ignore_request_loss",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "!request_lost && !answer_lost",
+    "replace": "!answer_lost",
+    "theorem": "link_reply_visible"
   }
 ]

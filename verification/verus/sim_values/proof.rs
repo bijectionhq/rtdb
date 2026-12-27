@@ -6,6 +6,9 @@ use vstd::prelude::*;
 #[path = "../../../rust/crates/sim/src/trace.rs"]
 mod trace;
 
+#[path = "../../../rust/crates/sim/src/link.rs"]
+mod link;
+
 // Nanoseconds retain sub-microsecond distinctions in effects and profiles.
 #[verus_verify]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Structural)]

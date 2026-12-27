@@ -15,4 +15,20 @@ theorem prefix_agreement (left right : Nat) :
   unfold endMismatch
   split <;> simp_all <;> omega
 
+def injects (chance draw : Nat) : Prop := chance > draw % 1000
+
+def reachable (cut running : Bool) : Prop := running = true ∧ cut = false
+
+def answered (requestLost answerLost : Bool) : Prop :=
+  requestLost = false ∧ answerLost = false
+
+theorem injection_endpoints (draw : Nat) : ¬ injects 0 draw ∧ injects 1000 draw := by
+  unfold injects
+  omega
+
+theorem answer_requires_both_directions (cut running requestLost answerLost : Bool)
+    (connected : reachable cut running) (reply : answered requestLost answerLost) :
+    cut = false ∧ running = true ∧ requestLost = false ∧ answerLost = false :=
+  ⟨connected.2, connected.1, reply⟩
+
 end RTDB.Serve.SimValues

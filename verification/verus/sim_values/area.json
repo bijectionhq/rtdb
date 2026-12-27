@@ -1,7 +1,8 @@
 {
-  "summary": "Simulation fault probabilities, calm and rough settings, disk translation, trace append, observation and first divergence.",
+  "summary": "Simulation fault profiles, sampling, request and reply delivery, disk translation and trace divergence.",
   "caller_sources": [
-    "rust/crates/sim/src/database.rs"
+    "rust/crates/sim/src/database.rs",
+    "rust/crates/sim/src/handle.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -15,7 +16,16 @@
     "proof::trace::EffectTrace::push": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::effects": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs",
-    "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs"
+    "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs",
+    "proof::link::needs_draw": "rust/crates/sim/src/link.rs",
+    "proof::link::injects": "rust/crates/sim/src/link.rs",
+    "proof::link::delay_micros": "rust/crates/sim/src/link.rs",
+    "proof::link::prior_use_unknown": "rust/crates/sim/src/link.rs",
+    "proof::link::connected": "rust/crates/sim/src/link.rs",
+    "proof::link::route": "rust/crates/sim/src/link.rs",
+    "proof::link::observed": "rust/crates/sim/src/link.rs",
+    "proof::link::deliver": "rust/crates/sim/src/link.rs",
+    "proof::link::immediate": "rust/crates/sim/src/link.rs"
   },
   "controls": {
     "sim_new": {
@@ -167,6 +177,159 @@
         {
           "file": "verification/verus/sim_values/proof.rs",
           "function": "from_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_needs_draw": {
+      "defect": "Consumes a draw for disabled faults.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "bool { chance != 0 }",
+          "replace": "bool { chance == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "needs_draw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_injects": {
+      "defect": "Includes the bucket immediately above the chance.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "draw % 1000 < chance as u64",
+          "replace": "draw % 1000 <= chance as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "injects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_delay_micros": {
+      "defect": "Ignores the drawn delay.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "value % slots",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "delay_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_prior_use_unknown": {
+      "defect": "Promises non-application after losing a reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Lost::Unanswered => true",
+          "replace": "Lost::Unanswered => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_connected": {
+      "defect": "Allows a session through a cut link.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Some(value) if !cut => Ok(value)",
+          "replace": "Some(value) => Ok(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "connected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_route": {
+      "defect": "Executes a dropped request when the answer also disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "if request_lost { Err",
+          "replace": "if request_lost && !answer_lost { Err"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_observed": {
+      "defect": "Records a dropped reply as answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "match reply { Reply::Discard => CallEnd::LostAnswer",
+          "replace": "match reply { Reply::Discard => CallEnd::Answered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_deliver": {
+      "defect": "Returns the answer that the link lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "Reply::Discard => Err(Lost::Unanswered)",
+          "replace": "Reply::Discard => Ok(done)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "deliver",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_immediate": {
+      "defect": "Claims a pending call never arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "match answer { Some(value) => Ok(value), None => Err(Lost::Unanswered) }\n}",
+          "replace": "match answer { Some(value) => Ok(value), None => Err(Lost::Unreachable) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "immediate",
           "category": "postcondition not satisfied"
         }
       ]

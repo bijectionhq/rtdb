@@ -12,7 +12,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, Unavailabl
 use tokio::sync::watch;
 
 use crate::{
-    clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle,
+    clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
     trace::{Call, CallEnd, Effect, EffectKind, EffectTrace},
 };
 
@@ -92,14 +92,6 @@ impl From<OpenError> for SimError {
     }
 }
 
-/// Why a caller has no answer.
-pub(crate) enum Lost {
-    /// Nothing was carried out.
-    Unreachable,
-    /// The caller cannot tell whether it was.
-    Unanswered,
-}
-
 pub(crate) struct Machine {
     id: DatabaseId,
     config: EmbeddedConfig,
@@ -129,20 +121,18 @@ impl Machine {
 
     fn happens(&self, chance: PerMille) -> bool {
         // The stream of the seed never fails. A stream that did would inject nothing.
-        chance > PerMille::NEVER && self.link.draw_u64().is_ok_and(|drawn| drawn % 1000 < u64::from(chance.get()))
+        link::needs_draw(chance.get()) && self.link.draw_u64().is_ok_and(|draw| link::injects(chance.get(), draw))
     }
 
     fn below(&self, bound: Duration) -> Duration {
-        let micros = u64::try_from(bound.as_micros()).unwrap_or(u64::MAX);
-        Duration::from_micros(self.link.draw_u64().unwrap_or(0) % micros.saturating_add(1))
+        Duration::from_micros(link::delay_micros(bound.as_micros(), self.link.draw_u64().ok()))
     }
 
     /// Runs `work` on the database, and tells the head after it.
-    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<(T, Option<u64>), Lost> {
-        let session = state.running.as_ref().ok_or(Lost::Unreachable)?;
+    fn worked<T>(session: &EmbeddedDatabase, work: impl FnOnce(&EmbeddedDatabase) -> T) -> (T, Option<u64>) {
         let done = work(session);
         let version = session.head().ok().map(|cut| cut.basis.version().0);
-        Ok((done, version))
+        (done, version)
     }
 
     /// The machine stops with its disk.
@@ -160,25 +150,25 @@ impl Machine {
         self.clock.advance(self.call_time);
         let link = state.faults.link;
         if self.happens(link.delayed) { self.clock.advance(self.below(link.delay)); }
-        let ended = |end| EffectKind::Called { call, end, version: None };
-        if state.cut || state.running.is_none() {
-            self.record(state, ended(CallEnd::Unreachable));
-            return Err(Lost::Unreachable);
-        }
-        let (lost_request, lost_answer) = (self.happens(link.lost_request), self.happens(link.lost_answer));
-        if lost_request {
-            self.record(state, ended(CallEnd::LostRequest));
-            return Err(Lost::Unanswered);
-        }
-        let (done, version) = self.worked(state, work)?;
-        let end = if lost_answer { CallEnd::LostAnswer } else { CallEnd::Answered };
-        self.record(state, EffectKind::Called { call, end, version });
+        let session = match link::connected(state.cut, state.running.as_ref()) {
+            Ok(session) => session,
+            Err(error) => {
+                self.record(state, EffectKind::Called { call, end: CallEnd::Unreachable, version: None });
+                return Err(error);
+            }
+        };
+        let reply = match link::route(self.happens(link.lost_request), self.happens(link.lost_answer)) {
+            Ok(reply) => reply,
+            Err((end, error)) => {
+                self.record(state, EffectKind::Called { call, end, version: None });
+                return Err(error);
+            }
+        };
+        let (done, version) = Self::worked(session, work);
+        self.record(state, EffectKind::Called { call, end: link::observed(reply), version });
         self.notice_power_loss(state);
         self.turned.send_replace(());
-        match end {
-            CallEnd::Answered => Ok(done),
-            CallEnd::Unreachable | CallEnd::LostRequest | CallEnd::LostAnswer => Err(Lost::Unanswered),
-        }
+        link::deliver(reply, done)
     }
 
     /// A name for a request of the caller.
@@ -199,7 +189,7 @@ impl Machine {
     pub(crate) fn follow<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> Option<T>) -> Result<Option<T>, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
-        let session = state.running.as_ref().filter(|_| !state.cut).ok_or(Lost::Unreachable)?;
+        let session = link::connected(state.cut, state.running.as_ref())?;
         let Some(found) = look(session) else { return Ok(None) };
         self.record(state, EffectKind::Called { call: Call::Changes, end: CallEnd::Answered, version: None });
         Ok(Some(found))
@@ -272,7 +262,7 @@ impl SimDatabase {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
         let state = &mut *state;
-        let (done, version) = machine.worked(state, tended).map_err(|_| SimError::Down)?;
+        let (done, version) = Machine::worked(state.running.as_ref().ok_or(SimError::Down)?, tended);
         machine.record(state, EffectKind::Tended { version });
         machine.notice_power_loss(state);
         machine.turned.send_replace(());

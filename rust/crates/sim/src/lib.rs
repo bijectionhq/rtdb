@@ -18,6 +18,7 @@ mod clock;
 mod database;
 mod faults;
 mod handle;
+mod link;
 mod trace;
 
 pub use database::{FaultController, SimConfig, SimDatabase, SimError};
