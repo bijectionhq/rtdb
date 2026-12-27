@@ -1841,6 +1841,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "wkb_boundary_excluded": {
+      "defect": "A geometry exactly at the byte limit is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "find": "if bytes.len() <= limit { Some(bytes) } else { None }",
+          "replace": "if bytes.len() < limit { Some(bytes) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "function": "bounded_wkb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_key_is_immutable": {
+      "defect": "A table without a declared key refuses its first distinct declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "if declared && !same { KeyDeclaration::Immutable }",
+          "replace": "if !same { KeyDeclaration::Immutable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "function": "key_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

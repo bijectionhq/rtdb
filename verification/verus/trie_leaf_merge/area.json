@@ -394,6 +394,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "greater_leaf_key_ties": {
+      "defect": "A later leaf key compares equal to an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "matches!(compare_keyed_rows(self, other), Ordering::Equal)",
+          "replace": "matches!(compare_keyed_rows(self, other), Ordering::Equal | Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_order_swaps_rows": {
+      "defect": "The partial comparison orders the right row before the left for an ascending pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "Some(other.cmp(self))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leaf_order_ignores_right_row": {
+      "defect": "The total comparison uses the left key twice and ties distinct rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "        compare_keyed_rows(self, other)\n",
+          "replace": "        compare_keyed_rows(self, self)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

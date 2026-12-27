@@ -825,6 +825,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pinned_absence_range": {
+      "defect": "A nonmember with a pinned read claims an absence range.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "find": "    !held\n}",
+          "replace": "    held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+          "function": "absence_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

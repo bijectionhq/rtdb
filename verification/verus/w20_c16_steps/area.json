@@ -899,6 +899,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "null_primary_component": {
+      "defect": "A null component enters a primary key when only unordered atoms are rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "atom.family()?;",
+          "replace": "if matches!(&atom, Scalar::Unordered) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "function": "primary_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_byte_key_rejected": {
+      "defect": "A nonempty one-byte primary key loses its text representation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "if bytes.is_empty() { return None; }",
+          "replace": "if bytes.len() <= 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "function": "primary_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
