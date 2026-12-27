@@ -5,7 +5,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "the seat retains the issuing clock and reads its live policy before sampling elapsed time": "(?s)let clock = Arc::clone\\(&log\\.monotonic\\);\\s*let policy = log\\.clone\\(\\);\\s*Ok\\(seat\\.with_lease_clock\\(clock, log\\.limits\\.quiet\\(\\), move \\|\\| policy\\.policy_floor\\(\\)\\.max_rate_ppm\\).*?clock: LeaseClock::new\\(port\\), quiet,.*?fn has_head_lease\\(&self\\) -> bool.*?let holder_rate_ppm = \\(judge\\.holder_rate_ppm\\)\\(\\);\\s*let lease_holds = judge\\.clock\\.holds\\(&lease, stand\\.segment\\.db\\(\\), judge\\.quiet, holder_rate_ppm\\);"
+        "the seat retains the issuing clock and reads its live policy before sampling elapsed time": "(?s)let clock = Arc::clone\\(&log\\.monotonic\\);\\s*let policy = log\\.clone\\(\\);\\s*Ok\\(seat\\.with_lease_clock\\(clock, log\\.limits\\.quiet\\(\\), move \\|\\| policy\\.policy_floor\\(\\)\\.max_rate_ppm\\).*?clock: LeaseClock::new\\(port\\), quiet,.*?fn has_head_lease\\(&self\\) -> bool.*?let holder_rate_ppm = \\(judge\\.holder_rate_ppm\\)\\(\\);\\s*let lease_holds = judge\\.clock\\.holds\\(&lease, stand\\.segment\\.log_ref\\(\\), judge\\.quiet, holder_rate_ppm\\);"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/log/src/fresh.rs"
       ],
       "require": {
-        "every joiner of an open batch shares its one probe": "(?s)fn join\\(self: &Arc<Self>\\) -> Round \\{\\s*let mut rounds = self\\.rounds\\(\\);\\s*let next = rounds\\.next\\.as_ref\\(\\)\\.and_then\\(\\|next\\| next\\.read\\.upgrade\\(\\)\\);\\s*let after = rounds\\.sent\\.as_ref\\(\\)\\.and_then\\(\\|sent\\| sent\\.read\\.upgrade\\(\\)\\);\\s*let joined = join\\(next\\.is_some\\(\\), after\\.is_some\\(\\)\\);\\s*if let \\(Join::Share, Some\\(next\\)\\) = \\(joined, next\\) \\{\\s*return next;\\s*\\}.*?let round = async move \\{\\s*let _landing = landing;\\s*if let Some\\(after\\) = after \\{\\s*let _ = after\\.await;.*?rounds\\.sent = rounds\\.next\\.take\\(\\);\\s*\\}\\s*inner\\.log\\.head_reads\\(\\)\\.fresh\\(&inner\\.log\\.db\\)\\.await\\s*\\}\\.boxed\\(\\)\\.shared\\(\\);\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(read\\) = round\\.downgrade\\(\\) \\{\\s*let registered = RegisteredRound \\{ id, read \\};\\s*if joined == Join::Queue \\{ rounds\\.next = Some\\(registered\\) \\} else \\{ rounds\\.sent = Some\\(registered\\) \\}\\s*\\}\\s*round\\s*\\}",
+        "every joiner of an open batch shares its one probe": "(?s)fn join\\(self: &Arc<Self>\\) -> Round \\{\\s*let mut rounds = self\\.rounds\\(\\);\\s*let next = rounds\\.next\\.as_ref\\(\\)\\.and_then\\(\\|next\\| next\\.read\\.upgrade\\(\\)\\);\\s*let after = rounds\\.sent\\.as_ref\\(\\)\\.and_then\\(\\|sent\\| sent\\.read\\.upgrade\\(\\)\\);\\s*let joined = join\\(next\\.is_some\\(\\), after\\.is_some\\(\\)\\);\\s*if let \\(Join::Share, Some\\(next\\)\\) = \\(joined, next\\) \\{\\s*return next;\\s*\\}.*?let round = async move \\{\\s*let _landing = landing;\\s*if let Some\\(after\\) = after \\{\\s*let _ = after\\.await;.*?rounds\\.sent = rounds\\.next\\.take\\(\\);\\s*\\}\\s*inner\\.log\\.head_reads\\(\\)\\.fresh\\(&log_ref\\(&inner\\.log\\.db\\)\\)\\.await\\s*\\}\\.boxed\\(\\)\\.shared\\(\\);\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(read\\) = round\\.downgrade\\(\\) \\{\\s*let registered = RegisteredRound \\{ id, read \\};\\s*if joined == Join::Queue \\{ rounds\\.next = Some\\(registered\\) \\} else \\{ rounds\\.sent = Some\\(registered\\) \\}\\s*\\}\\s*round\\s*\\}",
         "a landing clears only its own sent or queued round": "(?s)impl Drop for Landing \\{\\s*fn drop\\(&mut self\\) \\{\\s*let Some\\(inner\\) = self\\.inner\\.upgrade\\(\\) else \\{ return \\};\\s*let mut rounds = inner\\.rounds\\(\\);\\s*if rounds\\.sent\\.as_ref\\(\\)\\.is_some_and\\(\\|sent\\| Arc::ptr_eq\\(&sent\\.id, &self\\.id\\)\\) \\{\\s*rounds\\.sent = None;\\s*\\}\\s*if rounds\\.next\\.as_ref\\(\\)\\.is_some_and\\(\\|next\\| Arc::ptr_eq\\(&next\\.id, &self\\.id\\)\\) \\{\\s*rounds\\.next = None;\\s*\\}"
       }
     },
@@ -137,7 +137,7 @@
         "rust/crates/cell/src/followers.rs"
       ],
       "require": {
-        "the head of a suspended database is refused under a quarantine and once the suspension is lifted": "let \\(observed, standing\\) = self\\.live_head\\(\\)\\.await\\?;\\s*standing\\.require_unquarantined\\(Db\\(rtdb_log::log_address::database\\(\\&self\\.log\\.db\\)\\)\\)\\?;\\s*if !standing\\.is_suspended\\(\\) \\{"
+        "the head of a suspended database is refused under a quarantine and once the suspension is lifted": "let \\(observed, standing\\) = self\\.live_head\\(\\)\\.await\\?;\\s*standing\\.require_unquarantined\\(Db\\(self\\.log\\.db\\.db\\)\\)\\?;\\s*if !standing\\.is_suspended\\(\\) \\{"
       }
     }
   ]

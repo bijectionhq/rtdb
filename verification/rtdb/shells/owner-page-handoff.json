@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
       ],
       "require": {
-        "OP6 an ended stream is opened through its checked terminal": "Head::End \\{ end, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(log, head\\)\\?;\\s*Ok\\(\\*end\\)\\s*\\}"
+        "OP6 an ended stream is opened through its checked terminal": "Head::Ended \\{ cut, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(log, head\\)\\?;\\s*Ok\\(cut\\.through\\)\\s*\\}"
       }
     }
   ]

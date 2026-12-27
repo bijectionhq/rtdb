@@ -137,7 +137,7 @@ class HistoryShellTests(ShellCase):
              "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
             ("a root is put by a settled writer, on a checkpoint of the records that it consumed",
              "self.read.require_settled_root(self.epoch)?;\n                let Unplaced", "let Unplaced"),
-            ("a park cuts its root when it is settled and puts it once the seal holds that end",
+            ("a park cuts its root when it is settled and stores it at the fenced end before the seal names it",
              "if fenced.end() != end {", "if false {"),
             ("a restore folds its record first and cuts a root only once the fence holds that record",
              "if verified.end() != at || end != at || verified.chain() != chain {", "if verified.end() != at {"),
@@ -1706,8 +1706,8 @@ class HistoryShellTests(ShellCase):
              "current.clone().edited(epoch, edit)", "current.clone().edited(current.epoch, edit)"),
             ("an edit that lowers the newest covered cut is refused before its send",
              "fn schedule(edited: &Edited,", "fn schedule(edited: &RootRegister,"),
-            ("park registration derives the catalog from the installed head",
-             "checkpoint, admission, stored).await", "checkpoint, admission, stored);"),
+            ("park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint",
+             "checkpoint, admission, object).await", "checkpoint, admission, object);"),
             ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
              "self.descriptions.checkpoint(log, self.coverage, self.unheld)", "self.descriptions.checkpoint(log, self.coverage, &[])"),
             ("the sweep reuses the trim source for queued drops, predecessors and covered keys",
@@ -1823,7 +1823,7 @@ class HistoryShellTests(ShellCase):
              ".filter(|birth| &birth.fork == expected)", ""),
             ("ordinary retirement requires the applied control beyond the opening",
              "state.contains_root_publish(publish)", "true"),
-            ("park registration derives the catalog from the installed head",
+            ("park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint",
              "let published = image.parked_publication(db)?;", "let published = (0, [0; 32]);"),
             ("a wake selects the exact parked checkpoint and checks its inner position",
              "if root.root_publish.through.0 != self.through.0 {", "if false {"),
@@ -1863,14 +1863,14 @@ class HistoryShellTests(ShellCase):
              "system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };\n        let state = basis.into_coverage()",
              "system_time: self.cut().system_time };\n        let state = basis.into_coverage()"),
             ("a fork adoption binds both root bytes and the basis",
-             "birth.image.root.as_ref() == root && &birth.image.basis == basis",
-             "birth.image.root.as_ref() == root"),
+             "birth.image.object() == expected.object()",
+             "birth.image.object().through == expected.object().through"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key)",
-             "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_ref())"),
+             "log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key)",
+             "log.create_with_feed_key(root.clone(), roots, feed_key)"),
             ("cell lifecycle births and loss successors adopt the registered image",
-             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?)",
-             "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_ref())"),
+             "succession).await?;\n                    Ok(log.create_with_deadlines(image.root, unpublished(&log, deadlines)?)",
+             "succession).await?;\n                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2629,7 +2629,7 @@ class HistoryShellTests(ShellCase):
             ("a replacement is born with the deadlines its certified image carries, and a retry arms them again",
              "Err(error) => return Err(write_error(error)),", "Err(_) => return Ok(None),"),
             ("the successor of a replacement lost before its first root takes that replacement's deadlines",
-             "BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,\n", ""),
+             "BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, root).await?,\n", ""),
             ("an image carries what the source's slots hold at its last record",
              "self.export_deadlines(&log, &head, version)", "self.export_deadlines(&log, &head, publish.frontier)"),
             ("an image carries what the source's slots hold at its last record",
@@ -2903,7 +2903,7 @@ class HistoryShellTests(ShellCase):
             ("certificate openings must name the segment whose seal they open",
              "self.batch_position(genesis, seal, path.index).map(|position| position.0), at.0,", "Some(at.0), at.0,"),
             ("point and packet placement bind the signed span and the birth identity",
-             "genesis.db.db.0, u128::from_be_bytes(birth.database().0)", "genesis.db.db.0, genesis.db.db.0"),
+             "genesis.log_ref.log.0, u128::from_be_bytes(birth.database().0)", "genesis.log_ref.log.0, genesis.log_ref.log.0"),
             ("point and packet placement bind the signed span and the birth identity",
              "birth.created().map(|(_, epoch)| epoch.0)", "None"),
             ("point and packet placement bind the signed span and the birth identity",
@@ -3057,18 +3057,18 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Told::Yes(log.database() == options.database && basis.covers(&log.db, through))",
+            "Told::Yes(log.database() == options.database && basis.covers(&rtdb_log::log_address::log_ref(&log.db), through))",
             ("Told::Yes(log.database() == options.database)",),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "if logkeeper_contract::root_digest(&image.root) != checkpoint.root { return Err(invalid_evidence()); }",
-            ("",),
+            "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
+            "match log.confirm_trim(cut, &root, unheld).await {",
+            ("match log.confirm_trim(cut, &ProvenRoot::assumed(), unheld).await {",),
         )
         self.check_rejected_replacements(
-            "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "Ok(Lsn(root.root_publish.through.0))",
-            ("Ok(Lsn(u64::MAX))",),
+            "frame-commitment", "a trim basis rests on the root of its checkpoint, read back",
+            "selected.basis(root.cut().through)",
+            ("selected.basis(Lsn(u64::MAX))",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
@@ -3171,8 +3171,8 @@ class HistoryShellTests(ShellCase):
 
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
-            ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
-             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key).ours().await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
+            ("a fork is born on its registered birth root, which names its parent cut (R79 §6)",
+             "log.create_with_feed_key(image.root, super::birth::unpublished(&log, roots)?, feed_key).ours().await {", ("log.create_with_feed_key(image.root, roots, feed_key).await {",)),
             ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
              "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
              ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),
@@ -4832,7 +4832,7 @@ class HistoryShellTests(ShellCase):
             ("A fork child carries the source HeadWitness",
              "witness: *witness,", "witness: fresh.witness,"),
             ("The checked archive gates idle time before requesting a remote Beacon",
-             "if !matches!(observed.value, Head::Hot { .. }) {", "if false {"),
+             "if !matches!(observed.value, Head::Open { .. }) {", "if false {"),
             ("The checked archive gates idle time before requesting a remote Beacon",
              "idle_advance(archive.applied.0, mark.map(|mark| mark.at.0))", "idle_advance(after.0, mark.map(|mark| mark.at.0))"),
             ("The checked archive gates idle time before requesting a remote Beacon",
@@ -4917,8 +4917,8 @@ class HistoryShellTests(ShellCase):
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
         head = "restore pages authenticate this pool's live head or obtain departure evidence"
         for original, mutant in (
-            ("page_step::restore_source(observed.head.pool == log.db.pool, ended)", "page_step::restore_source(true, ended)"),
-            ("Head::End { end, .. } => Some(end.0),", "Head::End { .. } => None,"),
+            ("page_step::restore_source(log.holds_pool(&observed.head), ended)", "page_step::restore_source(true, ended)"),
+            ("Head::Ended { cut, .. } => Some(cut.through.0),", "Head::Ended { .. } => None,"),
             ("route_generation: route.generation", "route_generation: RouteGeneration::FIRST"),
         ):
             self.check_rejected_replacements("restore-chain", head, original, (mutant,))
@@ -4938,7 +4938,7 @@ class HistoryShellTests(ShellCase):
             "history, Version(floor.position)).await?;", ("history, Version(1)).await?;",),
         )
         for original, mutant in (
-            ("boundary.frame().witness.genesis.db.same_database(&log.db)", "true"),
+            ("rtdb_log::log_address::names(&boundary.frame().witness.genesis.log_ref, &log.db)", "true"),
             ("runtime_step::in_database(same, boundary)", "Some(boundary)"),
             ("seal.map(|seal| seal.last.0)", "None"),
             ("log.latest_seal_from(head).await.map_err(log_error)?", "log.latest_seal_from(head).await.ok().flatten()"),

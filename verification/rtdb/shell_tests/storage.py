@@ -1189,8 +1189,10 @@ class StorageShellTests(ShellCase):
 
     def test_every_tagged_object_is_opened_behind_its_tag(self):
         for law, original, mutant in (
-            ("a control record opens only behind the tag of its kind and version",
-             'format_tag::body(control_tag(control.kind), &bytes).ok_or(Refusal::Corrupted)?', '&bytes[control_tag(control.kind).len()..]'),
+            ("kept evidence opens only under its digest and behind the tag of its kind and version",
+             'format_tag::body(kind.tag(), &object).ok_or(Refusal::Corrupted)?', '&object[kind.tag().len()..]'),
+            ("kept evidence opens only under its digest and behind the tag of its kind and version",
+             'if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }', ''),
             ("a JSON annex object is decoded only behind its tag",
              'serde_json::from_slice(format_tag::body(tag, bytes).ok_or_else(malformed)?)', 'serde_json::from_slice(&bytes[tag.len()..])'),
             ("the installed keepers are decoded only behind their tag",

@@ -1437,8 +1437,8 @@ class SystemShellTests(ShellCase):
              ("end.event_key.cmp(&start.event_key), start.interest, end.interest",
               "start.event_key.cmp(&end.event_key), end.interest, start.interest")),
             ("owner-page-handoff", "OP6 an ended stream is opened through its checked terminal",
-             "rtdb_log::checked_head(log, head)?;\n            Ok(*end)",
-             ("Ok(*end)", "rtdb_log::checked_head(log, head)?;\n            Ok(Lsn(0))")),
+             "rtdb_log::checked_head(log, head)?;\n            Ok(cut.through)",
+             ("Ok(cut.through)", "rtdb_log::checked_head(log, head)?;\n            Ok(Lsn(0))")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -115,8 +115,8 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};\\s*let\\s+retired\\s+=\\s+own_write\\(log\\.heads\\(\\)\\.retire_unborn\\(retirement\\.clone\\(\\)\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteError::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s*match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*\\{\\s*Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\)\\s*\\}\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*Err\\(fork_conflict\\(\\)\\),",
-        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s*=\\s*RetireUnborn\\s*\\{\\s*child:\\s*log\\.db\\.clone\\(\\),\\s*feed_key,\\s*reservation:\\s*order\\.reservation,\\s*decision:\\s*order\\.decision\\s*\\};"
+        "the unborn fence is built from the receipt that the head register answers for this retirement": "let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key:\\s+feed_key\\.clone\\(\\),\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};\\s*let\\s+retired\\s+=\\s+own_write\\(log\\.retire_unborn\\(retirement\\),\\s+\\|answer\\|\\s+matches!\\(answer,\\s+Err\\(WriteError::Definite\\(_\\)\\)\\s+\\|\\s+Ok\\(RetireUnbornOutcome::Occupied\\(_\\)\\)\\)\\)\\.await;\\s+match\\s+retired\\.map_err\\(rtdb_log::write_error\\)\\?\\s+\\{\\s+RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+=>\\s+Ok\\(RetireOutcome::Unborn\\(receipt\\.bytes\\(\\)\\)\\),\\s+RetireUnbornOutcome::Occupied\\(record\\)\\s+=>\\s+Self::check_retire_unborn_occupied\\(\\&log,\\s+\\&feed_key,\\s+\\&record\\),",
+        "the retirement request binds the child feed key and discard order": "if\\s+named\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*let\\s+feed_key\\s*=\\s*FeedKey::new\\(named\\.feed_key\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*let\\s+log\\s*=\\s*self\\.log\\(child\\);\\s*let\\s+retirement\\s+=\\s+RetireUnborn\\s+\\{\\s+child:\\s+log\\.db\\.clone\\(\\),\\s+feed_key:\\s+feed_key\\.clone\\(\\),\\s+reservation:\\s+order\\.reservation,\\s+decision:\\s+order\\.decision,\\s+\\};"
       }
     },
     {
@@ -141,8 +141,8 @@
         "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "the unsealed fork witness requires a checked drop at the inherited cut": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}",
-        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s*=\\s*crate::log_address::database\\(&request\\.child\\);\\s*if\\s+\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*last_masking:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*certified_from:\\s*None,\\s*retain_until:\\s*None\\s*\\}\\)\\s*\\}"
+        "the unsealed fork witness requires a checked drop before the first record of the child log": "pub\\s+fn\\s+unsealed_fork\\(db:\\s+Uuid,\\s+head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+let\\s+ended\\s+=\\s+Self::checked\\(db,\\s+EndWitness::Drop\\(head\\)\\)\\?;\\s+if\\s+ended\\.end\\s+!=\\s+Lsn\\(0\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+kind:\\s+EndKind::UnsealedFork,\\s+\\.\\.ended\\s+\\}\\)\\s+\\}",
+        "the unborn end requires the receipt of the expected retirement request": "pub\\s+fn\\s+retired_unborn\\(request:\\s*&RetireUnborn,\\s*receipt:\\s*&UnbornFenceReceipt\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+db\\s+=\\s+request\\.child\\.db;\\s+if\\s+\\*receipt\\s+!=\\s+request\\.clone\\(\\)\\.receipt\\(\\)\\s+\\{\\s+return\\s+Err\\(not_ended\\(db\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+Lsn\\(0\\),\\s+last_masking:\\s+Lsn\\(0\\),\\s+kind:\\s+EndKind::Unborn,\\s+certified_from:\\s+None,\\s+retain_until:\\s+None\\s+\\}\\)\\s*\\}"
       }
     },
     {
@@ -187,7 +187,13 @@
       ],
       "require": {
         "fork birth output and its genesis tag use the same staged attempt": "fn birth_uploads\\([^{]*\\{\\s*let parent_units = &self\\.database\\.options\\.units;\\s*let \\(units, tag_store\\) = match staging \\{\\s*Some\\(staging\\) => \\(\\s*parent_units\\.with_fork_staging\\(staging\\.clone\\(\\)\\),\\s*Arc::new\\(parent_units\\.units\\(\\)\\.with_fork_staging\\(staging\\.clone\\(\\)\\)\\),\\s*\\),\\s*None => \\(parent_units\\.clone\\(\\), Arc::clone\\(&self\\.database\\.store\\)\\),\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*\\(units, UploadTag::writer\\(tag_store, child, WriterEpoch::GENESIS\\)\\)",
-        "filtered fork births use the shared fork upload binding": "let birth_version = fork\\.frontier;\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(root, _\\) = rebuilt\\.write\\(self\\.database\\.catalogs\\(\\), &meta, rtdb_value::coord::Lsn\\(fork\\.at\\), child\\)"
+        "filtered fork births use the shared fork upload binding": "let birth_version = fork\\.frontier;\\s*let \\(units, tag\\) = self\\.birth_uploads\\(child, staging\\);[\\s\\S]*?let projection = Projection \\{ buffers: &self\\.database\\.buffers, memory, units: &units, tag: &tag \\};[\\s\\S]*?let \\(root, _\\) = rebuilt\\.write\\(self\\.database\\.catalogs\\(\\), &meta, rtdb_value::coord::Lsn\\(0\\), child\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/scoped_head.rs"],
+      "require": {
+        "an unborn retirement answers only with the receipt of its own order, created or found whole": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.store\\.put_if\\(\\&key,\\s+receipt\\.bytes\\(\\)\\.into\\(\\),\\s+Condition::Absent\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),[\\s\\S]*?Some\\(held\\)\\s+if\\s+held\\s+==\\s+receipt\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(Refusal::JudgeRefused\\s+\\{"
       }
     }
   ]

@@ -120,6 +120,7 @@
         "rust/crates/lineage/src/lineage/fork_fence.rs",
         "rust/crates/lineage/src/lineage_secrets.rs",
         "rust/crates/log/src/database_scope/dead_keys.rs",
+        "rust/crates/log/src/scoped_head/kept_evidence.rs",
         "rust/crates/log/src/terminal_register.rs",
         "rust/crates/reclaim-ledger/src/collection.rs",
         "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",

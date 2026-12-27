@@ -120,8 +120,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_inherited_floor_cannot_hide_a_lost_predecessor(self):
         self.check_rejected_replacements(
-            "inherited-restore", "a hot inherited floor follows predecessor evidence and propagates loss",
-            "                .into_segment_or_loss()?", ("                .into_segment_or_loss().ok().flatten()",),
+            "inherited-restore", "an open inherited floor follows predecessor evidence to the signed first frame and propagates loss",
+            "            .into_segment_or_loss()?", ("            .into_segment_or_loss().ok().flatten()",),
         )
 
     def test_scoped_text_corpus_mutants(self):
@@ -1680,12 +1680,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a source invitation settles only when the published route matches the new head pool",
-            "route.value.pool.as_str() == observed.pool.name.as_str()",
+            "route.value.pool == holder(&observed)?",
             ("route.value.pool == *pool",),
         )
         self.check_rejected_replacements(
             shell, "source cleanup waits for the destination pool in the shared head",
-            "if adopted.head.pool != destination.db.pool {",
+            "if !destination.holds_pool(&adopted.head) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -1816,7 +1816,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the receipt and unborn fence match the ordered digests",
              "receipt.reservation.as_ref() != expected.reservation", ("false",)),
             ("an unborn retirement names the ordered home child feed and decision",
-             "fence.child.db != DbId(u128::from_be_bytes(child))", ("false",)),
+             "fence.child.db.into_bytes() != child", ("false",)),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, mutants)
         for original in (
@@ -2235,8 +2235,11 @@ class ControlPlaneShellTests(ShellCase):
             ("a source is marked only once no head selects its move",
              "held.is_none_or(|(held, _)| held != id)", ("true",)),
             ("a head that selects a move answers no refusal of it",
-             "        log.require_not_moving(&observed.head).await.map_err(log_error)?;\n        if observed.head.pool != log.db.pool {\n            return Err(self.records.departure(",
-             ("        if observed.head.pool != log.db.pool {\n            return Err(self.records.departure(",)),
+             "        log.require_not_moving(&observed.head).await.map_err(log_error)?;\n"
+             "        if !log.holds_pool(&observed.head) {\n"
+             "            return Err(self.records.departure(",
+             ("        if !log.holds_pool(&observed.head) {\n"
+              "            return Err(self.records.departure(",)),
             ("a move is lost only once its source refused it, and otherwise stays eligible for a retry",
              "Ok(refused @ LifecycleOutcome::Refused { .. }) => CarryTold::Refused(refused),\n                Ok(_) => CarryTold::Odd,",
              ("Ok(refused) => CarryTold::Refused(refused),",)),
@@ -2642,7 +2645,7 @@ class ControlPlaneShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its dues after its receipt and before its private park",
-            "forks.expose_restore(log, epoch, sealed, recorded, admission).await?;", ("",),
+            "forks.expose_restore(log, epoch, sealed, recorded, admission, self.stored.take()).await?;", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its deadlines before the head names them",
@@ -3298,7 +3301,7 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "only a consumed change with authenticated cursor and matching birth can trigger a due probe",
-                "birth.witness.genesis.db.same_database(&change.db),",
+                "log_address::names(&birth.witness.genesis.log_ref, &change.db),",
                 "true,",
             ),
             (
@@ -3893,8 +3896,8 @@ class ControlPlaneShellTests(ShellCase):
              "        // Only an unborn id proves that nothing",
              "        let birth = records.named(cell, db).await?.map(|record| record.value);\n        // Only an unborn id proves that nothing"),
             ("a fence bars a birth in every pool of its storage domain",
-             "            // The slot is one per storage domain, so the fence",
-             "            if receipt.child.pool != address.pool { return Ok(None); }\n            // The slot is one per storage domain, so the fence"),
+             "Err(refusal) if is_retired_unborn(&refusal) => return Ok(Some(ObservedHead::RetiredUnborn)),",
+             "Err(refusal) if is_retired_unborn(&refusal) => return Ok(None),"),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
             ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
             ("a disposed end is told only to a grant that names the id and its birth key",
@@ -4211,13 +4214,18 @@ class ControlPlaneShellTests(ShellCase):
             "if observed.value.has_physical_obligations() {", ("if false {",),
         )
         self.check_rejected_replacements(
-            shell, "the unborn fence is built from the matching Logkeeper CAS reply",
+            shell, "the unborn fence is built from the receipt that the head register answers for this retirement",
             "Ok(RetireOutcome::Unborn(receipt.bytes()))",
-            ("Ok(RetireOutcome::Unborn(retirement.receipt().bytes()))",),
+            ("Ok(RetireOutcome::Unborn(Vec::new()))",),
         )
         self.check_rejected_replacements(
-            shell, "the unsealed fork witness requires a checked drop at the inherited cut",
-            "if ended.end != inherited { return Err(not_ended(db)); }", ("",),
+            shell, "an unborn retirement answers only with the receipt of its own order, created or found whole",
+            "Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),",
+            ("Some(held) => Ok(RetireUnbornOutcome::RetiredUnborn(held)),",),
+        )
+        self.check_rejected_replacements(
+            shell, "the unsealed fork witness requires a checked drop before the first record of the child log",
+            "if ended.end != Lsn(0) { return Err(not_ended(db)); }", ("",),
         )
         self.check_rejected_replacements(
             shell, "discard reclaims on the named reservation feed key",
@@ -4226,7 +4234,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the unborn end requires the receipt of the expected retirement request",
-            "if *receipt != request.receipt() { return Err(not_ended(db)); }", ("",),
+            "if *receipt != request.clone().receipt() { return Err(not_ended(db)); }", ("",),
         )
         self.check_rejected_replacements(
             shell, "disposal records retirement before writing the tombstone",
@@ -4967,7 +4975,7 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_an_unseated_fork_uses_its_lsn_for_evidence_and_version_for_admission(self):
+    def test_an_unseated_fork_is_known_by_its_empty_log_and_shows_the_inherited_version(self):
         for shell, law, original, mutant in (
             ("inherited-restore", "a forked head with no birth evidence refuses rather than reporting no birth",
              "let at = next(root_lsn)?;", "let at = next(self.database.require_prefix()?.stream.own_lsn(Version(root_lsn.0))?)?;"),
@@ -4976,8 +4984,8 @@ class ControlPlaneShellTests(ShellCase):
              "head.meta.birth_edge().is_some_and(|edge| target <= edge.through)"),
             ("restore-scales", "unseated fork restore admits versions through the folded inherited frontier",
              "let frontier = if let Some(inherited) = self.unwoken_version()? {", "let frontier = if let Some(inherited) = None {"),
-            ("restore-scales", "the unseated fork is recognized by its root LSN and exposes the inherited version",
-             "Some(root_lsn) if state.head == Lsn(root_lsn.0) =>", "Some(root_lsn) if state.stream.version(state.head).ok() == Some(Version(root_lsn.0)) =>"),
+            ("restore-scales", "the unseated fork is recognized by its empty log and exposes the inherited version",
+             "if meta.is_forked() && state.head == Lsn(0) {", "if meta.is_forked() {"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
              "order_step::at_head(version.0, self.restore_head()?.0)",
              "order_step::at_head(version.0, self.database.require_prefix()?.head.0)"),
@@ -5007,13 +5015,16 @@ class ControlPlaneShellTests(ShellCase):
         shell = "fork-discard-fence"
         for law, original, replacement in (
             ("an unborn end requires the expected retirement receipt",
-             "        if *receipt != request.receipt() { return Err(not_ended(db)); }\n", ""),
-            ("the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order",
-             "RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() =>",
-             "RetireUnbornOutcome::RetiredUnborn(receipt) =>"),
+             "        if *receipt != request.clone().receipt() { return Err(not_ended(db)); }\n", ""),
+            ("the unborn fence is the receipt that the log answers for the retirement derived from the child, reserved feed key and discard order",
+             "RetireUnbornOutcome::RetiredUnborn(receipt) => Ok(RetireOutcome::Unborn(receipt.bytes())),",
+             "RetireUnbornOutcome::RetiredUnborn(_) => Ok(RetireOutcome::Unborn(order.bytes())),"),
+            ("a retirement of an unborn child answers its own receipt only where the slot holds exactly that receipt",
+             "Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),",
+             "Some(_) => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),"),
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
-             "reservation: order.reservation, decision: order.decision };",
-             "reservation: order.decision, decision: order.decision };"),
+             "feed_key: feed_key.clone(), reservation: order.reservation, decision: order.decision,",
+             "feed_key: feed_key.clone(), reservation: order.decision, decision: order.decision,"),
             ("an unborn end keeps its distinct checked ending",
              "EndKind::Unborn => Ok(CheckedEnding::unborn(db)),",
              "EndKind::Unborn => Ok(CheckedEnding::dropped(db, end, None)),"),
@@ -5545,7 +5556,7 @@ class ControlPlaneShellTests(ShellCase):
              "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n        // No mark or resolution",
              "// No mark or resolution"),
             ("cold restore validates the exact base annex before the register claim",
-             "if self.marked(db, annex).await.map_err(read_error)? {", "if false {"),
+             "if Self::marked(&annex).map_err(read_error)? {", "if false {"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (mutant,))
 
@@ -5575,12 +5586,12 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
-            ("a hot local head must park and only cold heads classify as parked",
-             "Place::Ended { moved: Some(pool_of(&current.pool)) }",
+            ("an open local head must park and only sealed heads classify as parked",
+             "Place::Ended { moved: Some(owner) }",
              ("Place::Ended { moved: None }",)),
             ("move evidence comes from the exact parked source register",
-             "if record.db != *source {",
-             ("if !record.db.same_database(source) {",)),
+             "if record.log_ref != *source {",
+             ("if !record.log_ref.same_log(source) {",)),
             ("the terminal successor must match the position and optional time floor",
              "(Some(as_of), Some(time)) => as_of >= time,",
              ("(Some(_), Some(_)) => true,",)),
@@ -5591,7 +5602,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a split ends its parent only while nothing after the cut was decided",
              "decided <= cut && cut <= head", ("decided <= head", "cut <= head")),
             ("a split judges the parked parent by the version it was decided through",
-             "if split && !matches!(&observed.head.value, Head::Cold(_)) {", ("if false {",)),
+             "if split && !matches!(&observed.head.value, Head::Sealed { .. }) {", ("if false {",)),
             # A child of a split takes over no counter, so the parent's would be lost.
             ("a split judges the parked parent by the version it was decided through",
              "if folded.owed_owner_counters != 0 {", ("if !split && folded.owed_owner_counters != 0 {",)),
@@ -5637,19 +5648,19 @@ class ControlPlaneShellTests(ShellCase):
             ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
              "ledgers.refusal(db, &current.head.value),", ("ledgers.lost_entry(db, &current.head.value),",)),
             ("a wake reads the erase ledgers before it moves the head, and an entry that is lost or cannot be read stops it",
-             "unkept: kept_root.err(),", ("unkept: None,",)),
+             "Err(unread) => (None, Some(unread)),", ("Err(_) => (None, None),",)),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
-             "None => self.look(db, &log, &current.head).await?,", ("None => todo!(),",)),
+             "None => self.look(db, &log, &current.head, parked).await?,", ("None => todo!(),",)),
             ("a seat reads the way below the head before any seal replaces it, and the seal is over that head",
              "if !way.is_of(decided.version) {", ("if false {",)),
             ("the empty segment of a Drop is sealed over the head that was judged, and keeps no writer",
              "|| found != *standing {", ("{",)),
             # A key home that can be repaired would end a database, or an operator would have no way to its end.
-            ("an undisputed Drop from Hot fences the segment and is admitted only where no writer can park",
+            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "match (ledger_word(unread_ledgers(unread.as_ref()), !waits_for_counters(evidence)), unread) {",
              ("match (ledger_word(unread_ledgers(unread.as_ref()), true), unread) {",
               "match (ledger_word(unread_ledgers(unread.as_ref()), false), unread) {")),
-            ("an undisputed Drop from Hot fences the segment and is admitted only where no writer can park",
+            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "(LedgerWord::NotNow, Some(refused)) => Err(super::seats::counters_unread(db, refused)),", ("(LedgerWord::NotNow, Some(_)) => Ok(None),",)),
             ("an order over a head that nobody can suspend ends only an epoch without a commit",
              "may_precede_commits(unparkable, suspended, decided, tail.is_some(), committed.sealed_at != committed.writer_epoch)",
@@ -5714,7 +5725,7 @@ class ControlPlaneShellTests(ShellCase):
              ("self.names_active(&current, serving, seated_epoch).is_some()",)),
             ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
              "if !absence.names(version, writer) { return Ok(None); }", ("",)),
-            ("an undisputed Drop from Hot fences the segment and is admitted only where no writer can park",
+            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "matches!(&selected, DropScope::Quarantined { .. }), unparkable.is_some(),",
              ("matches!(&selected, DropScope::Quarantined { .. }), true,",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
@@ -5724,12 +5735,12 @@ class ControlPlaneShellTests(ShellCase):
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "?.0 == genesis.predecessor_end()", ("?.0 >= genesis.predecessor_end()",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
-             "match seal_end(log, db, committed.head.version, next, envelope, bound).await? {",
-             ("match seal_end(log, db, committed.head.version, next, envelope, None).await? {",)),
+             "match seal_end(log, db, committed.head.version, LogEnding::Drop { through }, masking, envelope, bound).await? {",
+             ("match seal_end(log, db, committed.head.version, LogEnding::Drop { through }, masking, envelope, None).await? {",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "Err(Refusal::InvalidFence) if guessed => Ok(place_run::Told::NotLast),",
              ("Err(_) if guessed => Ok(place_run::Told::NotLast),",)),
-            ("an undisputed Drop from Hot fences the segment and is admitted only where no writer can park",
+            ("an undisputed Drop from Open fences the segment and is admitted only where no writer can park",
              "let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());", ("let late = false;",)),
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
@@ -5791,10 +5802,10 @@ class ControlPlaneShellTests(ShellCase):
              "    Ok(Version(version))\n",
              ("    Ok(Version(fork.at))\n",)),
             ("the registered source binds the checkpoint before opening the logical frontier",
-             "!ends_at(self.database.as_u128(), self.through.0, checkpoint.db.db.0, checkpoint.through.0)",
-             ("checkpoint.through != self.through", "checkpoint.db.db.0 != self.database.as_u128()")),
+             "!ends_at(self.database.as_u128(), self.through.0, checkpoint.log_ref.log.0, checkpoint.through.0)",
+             ("checkpoint.through != self.through", "checkpoint.log_ref.log.0 != self.database.as_u128()")),
             ("the registered source binds the checkpoint before opening the logical frontier",
-             "self.at_checkpoint(image.basis.checkpoint().ok_or_else(unregistered)?)?;",
+             "self.at_checkpoint(image.basis.own_checkpoint().ok_or_else(unregistered)?)?;",
              ("",)),
             ("only a confirmed fork admits the successor order",
              "forks_at(at, as_of, version.0, evidence.cut_time_micros)",
@@ -5897,14 +5908,14 @@ class ControlPlaneShellTests(ShellCase):
             ("the private attachment verifies the same genesis, batch and cut before preparation",
              "genesis == Some(&proof.witness.genesis), stamped", "true, stamped"),
             ("the private attachment verifies the same genesis, batch and cut before preparation",
-             "check_park_birth(current, image, cut, proof)?;", ""),
+             "check_park_birth(&current.value, masked_through(&current.annex)?, parked, masked_through(annex)?, cut, proof)?;", ""),
             ("the private attachment verifies the same genesis, batch and cut before preparation",
-             "cut::reopen(image.cut.through.0, register_input.is_some(), body)",
-             "cut::reopen(image.cut.through.0, true, body)"),
+             "cut::reopen(parked.through.0, register_input.is_some(), body)",
+             "cut::reopen(parked.through.0, true, body)"),
             ("the register preserves the full optional cut time",
              "cut::append(&mut bytes, cut);", "cut::append(&mut bytes, RecordedCut::default());"),
             ("the staged Park cut binds the database revision root position chain and annex",
-             "cut::prepare(through.0, private, cut, &attachment)", "cut::prepare(0, private, cut, &attachment)"),
+             "cut::prepare(parked.through.0, private, cut, &attachment)", "cut::prepare(0, private, cut, &attachment)"),
             ("park installs its cut under the same database version and through",
              "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;", ""),
             ("park installs its cut under the same database version and through",
@@ -5913,29 +5924,34 @@ class ControlPlaneShellTests(ShellCase):
              "self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await;",
              "self.open_park_cut(&next.db, next.version, image, &next.annex, register_input).await;"),
             ("the staged Park cut binds the database revision root position chain and annex",
-             "let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",
-             "let envelope = SealEnvelope::new(db, expected, cut);"),
+             "let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut }).with_annex(annex.clone());",
+             "let envelope = SealEnvelope::new(log, expected, Next::Park { cut: *cut });"),
             ("the staged Park cut binds the database revision root position chain and annex",
              "Some(input) => envelope.with_register_input(input.clone()).digest(),",
              "Some(_) => envelope.digest(),"),
             ("a contender cannot overwrite or borrow a different prepared Park cut",
-             "Some(_) => Err(malformed()),\n        }\n    }", "Some(_) => Ok(()),\n        }\n    }"),
+             "                draft_step::Once::Conflict => Err(malformed()),\n                draft_step::Once::First => {",
+             "                draft_step::Once::Conflict | draft_step::Once::First => {"),
+            ("no write puts other bytes under the name of kept evidence, and a read refuses them",
+             "Ok(Some(_)) => Err(Refusal::Corrupted.into()),", "Ok(Some(_)) => Ok(digest),"),
+            ("no write puts other bytes under the name of kept evidence, and a read refuses them",
+             "if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }", ""),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
     def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
-        matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
+        matching = "sealed rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
-            (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
-            (matching, "if !annex_step::birth(next.version.0, matches!(&next.head, Head::Cold(_)), next.annex.len()) {",
+            (matching, "if !head.log_ref.same_log(&next.log_ref) { return Err(malformed()); }", ""),
+            (matching, "if !annex_step::birth(next.version.0, matches!(&next.head, Head::Sealed { .. }), next.annex.len()) {",
              "if false {"),
             (matching, 'let Some(seal) = envelope else { return Err(judge_refusal("Only a Move seal changes the pool of a head")); };', ""),
             (matching, "if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }",
              "if envelope.is_some_and(|seal| head.version < seal.expected()) { return Err(RegisterError::Lost); }"),
             (matching, "keeps_annex: matches!(seal.annex(), SealAnnex::Keep),", "keeps_annex: true,"),
-            (matching, "consumes: input.as_ref().is_some_and(|input| input.consumes(control)),", "consumes: true,"),
+            (matching, "consumes: input.as_ref().is_some_and(|input| input.consumes(&control)),", "consumes: true,"),
             (matching, "annex: head.annex == next.annex,", "annex: true,"),
-            (matching, "(Head::Cold(fenced), Head::Cold(adopted)) if fenced == adopted", "(Head::Cold(_), Head::Cold(_))"),
+            (matching, "(Head::Sealed { .. }, Head::Sealed { .. }) if head.head == next.head", "(Head::Sealed { .. }, Head::Sealed { .. })"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(invalid()); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
@@ -5972,10 +5988,9 @@ class ControlPlaneShellTests(ShellCase):
         for original, mutant in (
             ("folded.inherited_birth_version() != Some(requested)",
              "folded.birth_root_lsn().map(|lsn| Version(lsn.0)) != Some(requested)"),
-            ("Head::Cold(cold) if cold.root == image.root => &cold.basis,",
-             "Head::Cold(cold) => &cold.basis,"),
-            ("if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,",
-             "if *through == image.through => basis,"),
+            ("Head::Sealed { cut, .. } => *cut == born,", "Head::Sealed { .. } => true,"),
+            ("&genesis.predecessor, Predecessor::Empty { opaque_root_digest } if *opaque_root_digest == born.opaque_root_digest,",
+             "&genesis.predecessor, Predecessor::Empty { .. },"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
@@ -6028,9 +6043,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
-             "&looked.way, loss_predecessor).await", "&looked.way, None).await"),
+             "&looked.way, continues).await", "&looked.way, None).await"),
             ("hot seal delegates directly to Seat::seal_hot",
-             "rtdb_log::seat::Seat::seal_hot(log, decided, loss_predecessor).await?",
+             "rtdb_log::seat::Seat::seal_hot(log, decided, continues).await?",
              "log.seal(expected, next.clone()).await"),
             ("scoped Heads reads the signed fork or loss birth from the same observation",
              "head.fork_birth(&log.db).map_err(log_error)?", "None"),
@@ -6085,14 +6100,14 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for law, original, replacement in (
             ("the link of a loss is asked over the head that the seat was decided on",
-             "            verify_loss_link(log, lost, &image.basis).await?\n", "            Linked::no_loss()\n"),
+             "            verify_loss_link(log, continued).await?\n", "            Linked::no_loss()\n"),
             ("the link of a loss is asked over the head that the seat was decided on",
              "if child.version != decided.version {", "if false {"),
             ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
              "predecessor.check_head(&head.value).map_err(crate::log_error)?;", ""),
             ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
-             "crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;",
-             "let _ = crate::head_annex::HeadAnnex::decode(&head.annex);"),
+             "let Some(HeadEnd::Lost { successor }) = head_end(head).map_err(crate::log_error)? else {",
+             "let Ok(Some(HeadEnd::Lost { successor })) = head_end(head) else {"),
             ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
              "    predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;\n    Ok(linked)", "    Ok(linked)"),
             ("a birth that names no lost database is the only way past the link",
@@ -6227,7 +6242,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only a witnessed lower bound reaching the deadline releases disposal",
              "Some(lower) if lower >= until => None,", ("Some(lower) if lower + 1 >= until => None,",)),
             ("each floor CAS attempt refuses a raise against an ended head",
-             "ended: matches!(head.value, Head::End { .. }),", ("ended: false,",)),
+             "ended: matches!(head.value, Head::Ended { .. }),", ("ended: false,",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
              "Ok(if self.work.erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })",
              ("if !held { self.work.erase(db).await?; }\n                Ok(FireOutcome::Done)",
@@ -6339,7 +6354,7 @@ class ControlPlaneShellTests(ShellCase):
              "QuorumFenceOutcome::Unknown { .. } => Err(Refusal::Corrupted),"),
             (verified, "None => QuorumFenced::Unknown,",
              "None => QuorumFenced::Certified { segment: segment.id, end: segment.genesis.predecessor_end(), chain: [0; 32] },"),
-            (verified, "if !segment.db().same_database(&self.db) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {",
+            (verified, "if !self.owns(segment) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {",
              "if !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
@@ -6705,8 +6720,8 @@ class ControlPlaneShellTests(ShellCase):
              "log.seal_hot_at(expected).await",
              "log.seal(expected, next.clone()).await"),
             ("the keeper handoff seal compares the pinned revision without rebasing over annex edits",
-             "let envelope = self.seal_envelope(expected, Next::Hot { checkpoint: None, last_allowed: None });",
-             "let envelope = self.seal_envelope(observed.head.version, Next::Hot { checkpoint: None, last_allowed: None });"),
+             "let envelope = self.seal_envelope(expected, Next::Open { checkpoint: None, last_allowed: None });",
+             "let envelope = self.seal_envelope(observed.head.version, Next::Open { checkpoint: None, last_allowed: None });"),
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
@@ -6732,7 +6747,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a key proof repeats the whole question that this node drew",
              "Answer::KeysProved(answered) if answered == question =>", "Answer::KeysProved(_) =>"),
             ("a node proves its keys only to the writer of the head that the question names",
-             "Head::Hot { writer, .. } if *writer == asker);", "Head::Hot { .. });"),
+             "Head::Open { writer, .. } if *writer == asker);", "Head::Open { .. });"),
             ("a node proves its keys only to the writer of the head that the question names",
              "self.log().database(asked.db.0).probe_keys(segment).await", "Ok(())"),
         ):
@@ -6797,13 +6812,13 @@ class ControlPlaneShellTests(ShellCase):
              "match (told_end(end, kept, loss_read, name), loss, bound) {",
              "match (told_end(end, kept || name == NameRead::Freed, loss_read, name), loss, bound) {"),
             ("a head tells of a drop only where its End is one",
-             "EndCause::Split { .. } => EndKind::Split,", "EndCause::Split { .. } => EndKind::Terminal { named: false },"),
+             "HeadEnd::Split { .. } => EndKind::Split,", "HeadEnd::Split { .. } => EndKind::Terminal { named: false },"),
             ("what is recorded of an end has the kind that the head states",
-             "EndRead::Ended => Some(DatabaseEnd::Ended),", "EndRead::Ended => Some(DatabaseEnd::Dropped),"),
+             "HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Ended),", "HeadEnd::Decided(_) | HeadEnd::Split { .. } => Some(DatabaseEnd::Dropped),"),
             ("a sealed read of a lost database tells of the loss",
              "return Err(SealedChangesError::Gone(gone));", "return Err(SealedChangesError::Gone(NameGone::Dropped));"),
             ("a sealed read of a database that ended elsewhere tells what its head says",
-             "head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head.value).await?\n                        }",
+             "head_evidence::ended(&self.registers.control_records(), &self.cell, db, &head).await?\n                        }",
              "NameGone::Dropped\n                        }"),
             ("the timer of an accepted loss successor finishes that loss",
              "if ended == UnboundEnd::Settled { self.finish_loss_into(db).await?; }", ""),
@@ -6928,7 +6943,7 @@ class ControlPlaneShellTests(ShellCase):
              '        }',
              ('if false { return Err(ProtectedRowUnreadable.into()); }',)),
             ('MR refuses a member moved across pools',
-             'if head.pool != log.db.pool {',
+             'if !log.holds_pool(&head) {',
              ('if false {',)),
             ('MR verifies the pool scope in the signed statement',
              'statement.pool == pool',
@@ -7013,7 +7028,7 @@ class ControlPlaneShellTests(ShellCase):
             ("owner-archive-passive", "a counter is admitted only for the checked Home database and ordinal",
              "database.as_u128(), self.archive.log().database().as_u128()", "database.as_u128(), database.as_u128()"),
             ("owner-archive-passive", "the live owner names the checked log and the installed revision of that very observation",
-             "installed_owner_head(matches!(head.value, Head::Hot { .. }), head.version.0)", "installed_owner_head(true, head.version.0)"),
+             "installed_owner_head(matches!(head.value, Head::Open { .. }), head.version.0)", "installed_owner_head(true, head.version.0)"),
             ("owner-archive-passive", "the live owner names the checked log and the installed revision of that very observation",
              "rtdb_log::checked_head(log, &head.value)?;", ""),
             ("owner-archive-passive", "S3-R9 a single-log archive certifies through the base Home stream",

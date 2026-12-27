@@ -9,10 +9,10 @@
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/log/src/parked_root.rs",
-        "rust/crates/log/src/scoped_head/annex_records.rs"
+        "rust/crates/log/src/scoped_head/seal_preparations.rs"
       ],
       "forbid": {
-        "only a parked root builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*\\.\\.)"
+        "only a parked root builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*(?:\\.\\.|\\}\\)? =))"
       }
     },
     {
@@ -41,7 +41,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "forbid": {
-        "a seal to Hot carries no checkpoint of its caller": "\\bNext::Hot \\{\\s*checkpoint\\b(?!: None\\b)"
+        "a seal to Open carries no checkpoint of its caller": "\\bNext::Open \\{\\s*checkpoint\\b(?!: None\\b)"
       }
     },
     {
@@ -52,10 +52,11 @@
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/cell/src/decide.rs"
+        "rust/crates/cell/src/decide.rs",
+        "rust/crates/log/src/terminal.rs"
       ],
       "forbid": {
-        "only decide::lost builds the End of a declared loss": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bEnding::Lost \\{(?![^{}]*\\.\\.)"
+        "only decide::lost builds the End of a declared loss": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\b(?:Log)?Ending::Lost \\{(?![^{}]*\\.\\.)"
       }
     },
     {
@@ -84,8 +85,8 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "forbid": {
-        "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!(?:writer, )?None\\)|store\\.as_ref\\(\\)\\)|(?:writer, )?published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\))",
-        "a roll hands over no checkpoint but a published one": "\\bwriter\\s*\\.\\s*roll(?:_onward)?\\((?!\\)|[^;\\n]*, None\\)|(?:from|segment\\.id), published\\.map\\(\\|published\\| published\\.into_checkpoint\\(\\)\\)\\))"
+        "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!(?:writer, )?None\\)|store\\.as_ref\\(\\)\\)|(?:writer, )?handover\\))",
+        "a roll hands over no checkpoint but a published one": "\\bwriter\\s*\\.\\s*roll(?:_onward)?\\((?!\\)|[^;\\n]*, None\\)|(?:from|segment\\.id), handover\\))"
       }
     },
     {
@@ -93,11 +94,11 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a roll that the log seals itself carries the checkpoint its caller gave": "async fn seal_roll_with\\(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Sealed> \\{\\s+let next = Next::Hot \\{ checkpoint, last_allowed: None \\};\\s+self\\.seal_over_annex_changes\\(version, next, Route::Roll\\(from\\), None\\)\\.await\\s+\\}[\\s\\S]*?pub async fn reseal\\(\\s+&self, writer: Box<dyn Writer>, checkpoint: Option<Checkpoint>,\\s+\\)(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?self\\.seal_roll_with\\(version, writer\\.segment\\(\\)\\.id, checkpoint\\)\\.await \\{"
+        "a roll that the log seals itself carries the checkpoint its caller gave": "async fn seal_roll_with\\(&self, version: HeadVersion, from: SegmentId, checkpoint: Option<Checkpoint>\\) -> WriteResult<Sealed> \\{\\s+let next = Next::Open \\{ checkpoint, last_allowed: None \\};\\s+self\\.seal_over_annex_changes\\(version, next, Route::Roll\\(from\\), None\\)\\.await\\s+\\}[\\s\\S]*?pub async fn reseal\\(\\s+&self, writer: Box<dyn Writer>, handover: Option<RootedCheckpoint>,\\s+\\) -> std::result::Result<Box<dyn Writer>, ResealFailed> \\{\\s+let checkpoint = handover\\.map\\(RootedCheckpoint::into_checkpoint\\);(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?self\\.seal_roll_with\\(version, writer\\.segment\\(\\)\\.id, checkpoint\\)\\.await \\{"
       },
       "forbid": {
         "the log makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!checkpoint\\))",
-        "no other seal of the log to Hot carries a checkpoint": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bNext::Hot \\{\\s*checkpoint\\b(?!: None\\b)(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){2}"
+        "no other seal of the log to Open carries a checkpoint": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bNext::Open \\{\\s*checkpoint\\b(?!: None\\b)(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){2}"
       }
     },
     {
@@ -105,10 +106,10 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<SettledEnd, RecoveryError>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?let\\s+resealed\\s+=\\s+match\\s+origin\\s+\\{\\s+Some\\(\\(log,\\s+_\\)\\)\\s+=>\\s+log\\.reseal\\(writer,\\s+checkpoint\\)\\.await,\\s+None\\s+=>\\s+writer\\.reseal\\(checkpoint\\)\\.await,\\s+\\};\\s+let\\s+result\\s+=\\s+match\\s+resealed\\s+\\{"
+        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<SettledEnd, RecoveryError>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint: Option<RootedCheckpoint>\\)\\s+\\->\\s+Result<Lsn, RecoveryError>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?let\\s+resealed\\s+=\\s+match\\s+origin\\s+\\{\\s+Some\\(\\(log,\\s+_\\)\\)\\s+=>\\s+log\\.reseal\\(writer,\\s+checkpoint\\)\\.await,\\s+None => writer\\.reseal\\(checkpoint\\.map\\(RootedCheckpoint::into_checkpoint\\)\\)\\.await,\\s+\\};\\s+let\\s+result\\s+=\\s+match\\s+resealed\\s+\\{"
       },
       "forbid": {
-        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!(?:writer, )?(?:checkpoint|None)\\))"
+        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!(?:writer, )?(?:checkpoint(?:\\.map\\(RootedCheckpoint::into_checkpoint\\))?|None)\\))"
       }
     },
     {
@@ -119,8 +120,8 @@
         "a recovered end is what a checked fence certificate gives": "let \\(end, chain\\) = fenced_end\\(verifier, segment, certificate\\)\\?;\\s+Ok\\(Self \\{ segment: segment\\.id, base: segment\\.genesis\\.base, end, chain \\}\\)",
         "a fence gives a compared end only where the image admits it": "pub fn compared\\(self, image: &ImageEnd\\) -> Option<ComparedEnd> \\{\\s+image\\.admits_end\\(self\\.segment, self\\.base, self\\.end, &self\\.chain\\)\\s+\\.then_some\\(ComparedEnd \\{ through: self\\.end, chain: self\\.chain \\}\\)\\s+\\}",
         "a restore gives a compared end only where the seal that holds its record names it": "let\\s*seal\\s*=\\s*self\\.segments\\(\\)\\.seal_holding\\(segment,\\s*at\\)\\.await\\?;\\s*let\\s*packet\\s*=\\s*Packet\\s*\\{\\s*previous_last:\\s*seal\\.previous_last\\.0,\\s*last:\\s*seal\\.last\\.0,\\s*fenced_chain:\\s*seal\\.chain\\s*==\\s*chain\\s*\\};\\s*if\\s*!closing::is_the_packet\\(packet,\\s*Place\\s*\\{\\s*previous:\\s*previous\\.0,\\s*at:\\s*at\\.0\\s*\\}\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(\\(ComparedEnd\\s*\\{\\s*through:\\s*at,\\s*chain\\s*\\},\\s*seal\\)\\)\\)",
-        "a parked root ends at its compared end": "pub\\s*fn\\s*cut\\(root:\\s*Bytes,\\s*through:\\s*Lsn,\\s*last_masking:\\s*Lsn,\\s*end:\\s*ComparedEnd\\)\\s*->\\s*Option<Self>\\s*\\{\\s*closing::ends_there\\(through\\.0,\\s*end\\.through\\.0\\)\\.then_some\\(Self\\s*\\{\\s*root,\\s*last_masking,\\s*end\\s*\\}\\)\\s*\\}",
-        "the seal of a park names the bytes, the end and the floor of its parked root": "Next::Park \\{ root: self\\.root, through: self\\.end\\.through, chain: self\\.end\\.chain, last_masking: self\\.last_masking \\}"
+        "a parked root was read back and ends at its compared end, over the same chain": "pub fn cut\\(root: &ProvenRoot, last_masking: Lsn, end: ComparedEnd\\) -> Option<Self> \\{\\s*let cut = root\\.cut\\(\\);\\s*closing::ends_there\\(cut\\.through\\.0, end\\.through\\.0, cut\\.chain == end\\.chain\\)\\s*\\.then_some\\(Self \\{ opaque_root_digest: cut\\.opaque_root_digest, last_masking, end \\}\\)\\s*\\}",
+        "the seal of a park names the end, the chain and the root digest of its parked root": "Next::Park \\{ cut: SealedCut \\{\\s*through: self\\.end\\.through, chain: self\\.end\\.chain, opaque_root_digest: self\\.opaque_root_digest,\\s*\\} \\}"
       },
       "forbid": {
         "three places make a compared end": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!struct )(?<!impl )(?<!-> )\\bComparedEnd \\{(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){4}",
@@ -129,10 +130,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head/annex_records.rs"
+        "rust/crates/log/src/scoped_head/seal_preparations.rs"
       ],
       "forbid": {
-        "a prepared park is built there only for its digest": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! root, through, chain, last_masking \\}, SealAnnex::Set\\(annex\\)\\) =)(?! root, through, chain, last_masking: Lsn\\(0\\) \\};\\n    let envelope = SealEnvelope::new\\(db, expected, cut\\)\\.with_annex\\(annex\\.clone\\(\\)\\);\\n    match register_input \\{\\n        Some\\(input\\) => envelope\\.with_register_input\\(input\\.clone\\(\\)\\)\\.digest\\(\\),\\n        None => envelope\\.digest\\(\\),)(?![^{}]*\\.\\.)"
+        "a prepared park is built there only for its digest": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! cut: parked \\}, SealAnnex::Set\\(annex\\)\\) =)(?! cut: \\*cut \\}\\)\\.with_annex\\(annex\\.clone\\(\\)\\);\\n    match register_input \\{\\n        Some\\(input\\) => envelope\\.with_register_input\\(input\\.clone\\(\\)\\)\\.digest\\(\\),\\n        None => envelope\\.digest\\(\\),)(?![^{}]*\\.\\.)"
       }
     },
     {
@@ -140,7 +141,7 @@
         "rust/crates/fold-persisted/src/durable_roots/publication.rs"
       ],
       "require": {
-        "a wake stores the root of its head again unless a whole copy of it is stored": "pub async fn put_cold\\([^{}]*\\{\\s+let direct = match &image\\.basis \\{\\s+RootBasis::Checkpoint\\(checkpoint\\) => Some\\(checkpoint\\.as_ref\\(\\)\\),\\s+RootBasis::Empty \\| RootBasis::Fork \\{ \\.\\. \\} \\| RootBasis::Lost \\{ \\.\\. \\} => None,\\s+\\};\\s+let Some\\(checkpoint\\) = parked_checkpoint\\(direct, matches!\\(image\\.decode\\(\\)\\?, ColdRoot::Root\\(_\\)\\)\\) else \\{\\s+return Err\\(malformed\\([^;]+;\\s+\\};\\s+image\\.require_owner\\(db\\)\\?;\\s+let \\(object, bytes\\) = image\\.named_object\\(db, Some\\(epoch\\)\\)\\?;\\s+CollectionRecords::new\\(store\\)\\.store_parked\\(db, epoch, checkpoint, &object, bytes\\)\\.await\\s+\\}[\\s\\S]*?pub async fn put_cold_if_missing\\([\\s\\S]*?let keys = super::object_keys_at\\(store, db, image\\.through\\)\\.await\\?;\\s+match super::select_listed\\(store, db, keys, Some\\(RootNamed::Checkpoint\\(&checkpoint\\.reference\\(\\)\\)\\), None\\)\\.await\\?\\.or_older\\(\\)\\.0 \\{\\s+Some\\(_\\) => Ok\\(\\(\\)\\),\\s+None => put_cold\\(store, db, epoch, image\\)\\.await\\.map\\(drop\\),\\s+\\}"
+        "a parked root object is put on the checkpoint of a root of its own database, under the epoch that parks it": "pub async fn put_cold\\([^{}]*\\{\\s+let direct = match &image\\.basis \\{\\s+RootBasis::Checkpoint\\(checkpoint\\) => Some\\(checkpoint\\.as_ref\\(\\)\\),\\s+RootBasis::Empty \\| RootBasis::Fork \\{ \\.\\. \\} \\| RootBasis::Lost \\{ \\.\\. \\} => None,\\s+\\};\\s+let Some\\(checkpoint\\) = parked_checkpoint\\(direct, matches!\\(image\\.decode\\(\\)\\?, ColdRoot::Root\\(_\\)\\)\\) else \\{\\s+return Err\\(malformed\\([^;]+;\\s+\\};\\s+image\\.require_owner\\(db\\)\\?;\\s+let \\(object, bytes\\) = image\\.named_object\\(db, Some\\(epoch\\)\\)\\?;\\s+CollectionRecords::new\\(store\\)\\.store_parked\\(db, epoch, checkpoint, &object, bytes\\)\\.await\\s+\\}"
       }
     },
     {
@@ -148,7 +149,7 @@
         "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
       ],
       "require": {
-        "a published checkpoint comes out of the root register and the stored object it names": "pub\\s+struct\\s+PublishedCheckpoint\\s+\\{\\s+checkpoint:\\s+Checkpoint,\\s+catalog:\\s+\\[u8;\\s+32\\],\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+newest_in\\(store:\\s+\\&UnitStore,\\s+db:\\s+Uuid,\\s+segment:\\s+SegmentId\\)\\s+\\->\\s+Result<Option<Self>>\\s+\\{\\s+let\\s+Some\\(register\\)\\s+=\\s+CollectionRecords::new\\(store\\)\\.read_root_register\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?register\\.published_objects\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+published\\s+=\\s+Self::carried\\(store,\\s+db,\\s+entry,\\s+RootNamed::Catalog\\(entry\\.root\\(\\)\\.1\\),\\s+\\|_\\|\\s+Ok\\(\\(\\)\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(published\\)\\s+=\\s+published\\.filter\\(\\|published\\|\\s+published\\.checkpoint\\.genesis\\(\\)\\.id\\(\\)\\s+==\\s+segment\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(published\\)\\);\\s+\\}[\\s\\S]*?async\\s+fn\\s+carried\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let \\(image, error\\) = select_listed\\(store, db, keys, Some\\(selector\\), None\\)\\.await\\?\\.or_older\\(\\);\\s+let Some\\(image\\) = image else \\{\\s+error\\.map_or\\(Ok\\(\\(\\)\\), damaged\\)\\?;\\s+return Ok\\(None\\);\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(checkpoint\\)\\s+=\\s+carried_checkpoint\\(image,\\s+through\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Some\\(Self\\s+\\{\\s+checkpoint,\\s+catalog:\\s+root\\.1\\s+\\}\\)\\)"
+        "a published checkpoint comes out of the root register and the stored object it names": "pub\\s+struct\\s+PublishedCheckpoint\\s+\\{\\s+checkpoint:\\s+Checkpoint,\\s+catalog:\\s+\\[u8;\\s+32\\],\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+newest_in\\(store:\\s+\\&UnitStore,\\s+db:\\s+Uuid,\\s+segment:\\s+SegmentId\\)\\s+\\->\\s+Result<Option<Self>>\\s+\\{\\s+let\\s+Some\\(register\\)\\s+=\\s+CollectionRecords::new\\(store\\)\\.read_root_register\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?register\\.published_objects\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+published\\s+=\\s+Self::carried\\(store,\\s+db,\\s+entry,\\s+RootNamed::Catalog\\(entry\\.root\\(\\)\\.1\\),\\s+\\|_\\|\\s+Ok\\(\\(\\)\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(published\\)\\s+=\\s+published\\.filter\\(\\|published\\|\\s+published\\.checkpoint\\.genesis\\(\\)\\.id\\(\\)\\s+==\\s+segment\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(published\\)\\);\\s+\\}[\\s\\S]*?async\\s+fn\\s+carried\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let \\(image, error\\) = select_listed\\(store, db, keys, Some\\(selector\\), None\\)\\.await\\?\\.or_older\\(\\);\\s+let Some\\(image\\) = image else \\{\\s+error\\.map_or\\(Ok\\(\\(\\)\\), damaged\\)\\?;\\s+return Ok\\(None\\);\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(checkpoint\\)\\s+=\\s+carried_checkpoint\\(&image, through\\)\\?\\.cloned\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Some\\(Self\\s+\\{\\s+checkpoint,\\s+catalog:\\s+root\\.1\\s+\\}\\)\\)"
       }
     },
     {
@@ -156,7 +157,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
-        "a recovery roll hands over the newest root published in the segment it leaves": "let\\s+from\\s+=\\s+from\\.ok_or_else\\(no_writer\\)\\?;\\s+let\\s+published\\s+=\\s+rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in\\(\\s+self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from,\\s+\\)\\.await\\?;\\s+let\\s+outcome\\s+=\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)\\.await\\s+\\{"
+        "a recovery roll hands over the newest root published in the segment it leaves": "let from = from\\.ok_or_else\\(no_writer\\)\\?;\\s*let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, from\\)\\.await\\?;\\s*let outcome = match seat\\.writer\\.roll\\(from, handover\\)\\.await \\{"
       }
     },
     {
@@ -164,7 +165,7 @@
         "rust/crates/writer/src/recovery.rs"
       ],
       "require": {
-        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let\\s+published\\s+=\\s+match\\s+PublishedCheckpoint::newest_in\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(published\\)\\s+=>\\s+published,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?published\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+log\\.reseal\\(writer,\\s+published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\)\\.await\\s+\\{"
+        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let handover = match newest_rooted\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(handover\\) => handover,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?handover\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+log\\.reseal\\(writer, handover\\)\\.await\\s+\\{"
       }
     },
     {
@@ -173,7 +174,7 @@
       ],
       "require": {
         "a park's root is cut from a folded head whose rows are all in files, once its pages are written": "pub\\(in crate::pipeline\\)\\s+async\\s+fn\\s+cut_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(end\\)\\?;\\s+let\\s+head\\s+=\\s+state\\.transactions\\.head\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Cover::Complete\\(covered\\)\\s+=\\s+head\\.coverage\\(through\\)\\?\\.root\\s+else\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\)\\s+\\};\\s+if\\s+!head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+image\\s+=\\s+RootImage::write\\(\\&catalog,\\s+\\&since,\\s+end,\\s+\\&publication,\\s+\\&root_size::RootSize::of\\(self\\.database\\)\\)\\.await\\?;\\s+let\\s+root_publish\\s+=\\s+image\\.publish\\(covered,\\s+told,\\s+end,\\s+\\&meta,\\s+\\&chain,\\s+reader_lease_floor,\\s+writer_history_floor\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.database\\.flush_read\\(\\)\\.register_pending\\(writer_epoch,\\s+\\&root_publish,\\s+prepared\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(CutRoot\\(RootRef\\s+\\{\\s+history:\\s+self\\.database\\.flush_read\\(\\)\\.root_checkpoint\\(end\\)\\?,\\s+root_publish,\\s+through:\\s+end,\\s+last_masking,",
-        "a cut root parks on its own bytes, end and floor": "pub\\(in crate::pipeline\\) fn park\\(&self, end: rtdb_log::ComparedEnd\\) -> Result<rtdb_log::ParkedRoot> \\{\\s+let root = rtdb_fold_persisted::durable_roots::ColdRoot::Root\\(self\\.0\\.clone\\(\\)\\)\\.encode\\(\\)\\?;\\s+rtdb_log::ParkedRoot::cut\\(root, self\\.through, self\\.last_masking, end\\)"
+        "a cut root parks on its stored object read back, on its own masking record and at the compared end": "let object = put_cold\\(store, log\\.database\\(\\), epoch\\.epoch\\.0, &image\\)\\.await\\?;\\s*let proven = ProvenRoot::read_back\\(&StoredRoots\\(store\\), &log\\.db, image\\.cut\\(\\)\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*let park = rtdb_log::ParkedRoot::cut\\(&proven, self\\.last_masking, end\\)\\s*\\.ok_or_else\\("
       }
     },
     {
@@ -181,7 +182,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park compares its fence with the fold that its root was cut from": "let root = self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(end\\) = fenced\\.compared\\(&self\\.database\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\) else \\{\\s+return Err\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(ColdParked \\{ due, root, end, owes_maintenance, non_erase_at, recorded, admission \\}\\)"
+        "a park compares its fence with the fold that its root was cut from": "let root = self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(end\\) = fenced\\.compared\\(&self\\.database\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\) else \\{\\s+return Err\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let image = root\\.on\\(Checkpoint::sealed\\(&segment, end\\.through\\(\\), end\\.chain\\(\\), NO_ROOT, fence, None\\)\\)\\?;\\s*Ok\\(ColdParked \\{ due, root, image, end, owes_maintenance, non_erase_at, recorded, admission \\}\\)"
       }
     },
     {
@@ -198,12 +199,12 @@
         "rust/crates/cell/src/lifecycle/seats/loss.rs"
       ],
       "require": {
-        "a declared loss takes the durable point of the store and the birth of its successor": "let \\(durable, given_up\\) = self\\.loss_durable\\(db, &current\\)\\.await\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let born = self\\.observe\\(successor\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let continued = match &born\\.head\\.value \\{\\s+Head::Cold\\(image\\) => \\{\\s+let named = log_address::successor_ref\\(self\\.own\\.scope\\.pool\\.clone\\(\\), successor\\.0\\);\\s+Continued::of\\(db, named, &durable, given_up, &image\\.basis\\)\\.zip\\(rtdb_log::lost_end::Survivor::of\\(&image\\.basis\\)\\)",
+        "a declared loss takes the durable point of the store and the birth of its successor": "let \\(durable, given_up\\) = self\\.loss_durable\\(db, &current\\)\\.await\\?(?:(?!\\n    \\}\\n)[\\s\\S])*?let born = self\\.observe\\(successor\\)\\.await\\?\\.ok_or_else\\(no_head\\)\\?;\\s+let roots = self\\.databases\\.opener\\(\\)\\.parent_roots\\(\\);\\s*let birth = match &born\\.head\\.value \\{\\s*Head::Sealed \\{ \\.\\. \\} => roots\\.image_of_head\\(&self\\.log\\(successor\\)\\.db, &born\\.head\\)\\.await\\?,\\s*Head::Open \\{ \\.\\. \\} \\| Head::Ended \\{ \\.\\. \\} => None,\\s*\\};\\s*let proven = decide::ProvenPoint::read\\(roots\\.as_ref\\(\\), &durable\\.basis\\)\\.await\\?;\\s*let named = rtdb_log::succession::Successor \\{ pool: self\\.own\\.scope\\.pool\\.clone\\(\\), db: successor\\.0 \\};\\s*let continued = birth\\.and_then\\(\\|birth\\| \\{\\s*let continued = Continued::of\\(db, named, proven, given_up, &birth\\.basis\\)\\?;\\s*Some\\(\\(continued, rtdb_log::lost_end::Survivor::of\\(&birth\\.basis\\)\\?, birth\\)\\)",
         "a declared loss asks the members of the segment before the lost one once more right before the seal": "self\\.records\\.hold_pool_segments\\(\\&self\\.pool,\\s+db\\)\\.await\\?;\\s+Told::Held\\s+\\}\\s+(?://[^\\n]*\\s+)*Act::Account\\s+\\{\\s+mut\\s+case,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+given_up\\s+=\\s+self\\.give_up_replaced\\(db,\\s+\\&case\\.current,\\s+\\&case\\.genesis,\\s+case\\.through,\\s+\\&order\\.evidence\\)\\.await\\?;\\s+case\\.given_up\\s+=\\s+Some\\(given_up\\);\\s+Told::Accounted\\(case\\)\\s+\\}\\s+Act::Seal\\s+\\{\\s+over,\\s+case\\s+\\}\\s+=>\\s+\\{(?:(?!\\.await)[\\s\\S])*?survivor,\\s+given_up: given_up\\.clone\\(\\),\\s+\\}\\)\\?;\\s+let sealed = crate::lifecycle::pool_heads::seal_end\\(",
-        "a failed recovery leads to a given-up segment only when the keepers gave it nothing": "=>\\s+Below::Sealed\\(genesis\\.replaced_end\\(\\)\\),[\\s\\S]*?Ok\\(Some\\(Found::GivenUp\\s+\\{\\s+durable,\\s+end\\s+\\}\\)\\)\\s+=>\\s+Ok\\(Some\\(\\(durable,\\s+Some\\(end\\)\\)\\)\\),[\\s\\S]*?let\\s+older\\s+=\\s+hot\\.and_then\\(\\|genesis\\|\\s+genesis\\.replaced_end\\(\\)\\)\\.map\\(\\|end\\|\\s+end\\.genesis\\(\\)\\.base\\);[\\s\\S]*?reaches:\\s+decide::loss_covers\\(\\&durable,\\s+hot\\.map\\(\\|genesis\\|\\s+genesis\\.base\\)\\),\\s+reaches_older:\\s+decide::loss_covers\\(\\&durable,\\s+older\\),[\\s\\S]*?Err\\(error\\)\\s+if\\s+decide::keepers_gave_nothing\\(\\&error\\)\\s+=>\\s+point_run::Told::GaveNothing\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\),",
+        "a failed recovery leads to a given-up segment only when the keepers gave it nothing": "=>\\s+Below::Sealed\\(genesis\\.replaced_end\\(\\)\\),[\\s\\S]*?Ok\\(Some\\(Found::GivenUp\\s+\\{\\s+durable,\\s+end\\s+\\}\\)\\)\\s+=>\\s+Ok\\(Some\\(\\(durable,\\s+Some\\(end\\)\\)\\)\\),[\\s\\S]*?let\\s+older\\s+=\\s+hot\\.and_then\\(\\|genesis\\|\\s+genesis\\.replaced_end\\(\\)\\)\\.map\\(\\|end\\|\\s+end\\.genesis\\(\\)\\.base\\);[\\s\\S]*?let point = decide::point_of\\(&durable\\.basis\\);\\s*[\\s\\S]*?reaches: decide::loss_covers\\(&point,\\s+hot\\.map\\(\\|genesis\\|\\s+genesis\\.base\\)\\),\\s+reaches_older:\\s+decide::loss_covers\\(&point,\\s+older\\),[\\s\\S]*?Err\\(error\\)\\s+if\\s+decide::keepers_gave_nothing\\(\\&error\\)\\s+=>\\s+point_run::Told::GaveNothing\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\),",
         "a root object that does not open is no proof that a replaced segment left nothing": "async fn refuse_stored_end\\([^{]*\\{\\s+let stored = rtdb_fold_persisted::durable_roots::newest_replay_base\\(store, db\\.0, Some\\(end\\)\\)\\.await\\?\\.undamaged\\(\\)\\?;\\s+if stored\\.is_some_and\\(\\|image\\| image\\.through >= end\\) \\{\\s+return Err\\(",
-        "the head, the key home and the stored roots answer before the members of a replaced segment are asked": "async fn give_up_replaced\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if current\\.head\\.version != observed\\.head\\.version \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?SegmentKeyState::Inaccessible\\(refusal\\) = log\\.segment_key_state\\(&header\\.db, header\\.id\\(\\)\\)\\.await \\{\\s+return Err\\(log_error\\(refusal\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?refuse_stored_end\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), db, end\\.through\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.account_replaced\\(hot, from, evidence\\)\\.await\\?\\.map_err\\(",
-        "the successor of a loss is born only after the members of a given-up segment were asked": "if\\s+let\\s+\\(Some\\(_\\),\\s+Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\(\\&given_up,\\s+\\&observed\\.head\\.value\\)\\s+\\{\\s+self\\.give_up_replaced\\(lost,\\s+\\&observed,\\s+genesis,\\s+durable\\.through\\(\\),\\s+evidence\\)\\.await\\?;\\s+\\}"
+        "the head, the key home and the stored roots answer before the members of a replaced segment are asked": "async fn give_up_replaced\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if current\\.head\\.version != observed\\.head\\.version \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?SegmentKeyState::Inaccessible\\(refusal\\) = log\\.segment_key_state\\(&log_address::database\\(&header\\.log_ref\\)\\?, header\\.id\\(\\)\\)\\.await \\{\\s+return Err\\(log_error\\(refusal\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?refuse_stored_end\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), db, end\\.through\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?log\\.account_replaced\\(hot, from, evidence\\)\\.await\\?\\.map_err\\(",
+        "the successor of a loss is born only after the members of a given-up segment were asked": "if\\s+let\\s+\\(Some\\(_\\),\\s+Head::Open\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\(\\&given_up,\\s+\\&observed\\.head\\.value\\)\\s+\\{\\s+self\\.give_up_replaced\\(lost,\\s+\\&observed,\\s+genesis,\\s+durable\\.through,\\s+evidence\\)\\.await\\?;\\s+\\}"
       }
     },
     {
@@ -219,7 +220,7 @@
         "rust/crates/cell/src/decide/continued.rs"
       ],
       "require": {
-        "what continues a loss is the durable point that its successor was born from": "pub fn of\\(\\s+lost: Db, successor: \\(PoolId, DbId\\), durable: &DurablePoint, given_up: Option<Checkpoint>, basis: &RootBasis,\\s+\\) -> Option<Self> \\{\\s+if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), durable, basis\\) \\{ return None; \\}\\s+let durable = match durable \\{\\s+DurablePoint::Checkpoint\\(checkpoint\\) => Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty \\| DurablePoint::Fork \\{ \\.\\. \\} => None,\\s+\\};\\s+Some\\(Self \\{ successor, durable: given_up\\.or\\(durable\\) \\}\\)"
+        "what continues a loss is the durable point that its successor was born from": "pub fn of\\(\\s*lost: Db, successor: Successor, durable: ProvenPoint, given_up: Option<RootedCheckpoint>, basis: &RootBasis,\\s*\\) -> Option<Self> \\{\\s*(?://[^\\n]*\\s+)*let lost_birth = &durable\\.basis;\\s*if !rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(lost\\.0\\), &point_of\\(lost_birth\\), lost_birth, basis\\) \\{ return None; \\}\\s*Some\\(Self \\{ successor, durable: given_up\\.or\\(durable\\.durable\\) \\}\\)"
       }
     },
     {
@@ -237,8 +238,8 @@
       "require": {
         "the guard removes only its own live registration": "let mut askers = self\\.askers\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*askers\\.bound\\.retain\\(\\|\\(id, _\\)\\| replaced_members_step::keep_binding\\(\\*id, self\\.id\\)\\);\\s*\\}",
         "only a free handle is bound to the guard under the registry lock": "let mut askers = self\\.loss_askers\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*(?://[^\\n]*\\s*)?let mut id = replaced_members_step::next_binding\\(askers\\.next_id\\);\\s*while askers\\.bound\\.iter\\(\\)\\.any\\(\\|\\(held, _\\)\\| !replaced_members_step::keep_binding\\(\\*held, id\\)\\) \\{\\s*id = replaced_members_step::next_binding\\(id\\);\\s*\\}\\s*askers\\.next_id = id;\\s*askers\\.bound\\.push\\(\\(id, log\\)\\);\\s*LossAskerGuard \\{ askers: Arc::clone\\(&self\\.loss_askers\\), id \\}",
-        "the newest live handle must match the complete database reference": "let mut end = askers\\.bound\\.len\\(\\);\\s*while let Some\\(at\\) = replaced_members_step::previous_binding\\(end\\) \\{\\s*let \\(_, log\\) = &askers\\.bound\\[at\\];\\s*let bound = &log\\.db;\\s*if replaced_members_step::can_ask\\(bound\\.cell == db\\.cell, bound\\.pool\\.domain == db\\.pool\\.domain,\\s*bound\\.pool\\.name == db\\.pool\\.name, bound\\.db\\.0, db\\.db\\.0\\) \\{\\s*return Some\\(log\\.clone\\(\\)\\);\\s*\\}\\s*end = at;\\s*\\}\\s*None",
-        "an End without a root is refused when nobody can ask, and when a member answers": "let\\s+Some\\(given_up\\)\\s+=\\s+next\\.head\\.unrooted_segment\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+log\\s+=\\s+self\\.loss_asker\\(\\&next\\.db\\)\\.ok_or_else\\(\\|\\|\\s+RegisterError::Refused\\s+\\{[\\s\\S]*?\\}\\)\\?;\\s+let\\s+owing\\s+=\\s+log\\.inspect_members\\(\\&given_up\\.db,\\s+given_up\\.id\\(\\),\\s+given_up\\.members\\.as_slice\\(\\),\\s+given_up\\.issued_ms\\(\\)\\)[\\s\\S]*?\\}\\)\\?\\.owing;\\s+let\\s+answering:\\s+Vec<_>\\s+=\\s+owing\\.iter\\(\\)\\.filter_map\\(\\|owing\\| refuting_keeper\\(owing\\.member\\.keeper\\.0, owing\\.answered\\)\\)\\s*\\.map\\(\\|keeper\\| format!\\(\"\\{keeper:032x\\}\"\\)\\)\\.collect\\(\\);\\s+if\\s+answering\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(RegisterError::Refused\\s+\\{\\s+code:\\s+crate::errors::LOSS_REFUTED\\.name\\.to_owned\\(\\),"
+        "the newest live handle must match the complete database reference": "let mut end = askers\\.bound\\.len\\(\\);\\s*while let Some\\(at\\) = replaced_members_step::previous_binding\\(end\\) \\{\\s*let \\(_, log\\) = &askers\\.bound\\[at\\];\\s*let bound = &log\\.db;\\s*if replaced_members_step::can_ask\\(bound\\.cell == db\\.cell, bound\\.pool\\.domain == db\\.pool\\.domain,\\s*bound\\.pool\\.name == db\\.pool\\.name, bound\\.db\\.as_u128\\(\\), db\\.db\\.as_u128\\(\\)\\) \\{\\s*return Some\\(log\\.clone\\(\\)\\);\\s*\\}\\s*end = at;\\s*\\}\\s*None",
+        "an End without a root is refused when nobody can ask, and when a member answers": "let\\s+Some\\(given_up\\)\\s+=\\s+next\\.head\\.unrooted_segment\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let db = crate::log_address::database\\(&next\\.log_ref\\)\\.map_err\\(\\|_\\| super::malformed\\(\\)\\)\\?;\\s*let log = self\\.loss_asker\\(&db\\)\\.ok_or_else\\(\\|\\|\\s+RegisterError::Refused\\s+\\{[\\s\\S]*?\\}\\)\\?;\\s+let\\s+owing\\s+=\\s+log\\.inspect_members\\(&given_up\\.log_ref,\\s+given_up\\.id\\(\\),\\s+given_up\\.members\\.as_slice\\(\\),\\s+given_up\\.issued_ms\\(\\)\\)[\\s\\S]*?\\}\\)\\?\\.owing;\\s+let\\s+answering:\\s+Vec<_>\\s+=\\s+owing\\.iter\\(\\)\\.filter_map\\(\\|owing\\| refuting_keeper\\(owing\\.member\\.keeper\\.0, owing\\.answered\\)\\)\\s*\\.map\\(\\|keeper\\| format!\\(\"\\{keeper:032x\\}\"\\)\\)\\.collect\\(\\);\\s+if\\s+answering\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(RegisterError::Refused\\s+\\{\\s+code:\\s+crate::errors::LOSS_REFUTED\\.name\\.to_owned\\(\\),"
       }
     },
     {
@@ -255,6 +256,22 @@
       ],
       "require": {
         "an unread statement about a member that answers changes nothing": "nowhere::Ask::Answering \\{ member \\} => \\{\\s*if let Ok\\(Some\\(statement\\)\\) = destroyed\\.statement\\(&member\\)\\.await \\{\\s*destroyed\\.answered\\(&member, &statement\\);\\s*\\}\\s*nowhere::Told::Reported \\{ member \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/recovery.rs"
+      ],
+      "require": {
+        "the newest root of a segment is handed over only once its object is read back": "pub async fn newest_rooted\\(store: &UnitStore, database: Uuid, segment: SegmentId\\) -> Result<Option<RootedCheckpoint>> \\{\\s*let Some\\(published\\) = PublishedCheckpoint::newest_in\\(store, database, segment\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let checkpoint = published\\.into_checkpoint\\(\\);\\s*let root = ProvenRoot::of_checkpoint\\(&StoredRoots\\(store\\), &checkpoint\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*root\\.rooted\\(checkpoint\\)\\.map\\(Some\\)\\.ok_or_else\\(invalid\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "a segment roll hands over the newest root published in the segment it leaves": "let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, segment\\.id\\)\\.await\\?;\\s*match seat\\.writer\\.roll_onward\\(segment\\.id, handover\\)\\.await \\{"
       }
     }
   ]

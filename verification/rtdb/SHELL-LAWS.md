@@ -3068,3 +3068,65 @@ They matched the words of another repository, so each new pin broke rules whose 
 | The Verus areas under `dependencies/<area>/area.json` | LIVE. A proof that mounts a contract fails to compile when the contract changes. It does not match text. |
 
 Earlier sections name the deleted files as they were at the commits that they describe.
+
+## 2026-12-27: heads without root bytes, and logs that begin at position 0
+
+Logkeeper's head no longer holds the root of a database, and every log begins at position 0, the log of a fork child too.
+RTDB keeps the masking position in the annex of the head.
+The rules below still hold, but they read another place or promise something else than before.
+No rule was deleted.
+
+| Rule | Disposition |
+| --- | --- |
+| `reverse-birth` · the birth segment of every log, a fork child's too, starts at position 1 | MOVED to `writer/src/pipeline/cut_evidence/own_birth.rs`. It said that a child's segment starts one past its birth edge. |
+| `restore-scales` · fork genesis opens an empty log and states the selected version of its authenticated fold; the unseated fork is recognized by its empty log and exposes the inherited version | CHANGED. The position of the parent's cut no longer tells anything about the child's log. The catalog and the version are still checked. |
+| `frame-address` · every genesis is sealed at offset 0, but a fork's on a line above what the child inherits, and an import's at the point it names | CHANGED. A fork at a point was an exception. Now every fork has its own version line. |
+| `r79-lineage-head` · a fork is born on its registered birth root, which names its parent cut | CHANGED. The birth root is registered before the log is created, and the head names its digest. |
+| `disposal-tombstone` · an UnsealedFork ends where its log is born; only a dropped fork without a registered root that ended where its log is born is disposed as unwritten | CHANGED. The end is compared with position 0 and not with the inherited cut. |
+| `reclaim-wiring` · an unsealed ending is a fork in the lineage that ended where its log is born; a loss durable point comes only from the end of a declared loss in the head | CHANGED. The head states a loss as the cause of its end and no longer as the basis of a root. |
+| `lost-roots` · the log of a lost database goes only after its cut is recorded, its pins are released and its successor is settled | STRONGER. The settled successor is new. |
+| `log-progress-coordinates` · log freshness compares the head of the log with the committed position | NARROWER. It also compared the masking position, which is now in the annex of the head. |
+| `seal-evidence` · the Cold install checks the planned base, limit and predecessor | NARROWER. The segment has no masking base any more. The planted error for it is deleted. |
+| `seal-evidence` · only the exact Resume envelope opens its prepared control digest | MOVED from `log/src/scoped_head/annex_records.rs`, which is gone, to `log/src/scoped_head/seal_preparations.rs`. |
+| `seal-evidence` · kept evidence that is gone is told as missing, and other bytes under its digest as damaged | MOVED from the same file to `log/src/scoped_head/kept_evidence.rs`. It said that evidence that is gone is damaged. |
+
+## 2026-12-27: the masking bound, parked roots and evidence after the head lost its root bytes
+
+A segment and a checkpoint no longer name the last masking record, and a head names the root object by its digest.
+RTDB gets the masking bound from its own fold, and it proves a root by reading the stored object back.
+
+| Rule | Disposition |
+| --- | --- |
+| `registered-retained-roots` · masking folds nonempty pages of the sealed segment through its exact end | DELETED. The boundary does not read these pages again. Its promise MOVED to four rules: the opened root or the last masking record below the first frame starts the bound, a cold open takes it from the root, and each applied masking record advances it (`tx/src/replay.rs`), and the boundary root names it (`writer/src/pipeline/fork/boundary.rs`). |
+| `registered-retained-roots` · the reopened boundary checks the signed checkpoint against the database and its sealed end; the boundary settles erasure before it derives and publishes its root | NARROWER. Both also compared the masking base of the segment, which no longer exists. The planted errors for it are deleted. |
+| `registered-retained-roots` · park registration takes the catalog from the stored image and holds its object to the installed head's checkpoint | CHANGED. The head has no root bytes to take the catalog from. |
+| `format-tags` · kept evidence opens only under its digest and behind the tag of its kind and version | MOVED from `log/src/scoped_head/annex_records.rs`, which is gone, to `log/src/scoped_head/kept_evidence.rs`. It named the control records of the annex, which are now inline. |
+| `format-tags` · a JSON annex object is decoded only behind its tag | MOVED from the same file to `log/src/scoped_head/seal_preparations.rs`. |
+| `archive-floor-coordinates` · a floor's physical boundary has its own optional field in the persisted annex, apart from its version | CHANGED. The field had a tag of its own, and the annex now has one tag for all its fields. |
+| `multi-replay` · a trimmed prefix needs a published root, and only the first record of a log can name its fork basis | STRONGER. The log of a fork child began one past the cut of its parent, so a fork basis could also stand at a later floor. |
+| `staging-disposal` · the unborn fence is built from the receipt that the head register answers for this retirement | MOVED. The comparison with the receipt of the order is in `log/src/scoped_head.rs`, where a new rule holds it. |
+| `staging-disposal`, `terminal-disposal` · an unsealed fork ends before the first record of its own log | CHANGED. The end is compared with position 0 and not with the inherited cut. |
+| `restorable-floor` · only the public head and a proven root name a checkpoint that permits a reclaim; the terminal entry checks its ending, its settled successors and the identity of each local predecessor; collection gets its database from the log whose head it used, and a damaged loss is never collected as a drop | STRONGER. The proven root, the settled successors and the refusal of a damaged loss are new. |
+| `seat-roll` · the cell of a segment admits its writer only by its own write fence | NEW. The check was inline in two rules, and they now quote the call of the function that has it. |
+
+## 2026-12-27: heads that are open, sealed or ended, and roots that are read back before a seal
+
+Logkeeper no longer reads the root that a seal names, so RTDB stores each root and reads it back before the seal.
+RTDB also keeps splits and the successors of losses in the annex of the head, and writes prepared seals and kept evidence to separate files.
+The other rules of these shells were only written again for the new names.
+
+| Rule | Disposition |
+| --- | --- |
+| `durable-writes` · the boundary without a writer reads the sealed segment once, for its masking position | DELETED. The boundary reads no segment any more. `writer/src/pipeline/fork/boundary.rs` is no longer an exception of `these modules read a segment beside SegmentLog::page, and none of them replays`, so that rule now refuses any such read. |
+| `durable-writes` · a parked root is put by the park, a restore and the wake | STRONGER. Only `writer/src/pipeline/flush/cut_root.rs` and `writer/src/pipeline/restore.rs` put one. |
+| `durable-writes` · a park cuts its root when it is settled and puts it once the seal holds that end | CHANGED. The object is stored at the fenced end and read back before the seal names it. |
+| `checkpoint-made` · a wake stores the root of its head again unless a whole copy of it is stored | MOVED. No head names a root that was not read back, so a wake repairs nothing. What the rule said of the put itself stays under a new name. `terminal-successor` · a wake reads the erase ledgers before it moves the head holds that a wake reads the parked root and does not seal over one that it cannot read. |
+| `checkpoint-made` · a parked root ends at its compared end; the seal of a park names the bytes, the end and the floor of its parked root; a cut root parks on its own bytes, end and floor | CHANGED. The seal names a digest and no bytes. The root must be read back, and its chain is compared too. The masking position goes to the annex. |
+| `checkpoint-made` · a withdrawn writer, a recovery roll and a segment roll hand over the newest published root | MOVED. They share `newest_rooted` in `writer/src/recovery.rs`. Two new rules hold that function and the call of the segment roll. |
+| `frame-commitment` · segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base | MOVED in part. The digest of the root is checked in `reclaim-ledger/src/collection/trim.rs`, where a new rule holds it with the two planted errors for it. |
+| `fork-discard-fence` · the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order | MOVED in part. The comparison of the receipts is in `log/src/scoped_head.rs`, where a new rule holds it. |
+| `fork-filter-opening` · the pool feed roundtrips the ordered split digests | CHANGED. Logkeeper's feed event no longer carries the split, so the rule reads how RTDB writes the children to the wire and reads them back. |
+| `terminal-successor` · the staged Park cut binds the database revision root position chain and annex; the private attachment verifies the same genesis, batch and cut before preparation | MOVED from `log/src/scoped_head/annex_records.rs`, which is gone, to `log/src/scoped_head/seal_preparations.rs`. |
+| `terminal-successor` · a contender cannot overwrite or borrow a different prepared Park cut | MOVED. Prepared cuts are in `log/src/scoped_head/seal_preparations.rs`. Kept evidence is in `log/src/scoped_head/kept_evidence.rs`, where a new rule holds the same promise. |
+| `row-deadline-head` · a birth installs its prospective slots against the exact child root before the create-only put (R73) | CHANGED. The head takes the digest of the root and not its bytes. |
+| `r60-birth` · a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4) | CHANGED. The log of a child begins at position 0, so its line starts there from the cut that its birth took. |

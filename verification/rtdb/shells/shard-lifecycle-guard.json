@@ -37,7 +37,7 @@
         "rust/crates/cell/src/lifecycle/seats/loss.rs"
       ],
       "require": {
-        "a loss successor without a checkpoint inherits the authenticated birth root": "(?s)DurablePoint::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*DurablePoint::Empty\\s*=>\\s*\\{\\s*let buffers = self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s*rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), lost\\.0, successor\\.0, witnessed, custody_edep\\)\\.await"
+        "a loss successor without a checkpoint inherits the authenticated birth root": "match\\s+durable\\.basis\\.own_checkpoint\\(\\)\\s+\\{[\\s\\S]*?None\\s+=>\\s+\\{\\s+let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);\\s+rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\),\\s+lost\\.0,\\s+successor\\.0,\\s+witnessed,\\s+custody_edep\\)\\.await"
       }
     },
     {

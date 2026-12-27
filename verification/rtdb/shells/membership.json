@@ -350,7 +350,7 @@
         "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
-        "a handed predecessor can only use the exact keeper seal": "over:\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\),[\\s\\S]*?Act::Seal\\s*\\{\\s*look:\\s*Below\\s*\\{\\s*current,\\s*looked,\\s*loss_predecessor\\s*\\},\\s*over\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*\\&looked\\.way,\\s*loss_predecessor\\)\\.await\\?[\\s\\S]*?SealOver::admit\\(\\&self\\.me,\\s*head\\.version\\.0,\\s*hot,\\s*permit\\)[\\s\\S]*?let\\s*result\\s*=\\s*if\\s*over\\.pinned\\(\\)\\s*\\{\\s*log\\.seal_hot_at\\(expected\\)\\.await"
+        "a handed predecessor can only use the exact keeper seal": "over:\\s*self\\.seal_over\\(db,\\s*\\&current\\.head,\\s*permit\\),[\\s\\S]*?Act::Seal\\s*\\{\\s*look:\\s*Below\\s*\\{\\s*current,\\s*looked \\},\\s*over\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?self\\.seal_hot\\(db,\\s*over,\\s*\\&current\\.head,\\s*&looked\\.way, continues\\)\\.await\\?[\\s\\S]*?SealOver::admit\\(\\&self\\.me,\\s*head\\.version\\.0,\\s*hot,\\s*permit\\)[\\s\\S]*?let\\s*result\\s*=\\s*if\\s*over\\.pinned\\(\\)\\s*\\{\\s*log\\.seal_hot_at\\(expected\\)\\.await"
       }
     },
     {
@@ -358,7 +358,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub\\s+async\\s+fn\\s+seal_hot_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<Sealed>\\s+\\{\\s+let\\s+\\(head,\\s+envelope\\)\\s+=\\s+self\\.hot_envelope_at\\(expected\\)\\.await\\?;\\s+let\\s+settled\\s+=\\s+self\\.settle_at_fence\\(&head,\\s+envelope\\.next\\(\\),\\s+None\\)\\.await\\?;\\s+self\\.heads\\(\\)\\.replace\\(Route::HandOff,\\s+with_settled\\(envelope,\\s+settled\\)\\)\\.await\\s+\\}[\\s\\S]*?async\\s+fn\\s+hot_envelope_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<\\(Versioned<Head>,\\s+SealEnvelope\\)>\\s+\\{\\s+let\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?;\\s+check_seal_predecessor\\(&observed\\.head,\\s+expected\\)\\?;\\s+if\\s+!end_step::takes\\(end_step::Write::HandOff,\\s*state\\(&observed\\.head\\.value\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+self\\.require_open_seal\\(&observed\\.head\\)\\.await\\?;\\s+self\\.check_cell_writer\\(\\)\\.await\\?;\\s+let\\s+envelope\\s+=\\s+self\\.seal_envelope\\(expected,\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\}\\);\\s+Ok\\(\\(observed\\.into_head\\(\\),\\s+envelope\\)\\)\\s+\\}"
+        "the keeper handoff seal compares the pinned revision without rebasing over annex edits": "pub\\s+async\\s+fn\\s+seal_hot_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<Sealed>\\s+\\{\\s+let\\s+\\(head,\\s+envelope\\)\\s+=\\s+self\\.hot_envelope_at\\(expected\\)\\.await\\?;\\s+let\\s+settled\\s+=\\s+self\\.settle_at_fence\\(&head,\\s+envelope\\.next\\(\\),\\s+None\\)\\.await\\?;\\s+self\\.heads\\(\\)\\.replace\\(Route::HandOff,\\s+with_settled\\(envelope,\\s+settled\\)\\)\\.await\\s+\\}[\\s\\S]*?async\\s+fn\\s+hot_envelope_at\\(&self,\\s+expected:\\s+HeadVersion\\)\\s+->\\s+WriteResult<\\(Versioned<Head>,\\s+SealEnvelope\\)>\\s+\\{\\s+let\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?;\\s+check_seal_predecessor\\(&observed\\.head,\\s+expected\\)\\?;\\s+if\\s+!end_step::takes\\(end_step::Write::HandOff,\\s*state\\(&observed\\.head\\.value\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+self\\.require_open_seal\\(&observed\\.head\\)\\.await\\?;\\s+self\\.check_cell_writer\\(\\)\\.await\\?;\\s+let\\s+envelope\\s+=\\s+self\\.seal_envelope\\(expected,\\s+Next::Open\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\}\\);\\s+Ok\\(\\(observed\\.into_head\\(\\),\\s+envelope\\)\\)\\s+\\}"
       }
     },
     {
@@ -401,7 +401,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "a node proves its keys only to the writer of the head that the question names": "asked\\.successor != self\\.seats\\.me\\(\\)[\\s\\S]*?let named = head\\.version\\.0 == asked\\.head && head\\.value\\.segment\\(\\)\\.is_some_and\\(\\|current\\| current\\.id == segment\\)\\s*&& matches!\\(&head\\.value, Head::Hot \\{ writer, \\.\\. \\} if \\*writer == asker\\);\\s*if !named \\{\\s*return Err\\([\\s\\S]*?self\\.log\\(\\)\\.database\\(asked\\.db\\.0\\)\\.probe_keys\\(segment\\)\\.await"
+        "a node proves its keys only to the writer of the head that the question names": "asked\\.successor != self\\.seats\\.me\\(\\)[\\s\\S]*?let named = head\\.version\\.0 == asked\\.head && head\\.value\\.segment\\(\\)\\.is_some_and\\(\\|current\\| current\\.id == segment\\)\\s*&& matches!\\(&head\\.value, Head::Open \\{ writer, \\.\\. \\} if \\*writer == asker\\);\\s*if !named \\{\\s*return Err\\([\\s\\S]*?self\\.log\\(\\)\\.database\\(asked\\.db\\.0\\)\\.probe_keys\\(segment\\)\\.await"
       }
     }
   ]

@@ -30,7 +30,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a split without an explicit source requires at least two children": "if !bounds_step::is_a_split\\(\\s*self\\.cut_version\\.0, self\\.cut_time_micros\\.is_some\\(\\), distinct, self\\.split_source\\.is_some\\(\\),\\s*self\\.split_children\\.len\\(\\), logkeeper_contract::MAX_SPLIT_SUCCESSORS,\\s*\\)"
+        "a split without an explicit source requires at least two children": "if !bounds_step::is_a_split\\(\\s*self\\.cut_version\\.0, self\\.cut_time_micros\\.is_some\\(\\), distinct, self\\.split_source\\.is_some\\(\\),\\s*self\\.split_children\\.len\\(\\), rtdb_log::succession::MAX_SPLIT_SUCCESSORS,\\s*\\)"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/log/src/segment_log/commitment.rs"
       ],
       "require": {
-        "a split reads the signed birth from the scoped head or the singleton birth batch": "fn fork_birth_evidence\\([\\s\\S]*?return registers\\.fork_birth\\(&self\\.db\\)\\.await\\.map_err\\(crate::log_anomaly\\);[\\s\\S]*?Predecessor::Root \\{ basis: RootBasis::Fork \\{ \\.\\. \\}, \\.\\. \\}[\\s\\S]*?SealedBirth::from_batch\\(self\\.frame_batch\\(&current, current\\.genesis\\.base\\)\\.await\\?\\)\\.map\\(Some\\)"
+        "a split reads the signed birth from the scoped head or the singleton birth batch": "fn fork_birth_evidence\\([\\s\\S]*?return registers\\.fork_birth\\(&self\\.db\\)\\.await\\.map_err\\(crate::log_anomaly\\);[\\s\\S]*?let Some\\(\\(first, _\\)\\) = self\\.first_segment\\(head\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let birth = crate::sealed_frame::SealedBirth::from_batch\\(self\\.frame_batch\\(&first, first\\.genesis\\.base\\)\\.await\\?\\)\\?;\\s*Ok\\(birth\\.is_forked\\(\\)\\.then_some\\(birth\\)\\)"
       }
     },
     {

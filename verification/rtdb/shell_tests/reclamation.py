@@ -458,10 +458,10 @@ class ReclamationShellTests(ShellCase):
             shell, law, "self.scope.cell == *cell && self.scope.pool == *pool",
             ("self.scope.cell == *cell", "self.scope.pool == *pool"),
         )
-        for field in ("db", "kept.db"):
+        for same in ("log_address::names(log, &self.db)", "kept.db.same_database"):
             self.check_rejected_replacements(
                 shell, "inspection and release match the immutable keeper scope before comparing the duty",
-                f"self.local_keepers(), {field}.same_database", (f"self.own_keepers.as_ref(), {field}.same_database",),
+                f"self.local_keepers(), {same}", (f"self.own_keepers.as_ref(), {same}",),
             )
         self.check_rejected_replacements(
             shell, "inspection and release match the immutable keeper scope before comparing the duty",
@@ -483,8 +483,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",
-            "Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),",
-            ("Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
+            "Err(Refusal::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),",
+            ("Err(Refusal::NotFound) => { drop(SegRequest::Fence { segment }); Ok(super::acts::LossSuccessorStatus::Superseded) }",),
         )
         self.check_forbidden_replacements(
             shell, "a segment key is deleted only as the dead key that Logkeeper named",
@@ -986,19 +986,19 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_fork_child_birth_segment_starts_one_past_its_birth_edge(self):
+    def test_the_birth_segment_of_every_log_starts_at_position_one(self):
         self.check_rejected_replacements(
             "reverse-birth",
-            "a fork child's birth segment starts one past its birth edge",
-            "own_birth::starts_at_birth(segment.genesis.base.0, meta.birth_edge().map(|edge| edge.through.0))",
-            ("own_birth::starts_at_birth(segment.genesis.base.0, None)",),
+            "the birth segment of every log, a fork child's too, starts at position 1",
+            "pub fn starts_at_birth(base: u64) -> bool { base == BIRTH }",
+            ("pub fn starts_at_birth(base: u64) -> bool { base >= BIRTH }",),
         )
 
     def test_a_birth_after_an_empty_segment_is_found_and_a_pack_signed_again_resolves_to_the_kept_one(self):
         for law, original, replacement in (
             ("a birth is found by its position, so one that follows an empty segment is kept",
-             "at_birth: self.birth_segment(segment).ok(),", "at_birth: Some(false),"),
-            ("a birth is found by its position, so one that follows an empty segment is kept", "end < base", "false"),
+             "match own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some()) {", "match BirthCopy::No {"),
+            ("a birth is found by its position, so one that follows an empty segment is kept", "let owes = own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some());", "let owes = BirthCopy::No;"),
             ("a pack of a batch signed again resolves to the verified pack kept first",
              "if !seal_pack::same_batches(&kept, offered, range.first, range.last)? {", "if false {"),
         ):
@@ -1450,7 +1450,10 @@ class ReclamationShellTests(ShellCase):
             ("no entry retires while a database of the family has a deadline of a row that it names",
              "settled::deadline_passes(said, retiring.is_some())", "settled::deadline_passes(None, retiring.is_some())"),
             ("a database without a head does not say that it has no deadline",
-             "return Ok(NamedDeadlines::NotKnown)", "return Ok(NamedDeadlines::Free)"),
+             "Err(Refusal::NotFound) => return Ok(NamedDeadlines::NotKnown)", "Err(Refusal::NotFound) => return Ok(NamedDeadlines::Free)"),
+            ("a database without a head does not say that it has no deadline",
+             "if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::NotKnown)",
+             "if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::Free)"),
             ("a filtered birth is recorded before the permanent register lists it",
              "    super::lineage_secrets::write_birth(store, child, parent).await?;\n", ""),
         ):
@@ -1654,8 +1657,8 @@ class ReclamationShellTests(ShellCase):
     def test_cell_refusals_raise_their_owner_declared_codes(self):
         for shell, law, original, replacement in (
             ("disposal-tombstone", "an ended head refuses an ID claim",
-             "Head::End { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED,",
-             "Head::End { .. } => Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,"),
+             "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED,",
+             "Head::Ended { .. } => Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,"),
             ("fork-filter-opening", "cell admission bounds the entry count",
              'return Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!("A fork filter admits',
              'return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, format!("A fork filter admits'),
@@ -1791,8 +1794,8 @@ class ReclamationShellTests(ShellCase):
             ("a swept database forgets its lineage and key series only over certified stored generations",
              "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
             ("an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold",
-             "ColdImage::of_cold_head(&observed.head.value).is_some()",
-             "ColdImage::of_end_head(&observed.head.value).or(ColdImage::of_cold_head(&observed.head.value)).is_some()"),
+             "matches!(observed.head.value, Head::Sealed { .. })\n",
+             "matches!(observed.head.value, Head::Sealed { .. } | Head::Ended { .. })\n"),
             ("disposal projects coverage through the checked end before its tombstone and over what is stored after",
              "None => generations.through_end(ending.end_position()),",
              "None => generations.stored(),"),
@@ -1805,11 +1808,11 @@ class ReclamationShellTests(ShellCase):
              "let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);", "let live_through = end;"),
             ("a declared loss certifies its range above the durable point as dead, from its checked loss evidence only",
              "            None => LossCoverage { coverage: self.through_end(end), leftover: None },\n", "            None => self.through_loss(Some(0), end),\n"),
-            ("a loss durable point comes only from the checked head RootBasis::Lost",
-             "                    _ => None,\n                };", "                    _ => Some(end.0),\n                };"),
-            ("a loss durable point comes only from the checked head RootBasis::Lost",
-             "evidence::survives_to(head.unrooted_segment().is_some(), ", "evidence::survives_to(false, "),
-            ("a loss durable point comes only from the checked head RootBasis::Lost",
+            ("a loss durable point comes only from the end of a declared loss in the head",
+             "let (Some(ReadEnd { end: HeadEnd::Lost { successor: Some(successor) }, cut,", "let (Some(ReadEnd { end: HeadEnd::Dropped, cut,"),
+            ("a loss durable point comes only from the end of a declared loss in the head",
+             "evidence::survives_to(head.value.unrooted_segment().is_some(), ", "evidence::survives_to(false, "),
+            ("a loss durable point comes only from the end of a declared loss in the head",
              "durable.through().0),", "0),"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
@@ -1823,8 +1826,8 @@ class ReclamationShellTests(ShellCase):
             ("coverage is judged by Certified over the stored roots and the sealed packs",
              "Some(Ok(ColdRoot::Root(root))) => Some(root.through.0),", "Some(Ok(ColdRoot::Root(_))) => Some(u64::MAX),"),
             ("coverage is judged by Certified over the stored roots and the sealed packs",
-             "Some(Err(_)) => Some(rtdb_lineage::lineage::incoming_birth_catalog(store, database).await?.map_or(0, |(_, (at, _))| at)),",
-             "Some(Err(_)) => None,"),
+             "Some(Ok(ColdRoot::Fork(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | Err(_)) => Some(0),",
+             "Some(Ok(ColdRoot::Fork(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_))) => Some(0), Some(Err(_)) => None,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
@@ -1856,9 +1859,9 @@ class ReclamationShellTests(ShellCase):
             ("root retirement checks the exact cut before probing a candidate",
              "root_objects_step::below_cut(before,", "root_objects_step::below_cut(None,"),
             ("a hot recovery basis checks both the checkpoint position and the root digest",
-             "is_checkpoint(checkpoint.through.0, newest.through.0, same_root)", "is_checkpoint(checkpoint.through.0, newest.through.0, true)"),
+             "is_checkpoint(through.0, newest.through.0, same_root)", "is_checkpoint(through.0, newest.through.0, true)"),
             ("a hot recovery basis checks both the checkpoint position and the root digest",
-             "is_checkpoint(checkpoint.through.0, newest.through.0, same_root)", "is_checkpoint(newest.through.0, newest.through.0, same_root)"),
+             "is_checkpoint(through.0, newest.through.0, same_root)", "is_checkpoint(newest.through.0, newest.through.0, same_root)"),
             ("birth protection includes orphaned references and children whose reference is lost",
              "birth_roots.insert(reference);", ""),
             ("birth protection includes orphaned references and children whose reference is lost",
@@ -1901,8 +1904,9 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements(
                 "reverse-birth", "a reader of a listed root asks for its name after it read the object", original, (replacement,))
         for original, replacement in (
-            ("            Listed::Gone(_) => {}\n            Listed::Unread(error) => return Err(error.into()),",
-             "            Listed::Gone(_) | Listed::Unread(_) => {}"),
+            ("        Listed::Gone(_) => Ok(None),\n"
+             "        Listed::Unread(error) => Err(error.into()),",
+             "        Listed::Gone(_) | Listed::Unread(_) => Ok(None),"),
             ("        Ok(None) => Read::Closed,", "        Ok(None) => Read::Bytes(Bytes::new()),"),
             ("read_open_root(store, key, ObjectRead::Whole).await", "store.read_object(key, ObjectRead::Whole).await.map(Some)"),
         ):
@@ -2095,48 +2099,49 @@ class ReclamationShellTests(ShellCase):
     def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
         for original, replacement in (
             ("let db = Db(ended.db());", "let db = Db(Uuid::nil());"),
-            ("head.pool != log.db.pool || head.value.recorded() != ended.end()", "head.value.recorded() != ended.end()"),
+            ("!log.holds_pool(&head) || head.value.recorded() != ended.end()", "head.value.recorded() != ended.end()"),
             ("head.value.recorded() != ended.end()", "head.value.recorded() < ended.end()"),
-            ("rtdb_log::checked_head(&log, &head.value)?;\n            if head.pool != log.db.pool ||",
-             "let _ = rtdb_log::checked_head(&log, &head.value); if head.pool != log.db.pool ||"),
+            ("rtdb_log::checked_head(&log, &head.value)?;\n"
+             "            if !log.holds_pool(&head) ||",
+             "let _ = rtdb_log::checked_head(&log, &head.value); if !log.holds_pool(&head) ||"),
         ):
             self.check_rejected_replacements(
                 "disposal-tombstone", "disposal checks the selected head of the same pool and database at the witnessed end",
                 original, (replacement,),
             )
-        judged = "only a born fork without a registered root at its inherited log position is disposed as unwritten"
+        judged = "only a dropped fork without a registered root that ended where its log is born is disposed as unwritten"
         for original, replacement in (
-            ("ended = LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))?;",
-             "ended = LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))?; } else { ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;"),
+            ("ended = LogEnded::unsealed_fork(db.0, &head)?;",
+             "ended = LogEnded::unsealed_fork(db.0, &head)?; } else { ended = LogEnded::unsealed_fork(db.0, &head)?;"),
             ("let step = self.dispose_step(ended, &order, over_restore).await;",
              "let order = SelectedOrder::Unnamed; let step = self.dispose_step(ended, &order, over_restore).await;"),
-            ("parent.birth.fork_at().is_some(), parent.source_through", "parent.birth.fork_at().is_some(), cap"),
-            ("unwritten_cut(store.as_ref(), db, cap.0, ended.end().0)", "unwritten_cut(store.as_ref(), db, ended.end().0, ended.end().0)"),
-            ("LogEnded::unsealed_fork(db.0, &head.value, logkeeper_contract::Lsn(inherited))", "LogEnded::unsealed_fork(db.0, &head.value, ended.end())"),
-            ("manifest.born_of.map(|parent| (parent.birth.fork_at().is_some(), parent.source_through))", "Some((true, cap))"),
             ("parent.birth.fork_at().is_some()", "true"),
-            ("RootBasis::Fork { cap, .. },", "RootBasis::Genesis,"),
-            ("} = &head.value\n                && memo.is_empty()", "} = &head.value\n                && true"),
-            ("unregistered_cut(cut, root.is_some())", "unregistered_cut(cut, root.is_none())"),
+            ("unwritten_fork(self.databases.opener().store().as_ref(), db, ended.end().0)", "unwritten_fork(self.databases.opener().store().as_ref(), db, 0)"),
+            ("&& end == Some(HeadEnd::Dropped)", ""),
+            ("disposal_step::unwritten_fork(forked, end)", "disposal_step::unwritten_fork(true, end)"),
+            ("parent.birth.fork_at().is_some()", "true"),
+            ("if ended.kind() == rtdb_log::ended::EndKind::Dropped\n", "if true\n"),
+            ("if !disposal_step::unwritten_fork(forked, end) { return Ok(false); }", ""),
+            ("Ok(root.is_none())", "Ok(root.is_some())"),
             ("new(store).read_root_register(db.0).await?", "new(store).read_root_register(Uuid::nil()).await?"),
         ):
             self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
         self.check_rejected_replacements(
-            "terminal-disposal", "an unsealed fork can only inherit a plain drop without a hold",
-            "if ended.end != inherited { return Err(not_ended(db)); }",
+            "terminal-disposal", "an unsealed fork ends only by a plain drop of its own empty log, without a hold",
+            "if ended.end != Lsn(0) { return Err(not_ended(db)); }",
             ("if ended.end < inherited { return Err(not_ended(db)); }",),
         )
         for original, replacement in (
             ("let end = ended.end().0;", "let end = manifest.born_of.unwrap().source_through;"),
-            ("CheckedEnding::unsealed_fork(db, end, parent.source_through)",
-             "CheckedEnding::unsealed_fork(db, end, end)"),
+            ("CheckedEnding::unsealed_fork(db, end)",
+             "CheckedEnding::unsealed_fork(db, 0)"),
             ("EndKind::UnsealedFork => manifest.born_of",
              "EndKind::UnsealedFork => manifest.born_of.map(|mut parent| { parent.source_through = end; parent })"),
-            (".and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through))",
-             ".and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through)).or_else(|| CheckedEnding::unsealed_fork(db, end, end))"),
+            (".and_then(|_| CheckedEnding::unsealed_fork(db, end))",
+             ".and_then(|_| CheckedEnding::unsealed_fork(db, end)).or_else(|| CheckedEnding::unsealed_fork(db, 0))"),
         ):
             self.check_rejected_replacements(
-                "reclaim-wiring", "an unsealed ending must match the position stored in lineage",
+                "reclaim-wiring", "an unsealed ending is a fork in the lineage that ended where its log is born",
                 original, (replacement,),
             )
 
@@ -2186,7 +2191,7 @@ class ReclamationShellTests(ShellCase):
             ("an answering member can only report a contradictory statement before judgment",
              "let destroyed = judge(named, from, judged)?;", "let destroyed = Vec::new();"),
             ("an unheld segment gets a fresh retirement probe only for its own database and identifier",
-             "self.retirement_after_description(segment.db(), segment.id, Ok(Some(segment.clone())))", "self.retirement_after_description(&self.db, segment.id, Ok(None))"),
+             "self.retirement_after_description(segment.log_ref(), segment.id, Ok(Some(segment.clone())))", "self.retirement_after_description(&self.log_ref(), segment.id, Ok(None))"),
             ("an empty roll still needs proof of absence from every named store",
              "empty_restore(base.0, end.0)", "empty_restore(end.0, base.0)"),
             ("an empty roll still needs proof of absence from every named store",
@@ -2194,7 +2199,7 @@ class ReclamationShellTests(ShellCase):
             ("an empty roll still needs proof of absence from every named store",
              "heads.empty_genesis(&self.db, id).await?", "heads.empty_genesis(&self.db, other).await?"),
             ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
-             "if segment.id != id || !segment.db()", "if !segment.db()"),
+             "if segment.id != id || !log_address::names(segment.log_ref(), &self.db)", "if !log_address::names(segment.log_ref(), &self.db)"),
             ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
              "Ok(evidence) => Ok(evidence.prove(segment.genesis, self.verifier.now())),", "Ok(_) => Ok(None),"),
             ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
@@ -2211,7 +2216,7 @@ class ReclamationShellTests(ShellCase):
              "extent_read::Told::Gone(self.stored_nowhere(&named, from, destroyed).await?)",
              "extent_read::Told::Gone(UnreadableEvidence::KeyRetired { key: retired })"),
             ("a segment that is told as released is given up only with its own gone key",
-             "Answer::Released => self.retired(named.db, named.id).await?,", "Answer::Released => Some(self.assumed(named.id)),"),
+             "Answer::Released => self.retired(named.log, named.id).await?,", "Answer::Released => Some(self.assumed(named.id)),"),
             ("the masking mark of an ended database closes only once the erase its log owes is judged",
              "let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;", ""),
             ("a dropped database without its birth record is kept unless its disposal was admitted",
@@ -2324,8 +2329,10 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "disposal-tombstone",
-            "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",
-            "if end_position != inherited_cut {\n            return None;\n        }",
+            "only EndingKind::Dropped carries a retention hold and an UnsealedFork ends where its log is born",
+            "if end_position != BIRTH_POSITION {\n"
+            "            return None;\n"
+            "        }",
             ("if false {\n            return None;\n        }",),
         )
 
@@ -2333,7 +2340,7 @@ class ReclamationShellTests(ShellCase):
         # releases early on whole-database destroy.
         self.check_rejected_replacements(
             "disposal-tombstone",
-            "only EndingKind::Dropped carries a retention hold and UnsealedFork requires end == inherited cut",
+            "only EndingKind::Dropped carries a retention hold and an UnsealedFork ends where its log is born",
             "Lost { successor: Uuid },",
             ("Lost { successor: Uuid, retain_until: Option<Timestamp> },",),
         )
@@ -2355,8 +2362,8 @@ class ReclamationShellTests(ShellCase):
              "if evidence.ending.is_none() { items.push(DueItem::Erase { issuer, due }); }"),
             ("items.push(DueItem::Erase { issuer, due });",
              "items.push(DueItem::Erase { issuer, due: Timestamp(i64::MAX) });"),
-            ("EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,",
-             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => Some(Timestamp(1)),"),
+            ("EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => None,",
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => Some(Timestamp(1)),"),
         ):
             self.check_rejected_replacements("disposal-tombstone", due_law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -2497,8 +2504,8 @@ class ReclamationShellTests(ShellCase):
              "let witness_lower = witness.map(|witness| witness.lower.0);",
              "let witness_lower = witness.map(|witness| witness.upper.0);"),
             ("ending projection and retention_hold_active delegate to the kernel step",
-             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,\n    };",
-             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => Some(1),\n    };"),
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => None,\n    };",
+             "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork => Some(1),\n    };"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
              "coverage_known: observed.coverage == Coverage::Known,", "coverage_known: true,"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",

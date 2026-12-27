@@ -1046,9 +1046,9 @@ class ProtocolsShellTests(ShellCase):
             "pub(super) fn decode(database:", ("pub fn decode(database:",),
         )
         law = "historical admission binds the supplied cell database and segment to a certified writer"
-        named = "cell.as_bytes(), &database, named.cell.as_str().as_bytes(), &named.db.0.to_be_bytes(),"
+        named = "cell.as_bytes(), &database, named.cluster.as_str().as_bytes(), &named.log.0.to_be_bytes(),"
         self.check_rejected_replacements(
-            "seal-evidence", law, named, (named.replace("cell.as_bytes()", "named.cell.as_str().as_bytes()"),),
+            "seal-evidence", law, named, (named.replace("cell.as_bytes()", "named.cluster.as_str().as_bytes()"),),
         )
         self.check_rejected_replacements(
             "seal-evidence", law, "|| crate::certificate::verify_writer(&writer.0, trust),", ("|| Ok(()),",),
@@ -1071,8 +1071,9 @@ class ProtocolsShellTests(ShellCase):
         law = "parking keeps the exact fenced segment before exposing the park"
         keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
                 "&seat.segment(), end).await?;")
-        fence = ("let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-                 "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
+        fence = ("let segment = seat.segment();\n"
+                 "            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;\n"
+                 "            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;")
         mark = "seat.stand().mark_fenced();"
         self.check_rejected_replacements(
             "seal-evidence", law, f"{keep}\n            {mark}\n            {fence}",
@@ -1126,8 +1127,10 @@ class ProtocolsShellTests(ShellCase):
              "if envelope.is_some() && !annex_step::successor(",
              "if false && !annex_step::successor("),
             ("a successor or split End without prepared evidence is refused",
-             ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or_else(|| judge_refusal(\"The End selects no terminal evidence\"))?;",
-             ".control_digest.unwrap();"),
+             "let Some(Control::Terminal { digest }) = annex.control else {\n"
+             "                    return Err(judge_refusal(\"The End selects no terminal evidence\"));\n"
+             "                };",
+             "let Some(Control::Terminal { digest }) = annex.control else { unreachable!() };"),
             ("a successor or split End never rebases the exact evidence predecessor",
              "if end_step::needs_its_control(self.scoped_heads().is_some(), head_acts::after(&next)) {", "if false {"),
             ("a successor or split End never rebases the exact evidence predecessor",
@@ -1135,7 +1138,7 @@ class ProtocolsShellTests(ShellCase):
             ("the exact annex and held seal reach the End CAS",
              "annex.end_order.map(|order| *order.bytes()),", "stated.map(|order| *order.bytes()),"),
             ("the exact annex and held seal reach the End CAS",
-             "matches!(&current.head, Head::End { .. }), stated.map(", "false, stated.map("),
+             "matches!(&current.head, Head::Ended { .. }), stated.map(", "false, stated.map("),
             ("the selected record supplies the exact inputs of the terminal order",
              "choice::source(record.basis, scope)", "choice::source(record.basis, Scope::Ordinary)"),
             ("the selected record supplies the exact inputs of the terminal order",
@@ -1147,18 +1150,18 @@ class ProtocolsShellTests(ShellCase):
             ("order readback compares both optional digests and returns the selected order",
              "let stated = stated_order(record)?;", "let stated = shown;"),
             ("a successor or split End never rebases the exact evidence predecessor",
-             "self.seal_envelope(version, next).with_annex(prepared)",
-             "self.seal_envelope(observed.head.version, next).with_annex(prepared)"),
-            ("Resume explicitly seals the exact selected Cold predecessor and annex",
+             "self.seal_envelope(version, Next::End(ending))",
+             "self.seal_envelope(observed.head.version, Next::End(ending))"),
+            ("Resume explicitly seals the exact selected Sealed predecessor and annex",
              "self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone())",
              "SealEnvelope::new(&self.db,predecessor.version, next.clone()).with_annex(predecessor.annex.clone())"),
             ("an ordinary wake cannot consume the prepared Resume",
              "matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == current.annex)",
              "envelope.annex_over(&current.annex) == current.annex"),
             ("an ordinary wake cannot consume the prepared Resume",
-             "matches!(&current.value, Head::Cold(_)), current.pool == db.pool,", "true, true,"),
-            ("Resume explicitly seals the exact selected Cold predecessor and annex",
-             "predecessor.pool == self.db.pool) {", "true) {"),
+             "matches!(&current.value, Head::Sealed { .. }), current.owner == db.owner,", "true, true,"),
+            ("Resume explicitly seals the exact selected Sealed predecessor and annex",
+             "self.holds_pool(predecessor)) {", "true) {"),
             ("a Resume replay binds the installed epoch to the landed seal and exact prepared digest",
              "current.writer_epoch.0, installed.0, current.head.pool == self.db.pool,", "installed.0, installed.0, true,"),
             ("a Resume replay binds the installed epoch to the landed seal and exact prepared digest",
@@ -1166,7 +1169,7 @@ class ProtocolsShellTests(ShellCase):
             ("a Resume replay binds the installed epoch to the landed seal and exact prepared digest",
              "current.head.annex = predecessor.annex.clone();", ""),
             ("the Resume CAS opens the exact prepared seal and checks its installed successor",
-             "carried.control_digest.map(|d| d.kind), prepared.is_some(), matches!(&next.head, Head::End { .. }), resumed,",
+             "carried.control.as_ref().map(Control::kind), prepared.is_some(), matches!(&next.head, Head::Ended { .. }), resumed,",
              "None, false, false, false,"),
             ("the Resume CAS opens the exact prepared seal and checks its installed successor",
              "self.require_prepared_resume(envelope, control).await?;", ""),
@@ -1174,15 +1177,13 @@ class ProtocolsShellTests(ShellCase):
              "let carried = Self::carried_annex(prior_annex, &next.annex)?;",
              "let carried = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
             ("the Resume CAS opens the exact prepared seal and checks its installed successor",
-             "if !crate::segment_continuity::matches_cold_install(genesis, base, last_allowed, &predecessor, masking) {",
+             "if !crate::segment_continuity::matches_cold_install(genesis, base, last_allowed, &predecessor) {",
              "if false {"),
-            ("the Cold install checks the planned base, limit, predecessor and masking",
+            ("the Cold install checks the planned base, limit and predecessor",
              "last_allowed: genesis.last_allowed.0", "last_allowed: last_allowed.0"),
-            ("the Cold install checks the planned base, limit, predecessor and masking",
+            ("the Cold install checks the planned base, limit and predecessor",
              "&genesis.predecessor == predecessor,", "true,"),
-            ("the Cold install checks the planned base, limit, predecessor and masking", "base: genesis.base.0", "base: base.0"),
-            ("the Cold install checks the planned base, limit, predecessor and masking",
-             "masking: genesis.masking_base.0", "masking: masking.0"),
+            ("the Cold install checks the planned base, limit and predecessor", "base: genesis.base.0", "base: base.0"),
             ("only the exact Resume envelope opens its prepared control digest",
              "records.get(envelope.expected(), envelope.digest())",
              "records.get(envelope.expected(), control.digest)"),
@@ -1195,7 +1196,7 @@ class ProtocolsShellTests(ShellCase):
     def test_private_roll_cannot_drop_either_seal_input(self):
         for law, original, mutant in (
             ("a Restore handle refuses a missing or substituted register input before admission",
-             "&& envelope.db() == db && envelope.register_input() != Some(input)", "&& envelope.db() == db && false"),
+             "&& envelope.log_ref() == db && envelope.register_input() != Some(input)", "&& envelope.log_ref() == db && false"),
             ("the register validates only the matching seal predecessor before fencing and preserves later readback",
              "restore::checks_seal(turn.map(RestoreTurn::ends), head.version.0, envelope.expected().0)",
              "restore::checks_seal(turn.map(RestoreTurn::ends), head.version.0, head.version.0)"),
@@ -1206,9 +1207,9 @@ class ProtocolsShellTests(ShellCase):
             ("the register CAS checks the Restore input and the roll source independently",
              "head, *epoch, envelope.ok_or_else(malformed)?, Some(&next)", "head, *epoch, envelope.ok_or_else(malformed)?, None"),
             ("a private writer can replace only an empty segment and park only its singleton",
-             "image.root == *root && image.cut.chain == *chain", "image.root == *root"),
+             "cut == asked && restore::installed(", "restore::installed("),
             ("a private writer can replace only an empty segment and park only its singleton",
-             "restore::installed(original, park, true, genesis.base.0, genesis.masking_base.0)", "true"),
+             "restore::installed(original, park, true, genesis.base.0, masking.0)", "true"),
             ("a private writer can replace only an empty segment and park only its singleton",
              "if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Refusal::Exhausted); }", ""),
             ("a private writer can replace only an empty segment and park only its singleton",
@@ -1249,26 +1250,33 @@ class ProtocolsShellTests(ShellCase):
             ("seal-evidence", "the writer checks both inventories before activating lifecycle",
              "records.require_versioned_terminal_evidence(&cell).await?;", ""),
             ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
-             "evidence.database != db || !recorded.matches_head(&head.value)", "false"),
+             "evidence.database != db || !recorded.matches_head(head)", "false"),
             ("seal-evidence", "terminal standing reads evidence selected by the committed End head",
              "!follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }",
              "false { return Err(terminal_unsettled()); }"),
-            ("seal-evidence", "a control record that is gone or differs from its digest is damaged and not unavailable",
-             "let (bytes, _) = object.ok_or(Refusal::Corrupted)?;", "let (bytes, _) = object.ok_or(Refusal::Unreachable)?;"),
+            ("seal-evidence", "kept evidence that is gone is told as missing, and other bytes under its digest as damaged",
+             "if !same_bytes(&digest_of(&object).0, &digest.0) { return Err(Refusal::Corrupted); }", ""),
             ("seal-evidence", "a damaged record of an End is told as damaged and any other failed read as unsettled",
-             "        _ => terminal_unsettled(),\n", "        _ => Anomaly::ended(),\n"),
+             "    }\n"
+             "    terminal_unsettled()\n"
+             "}", "    }\n"
+                                                     "    Anomaly::ended()\n"
+                                                     "}"),
             ("seal-evidence", "only a damaged order is passed over where the head itself names the successor",
              "                    && unread.code != rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED\n", "                    && false\n"),
             ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
              "selected.as_ref().is_none_or(|selected| selected.as_str() != key)", "true"),
             ("seal-evidence", "an unknown exact End only replays its own selected envelope",
-             "let same = selected == *envelope;", "let same = true;"),
+             "let same = *digest == EvidenceKind::Terminal.digest(envelope);", "let same = true;"),
             ("seal-evidence", "an unknown exact End only replays its own selected envelope",
              "SealSettlement::Stale => Settlement::Stale,", "SealSettlement::Stale => Settlement::Reprepare,"),
             ("seal-evidence", "an unknown exact End only replays its own selected envelope",
              "                && follows(observed.head.version.0, expected.0);", "                && true;"),
             ("seal-evidence", "a held win opens the same incident and batch before returning",
-             "require_held_selection(&log.db, &head, envelope, batch)?;", ""),
+             "checked_head(log, &head.value)?;\n                require_held_selection(&log.db, &head, envelope, batch)?;",
+             "checked_head(log, &head.value)?;"),
+            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
+             "if same && let Some(batch) = *held { require_held_selection(&log.db, &head, envelope, batch)?; }", ""),
             ("seal-evidence", "a refused resend after an unknown End send is settled by the head",
              "Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError", "Refusal::HeadMoved { .. }))) => WriteError"),
             ("seal-evidence", "a refused resend after an unknown End send is settled by the head",
@@ -1284,8 +1292,8 @@ class ProtocolsShellTests(ShellCase):
 
         law = "fence-backed evidence binds the database, epoch, cut and chain"
         for guard in ("checkpoint.bytes() != bytes", "claim.writer_epoch == 0",
-                      "writer_epoch != claim.writer_epoch", "checkpoint.db.db != DbId(u128::from_be_bytes(claim.database))",
-                      "checkpoint.genesis().db != checkpoint.db", "checkpoint.through != Lsn(claim.through)",
+                      "writer_epoch != claim.writer_epoch", "checkpoint.log_ref.log != LogId(u128::from_be_bytes(claim.database))",
+                      "checkpoint.genesis().log_ref != checkpoint.log_ref", "checkpoint.through != Lsn(claim.through)",
                       "checkpoint.chain != claim.chain", "!matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"):
             self.check_rejected_replacements("seal-evidence", law, guard, ("false",))
         self.check_rejected_replacements(
@@ -1298,7 +1306,7 @@ class ProtocolsShellTests(ShellCase):
             ("a parked fence check uses the observed scope cut chain and basis",
              "scope.writer_epoch <= head.version", "true"),
             ("a parked fence check uses the observed scope cut chain and basis",
-             "basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root)", "false"),
+             "if !fence.binds_head(&parked.opaque_root_digest, &parked.proof) {", "if false {"),
             ("parked batch coverage requires Exact evidence",
              "let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence",
              "let Some(proto::parked_head::Evidence::FenceBacked(exact)) = &parked.evidence"),
@@ -1318,7 +1326,7 @@ class ProtocolsShellTests(ShellCase):
     def test_replay_charges_the_original_wire_size_once(self):
         self.check_rejected_replacements(
             "frame-commitment", "the write path builds the record from the new opening and ciphertext",
-            "of_frame(&stored, &self.bytes, masking)?", ("of_frame(&stored, &ciphertext, masking)?",),
+            "of_frame(&stored, &self.bytes)?", ("of_frame(&stored, &ciphertext)?",),
         )
         sealed = "a sealed record holds a frame under the commitment of its own opening"
         self.check_rejected_replacements(
@@ -1346,9 +1354,9 @@ class ProtocolsShellTests(ShellCase):
              "charge::reopen(retained, &opening, plain, self.max_overhead())",
              "charge::reopen(plain, &opening, plain, self.max_overhead())"),
             ("ordinary and priced decodes share one projection",
-             "entry, charge, digest: header.digest(), imported", "entry, charge: 0, digest: header.digest(), imported"),
+             "entry, charge, digest: header.digest(), masking, imported", "entry, charge: 0, digest: header.digest(), masking, imported"),
             ("ordinary and priced decodes share one projection",
-             "digest: header.digest(), imported", "digest: [0; 32], imported"),
+             "digest: header.digest(), masking, imported", "digest: [0; 32], masking, imported"),
             ("ordinary and priced decodes share one projection",
              "sections, Some(Box::new(cut))", "sections, None"),
         ):
@@ -1358,14 +1366,14 @@ class ProtocolsShellTests(ShellCase):
         law = "plaintext replay preserves epoch, folded positions and the selected record length"
         for original, changed in (
             ("        if record.len() > MAX_DECODED_RECORD_BYTES", "        if false"),
-            ("encode_entry(epoch.0, &witnessed, record, candidate.as_deref())",
-             "encode_entry(epoch.0, &[], record, candidate.as_deref())"),
+            ("encode_entry(masking, epoch.0, &witnessed, record, candidate.as_deref())",
+             "encode_entry(masking, epoch.0, &[], record, candidate.as_deref())"),
             ("(folded.through.0, lo, hi)", "(folded.through.0, lo, lo)"),
             ("crate::FoldedWitness::from_persisted(Lsn(at), lo, hi)",
              "crate::FoldedWitness::from_persisted(Lsn(0), lo, hi)"),
             ("zstd::bulk::decompress(encoded, length)", "zstd::bulk::decompress(encoded, 1)"),
-            ("Ok(Framed { epoch: WriterEpoch(epoch), witnessed, record })",
-             "Ok(Framed { epoch: WriterEpoch(0), witnessed, record })"),
+            ("Ok(Framed { epoch: WriterEpoch(epoch), masking, witnessed, record })",
+             "Ok(Framed { epoch: WriterEpoch(0), masking, witnessed, record })"),
         ):
             self.check_rejected_replacements("standing", law, original, (changed,))
 
@@ -1489,9 +1497,9 @@ class ProtocolsShellTests(ShellCase):
             ("a recent frame opens only under a seal whose commit covers its batch",
              "own_birth::answers(seal.commit.0, seal.last.0,", "own_birth::answers(seal.last.0, seal.last.0,"),
             ("original cut evidence reads the original keeper seal or its pack",
-             ".filter(|(segment, _)| segment.genesis.db.same_database(&seat.log.db))", ""),
+             ".filter(|(segment, _)| rtdb_log::log_address::names(&segment.genesis.log_ref, &seat.log.db))", ""),
             ("original cut evidence reads the original keeper seal or its pack",
-             ".filter(|(segment, _)| segment.genesis.db.same_database(&log.db))", ""),
+             ".filter(|(segment, _)| rtdb_log::log_address::names(&segment.genesis.log_ref, &log.db))", ""),
             ("original cut evidence reads the original keeper seal or its pack",
              "segment_frame(log, segment, at, *segment_end).await?,", "None,"),
             ("original cut evidence reads the original keeper seal or its pack",
@@ -1517,7 +1525,7 @@ class ProtocolsShellTests(ShellCase):
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "cp.genesis() == &segment.genesis.header(),", "true,"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
-             "cp.through.0, image.cut.through.0,", "cp.through.0, cp.through.0,"),
+             "cp.through.0, cut.through.0,", "cp.through.0, cp.through.0,"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "id.0, genesis.id().0, writer == genesis.writer,", "id.0, genesis.id().0, true,"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
@@ -1550,7 +1558,7 @@ class ProtocolsShellTests(ShellCase):
              "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)",
              "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, |_, _, _, _| true)"),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "!genesis.db.same_database(&log.db) || ", ""),
+             "!rtdb_log::log_address::names(&genesis.log_ref, &log.db) || ", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "|| !genesis.verify_kept_writer_binding(verifier)", ""),
             ("recovery with a covering image authenticates the successor and its predecessor",
@@ -1593,35 +1601,35 @@ class ProtocolsShellTests(ShellCase):
             ("unsealed replacement compares both public heads at their writer epoch and last seal",
              "(epoch, last_seal.0)", "(epoch, epoch)"),
             ("unsealed replacement compares both public heads at their writer epoch and last seal",
-             "replaced_step::same_head(held.db == head.db, held.head == head.head)", "held.head == head.head"),
+             "replaced_step::same_head(held.log_ref == head.log_ref, held.head == head.head)", "held.head == head.head"),
             ("the seal checks its predecessor and reads the selected control from the public annex",
              "if current.version != envelope.expected()", "if false"),
             ("the seal checks its predecessor and reads the selected control from the public annex",
              "control::selects_transfer(fence)", "true"),
             ("the seal checks its predecessor and reads the selected control from the public annex",
-             "control::write_fence(selected.map(|entry| (entry.kind, entry)))", "control::write_fence(selected.map(|entry| (crate::head_annex::ControlKind::Standing, entry)))"),
+             "control::write_fence(annex.control.as_ref().map(|control| (control.kind(), ())))", "control::write_fence(annex.control.as_ref().map(|control| (crate::head_annex::ControlKind::Terminal, ())))"),
             ("an ordinary write opens only the selected Move and refuses a Resume without a read",
              "control::WriteFence::Resume => Err(resume_register_refusal()),", "control::WriteFence::Resume => Ok(annex),"),
             ("an ordinary write opens only the selected Move and refuses a Resume without a read",
-             "self.open_move_control(&head.db, record).await?", "self.open_move_control(&head.db, ControlDigest { digest: [0; 32], ..record }).await?"),
+             "control::WriteFence::Resume => Err(resume_register_refusal()),", "control::WriteFence::Resume => Ok(annex),"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
              "Leave::Refused => return Err(malformed()),", "Leave::Refused => false,"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
              "Leave::Asks => true,", "Leave::Asks => false,"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
-             "asks && self.marked(&judged.db, annex).await?", "false"),
+             "asks && Self::marked(&annex)?", "false"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
              "if ownership::held_back(marked, ending, recovers) {", "if marked && matches!(&judged.head, Head::Hot { .. }) {"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
-             "Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,", "Some(_) => current,"),
+             "Some(pending) => pending.base(&current.log_ref).ok_or_else(malformed)?.0,", "Some(_) => current,"),
             ("a seal is written over exactly the object its quarantine check judged",
-             "self.release(object, seal, &next, resumed || prepared.is_some()).await?", "Replaced::unsealed(object)"),
+             "self.release(object, seal, &next, resumed || prepared.is_some())?", "Replaced::unsealed(object)"),
             ("a seal is written over exactly the object its quarantine check judged",
              "self.keep_empty_predecessor(&current.head, &next.head).await?;", ""),
             ("a seal is written over exactly the object its quarantine check judged",
              "self.protect_public(&current.head).await?;", ""),
             ("reopening a saved genesis checks the requested segment and database",
-             "genesis.id().0, id.0, genesis.db.same_database(db)", "genesis.id().0, id.0, true"),
+             "genesis.id().0, id.0, genesis.log_ref.same_log(db)", "genesis.id().0, id.0, true"),
             ("only a saved genesis at the requested key is opened",
              "InstalledSegment::open(bytes, db, id).map(Some)", "Ok(None)"),
             ("the keeper transition compares the exact representation and only writes on an authorized change",
@@ -1667,8 +1675,8 @@ class ProtocolsShellTests(ShellCase):
              ("|segment| carried.check(segment, verifier.now()))",)),
             ("a recovered fence uses the consistent segment and its own append limit", "Ok((end, chain, true)) => Ok((end, chain)),",
              ("Ok((end, chain, _)) => Ok((end, chain)),",)),
-            ("both continuity cases require the same database and feed", "self.db.same_database(&prior.db), self.feed_key == prior.feed_key",
-             ("true, self.feed_key == prior.feed_key", "self.db.same_database(&prior.db), true")),
+            ("both continuity cases require the same database and feed", "self.log_ref.same_log(&prior.log_ref), self.feed_key == prior.feed_key",
+             ("true, self.feed_key == prior.feed_key", "self.log_ref.same_log(&prior.log_ref), true")),
             ("a roll must use the named predecessor and its roster", "same_members: members == &prior.members,",
              ("same_members: true,",)),
             ("a roll must use the named predecessor and its roster", "names_prior: *id == prior_id && *base == prior.base,",
@@ -1772,7 +1780,7 @@ class ProtocolsShellTests(ShellCase):
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
              "let at = self.authenticate()?;", "let at = self.seal.last;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
-             "OpenedFrame::from_authenticated(at, header, self.genesis.db.db.0.to_be_bytes())", "OpenedFrame::from_authenticated(at, header, [0; 16])"),
+             "OpenedFrame::from_authenticated(at, header, self.genesis.log_ref.log.0.to_be_bytes())", "OpenedFrame::from_authenticated(at, header, [0; 16])"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
@@ -1903,8 +1911,8 @@ class ProtocolsShellTests(ShellCase):
             ("the split receipt copies the ordered child digests and explicit source",
              "database_id: wire(source.database),\n            position: Some(source.cut.position),\n            time_micros: source.cut.time_micros,",
              "database_id: wire(source.database),\n            position: Some(0),\n            time_micros: source.cut.time_micros,"),
-            ("the pool feed roundtrips the ordered split digests",
-             "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
+            ("the pool feed carries the ordered split digests and refuses a digest of another length",
+             "filter_digest: Bytes::copy_from_slice(filter),", "filter_digest: Bytes::new(),"),
             ("fork filter enforces sorted disjoint non-adjacent entries and canonical bytes",
              "self.entries[next - 1] >= self.entries[next]", "self.entries[next - 1] > self.entries[next]"),
             ("cell admission bounds the entry count",
@@ -1979,7 +1987,7 @@ class ProtocolsShellTests(ShellCase):
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "let at = runtime.lifecycle.fork(ForkRequest::Position {", ("let at = unrelated_fork_position(ForkRequest::Position {",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "if at > *end {", ("if cut.position > end.0 {",)),
+             "if at > ended.through {", ("if cut.position > ended.through.0 {",)),
         ):
             self.check_rejected_replacements("r79-certified-fork", law, original, mutants)
 
@@ -2925,9 +2933,9 @@ class ProtocolsShellTests(ShellCase):
              "let after = rounds.sent.as_ref().and_then(|sent| sent.read.upgrade());",
              ("let after = None;", "return rounds.sent.as_ref().unwrap().read.upgrade().unwrap();")),
             ("every joiner of an open batch shares its one probe",
-             "            inner.log.head_reads().fresh(&inner.log.db).await\n",
-             ("            let _ = inner.log.head_reads().fresh(&inner.log.db).await;\n"
-              "            inner.log.head_reads().fresh(&inner.log.db).await\n",)),
+             "            inner.log.head_reads().fresh(&log_ref(&inner.log.db)).await\n",
+             ("            let _ = inner.log.head_reads().fresh(&log_ref(&inner.log.db)).await;\n"
+              "            inner.log.head_reads().fresh(&log_ref(&inner.log.db)).await\n",)),
             ("every joiner of an open batch shares its one probe",
              "            let _landing = landing;",
              ("",)),
@@ -2947,7 +2955,7 @@ class ProtocolsShellTests(ShellCase):
              "move || policy.policy_floor().max_rate_ppm",
              ("move || policy.configured_clock_bounds().max_rate_ppm",)),
             ("the seat retains the issuing clock and reads its live policy before sampling elapsed time",
-             "judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)",
+             "judge.clock.holds(&lease, stand.segment.log_ref(), judge.quiet, holder_rate_ppm)",
              ("true",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
              "confirm_step::leased(head, self.database_id(), applied)",
@@ -3560,7 +3568,7 @@ class ProtocolsShellTests(ShellCase):
             ("only the reader of the head register says that a database has no head",
              "        Refusal::NotFound => crate::log_error(error),", ("        Refusal::NotFound => no_head(),",)),
             ("a segment the keepers do not hold is a missing part of the history",
-             "SegmentLogError::NotFound | SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,",
+             "SegmentLogError::NotFound => crate::errors::REFUSED_NOT_FOUND,",
              ("SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,\n        SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,",)),
             ("a missing object or gap is not read as a position below the feed floor",
              "rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained | NotFoundKind::CutRetired)",

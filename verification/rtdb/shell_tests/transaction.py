@@ -334,17 +334,17 @@ class TransactionShellTests(ShellCase):
              "if seat.segment().id != segment ||", "if"),
             ("active trim keeps a published basis at the successor floor predecessor",
              "published.published_reference(register)", "Some(published.checkpoint().reference())"),
-            ("publication pairs the catalog registration with the reference from the same image",
-             "let root = (self.checkpoint.through.0, self.catalog);", "let root = (self.checkpoint.through.0, self.checkpoint.root);"),
-            ("publication pairs the catalog registration with the reference from the same image",
-             "register.published_image(root, &self.checkpoint.root)?;", "register.publication(root)?;"),
-            ("publication pairs the catalog registration with the reference from the same image",
+            ("publication pairs the catalog registration with the cut from the same image",
+             "let root = (self.checkpoint.through.0, self.catalog);", "let root = (self.checkpoint.through.0, self.checkpoint.opaque_root_digest);"),
+            ("publication pairs the catalog registration with the cut from the same image",
+             "register.published_image(root, &self.checkpoint.opaque_root_digest)?;", "register.publication(root)?;"),
+            ("publication pairs the catalog registration with the cut from the same image",
              "RootNamed::Publication(publish)", "RootNamed::Catalog(publish.root)"),
-            ("publication pairs the catalog registration with the reference from the same image",
+            ("publication pairs the catalog registration with the cut from the same image",
              "entry.object().map(RootNamed::Object)", "None"),
-            ("publication pairs the catalog registration with the reference from the same image",
+            ("publication pairs the catalog registration with the cut from the same image",
              "let Some(publication) = recheck && !publication.names(&image)?", "false"),
-            ("publication pairs the catalog registration with the reference from the same image",
+            ("publication pairs the catalog registration with the cut from the same image",
              "published.checkpoint.genesis().id() == segment", "true"),
             ("enumerating publications attaches each covered entry to its own seal",
              "self.covered.iter().filter_map(PublishedRoot::own_object)", "self.pending.iter()"),
@@ -357,7 +357,7 @@ class TransactionShellTests(ShellCase):
             ("erasure requires a covered image at the physical catalog position",
              "if entry.object().is_some() && root.through.0 != identity.0 { return None; }", ""),
             ("erasure requires a covered image at the physical catalog position",
-             "register.published_image(identity, &image.basis.checkpoint()?.root)", "register.publication(identity)"),
+             "register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)", "register.publication(identity)"),
             ("erasure requires a covered image at the physical catalog position",
              "inventory.damaged.push((key, error));", ""),
             ("a root object takes custody only as the covered image that its register selects",
@@ -379,7 +379,7 @@ class TransactionShellTests(ShellCase):
             ("loss selection uses the installed object's catalog even after the publication lookup",
              "if matches!(selector, RootNamed::Object(_)) && !catalog.names(&image)? {", "if false {"),
             ("retirement checks exact publication or a parked predecessor before fetching",
-             "reference == &checkpoint.reference()", "reference.through == checkpoint.through"),
+             "of_checkpoint: *cut == SealedCut {", "of_checkpoint: true || *cut == SealedCut {"),
             ("retirement checks exact publication or a parked predecessor before fetching",
              "in_chain: checkpoint_in_chain },", "in_chain: true },"),
             ("retirement checks exact publication or a parked predecessor before fetching",
@@ -4835,7 +4835,7 @@ class TransactionShellTests(ShellCase):
     def test_a_terminal_head_cannot_keep_live_slots_or_discard_the_frozen_fired_index(self):
         self.check_rejected_replacements(
             "row-deadline-head",
-            "terminal and split heads expose the frozen fired index",
+            "a closed or split head exposes the frozen fired index",
             "Self::Frozen { through: Lsn(end), fired: roots.fired }",
             ("Self::Open(roots)", "Self::Frozen { through: Lsn(end), fired: None }"),
         )
@@ -4861,8 +4861,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "row-deadline-head", "an annex is sent at the version of the head that it was opened from",
-            "self.heads().set_annex(&self.db, head.version, bytes).await",
-            ("self.heads().set_annex(&self.db, self.head().await?.version, bytes).await",),
+            "self.heads().set_annex(&self.db, head.version, annex.encode()?).await",
+            ("self.heads().set_annex(&self.db, self.head().await?.version, annex.encode()?).await",),
         )
         self.check_rejected_replacements(
             "row-deadline-head",
@@ -5238,12 +5238,12 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
-        law = "a birth installs its prospective slots against the exact child root before the create-only put (R73)"
+        law = "a birth installs its prospective slots with the digest of the exact child root in one create-only put (R73)"
         self.check_rejected_replacements(
             "row-deadline-head", law,
-            "let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex };",
-            ("let birth = Birth { image: ColdImage { root: Bytes::new(), cut, basis }, feed_key, annex };",
-             "let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex: Bytes::new() };"),
+            "Birth { annex, opaque_root_digest: root_digest(&root), feed_key }",
+            ("Birth { annex, opaque_root_digest: NO_ROOT, feed_key }",
+             "Birth { annex: Bytes::new(), opaque_root_digest: root_digest(&root), feed_key }"),
         )
 
     def test_a_wakeup_has_one_public_submit_path(self):

@@ -75,13 +75,11 @@
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/fold-persisted/src/durable_roots/publication.rs",
         "rust/crates/reclaim-ledger/src/collection/parked.rs",
-        "rust/crates/writer/src/pipeline/park.rs",
-        "rust/crates/writer/src/pipeline/restore.rs",
-        "rust/crates/writer/src/recovery.rs",
-        "rust/crates/writer/src/pipeline/seat.rs"
+        "rust/crates/writer/src/pipeline/flush/cut_root.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "forbid": {
-        "a parked root is put by the park, a restore and the wake": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:put_cold(?:_if_missing)?|store_parked)\\("
+        "a parked root is put by the park and by a restore": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\b(?:put_cold(?:_if_missing)?|store_parked)\\("
       }
     },
     {
@@ -161,19 +159,10 @@
         "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/writer/src/runtime.rs",
         "rust/crates/writer/src/pipeline/cut_evidence.rs",
-        "rust/crates/writer/src/pipeline/restore.rs",
-        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "forbid": {
         "these modules read a segment beside SegmentLog::page, and none of them replays": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\bsegments\\s*\\.\\s*read(?:_sealed)?\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fork/boundary.rs"
-      ],
-      "forbid": {
-        "the boundary without a writer reads the sealed segment once, for its masking position": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\bsegments\\s*\\.\\s*read(?:_sealed)?\\((?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?){2}"
       }
     },
     {
@@ -257,7 +246,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park cuts its root when it is settled and puts it once the seal holds that end": "if !self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\? \\{\\s*return Err\\([\\s\\S]*?let end = self\\.database\\.require_prefix\\(\\)\\?\\.head;[\\s\\S]*?\\.cut_root\\(writer_epoch, end, chain,[\\s\\S]*?if fenced\\.end\\(\\) != end \\{\\s*return Err\\(tail_moving\\(\\)\\);[\\s\\S]*?match sealed \\{\\s*Ok\\(head\\) => \\{[\\s\\S]*?ColdImage::of_cold_head\\(&head\\.value\\)[\\s\\S]*?put_cold\\("
+        "a park cuts its root when it is settled and stores it at the fenced end before the seal names it": "if !self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\? \\{\\s*return Err\\([\\s\\S]*?let end = self\\.database\\.require_prefix\\(\\)\\?\\.head;[\\s\\S]*?\\.cut_root\\(writer_epoch, end, chain,[\\s\\S]*?if fenced\\.end\\(\\) != end \\{\\s*return Err\\(tail_moving\\(\\)\\);[\\s\\S]*?let \\(next, stored\\) = parked\\.root\\.store\\(self\\.database\\.store\\.as_ref\\(\\), &seat\\.log, own, parked\\.image, parked\\.end\\)\\.await\\?;\\s*let sealed = match prepared \\{[\\s\\S]*?match sealed \\{\\s*Ok\\(head\\) => \\{"
       }
     },
     {
@@ -273,7 +262,7 @@
         "rust/crates/writer/src/pipeline/fork/boundary.rs"
       ],
       "require": {
-        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, last_masking, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?let staged = records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), &staged, &root, 0\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
+        "the boundary without a writer is the sealed end that its reader consumed": "if self\\.require_prefix\\(\\)\\?\\.head != end \\{\\s*return Err\\([\\s\\S]*?Checkpoint::boundary\\(hot, &sealed, digest, log\\.verifier\\.as_ref\\(\\)\\)[\\s\\S]*?CertifiedRoot::of\\(root, checkpoint\\.clone\\(\\), self\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\)\\?\\s*\\.ok_or_else\\([\\s\\S]*?let staged = records\\.stage_boundary\\([\\s\\S]*?put_root\\(store\\.as_ref\\(\\), &staged, &root, 0\\)\\.await\\?;\\s*self\\.cover_boundary\\(registered\\)\\.await\\?;"
       }
     },
     {

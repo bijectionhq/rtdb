@@ -6,7 +6,7 @@
       ],
       "require": {
         "a replacement arms what its image leaves live, at the certified version": "let armings = storage\\.reader_state\\(child\\.0\\)\\.await\\?\\.imported_birth_deadlines\\(imported\\)\\.await\\?;\\s*let birth = ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(root\\), at: imported\\.birth_version\\(\\) \\};[\\s\\S]*?\\.stage_continued_birth\\(inherited, armings, birth\\)\\.await",
-        "a birth arms the timers of every slot, expiring row and index stage it was born with": "let parked = matches!\\(head\\.value, Head::Cold\\(_\\)\\);[\\s\\S]*?let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*roots\\s*\\} else \\{[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;\\s*let owed = OwedAtBirth \\{\\s*roots,\\s*expiring_rows: parked && reader\\.may_hold_expiring_rows\\(\\)\\.await\\?,\\s*index_stages: reader\\.applied_index_stages\\([^;]*?\\)\\.await\\?,\\s*\\};[\\s\\S]*?arm_newborn\\(registers, &pool, log, succession, &owed, armed_by, memory\\)\\.await"
+        "a birth arms the timers of every slot, expiring row and index stage it was born with": "let parked = matches!\\(head\\.value, Head::Sealed \\{ \\.\\. \\}\\);[\\s\\S]*?let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*roots\\s*\\} else \\{[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;\\s*let owed = OwedAtBirth \\{\\s*roots,\\s*expiring_rows: parked && reader\\.may_hold_expiring_rows\\(\\)\\.await\\?,\\s*index_stages: reader\\.applied_index_stages\\([^;]*?\\)\\.await\\?,\\s*\\};[\\s\\S]*?arm_newborn\\(registers, &pool, log, succession, &owed, armed_by, memory\\)\\.await"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "the successor of a replacement lost before its first root takes that replacement's deadlines": "BirthPlan::LossSuccessor \\{ lost, \\.\\. \\} => self\\.unflushed_loss_deadlines\\(lost\\.db\\(\\), db, &root\\)\\.await\\?,"
+        "the successor of a replacement lost before its first root takes that replacement's deadlines": "BirthPlan::LossSuccessor \\{ lost, \\.\\. \\} => self\\.unflushed_loss_deadlines\\(lost\\.db\\(\\), db, root\\)\\.await\\?,"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/log/src/deadline.rs"
       ],
       "require": {
-        "a declared loss decides a pending deadline append from the durable point alone": "let\\s+hot_base\\s+=\\s+match\\s+head\\s+\\{\\s+Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(genesis\\.base\\.0\\),\\s+_\\s+=>\\s+None,\\s+\\};\\s+match\\s+pending::after_loss\\(append\\.at\\.0,\\s+durable\\.map\\(\\|durable\\|\\s+durable\\.0\\),\\s+hot_base\\)\\s+\\{\\s+Some\\(pending::Roots::Current\\)\\s+=>\\s+Ok\\(annex\\.row_deadlines\\),\\s+Some\\(pending::Roots::Reserved\\)\\s+=>\\s+Ok\\(append\\.next\\),\\s+None\\s+=>\\s+Err\\(Refusal::Corrupted\\),\\s+\\}"
+        "a declared loss decides a pending deadline append from the durable point alone": "let\\s+hot_base\\s+=\\s+match\\s+head\\s+\\{\\s+Head::Open\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(genesis\\.base\\.0\\),\\s+_\\s+=>\\s+None,\\s+\\};\\s+match\\s+pending::after_loss\\(append\\.at\\.0,\\s+durable\\.map\\(\\|durable\\|\\s+durable\\.0\\),\\s+hot_base\\)\\s+\\{\\s+Some\\(pending::Roots::Current\\)\\s+=>\\s+Ok\\(annex\\.row_deadlines\\),\\s+Some\\(pending::Roots::Reserved\\)\\s+=>\\s+Ok\\(append\\.next\\),\\s+None\\s+=>\\s+Err\\(Refusal::Corrupted\\),\\s+\\}"
       }
     },
     {
@@ -110,7 +110,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "the End of a declared loss settles the pending deadline append": "\\} else if let Ending::Lost \\{ durable, \\.\\. \\} = ending \\{\\s*//[^\\n]*\\n\\s*annex\\.row_deadlines = self\\.lost_roots\\(\\s*&observed\\.head\\.value, &annex, durable\\.as_ref\\(\\)\\.map\\(\\|checkpoint\\| checkpoint\\.through\\),\\s*\\)\\.await\\?;\\s*annex\\.row_deadline_append = None;"
+        "the End of a declared loss settles the pending deadline append": "Ending::Lost \\{ durable, \\.\\. \\} => \\{\\s*annex\\.row_deadlines = self\\.lost_roots\\(\\s*&observed\\.head\\.value, &annex, durable\\.as_ref\\(\\)\\.map\\(\\|checkpoint\\| checkpoint\\.through\\),\\s*\\)\\.await\\?;\\s*\\}\\s*\\}\\s*annex\\.row_deadline_append = None;"
       }
     },
     {

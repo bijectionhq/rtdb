@@ -175,7 +175,7 @@ class WriterShellTests(ShellCase):
             (stage, "checked_opening(opening, checked)?", "Some(opening)"),
             (destroy, "StagedSelection { keys: self.log_record_keys(database, founder)", "StagedSelection { keys: self.log_record_keys(fork.parent, founder)"),
             ("the write adapter seals a new payload once", "seal_fork_birth(address, filter, staged, plain)", "seal_fork_birth(address, filter, &[], plain)"),
-            ("a bad opening reports the segment database and committed position", "database(&segment.genesis.db)", "database(&[])"),
+            ("a bad opening reports the segment database and committed position", "database_id(segment.genesis.log_ref.log)", "database_id(LogId(0))"),
             (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
             (split, "other_signed = %record.votes[1].signed", "other_signed = %record.votes[0].signed"),
         ):
@@ -259,9 +259,7 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             ("the seat continues the sealed end on the observed segment",
              "step::is_seated(&stand.segment.genesis == hot,", "step::is_seated(true,"),
-            ("the boundary settles erasure before publishing under both masking floors",
-             "end).await?.0, hot.masking_base.0", "end).await?.0, 0"),
-            ("the boundary settles erasure before publishing under both masking floors",
+            ("the boundary settles erasure before it derives and publishes its root",
              "self.settle_sealed_erasure(log, &head.value, epoch).await?;", ""),
             ("every boundary projection requires a ledger reading covering the owed notice",
              "self.require_boundary_masked(read.mark())?;", ""),
@@ -269,28 +267,28 @@ class WriterShellTests(ShellCase):
              "!masked_through(owed.at().0,", "!masked_through(0,"),
             ("boundary coverage arms erasure from the beginning of every ledger",
              "self.erasure_work().masked_under(&LedgerMark::empty());", ""),
-            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
              "crate::recovery::check_boundary_image(log, hot, &image)?;", ""),
-            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
-             "checkpoint_agrees(same_database,", "checkpoint_agrees(true,"),
-            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
+            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
+             "checkpoint_agrees(same_log,", "checkpoint_agrees(true,"),
+            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
              "checkpoint.through.0, end.0,", "end.0, end.0,"),
-            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
-             "checkpoint.last_masking.0, hot.masking_base.0,", "checkpoint.last_masking.0, 0,"),
-            ("the reopened boundary checks the signed checkpoint against the database end and masking base",
-             "hot.masking_base.0, evident)", "hot.masking_base.0, true)"),
+            ("the reopened boundary checks the signed checkpoint against the database and its sealed end",
+             "end.0, evident)", "end.0, true)"),
             ("the boundary cut covers the sealed version and preserves the published reader floor",
              "cut_covers(cut.basis.version().0, version.0,", "cut_covers(version.0, version.0,"),
             ("the boundary cut covers the sealed version and preserves the published reader floor",
              "read_floor().0, previous", "read_floor().0, None"),
-            ("masking folds nonempty pages of the sealed segment through its exact end",
-             "while next <= end", "while next < end"),
-            ("masking folds nonempty pages of the sealed segment through its exact end",
-             "if page.records.is_empty()", "if false"),
-            ("masking folds nonempty pages of the sealed segment through its exact end",
-             "page.segment == sealed.id", "true"),
-            ("masking folds nonempty pages of the sealed segment through its exact end",
-             "masking_fold(last, next, end,", "masking_fold(last, next, Lsn(u64::MAX),"),
+            ("the boundary root names the masking bound that the fold kept",
+             "last_masking: state.last_masking(),", "last_masking: Lsn(0),"),
+            ("replay starts its masking bound from the opened root or the last masking record below its first frame",
+             ".map_or(predecessor, |frame| frame.at);", ".map_or(Lsn(0), |frame| frame.at);"),
+            ("replay starts its masking bound from the opened root or the last masking record below its first frame",
+             "        state.last_masking = last_masking;\n", ""),
+            ("a cold open takes its masking bound from the opened root",
+             "        state.last_masking = opened.last_masking();\n", ""),
+            ("the fold advances its masking bound at each applied masking record",
+             "        if masks { self.last_masking = lsn; }\n", ""),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
@@ -472,7 +470,7 @@ class WriterShellTests(ShellCase):
              'FenceLease::settles(lease.as_ref(), instance, through),',
              ('taken_over || FenceLease::settles(lease.as_ref(), instance, through),',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'CutPair::Cold(image.cut.through.0, through.0)', ('CutPair::Cold(through.0, through.0)',)),
+             'CutPair::Cold(cut.through.0, through.0)', ('CutPair::Cold(through.0, through.0)',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
              'CutPair::Hot(head.segment().map(|own| own.id.0), segment.0)', ('CutPair::Hot(Some(segment.0), segment.0)',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
@@ -533,9 +531,9 @@ class WriterShellTests(ShellCase):
              'pending.retry, retry, working.version.0, expected.version.0,',
              ('retry, retry, working.version.0, expected.version.0,', 'pending.retry, retry, working.version.0, working.version.0,')),
             ('hold-private-rewind', 'birth admission distinguishes the pending claim and its actual genesis',
-             'annex_records::check_park_birth(&current.head, image.cut, cut, &proof).map_err(unreadable)?;', ('',)),
+             'seal_preparations::check_park_birth(&current.head, masks.0, parked, masks.1, cut, &proof).map_err(unreadable)?;', ('',)),
             ('hold-private-rewind', 'the private handle supplies its turn to birth and exposure',
-             'self.seal_park(version, next, cut, None, None, Some(birth), None).await', ('self.seal_park(version, next, cut, None, None, None, None).await',)),
+             'self.seal_park(version, next, cut, Selection::Kept, None, Some(birth), None).await', ('self.seal_park(version, next, cut, Selection::Kept, None, None, None).await',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
              'recorded.publication_epoch != scope.successor_epoch || ', ('',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
@@ -614,7 +612,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a pool keeps the whole database view',
              'PoolLog {\n            view: self.view.clone(),', ('PoolLog {\n            view: public,',)),
             ('hold-private-rewind', 'the private turn follows only its database',
-             'self.view.restore.as_ref().filter(|turn| turn.db.same_database(&self.db))', ('self.view.restore.as_ref()', 'None')),
+             'self.view.restore.as_ref().filter(|turn| turn.db.same_log(&self.log_ref()))', ('self.view.restore.as_ref()', 'None')),
             ('hold-private-rewind', 'the head and observation select the same turn',
              'registers.read(&self.db, self.restore_turn()).await', ('registers.read(&self.db, None).await',)),
             ('hold-private-rewind', 'the native read view and the scoped seal use one claimed turn',
@@ -663,8 +661,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', "a kept end is a checked fence of the restore's own segment over its one packet",
              'closing::closes(closing, packet, Place { previous: previous.0, at: at.0 })', ('true',)),
             ('hold-private-rewind', "a park on a receipt replaces only the working head it was judged on, by Logkeeper's own plan",
-             'db == envelope.db(), input, envelope.register_input().map(|bytes| bytes.as_ref())',
-             ('db == envelope.db(), input, Some(input)', 'true, input, envelope.register_input().map(|bytes| bytes.as_ref())')),
+             'db == envelope.log_ref(), input, envelope.register_input().map(|bytes| bytes.as_ref())',
+             ('db == envelope.log_ref(), input, Some(input)', 'true, input, envelope.register_input().map(|bytes| bytes.as_ref())')),
             ('hold-private-rewind', "a dropped restore segment without keepers is the one that the head's newest restore names",
              '(last.sealed.genesis.header() == *header).then(|| SegmentRef', ('(true).then(|| SegmentRef',)),
             ('hold-private-rewind', 'a stored restore receipt answers only if the visible head lists the restore or a later one that covers it',
@@ -713,7 +711,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', "the evidence of an awake restore is never written under a restore's mark",
              '            if restore::marked(bytes) {\n                return Err(crate::log_error(Refusal::Busy));\n            }\n', ('',)),
             ('hold-private-rewind', 'a restore hides only a parked head, whose writer has sealed its last segment',
-             'cold: matches!(base.head, Head::Cold(..)), epoch,', ('cold: true, epoch,',)),
+             'cold: matches!(base.head, Head::Sealed { .. }), epoch,', ('cold: true, epoch,',)),
             ('hold-private-rewind', 'a restore hides only a parked head, whose writer has sealed its last segment',
              'head_step::Claim::Moved => return Err(Refusal::HeadMoved { current: Box::new(base.into()) }),', ('head_step::Claim::Moved => {}',)),
             ('hold-private-rewind', 'a restore that stays unfinished for an hour tells an operator with the last error',
@@ -880,7 +878,7 @@ class WriterShellTests(ShellCase):
              # issuer-only undone capture
              ('            let _ = &reader_log;',)),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
-             'SettledStream::PrivateRewind { base } => self.read_restore_base(log.database(), &base).await,',
+             'SettledStream::PrivateRewind { base } => self.read_restore_base(&log, &base).await,',
              # settle at base's head cut; wait for exposure
              ('SettledStream::PrivateRewind { base } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
               'SettledStream::PrivateRewind { .. } => Err(fork_fence::fenced()),')),
@@ -1122,7 +1120,7 @@ class WriterShellTests(ShellCase):
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
-        for original in ("verified.end().0, at.0, expected.0)", "&& verified.db() == &origin.log.db",
+        for original in ("verified.end().0, at.0, expected.0)", "&& *verified.log_ref() == origin.log.log_ref()",
                          "&& verified.header() == &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
         self.check_rejected_replacements(
@@ -1509,10 +1507,10 @@ class WriterShellTests(ShellCase):
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "!address::at_version(version, &restore.opening.fields)", "false"),
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
-             "address::at_position(restore.sealed.genesis.db.same_database(db), at, &restore.opening.fields)",
-             "address::at_position(restore.sealed.genesis.db.same_database(db), restore.marker_position(), &restore.opening.fields)"),
+             "address::at_position(log_address::names(&restore.sealed.genesis.log_ref, db), at, &restore.opening.fields)",
+             "address::at_position(log_address::names(&restore.sealed.genesis.log_ref, db), restore.marker_position(), &restore.opening.fields)"),
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
-             "restore.sealed.genesis.db.same_database(db)", "true"),
+             "log_address::names(&restore.sealed.genesis.log_ref, db)", "true"),
             ("a restore version resolves through the retained index and authenticates the resulting LSN",
              "restore_opening(store, domain, db, at, facts, Replication::Standard).await?.ok_or_else(rtdb_log::seal_pack::malformed)?",
              "match restore_opening(store, domain, db, at, facts, Replication::Standard).await? { Some(r) => r, None => return Ok(None) }"),
@@ -1592,9 +1590,9 @@ class WriterShellTests(ShellCase):
 
     def test_an_offset_fork_genesis_authenticates_the_inherited_version_and_physical_successor(self):
         for shell, law, original, mutant in (
-            ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
-             "catalog.through.0, self.head.0, lsn.0)", "catalog.through.0, self.head.0, frame_version.0)"),
-            ("restore-scales", "fork genesis checks physical adjacency and the selected version of its authenticated fold",
+            ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
+             "control_order::opens_fork(self.root.is_some(), self.head.0, lsn.0)", "control_order::opens_fork(self.root.is_some(), self.head.0, frame_version.0)"),
+            ("restore-scales", "fork genesis opens an empty log and states the selected version of its authenticated fold",
              "|| meta.inherited_birth_version() != Some(fork.selected_version())", ""),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
              "self.require_prefix()?.pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
@@ -1660,7 +1658,7 @@ class WriterShellTests(ShellCase):
             ("a projected birth stands at the version its fork root names",
              "Basis::new(*owner.as_bytes(), fork.frontier.0)", "Basis::new(*owner.as_bytes(), fork.at)"),
             ("the line of a child follows both coordinates of its root",
-             "aligned_at(Lsn(self.at), self.frontier)", "aligned_at(Lsn(self.at), Version(self.at))"),
+             "aligned_at(Lsn(0), self.frontier)", "aligned_at(Lsn(0), Version(0))"),
             ("a birth is refused where its parent's root covers another version", "if fork.frontier != frontier {", "if false {"),
             ("a parked fork's stream is the line of its birth",
              "root.version_line().map_err(|_| unreadable_stream())", "Ok(FrameCoordinates::default())"),
@@ -1669,7 +1667,7 @@ class WriterShellTests(ShellCase):
             ("a fork's position is judged on the line that the parent's birth fixed while its new segment is empty",
              "return birth.version_line(log.facts());", "return Ok(FrameCoordinates::default());"),
             ("the version line of an unborn fork is the line of its birth root",
-             "ColdRoot::Fork(fork) => fork.line()?,", "ColdRoot::Fork(_) => FrameCoordinates::default(),"),
+             "ColdRoot::Fork(fork) => fork.line(),", "ColdRoot::Fork(_) => Ok(FrameCoordinates::default()),"),
             ("a filtered birth holds its rows at the version of its root",
              "self.filtered_birth_census().is_some() => edge.frontier,", "self.filtered_birth_census().is_some() => Version(edge.through.0),"),
         ):
@@ -2775,7 +2773,7 @@ class WriterShellTests(ShellCase):
             shell, "the journal admits and prepares fresh live drops before recording the sender (SHARD-v2 R1)",
             "prepare().await.map_err(DropCoveredError::Evidence)?;", ("", "let _ = prepare().await;"))
         self.check_rejected_replacements(
-            shell, journal, "self.require_keeper_journal(segment.into()).await", ("",))
+            shell, journal, "                    self.require_keeper_journal(kept).await\n", ("",))
         self.check_rejected_replacements(
             shell, "only a stored row takes over a recorded segment",
             "            self.require_keeper_journal(kept).await?;", ("let _ = self.require_keeper_journal(kept).await;",))
@@ -2786,11 +2784,11 @@ class WriterShellTests(ShellCase):
             shell, journal, "let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))",
             ("",))
         self.check_rejected_replacements(
-            shell, journal, "self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",
-            ("", "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
+            shell, journal, "if let Some(acknowledgement) = followed {\n                    self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",
+            ("if let Some(acknowledgement) = followed {\n                    ", "if let Some(acknowledgement) = followed {\n                    self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
-            "ledger.drop_journalled_segment(log, &segment, end, basis, roots, unheld, || async {",
+            "ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {",
             ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
         self.check_rejected_replacements(
             shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
@@ -3110,8 +3108,8 @@ class WriterShellTests(ShellCase):
     def test_a_staged_fork_filter_is_named_on_the_line_of_its_root(self):
         self.check_rejected_replacements(
             "frame-address", "the birth record of a fork is sealed on the line of its root",
-            "self.line()?.address(rtdb_log::segment_log::next(Lsn(self.at))?)",
-            ("Ok(rtdb_history::frame_header::FrameAddress::birth(rtdb_log::segment_log::next(Lsn(self.at))?))",),
+            "self.line()?.address(Lsn(1))",
+            ("Ok(rtdb_history::frame_header::FrameAddress::birth(Lsn(1)))",),
         )
         self.check_rejected_replacements(
             "frame-address", "the puncture of a staged selection names the address it was staged at",
@@ -3141,22 +3139,20 @@ class WriterShellTests(ShellCase):
 
     def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):
         shell = "frame-address"
-        law = "every genesis is sealed at offset 0, but a fork's at a point, which its birth root can place above its log position, and an import's"
+        law = "every genesis is sealed at offset 0, but a fork's on a line above what the child inherits, and an import's at the point it names"
         for original, replacement in (
-            ("            || !at_birth\n", "            || (!at_birth && fork.is_none())\n"),
-            ("            || !at_birth\n", "            || (!at_birth && !is_empty_loss)\n"),
-            ("let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);", "let at_birth = version <= lsn.0;"),
-            # An empty-loss successor, which no point fixes a line for.
-            ("birth.forked().is_some_and(|fork| fork.point().is_some())", "birth.forked().is_some()"),
-            # Below its log position.
-            ("(placed_at_point && version > lsn.0)", "placed_at_point"),
+            ("|| !at_birth {", "|| (!at_birth && birth.forked().is_none()) {"),
+            ("None => coordinates.version(lsn)?.0 == lsn.0,", "None => coordinates.version(lsn)?.0 >= lsn.0,"),
+            ("fork.open_import(lsn.0, coordinates).is_some() ||", "true ||"),
+            # A line that starts elsewhere than right above the version of the root.
+            ("fork.opens_line(lsn.0, coordinates)", "true"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_fork_child_of_shards_caps_at_its_root_frontier_and_starts_its_line_above_it(self):
         """SHARD-v2 R60 P1 §4: a composed fork child's cap judges inherited files on the version line, and its own line starts above."""
         line = "a fork child's own line starts above the version of its root and its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
-        replay = "a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4)"
+        replay = "a fork child's replay fixes its line at the start of its own log from the cut that its birth took (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
             (line, "line_start(first.0, capped.map(|cap| cap.0))", "line_start(first.0, None)"),
             (replay, "head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?",
@@ -3450,7 +3446,7 @@ class WriterShellTests(ShellCase):
     def test_the_home_writer_feeds_its_seal_archive_before_replying(self):
         for law, original, mutants in (
             ("the Home writer keeps eligible packs through the archive feed",
-             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)?).await",
+             "self.archive_feed(epoch).keep_packs(log, segment, through, closed, own_birth::starts_at_birth(segment.genesis.base.0)).await",
              ("Ok(())",)),
             ("home's writer decides due packs by the shared rule (R79 §3.2)",
              "let due = authorized.due(before, stand.segment.id.0, segment_base);",
@@ -3987,7 +3983,7 @@ class WriterShellTests(ShellCase):
             ("takeover propagates a digest conflict before advancing",
              ".index_retained_batch(&packet, at, through)?", ".index_retained_batch(&packet, at, through).ok().flatten()"),
             ("takeover binds this database's verified batch at its signed positions",
-             "through > self.head || witness.genesis.db.db.0.to_be_bytes()", "false || witness.genesis.db.db.0.to_be_bytes()"),
+             "through > self.head || witness.genesis.log_ref.log.0.to_be_bytes()", "false || witness.genesis.log_ref.log.0.to_be_bytes()"),
             ("takeover binds this database's verified batch at its signed positions",
              "seal.previous_last.0, seal.last.0, packet.frames()", "first.0 - 1, seal.last.0, packet.frames()"),
             ("takeover binds this database's verified batch at its signed positions",
@@ -4220,7 +4216,7 @@ class WriterShellTests(ShellCase):
 
     def test_prepared_fork_replays_before_parent_suspension_refusal(self):
         source = (ROOT / "rust/crates/cell/src/lifecycle/seats/fork.rs").read_text()
-        reopen = "        if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {"
+        reopen = "        if let Some(image) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {"
         parent = (
             "        let parent_log = self.log(parent);\n"
             "        let (observed, moving) = self.forkable_parent(parent, &parent_log, version).await?;"
@@ -4251,7 +4247,7 @@ class WriterShellTests(ShellCase):
              "        if ended && !self.retained_terminal_cut(&log, parent, &observed.head, Version(cut_position)).await? {",
              "        if false {"),
             ("the successor of a loss is refused once the lost database has ended",
-             "        if matches!(&observed.head.value, Head::End { .. }) {\n            return Err(Anomaly::gone(format!(\"{lost} has ended\")));\n        }\n",
+             "        if matches!(&observed.head.value, Head::Ended { .. }) {\n            return Err(Anomaly::gone(format!(\"{lost} has ended\")));\n        }\n",
              ""),
             ("a fork in one step opens its edge before its parent is judged, and so does the successor of a loss",
              "BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),",
@@ -4260,10 +4256,10 @@ class WriterShellTests(ShellCase):
              "BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),",
              "BirthPlan::LossSuccessor { .. } => None,"),
             ("a list of forks reads the parent's head before its lineage register",
-             "        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };\n"
+             "        let Some(head) = self.sealed_view(parent).await? else { return Ok(None) };\n"
              "        let recorded = self.heads.recorded_forks(parent).await?;\n",
              "        let recorded = self.heads.recorded_forks(parent).await?;\n"
-             "        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };\n"),
+             "        let Some(head) = self.sealed_view(parent).await? else { return Ok(None) };\n"),
             ("only a committed suspension pauses the forks of a parent",
              "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Serving,",
              "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Suspended,"),
@@ -4404,11 +4400,11 @@ class WriterShellTests(ShellCase):
             ("only the exact previous suspended cut advances erase verification and keeps the original fence",
              "verified_through: next.verified,", "verified_through: next_cut.head_position,"),
             ("either parked checkpoint retains a local undropped segment",
-             "let genesis = checkpoint.genesis();\n        if !genesis.db.same_database(",
-             "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.db.same_database("),
+             "let genesis = checkpoint.genesis();\n        if !genesis.log_ref.same_log(",
+             "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.log_ref.same_log("),
             ("a verified park selects Resume before seating the exact successor",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;",
-             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, fence_sealed.as_ref()).await?;"),
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, *fence_sealed).await?;",
+             "let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }, *fence_sealed).await?;"),
             ("one keeper Park seal installs the selected suspension at its parked cut",
              "let (cut, fence_sealed) = self.suspension_cut(db, &current, cut, settled.as_ref()).await?;",
              "let (cut, fence_sealed) = (cut.suspended_at(Version(cut.head_position)), None);"),
@@ -4453,10 +4449,10 @@ class WriterShellTests(ShellCase):
              "drop_covered(coverage, through,",
              "drop_covered(coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
-             "drop_through(published_reference.is_some(), &boundaries, drop_limit.0)",
-             "drop_through(published_reference.is_some(), &boundaries, u64::MAX)"),
+             "drop_through(published_cut.is_some(), &boundaries, drop_limit.0)",
+             "drop_through(published_cut.is_some(), &boundaries, u64::MAX)"),
             ("dropping covered segments honours suspension retention",
-             "ledger.drop_journalled_segment(log, &segment, end, basis, roots, unheld, || async {",
+             "ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
              "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
@@ -4865,11 +4861,13 @@ class WriterShellTests(ShellCase):
             ("suspension", "a retirement probe samples the exact key after its description attempt",
              "bound: segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()),", "bound: true,"),
             ("suspension", "a retirement probe samples the exact key after its description attempt",
-             "let key = self.segment_key_state(db, id).await;", "let key = SegmentKeyState::Absent;"),
+             "let key = self.log_key_state(log, id).await;", "let key = SegmentKeyState::Absent;"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)", "true"),
+             "judge.clock.holds(&lease, stand.segment.log_ref(), judge.quiet, holder_rate_ppm)", "true"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
-             "judge.clock.holds(&lease, stand.segment.db(), judge.quiet, holder_rate_ppm)", "judge.clock.holds(&lease, stand.segment.db(), judge.quiet, 0)"),
+             "judge.clock.holds(&lease, stand.segment.log_ref(), judge.quiet, holder_rate_ppm)", "judge.clock.holds(&lease, stand.segment.log_ref(), judge.quiet, 0)"),
+            ("seat-roll", "the cell of a segment admits its writer only by its own write fence",
+             "fence.check(&cell).await.map_err(WriteError::Definite)", "Ok(())"),
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "*last = Some(HeadLease::latest(last.take(), next));", "*last = Some(next);"),
             ("seat-roll", "the lease start is read for this append before the append is handed to the writer",
@@ -4909,14 +4907,14 @@ class WriterShellTests(ShellCase):
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "capacity.acknowledge(&round, database, submits)", "capacity.acknowledge(&round, 0, submits)"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
-             "seat.stand().mark_fenced();\n            let fenced = ",
-             "let fenced = "),
+             "seat.stand().mark_fenced();\n            let segment = seat.segment();",
+             "let segment = seat.segment();"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n"
-             "            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-             "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;",
-             "let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-             "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
+             "            let segment = seat.segment();\n"
+             "            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;",
+             "let segment = seat.segment();\n"
+             "            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;\n"
              "            seat.stand().mark_fenced();"),
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, chain)", "let (end, chain)"),
@@ -5246,12 +5244,11 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
-    def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
-        law = "a trimmed prefix needs a published root or a fork basis at its floor"
+    def test_a_trimmed_replay_requires_a_root_and_only_a_first_record_names_a_fork_basis(self):
+        law = "a trimmed prefix needs a published root, and only the first record of a log can name its fork basis"
         for original, mutants in (
             ("at: Lsn(image.anchor)", ("at: end",)),
-            ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
-            ("rtdb_value::counter::follows(floor.0, fork.catalog().through.0)", ("true",)),
+            ("first.at == floor && floor == Lsn(1)", ("first.at == floor", "floor == Lsn(1)", "true")),
             ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",
              ("if root.is_none() && floor != Lsn(1) {", "if false {")),
         ):
