@@ -12,10 +12,11 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true
+rtdb-dr-recovery.workspace = true
 rtdb-lineage.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

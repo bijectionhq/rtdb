@@ -4,7 +4,7 @@
 mod cells_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/definitions/definition_step.rs"]
 mod definition_step;
-#[path = "../../../rust/crates/keys/src/family_head/recovery/cose/cose_step.rs"]
+#[path = "../../../rust/crates/recovery-proof/src/cose/cose_step.rs"]
 mod cose_step;
 #[path = "../../../rust/crates/writer/src/pipeline/restore/restore_step.rs"]
 mod restore_step;

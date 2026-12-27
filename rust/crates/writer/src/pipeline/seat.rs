@@ -3,7 +3,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
-use rtdb_keys::family_head::recovery::image::AppliedClosure;
+use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
@@ -1542,7 +1542,7 @@ fn a_seat_is_released_exactly_when_no_writer_at_its_epoch_holds_it_and_no_handof
 #[tokio::test]
 async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() {
     use super::{test_support::{Cell, DATABASE}, tests::put};
-    use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
+    use rtdb_dr_recovery::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -549,7 +549,7 @@ The marks only say where to look first: they come from the known wrong rows, so 
 
 | Prior law of `family-erase-seal` | What enforces it now |
 | --- | --- |
-| `time arithmetic cannot wrap a horizon into the past` | The Verus contract of `horizon` in `keys/src/family_head/retired_floor.rs`: a sum past the clock is no horizon. |
+| `time arithmetic cannot wrap a horizon into the past` | The Verus contract of `horizon` in `dr-recovery/src/family_head/retired_floor.rs`: a sum past the clock is no horizon. |
 
 Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules: either crate could call these functions elsewhere in its own source.
 

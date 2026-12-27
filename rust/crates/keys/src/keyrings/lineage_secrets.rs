@@ -149,8 +149,13 @@ impl ReplicaLineageKeys {
         self.replica.scope()
     }
 
+    /// The key of the family `founder` founded, for a recovery authority to hand to the replacement's key home.
+    pub async fn opened_for_recovery(&self, founder: Uuid) -> Result<LineageKey> {
+        Ok(LineageKey::new(founder, self.key(LineageId(founder.into_bytes())).await?))
+    }
+
     /// `lineage`'s key, read from the replica and unwrapped now: nothing is cached past the call.
-    pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
+    async fn key(&self, lineage: LineageId) -> Result<Key32> {
         let Some(stored) = self.replica.read(&path(lineage)).await? else {
             return Err(Error::NotFound(path(lineage)));
         };
@@ -294,6 +299,11 @@ impl LineageSecrets {
     /// Confirms destruction in both buckets before reporting retirement.
     pub async fn retired(&self, lineage: LineageId) -> Result<bool> {
         Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Retired))
+    }
+
+    /// The key of the family `founder` founded, for a recovery authority to hand to the replacement's key home.
+    pub async fn opened_for_recovery(&self, founder: Uuid) -> Result<LineageKey> {
+        Ok(LineageKey::new(founder, self.key(LineageId(founder.into_bytes())).await?))
     }
 
     /// `lineage`'s key, unwrapped at most [`keyhome::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It

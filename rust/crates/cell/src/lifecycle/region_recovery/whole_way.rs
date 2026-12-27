@@ -14,10 +14,12 @@ use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_format::event::StoredOperation;
 use rtdb_history::lineage::BirthStatement;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::{
-    family_head::{FamilyAddress, recovery::{Bucket, Tenure, Window, activation_for_test, buckets::{BucketGenerations, BucketSchedule}, cell::{BarrierDatabase, CellBarrier, DatabaseCut, JournalWriterAuthority, keeper_rounds::KeeperAt}, custody::RegionalCustody, family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, authority::{MaterialEvidence, WitnessRecoveryAuthority, WriterTenures}, memory::MemoryWitnessTable, tenure::{KeeperTenures, WriterTenureSigner}}}},
-    memory::{regional_key_home, register_bucket}, names::LineageId,
+use rtdb_dr_recovery::{
+    family_head::{FamilyAddress, recovery::{Tenure, activation_for_test, buckets::{BucketGenerations, BucketSchedule}, cell::{JournalWriterAuthority, keeper_rounds::KeeperAt}, custody::RegionalCustody, family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, authority::{MaterialEvidence, WitnessRecoveryAuthority, WriterTenures}, memory::MemoryWitnessTable, tenure::{KeeperTenures, WriterTenureSigner}}}},
+    memory::regional_key_home,
 };
+use rtdb_recovery_proof::{Bucket, Window, cell::{BarrierDatabase, CellBarrier, DatabaseCut}};
+use rtdb_keys::{memory::register_bucket, names::LineageId};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_log::PoolLog;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};

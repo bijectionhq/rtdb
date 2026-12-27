@@ -6,17 +6,15 @@ use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelector, TenantSelectors};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::recovery::{
-    Bucket, CertificateReadRefusal, Generation, Object, RecoveryImage,
-    RecoveryImageBuilder, RegionalKey,
-    cell::{BirthBinding, RegionLoss, WriterFence, keeper_rounds::KeeperAt},
-    image::{
-        CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBinding, ImageBirth, ImageLineage,
-        ImageRecord, ImageSuffix,
-    },
+use rtdb_recovery_proof::{
+    Bucket, CertificateReadRefusal, Generation, Object, RegionalKey, cell::{BirthBinding, RegionLoss, WriterFence},
+};
+use rtdb_dr_recovery::family_head::recovery::{
+    RecoveryImage, RecoveryImageBuilder, cell::keeper_rounds::KeeperAt,
+    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBinding, ImageBirth, ImageLineage, ImageRecord, ImageSuffix},
 };
 use rtdb_keys::keyrings::LineageKey;
-use rtdb_keys::family_head::recovery::replaced::{DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion};
+use rtdb_recovery_proof::replaced::{DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion};
 use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, RegionDestruction, region_destruction, replaced_regions};
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_value::coord::{Cut, TimedCut};
@@ -85,11 +83,11 @@ async fn image_of(
         founder: CERTIFIED_BOUND,
         replaced,
         destroyed,
-    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+    }.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let suffix = ImageSuffix {
         database: SOURCE,
         records: vec![ImageRecord { position: 5, version: 10, system_time: Timestamp(13), batch: vec![1].into() }],
-    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+    }.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: &str, first: u64, last: u64, plain: &[u8]| Object {
         locator: locator.into(), sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
     };

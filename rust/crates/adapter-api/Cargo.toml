@@ -20,7 +20,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-history/verus",
     "rtdb-index/verus",
-    "rtdb-keys/verus",
+    "rtdb-recovery-proof/verus",
     "rtdb-trust/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
@@ -42,7 +42,7 @@ rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-history.workspace = true
-rtdb-keys.workspace = true
+rtdb-recovery-proof.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true

@@ -28,7 +28,7 @@ pub struct HostedOptions {
     #[cfg(feature = "servers")]
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
     pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
-    pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
+    pub recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// Every key home this process uses: RTDB's, and Logkeeper's where it opens logs.
     pub key_homes: Vec<crate::NodeKeyHome>,
     /// The cell's principal-scoped key bindings, which every name-only keyed Native request resolves first.

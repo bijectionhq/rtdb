@@ -424,7 +424,7 @@ struct NodeSettings {
     pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
     /// Logkeeper's own key home, whose health the node exports.
     log_key_home: crate::NodeKeyHome,
-    recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
+    recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
     /// node, the pass coordination, the bucket lifecycle and a partner Cell's import plane.
     recovery_shipping: Option<rtdb_cell::lifecycle::region_recovery::assembly::ShippingRecoveryPorts>,

@@ -42,7 +42,7 @@ REGISTRY = "rust/crates/crypto/src/signing_domain.rs"
 RAW_CHECKS = (
     "rust/crates/cell-records/src/records/founder_authority.rs",
     "rust/crates/typed-memory/src/memory/local_receipt.rs",
-    "rust/crates/keys/src/family_head/recovery.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery.rs",
 )
 # The primitives themselves.
 PRIMITIVES = "rust/crates/crypto/src/"

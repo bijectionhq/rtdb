@@ -21,7 +21,8 @@ use logkeeper_effects::{Monotonic, RelayAnchor, Tick};
 use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
+use rtdb_dr_recovery::family_head::recovery::{RecoveryActivation, cell::WriterJournal};
+use rtdb_recovery_proof::{cell::{CellCoverageRead, WriterGeneration}, verified::verify_latest_cell_cut};
 use rtdb_domain::region_answer::{RegionAnswer, region_answer};
 use rtdb_log::database_scope::RegionCoverage;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -130,7 +131,7 @@ struct Covered(HashMap<uuid::Uuid, CoveredDatabase>);
 struct CoveredDatabase {
     version: u64,
     census: Timestamp,
-    /// [`DatabaseCut::open_erase`](rtdb_keys::family_head::recovery::cell::DatabaseCut::open_erase).
+    /// [`DatabaseCut::open_erase`](rtdb_recovery_proof::cell::DatabaseCut::open_erase).
     open_erase: Option<u64>,
 }
 

@@ -1248,9 +1248,9 @@
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/database_secret.rs::two_first_writers_take_the_one_secret_that_stands"
     },
-    "rust/crates/keys/src/family_head/recovery.rs::for_erase": {
+    "rust/crates/dr-recovery/src/family_head/recovery.rs::for_erase": {
       "model": "KeysConcurrency",
-      "test": "rust/crates/keys/src/family_head/tests.rs::family_erase_seal_commits_the_issuer_position_and_recovers_the_original_winner"
+      "test": "rust/crates/dr-recovery/src/family_head/tests.rs::family_erase_seal_commits_the_issuer_position_and_recovers_the_original_winner"
     },
     "rust/crates/keys/src/keyrings.rs::adopt": {
       "model": "KeysConcurrency",
@@ -1987,9 +1987,9 @@
       "reason": "compiled only under a test feature (rust/crates/keys/src/lib.rs:11)"
     },
     {
-      "prefix": "rust/crates/keys/src/family_head/recovery/witness/memory.rs",
+      "prefix": "rust/crates/dr-recovery/src/family_head/recovery/witness/memory.rs",
       "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/keys/src/family_head/recovery/witness.rs:44)"
+      "reason": "compiled only under a test feature (rust/crates/dr-recovery/src/family_head/recovery/witness.rs:44)"
     },
     {
       "prefix": "rust/crates/log/src/keeper/faulty.rs",

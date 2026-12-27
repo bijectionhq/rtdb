@@ -21,7 +21,7 @@ pub mod memory_step;
 #[path = "../../../rust/crates/cell-due/src/fired_dues_step.rs"]
 pub mod fired_dues_step;
 
-#[path = "../../../rust/crates/keys/src/family_head/recovery/recovery_step.rs"]
+#[path = "../../../rust/crates/recovery-proof/src/recovery_step.rs"]
 pub mod recovery_step;
 
 #[path = "../../../rust/crates/writer/src/publication/directory_step.rs"]

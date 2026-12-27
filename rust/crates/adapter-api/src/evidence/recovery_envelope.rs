@@ -17,7 +17,7 @@ use rtdb_history::{
     frame_header::LOCAL_CELL,
     writer_evidence::admit_segment,
 };
-use rtdb_keys::family_head::recovery::cell::{CellCertificate, DatabaseCut, VerifiedCellCut, verify_cell_cut};
+use rtdb_recovery_proof::{cell::{CellCertificate, DatabaseCut}, verified::{VerifiedCellCut, verify_cell_cut}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 

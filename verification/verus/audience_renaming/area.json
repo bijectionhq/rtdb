@@ -2,7 +2,7 @@
   "summary": "Which members of a lost Cell's audience its regional replacement admits. It admits exactly the assigned keys and OIDC subjects the lost Cell admitted, and no local account of the lost Cell. A selector that names the replacement Cell is dropped.",
   "caller_sources": [
     "rust/crates/domain/src/tenant.rs",
-    "rust/crates/keys/src/family_head/recovery/image.rs"
+    "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [
     "--no-external-by-default",

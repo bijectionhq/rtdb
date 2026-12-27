@@ -17,11 +17,12 @@ use rtdb_domain::names::CellName;
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::family_head::recovery::{
-    RecoveryActivation, RecoveryAuthority, RecoveryCustody, cell::{CellRecoveryRead, KeeperClock},
+use rtdb_dr_recovery::family_head::recovery::{
+    RecoveryActivation, RecoveryAuthority, RecoveryCustody, cell::KeeperClock,
     buckets::{BucketGenerations, BucketSchedule}, family_state::FamilyHeads,
     witness::{RecoveryWitness, authority::WriterTenures, tenure::KeeperTenures},
 };
+use rtdb_recovery_proof::cell::CellRecoveryRead;
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::Result;
@@ -117,7 +118,7 @@ impl SourceRecoveryPorts {
             Arc::new(PoolKeeperClock::new(logs.clone())),
         )?;
         let source = WriterImageSource::new(cell.clone(), logs, databases, records, binding);
-        let park_prefix = rtdb_keys::family_head::recovery::cell::park_prefix(&self.placement.cell_prefix(&cell));
+        let park_prefix = rtdb_recovery_proof::cell::park_prefix(&self.placement.cell_prefix(&cell));
         let periods = assembly_step::periods(self.shipper_period, self.bucket_period);
         let period = assembly_step::holder_period(&periods);
         HeldImages::new(self.active.clone(), cell.as_str().to_owned(), self.designated.clone(), park_prefix, period, HeldImagePorts {

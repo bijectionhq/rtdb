@@ -28,6 +28,7 @@ verus = [
     "rtdb-store/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
+    "rtdb-domain/verus",
 ]
 
 [dependencies]

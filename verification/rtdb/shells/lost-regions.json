@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_head/recovery/replaced.rs"
+        "rust/crates/recovery-proof/src/replaced.rs"
       ],
       "require": {
         "only a checked signature of this Cell's Control forms a checked statement": "if self\\.destroyed\\.replacement_cell != statements\\.cell\\(\\) \\{[\\s\\S]{0,160}?\\}\\s*self\\.destroyed\\.check\\(\\)\\?;\\s*statements\\.verify\\(&self\\)\\.await\\?;\\s*Ok\\(CheckedDestruction\\(self\\)\\)"

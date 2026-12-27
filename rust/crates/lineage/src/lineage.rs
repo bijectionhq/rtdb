@@ -3235,7 +3235,7 @@ mod tests {
     #[tokio::test]
     async fn a_successor_without_ancestors_whose_register_was_lost_is_refused_and_a_replacement_is_not() {
         use crate::lineage_secrets::{inherit_birth, write_birth};
-        use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
+        use rtdb_recovery_proof::replaced::{ReplacedRegion, ReplacedRegions};
 
         let [lost, successor, fork, replacement, abroad] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
         let store = rtdb_unit_store::memory::units();

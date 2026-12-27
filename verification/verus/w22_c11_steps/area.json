@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/union.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/root.rs",
-    "rust/crates/keys/src/family_head/erase_seal.rs",
+    "rust/crates/dr-recovery/src/family_head/erase_seal.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
     "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/sources.rs"
@@ -58,16 +58,16 @@
     "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
     "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
-    "proof::erase_seal_step::erase_reached": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::judge_applied": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::named_position": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::nonempty_range": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::valid_group": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::source_proven": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::valid_erase": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::target_suffices": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::register_sources": "rust/crates/keys/src/family_head/erase_seal_step.rs",
-    "proof::erase_seal_step::erase_tag": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::erase_reached": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::judge_applied": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::named_position": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::nonempty_range": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::valid_group": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::source_proven": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::valid_erase": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::target_suffices": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::register_sources": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
+    "proof::erase_seal_step::erase_tag": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "proof::deadlines_step::table_present": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::deadlines_step::has_versions": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::deadlines_step::row_gone": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
@@ -101,14 +101,14 @@
       "defect": "An erase exactly at the mark can be applied twice.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    mark >= position",
           "replace": "    mark > position"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "erase_reached",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "An unrelated effect can replay an occupied position.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "(false, _) => Applied::Closed,",
           "replace": "(false, _) => Applied::Replay,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "judge_applied",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "A rebuilt group reuses the old seal without judging its own target.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "(true, false) => Applied::Rebuild,",
           "replace": "(true, false) => Applied::Replay,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "judge_applied",
           "category": "postcondition not satisfied"
         }
@@ -731,14 +731,14 @@
       "defect": "Allows an unnamed database.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    database != 0 && position != 0\n",
           "replace": "    position != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "named_position",
           "category": "postcondition not satisfied"
         }
@@ -748,14 +748,14 @@
       "defect": "Accepts an empty append range.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    first < end\n",
           "replace": "    first <= end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "nonempty_range",
           "category": "postcondition not satisfied"
         }
@@ -765,14 +765,14 @@
       "defect": "Admits a nonfinite cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    owner && range && finite\n",
           "replace": "    owner && range\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "valid_group",
           "category": "postcondition not satisfied"
         }
@@ -782,14 +782,14 @@
       "defect": "Accepts a unit outside the append group.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    named_position(database, position) && member\n",
           "replace": "    named_position(database, position)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "source_proven",
           "category": "postcondition not satisfied"
         }
@@ -799,14 +799,14 @@
       "defect": "Allows erasure at the empty position.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    position != 0 && covered\n",
           "replace": "    covered\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "valid_erase",
           "category": "postcondition not satisfied"
         }
@@ -816,14 +816,14 @@
       "defect": "Drops an outstanding erase.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    sources == 0 && !owed\n",
           "replace": "    sources == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "target_suffices",
           "category": "postcondition not satisfied"
         }
@@ -833,14 +833,14 @@
       "defect": "Omits a single source registration.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "register_sources",
           "category": "postcondition not satisfied"
         }
@@ -850,14 +850,14 @@
       "defect": "Does not distinguish an erase from an absent effect.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "find": "    if present { 1 } else { 0 }\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "erase_tag",
           "category": "postcondition not satisfied"
         }

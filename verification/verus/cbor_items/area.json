@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/crypto/src/signed.rs",
     "rust/crates/trust/src/capability.rs",
-    "rust/crates/keys/src/family_head/recovery/image.rs"
+    "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [
     "--no-external-by-default"

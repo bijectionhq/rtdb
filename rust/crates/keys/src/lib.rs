@@ -15,7 +15,6 @@ mod contract;
 pub mod database_keys;
 pub mod database_secret;
 pub mod due_signing;
-pub mod family_head;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

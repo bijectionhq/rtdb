@@ -14,7 +14,8 @@ use rtdb_blob::error::Result;
 use rtdb_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
-use rtdb_keys::{family_head::recovery::image::CertifiedImage, names::LineageId};
+use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
+use rtdb_keys::names::LineageId;
 use rtdb_value::coord::WriterEpoch;
 
 use crate::{

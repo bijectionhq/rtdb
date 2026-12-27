@@ -5,7 +5,7 @@
     "rust/crates/typed/src/query/aggregate.rs",
     "rust/crates/cell-records/src/records/routes/transition.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
-    "rust/crates/keys/src/family_head/recovery/shipped.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
     "rust/crates/query-scan/src/observation.rs"
   ],
   "flags": [
@@ -48,14 +48,14 @@
     "proof::lineage_step::intersects": "rust/crates/fold-persisted/src/history/lineage_step.rs",
     "proof::lineage_step::may_hold": "rust/crates/fold-persisted/src/history/lineage_step.rs",
     "proof::lineage_step::keeps_edge": "rust/crates/fold-persisted/src/history/lineage_step.rs",
-    "proof::shipped_step::erase_covered": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::time_covered": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::in_window": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::capture_valid": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::family_named": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::regions_bound": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::generations_bound": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
-    "proof::shipped_step::cut_valid": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::erase_covered": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::time_covered": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::in_window": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::capture_valid": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::family_named": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::regions_bound": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::generations_bound": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
+    "proof::shipped_step::cut_valid": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
     "proof::observation_step::first_child": "rust/crates/query-scan/src/observation_step.rs",
     "proof::observation_step::after_values": "rust/crates/query-scan/src/observation_step.rs",
     "proof::observation_step::start": "rust/crates/query-scan/src/observation_step.rs",
@@ -627,14 +627,14 @@
       "defect": "Excludes an erase at the covered version.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "at != 0 && at <= version",
           "replace": "at != 0 && at < version"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "erase_covered",
           "category": "postcondition not satisfied"
         }
@@ -644,14 +644,14 @@
       "defect": "Excludes a cut made at capture time.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "    time <= capture\n",
           "replace": "    time < capture\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "time_covered",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "Admits the expiry instant.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "capture >= start && capture < expires",
           "replace": "capture >= start && capture <= expires"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "in_window",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Accepts a future cut in a valid window.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "time_covered(time, capture) && in_window",
           "replace": "time_covered(time, capture) || in_window"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "capture_valid",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Allows an unnamed family head.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "founder != 0 && revision != 0",
           "replace": "founder != 0 || revision != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "family_named",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Checks only one regional generation.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "database == first && database == partner",
           "replace": "database == first || database == partner"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "regions_bound",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Accepts a foreign escrow generation.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "&& database == escrow",
           "replace": "&& database != escrow"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "generations_bound",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Accepts an erase beyond a correctly timed cut.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "find": "erase_covered(erase, version) && capture_valid",
           "replace": "erase_covered(erase, version) || capture_valid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/shipped_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs",
           "function": "cut_valid",
           "category": "postcondition not satisfied"
         }

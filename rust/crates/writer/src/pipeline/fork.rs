@@ -32,7 +32,7 @@ use super::{Lsn, WriterCore};
 use crate::retention::{RetentionSnapshot, floor_step::{Frozen, holds_stand}};
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
-use rtdb_keys::family_head::recovery::image::AppliedClosure;
+use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod boundary;

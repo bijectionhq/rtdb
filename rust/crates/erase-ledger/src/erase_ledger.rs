@@ -31,7 +31,7 @@ use rtdb_fold_core::erasure::{
     PublicationAdmission, RunsOfUnits, admit_publication,
 };
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::family_head::{
+use rtdb_dr_recovery::family_head::{
     FamilyAddress,
     erase_seal::{AppendGroup, EraseActivation, FamilyErase, SealMaterial, SealPreparation, SealRefusal, SourceIssuance},
     recovery::{family_state::{FamilyEraseEffect, FamilyHeads}, image::AppliedClosure},

@@ -11,7 +11,7 @@ mod tier_step;
 #[path = "../../../rust/crates/query-operators/src/sort/sort_step.rs"]
 mod sort_step;
 
-#[path = "../../../rust/crates/keys/src/family_head/recovery/witness/authority_step.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs"]
 mod authority_step;
 
 mod laws;

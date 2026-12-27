@@ -1,10 +1,10 @@
 {
-  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, keys/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
+  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, dr-recovery/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
   "caller_sources": [
     "rust/crates/auth/src/lib.rs",
     "rust/crates/principal/src/lib.rs",
-    "rust/crates/keys/src/family_head/recovery/witness.rs",
-    "rust/crates/keys/src/family_head/recovery/family_state.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/witness.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/family_state.rs",
     "rust/crates/keys/src/keyrings.rs",
     "rust/crates/database/src/feeds/adapter_read.rs"
   ],
@@ -30,22 +30,22 @@
     "proof::principal_step::label_entry_memory_bytes": "rust/crates/principal/src/principal_step.rs",
     "proof::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
-    "proof::witness_step::record_size_admitted": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::park_binding_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::parked_record_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::barrier_census_valid": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::loss_already_covered": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::exposure_scope_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::give_up_exposure_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::replay_mark": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::publish_precheck": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::barrier_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::publication_record_matches": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::immutable_create_step": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::next_revision_number": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::family_state_order_valid": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::closure_chain_continues": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
-    "proof::witness_step::family_state_verdict": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::record_size_admitted": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::park_binding_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::parked_record_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::barrier_census_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::loss_already_covered": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::exposure_scope_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::give_up_exposure_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::replay_mark": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::publish_precheck": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::barrier_record_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::publication_record_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::immutable_create_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::next_revision_number": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::family_state_order_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::closure_chain_continues": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+    "proof::witness_step::family_state_verdict": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::keyrings_step::home_error_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::home_refusal_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::batch_edit_precheck": "rust/crates/keys/src/keyrings/keyrings_step.rs",
@@ -93,14 +93,14 @@
       "defect": "A different publication returns the held predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "Some((true, before)) => Some(before),\n        Some((false, _)) | None => None,",
           "replace": "Some((_, before)) => Some(before),\n        None => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "replay_mark",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "An exact retry loses its original mark.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "Some((true, before)) => Some(before),",
           "replace": "Some((true, _)) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "replay_mark",
           "category": "postcondition not satisfied"
         }
@@ -365,14 +365,14 @@
       "defect": "Record size rejects exact max_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    len <= max_bytes\n}",
           "replace": "{\n    len < max_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "record_size_admitted",
           "category": "postcondition not satisfied"
         }
@@ -382,14 +382,14 @@
       "defect": "Park binding ignores covered position match.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    same_database && same_through\n}",
           "replace": "{\n    same_database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "park_binding_matches",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Parked record step allows bucket epoch regression.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "} else if held_epoch > new_epoch\n        || held_revision > new_revision",
           "replace": "} else if held_revision > new_revision"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "parked_record_step",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Barrier census ignores database sort order.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    cell_nonempty && databases_sorted && no_unread_overlap && all_parked_admitted\n}",
           "replace": "{\n    cell_nonempty && no_unread_overlap && all_parked_admitted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "barrier_census_valid",
           "category": "postcondition not satisfied"
         }
@@ -433,14 +433,14 @@
       "defect": "Loss coverage ignores requested expiry bound.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    same_loss && current_expiry >= requested_expiry\n}",
           "replace": "{\n    same_loss\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "loss_already_covered",
           "category": "postcondition not satisfied"
         }
@@ -450,14 +450,14 @@
       "defect": "Exposure scope check ignores source database.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    same_cell && same_operation && same_source\n}",
           "replace": "{\n    same_cell && same_operation\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "exposure_scope_matches",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Exposure relinquishment ignores foreign scope.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "if has_named && !scope_matches {\n        GiveUpStep::CorruptScope",
           "replace": "if false && has_named && !scope_matches {\n        GiveUpStep::CorruptScope"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "give_up_exposure_step",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Publish precheck ignores digest mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "if !digest_eq { None } else { Some(barrier) }",
           "replace": "Some(barrier)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "publish_precheck",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Barrier record check ignores cell match.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    same_cell && same_barrier\n}",
           "replace": "{\n    same_barrier\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "barrier_record_matches",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Publication record check ignores writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    same_database && same_writer\n}",
           "replace": "{\n    same_database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "publication_record_matches",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Diverged immutable item treated as Matched.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "} else if same_bytes {\n        ImmutableCreateOutcome::Matched\n    } else {\n        ImmutableCreateOutcome::Diverged",
           "replace": "} else if same_bytes {\n        ImmutableCreateOutcome::Matched\n    } else {\n        ImmutableCreateOutcome::Matched"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "immutable_create_step",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Next revision fails to advance current.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "Some(current + 1)",
           "replace": "Some(current)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "next_revision_number",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "FamilyState ordering admits nil issuer.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    marks_sorted && !has_nil_issuer && effects_sorted && closures_sorted\n}",
           "replace": "{\n    marks_sorted && effects_sorted && closures_sorted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "family_state_order_valid",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Closure chain ignores mismatch against previous mark.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "{\n    !has_previous || previous_matches_before\n}",
           "replace": "{\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "closure_chain_continues",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "FamilyState verdict ignores mark mismatch.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "find": "} else if !all_marks_present {\n        FamilyStateVerdict::MarkMismatch",
           "replace": "} else if !all_marks_present {\n        FamilyStateVerdict::Valid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
           "function": "family_state_verdict",
           "category": "postcondition not satisfied"
         }

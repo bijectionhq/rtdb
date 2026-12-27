@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/root_step.rs"]
 mod root_step;
-#[path = "../../../rust/crates/keys/src/family_head/erase_seal_step.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/erase_seal_step.rs"]
 mod erase_seal_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs"]
 mod deadlines_step;

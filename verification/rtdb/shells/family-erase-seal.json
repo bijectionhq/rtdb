@@ -1,13 +1,13 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/keys/src/family_head/erase_retirement.rs"],
+      "paths": ["rust/crates/dr-recovery/src/family_head/erase_retirement.rs"],
       "require": {
         "every retirement horizon is strictly behind the keeper witness and the committed floor never regresses": "(?s)pub fn check\\(self, _active: &EraseActivation\\).*?let \\(bound, lower\\) = match retirement_evidence\\(self\\.declared_bound_micros, self\\.witnessed_lower\\.map\\(\\|time\\| time\\.0\\)\\) \\{\\s*RetirementEvidence::Undeclared => return Err\\(UndeclaredBound\\),\\s*RetirementEvidence::Unwitnessed => return Err\\(MissingWitness\\),\\s*RetirementEvidence::Ready\\(bound, lower\\) => \\(bound, lower\\),\\s*\\};\\s*let mint = match self\\.selector_age \\{\\s*SelectorAge::ExactOnly => None,\\s*SelectorAge::DatedUnits \\{ latest_mint \\} => Some\\(latest_mint\\.0\\),\\s*\\};\\s*let work = match self\\.work_expiry \\{\\s*WorkExpiry::NoFreshWork => None,\\s*WorkExpiry::Latest\\(expiry\\) => Some\\(expiry\\.0\\),\\s*\\};\\s*match judge_retirement\\(\\s*self\\.closed_at\\.0, self\\.clock_allowance_micros, bound, mint, work, lower, self\\.previous_floor\\.map\\(\\|floor\\| floor\\.0\\),\\s*\\) \\{\\s*Retirement::Through\\(through\\) => Ok\\(RetirementTime \\{ witnessed_lower: Timestamp\\(lower\\), retired_through: Timestamp\\(through\\) \\}\\),\\s*Retirement::Invalid => Err\\(InvalidTime\\),\\s*Retirement::StillAdmissible => Err\\(StillAdmissible\\),"
       }
     },
     {
-      "paths": ["rust/crates/keys/src/family_head/erase_seal.rs"],
+      "paths": ["rust/crates/dr-recovery/src/family_head/erase_seal.rs"],
       "require": {
         "the joint gate blocks production seal construction": "pub struct EraseActivation\\(\\(\\)\\);\\s*impl EraseActivation \\{\\s*pub fn require\\(\\) -> Result<Self> \\{\\s*Err\\(Anomaly::from_code\\(KEY_HOME,[^\\n]+\\n\\s*\\}\\s*\\}[\\s\\S]+pub async fn prepare_erase_seal\\(\\s*&self, _active: &EraseActivation[\\s\\S]+pub async fn commit_erase_seal\\(\\s*&self, _active: &EraseActivation",
         "target and source preparation use the same quorum-selected header": "let \\(home, head\\) = self\\.founded\\(family\\)\\.await\\.map_err\\(SealRefusal::AuthorityUnavailable\\)\\?;[\\s\\S]*let target = material\\.open_target\\(&head, &group, standing\\.as_ref\\(\\)\\)\\.await\\?;\\s*check_target\\(group\\.admit_before, target\\)\\?;[\\s\\S]*observed: head\\.identity\\(\\)[\\s\\S]*material\\.prepare_sources\\(&head, &group, &sources, standing\\.as_ref\\(\\)\\)\\.await\\?[\\s\\S]*self\\.prepare_successor\\(&head, operation, &next\\)",

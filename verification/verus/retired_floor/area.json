@@ -1,22 +1,22 @@
 {
   "summary": "The retirement floor of a family. An expiry at or below the keeper's witnessed bound or the recorded floor has passed (expired), a floor only rises (raised), and a closure retires only when the witness is strictly past every time at which work under it could be admitted (judge_retirement).",
   "caller_sources": [
-    "rust/crates/keys/src/family_head/erase_retirement.rs",
-    "rust/crates/keys/src/family_head/erase_seal.rs",
-    "rust/crates/keys/src/family_head/recovery/witness.rs"
+    "rust/crates/dr-recovery/src/family_head/erase_retirement.rs",
+    "rust/crates/dr-recovery/src/family_head/erase_seal.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/witness.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::retired_floor::retirement_evidence": "rust/crates/keys/src/family_head/retired_floor.rs",
-    "proof::retired_floor::judge_target": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "proof::retired_floor::judge_target": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "proof::laws::a_lagging_witness_cannot_reopen_retired_work": "verification/verus/retired_floor/laws.rs",
-    "proof::retired_floor::finite": "rust/crates/keys/src/family_head/retired_floor.rs",
-    "proof::retired_floor::expired": "rust/crates/keys/src/family_head/retired_floor.rs",
-    "proof::retired_floor::raised": "rust/crates/keys/src/family_head/retired_floor.rs",
-    "proof::retired_floor::horizon": "rust/crates/keys/src/family_head/retired_floor.rs",
-    "proof::retired_floor::judge_retirement": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "proof::retired_floor::finite": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "proof::retired_floor::expired": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "proof::retired_floor::raised": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "proof::retired_floor::horizon": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "proof::retired_floor::judge_retirement": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "proof::laws::the_past_stays_past": "verification/verus/retired_floor/laws.rs",
     "proof::laws::an_admitted_binding_outlives_the_retired_work": "verification/verus/retired_floor/laws.rs"
   },
@@ -25,14 +25,14 @@
       "defect": "A missing work bound is blamed on the witness.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "let Some(limit) = bound else { return RetirementEvidence::Undeclared };",
           "replace": "let Some(limit) = bound else { return RetirementEvidence::Unwitnessed };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "retirement_evidence",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +42,14 @@
       "defect": "A sentinel clock reading is used to retire work.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "if !finite(time) { return RetirementEvidence::Unwitnessed; }",
           "replace": "if time == i64::MIN { return RetirementEvidence::Unwitnessed; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "retirement_evidence",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "The declared horizon is shortened to zero.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "    RetirementEvidence::Ready(limit, time)\n}",
           "replace": "    RetirementEvidence::Ready(0, time)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "retirement_evidence",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Missing target time is reported as an ordinary closure.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "let Some(lower) = witness else { return Target::MissingWitness };",
           "replace": "let Some(lower) = witness else { return Target::Closed };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_target",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "A clock sentinel participates as a fresh witness.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "if !finite(lower) { return Target::MissingWitness; }",
           "replace": "if lower == i64::MAX { return Target::MissingWitness; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_target",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "A lagging witness reopens an expired request.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "if expired(lower, floor, expiry) { return Target::Expired; }",
           "replace": "if expired(lower, None, expiry) { return Target::Expired; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_target",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "A closed target is admitted while its time remains live.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "if opened { Target::Admit } else { Target::Closed }",
           "replace": "if opened { Target::Admit } else { Target::Admit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_target",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "A binding that expires exactly at the recorded floor is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "Some(floor) => expiry <= floor,\n        None => false,\n    }\n}",
           "replace": "Some(floor) => expiry < floor,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "A later retirement at a lagging witness lowers the floor.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "Some(floor) => if floor < lower { lower } else { floor },\n        None => lower,\n    }\n}",
           "replace": "Some(floor) => lower,\n        None => lower,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "A closure retires while the witness is only level with its horizon.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "let mut admissible = lower <= closure;",
           "replace": "let mut admissible = lower < closure;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_retirement",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "A closure retires while a dated unit could still be bound.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "admissible = admissible || lower <= end;",
           "replace": "admissible = admissible || end < end;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_retirement",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "A floor at an end of the clock is taken for a time.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "        Some(floor) => finite(floor),",
           "replace": "        Some(floor) => floor < i64::MAX,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "judge_retirement",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "`finite` no longer asks for `i64::MIN < at`.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "pub(super) fn finite(at: i64) -> bool { i64::MIN < at && at < i64::MAX }",
           "replace": "pub(super) fn finite(at: i64) -> bool { at < i64::MAX }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "finite",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "A horizon at the last instant counts as one that ends.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "find": "if end < i64::MAX as i128 { Some(end as i64) }",
           "replace": "if end <= i64::MAX as i128 { Some(end as i64) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
           "function": "horizon",
           "category": "postcondition not satisfied"
         }

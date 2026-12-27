@@ -725,7 +725,7 @@ An in-Cell loss succession authenticates its own birth with the existing signed 
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
 No function drives that retirement yet: the replacement's erase plan reads its own storage domain, so nothing makes the source's own files and staged parts unreadable after a regional replacement, and every erase of the family stays pending ([above](#what-a-region-recovery-promises)).
 
-`KeyHomeRecoveryKeys` (`rtdb-keys` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
+`KeyHomeRecoveryKeys` (`rtdb-dr-recovery` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
 It opens only its own domain's buckets and only their two regional generations, never the escrow, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.
 A regional replacement inherits the source lineage, so `RecoveryKeys::source_lineage` also opens the source fork family's lineage key from the recovery-region key replica for the replacement to re-wrap under its own key home; `WitnessRecoveryAuthority::source_lineage` hands it out only behind a settled writer fence with a live reader grant and a live bucket.
 
@@ -733,7 +733,7 @@ A regional replacement inherits the source lineage, so `RecoveryKeys::source_lin
 
 **No shipped build runs this, because `RecoveryActivation` is closed.** A node opens no witness table until then.
 
-Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_keys::family_head::recovery::witness::RecoveryWitness`.
+Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_dr_recovery::family_head::recovery::witness::RecoveryWitness`.
 It implements the family witness, the Cell writer journal, the coverage journal, the Cell coverage and recovery reads, the certificate publication journal and the exposure registrations over one narrow port, `WitnessRegisters`: a strongly consistent single-item get and a version-conditioned single-item put.
 Production backs that port with an Amazon DynamoDB global table in multi-Region strong consistency (MRSC), `rtdb_s3::witness_registers::DynamoWitnessRegisters`, provisioned by `aws/terraform/rtdb-cell/witness.tf`.
 The table has a replica in the serving region, a replica in the recovery region and an AWS-managed MRSC witness in a third region, the cell module's `witness_region`; MRSC requires exactly three regions.
@@ -774,7 +774,7 @@ No item of the witness holds it, so a host clock that runs past its bound refuse
 No reader is admitted on witness time: the partner reader is judged on keeper rounds, as above.
 Witness time's bucket-liveness checks (`check_live_bucket`, `reusable`, `rotation_due`) only refuse: a certificate opens only under generations the destruction journal still holds, so no read follows a bucket's tombstone whatever the clock reads.
 That no publication is eligible is an affirmative answer, so `newest_eligible` judges the expiry on a fresh keeper round, and a round that straddles it answers unavailable.
-Witness time destroys nothing: a bucket's generations are tombstoned only on an online keeper round that lies wholly at or past its expiry (`rtdb_keys` `family_head::recovery::buckets::ExpiredBucket`), and the witness closes only a bucket that was destroyed so (`DestroyedBucket`).
+Witness time destroys nothing: a bucket's generations are tombstoned only on an online keeper round that lies wholly at or past its expiry (`rtdb-dr-recovery` `family_head::recovery::buckets::ExpiredBucket`), and the witness closes only a bucket that was destroyed so (`DestroyedBucket`).
 The witness counts the barriers in the Cell record (`next_barrier`), so no clock orders them.
 A pass takes its number before its census, so one that is overtaken cannot put older cuts over newer ones.
 The census time that a manifest carries is the floor of a keeper round that ended before the census began.
@@ -797,7 +797,7 @@ The hosted provider interfaces mount the recovery journal, scoped opener, writer
 Deploy mounts the witness-backed writer enrollment and coverage read behind the activation gate, and keeps the operator recovery disabled pending the regional key opening, committed tenure and closure evidence, the checked image builder and the checked image installation.
 The production activation remains closed until the owner completes the E2 qualification recorded in VERIFY-DEBT.
 
-The production state root and regional material live in `rtdb-keys` `family_head/recovery/family_state.rs`.
+The production state root and regional material live in `rtdb-dr-recovery` `family_head/recovery/family_state.rs`.
 `FamilyState` uses canonical CBOR under `rtdb/recovery/family-state/v2`.
 It holds every issuer's newest mark, the retirement effects the revision introduces, the closures it applied and the optional prepared source effects digest for that revision.
 Each closure continues its issuer's chain from the predecessor, and the header's state root is the domain-separated SHA-256 of that state.
@@ -813,7 +813,7 @@ Before signing, `ResidentTenures` (`rtdb-cell` `region_recovery/source.rs`) chec
 `KeeperTenures` is the reading half: it verifies the recorded evidence under the source Cell's trust anchors and replication policy on every read and returns the segment's key with the interval from its base to the highest position a quorum of its members signed, so a partner checks the certificate from its surviving witness replica alone.
 A cut whose writer already rolled to a later segment gets no signer; the next barrier certifies a cut of the current segment.
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
-The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
+The image format has one owner, `rtdb-dr-recovery` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
 The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: lineage policy and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.
 A replacement inherits them only from the checked image: `ImageBirth::rebased` renames each stable assigned key into the replacement Cell's realm with exactly its rights, while a source local account keeps its realm and admits no one in the new Cell.
 A selector that already names the replacement Cell admitted no one at the source, so it is dropped with its ceiling (`rtdb_domain` `tenant/renaming.rs`, Verus `audience_renaming`), and an audience left empty is closed.
@@ -828,7 +828,7 @@ The check reads the certificate and not the objects it names, so an object lost 
 A new image goes into the bucket of the census time, so a database that is never written to keeps a live image.
 Its period must satisfy `2 · period < window − width` for every certified bucket, so the newest coverage stays live between passes.
 `RecoveryBuckets` (`region_recovery/buckets.rs`) owns the buckets those passes certify into and is the witness's only `register_bucket`, `advance_floor` and `close_bucket` caller.
-A database's buckets of one class follow each other every class width (`rtdb_keys` `family_head::recovery::buckets::BucketSchedule`): epoch `e` covers witnessed times `[(e − 1) · width, e · width)` and expires one window after its start.
+A database's buckets of one class follow each other every class width (`rtdb-dr-recovery` `family_head::recovery::buckets::BucketSchedule`): epoch `e` covers witnessed times `[(e − 1) · width, e · width)` and expires one window after its start.
 Each bucket owns three generations in the domain's key home, one per region of the sorted pair and one escrow, in a generation space of its own per database, disjoint from the token-key series; epoch `e` owns the dense numbers `3e − 2`, `3e − 1` and `3e`.
 Each pass, for every database of the barrier census, creates the generations of the bucket covering the pass's keeper round and of its successor through `BucketGenerations` and registers both with the class window and the database's restorable floor, so a capture at a width boundary always finds a live bucket.
 It raises each live bucket's floor to the head annex's restorable floor as the writer raises it, so no certificate offers a cut below retained history.
@@ -861,7 +861,7 @@ Each serving database enters at its committed cut from durable state (`DatabaseO
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only an immutable lineage: a Cell-pool mutable database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
-`RegionalCustody` (`rtdb-keys` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
+`RegionalCustody` (`rtdb-dr-recovery` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
 The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
 A serving capture uses the census time of its barrier for bucket selection and borrows its signer through `ResidentTenures`.
 A park capture receives the current keeper tenure directly from the writer's park operation.

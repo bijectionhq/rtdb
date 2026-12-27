@@ -8,8 +8,11 @@
     "rust/crates/geometry/src/planar.rs",
     "rust/crates/blob/src/memory.rs",
     "rust/crates/cell-due/src/fired_dues.rs",
-    "rust/crates/keys/src/family_head/recovery.rs",
-    "rust/crates/keys/src/family_head/recovery/shipped.rs",
+    "rust/crates/recovery-proof/src/bucket.rs",
+    "rust/crates/recovery-proof/src/certificate.rs",
+    "rust/crates/recovery-proof/src/issuer_chain.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
     "rust/crates/writer/src/publication/directory.rs"
   ],
   "flags": [
@@ -20,8 +23,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::recovery_step::after_create": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::registration": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "proof::recovery_step::after_create": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::registration": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::laws::a_lost_create_reply_preserves_the_read": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::a_failed_read_keeps_the_create_error": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::recovery_certificate_step::regional_head_cbor_arity_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -124,22 +127,22 @@
     "proof::fired_dues_step::family_projection_needed": "rust/crates/cell-due/src/fired_dues_step.rs",
     "proof::fired_dues_step::move_entry_needs_forget": "rust/crates/cell-due/src/fired_dues_step.rs",
     "proof::fired_dues_step::canonical_db_name_valid": "rust/crates/cell-due/src/fired_dues_step.rs",
-    "proof::recovery_step::bucket_fields_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::closure_advances_position": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::object_plaintext_matches": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::object_size_nonzero": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::cut_time_within_bucket": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::open_erase_within_cut": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::certificate_base_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::suffix_extent_contiguous": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::tenure_covers_cut": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::shipment_inventory_count_ok": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::settlement_bound_micros": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::certified_revision_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::manifest_cut_matches": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::refusal_is_integrity": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::bucket_family_matches": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
-    "proof::recovery_step::restore_member_valid": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+    "proof::recovery_step::bucket_fields_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::closure_advances_position": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::object_plaintext_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::object_size_nonzero": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::cut_time_within_bucket": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::open_erase_within_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::certificate_base_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::suffix_extent_contiguous": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::tenure_covers_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::shipment_inventory_count_ok": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::settlement_bound_micros": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::certified_revision_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::manifest_cut_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::refusal_is_integrity": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::bucket_family_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::restore_member_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::directory_step::part_name_len_valid": "rust/crates/writer/src/publication/directory_step.rs",
     "proof::directory_step::release_slot_prefix_tag": "rust/crates/writer/src/publication/directory_step.rs",
     "proof::directory_step::release_slot_named_bytes": "rust/crates/writer/src/publication/directory_step.rs",
@@ -169,20 +172,20 @@
     "conflicting_partner_confirms_the_registration": {
       "defect": "A different certificate under one locator is accepted as confirmation.",
       "mutate": [{
-        "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+        "file": "rust/crates/recovery-proof/src/recovery_step.rs",
         "find": "Some(false) => Registration::Conflict,",
         "replace": "Some(false) => Registration::Keep,"
       }],
-      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs", "function": "registration", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/recovery-proof/src/recovery_step.rs", "function": "registration", "category": "postcondition not satisfied"}]
     },
     "recovery_read_masks_create_error": {
       "defect": "A later failed read hides the original failed write.",
       "mutate": [{
-        "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+        "file": "rust/crates/recovery-proof/src/recovery_step.rs",
         "find": "Err(create_error) => Err(create_error),",
         "replace": "Err(_create_error) => Err(read_error),"
       }],
-      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs", "function": "after_create", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/recovery-proof/src/recovery_step.rs", "function": "after_create", "category": "postcondition not satisfied"}]
     },
     "w12_recovery_certificate_step_regional_head_cbor_arity_ok_admits_ge": {
       "defect": "regional_head_cbor_arity_ok accepts arrays longer than 2.",
@@ -1871,14 +1874,14 @@
       "defect": "bucket_fields_valid admits at_micros == term_end.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "        && at_micros >= term_start\n        && at_micros < term_end",
           "replace": "        && at_micros >= term_start\n        && at_micros <= term_end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "bucket_fields_valid",
           "category": "postcondition not satisfied"
         }
@@ -1888,14 +1891,14 @@
       "defect": "closure_advances_position allows non-advancing position.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn closure_advances_position(before_pos: u64, next_pos: u64) -> bool {\n    next_pos > before_pos\n}",
           "replace": "pub fn closure_advances_position(before_pos: u64, next_pos: u64) -> bool {\n    next_pos >= before_pos\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "closure_advances_position",
           "category": "postcondition not satisfied"
         }
@@ -1905,14 +1908,14 @@
       "defect": "object_plaintext_matches ignores SHA-256 digest equality.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    len_fits_u64 && size_matches && digest_matches\n",
           "replace": "    len_fits_u64 && size_matches\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "object_plaintext_matches",
           "category": "postcondition not satisfied"
         }
@@ -1922,14 +1925,14 @@
       "defect": "object_size_nonzero accepts empty objects.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn object_size_nonzero(len: u64) -> bool {\n    len > 0\n}",
           "replace": "pub fn object_size_nonzero(len: u64) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "object_size_nonzero",
           "category": "postcondition not satisfied"
         }
@@ -1939,14 +1942,14 @@
       "defect": "cut_time_within_bucket rejects through_micros == bucket_micros.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn cut_time_within_bucket(through_micros: i64, bucket_micros: i64) -> bool {\n    through_micros <= bucket_micros\n}",
           "replace": "pub fn cut_time_within_bucket(through_micros: i64, bucket_micros: i64) -> bool {\n    through_micros < bucket_micros\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "cut_time_within_bucket",
           "category": "postcondition not satisfied"
         }
@@ -1956,14 +1959,14 @@
       "defect": "open_erase_within_cut admits open_erase version 0.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    !has_open_erase || (erase_version > 0 && erase_version <= through_version)\n",
           "replace": "    !has_open_erase || (erase_version <= through_version)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "open_erase_within_cut",
           "category": "postcondition not satisfied"
         }
@@ -1973,14 +1976,14 @@
       "defect": "certificate_base_valid admits revision 0.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    base_first == base_last && certified_revision > 0\n",
           "replace": "    base_first == base_last\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "certificate_base_valid",
           "category": "postcondition not satisfied"
         }
@@ -1990,14 +1993,14 @@
       "defect": "suffix_extent_contiguous ignores extent_last >= extent_first.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    follows_prev && extent_last >= extent_first\n",
           "replace": "    follows_prev\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "suffix_extent_contiguous",
           "category": "postcondition not satisfied"
         }
@@ -2007,14 +2010,14 @@
       "defect": "tenure_covers_cut admits through == end (exclusive upper bound).",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    domain_matches && db_matches && epoch_matches && start <= through && through < end\n",
           "replace": "    domain_matches && db_matches && epoch_matches && start <= through && through <= end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "tenure_covers_cut",
           "category": "postcondition not satisfied"
         }
@@ -2024,14 +2027,14 @@
       "defect": "shipment_inventory_count_ok allows objects map to contain certificate locator.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    !contains_cert_locator && suffix_len < usize::MAX && objects_len == suffix_len + 1\n",
           "replace": "    suffix_len < usize::MAX && objects_len == suffix_len + 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "shipment_inventory_count_ok",
           "category": "postcondition not satisfied"
         }
@@ -2041,14 +2044,14 @@
       "defect": "settlement_bound_micros omits deletion_micros.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    match window_micros.checked_add(width_micros) {\n        Some(base) => base.checked_add(deletion_micros),\n        None => None,\n    }",
           "replace": "    window_micros.checked_add(width_micros)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "settlement_bound_micros",
           "category": "postcondition not satisfied"
         }
@@ -2058,14 +2061,14 @@
       "defect": "certified_revision_valid admits revision 0.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn certified_revision_valid(certified_rev: u64, tip_rev: u64) -> bool {\n    certified_rev > 0 && certified_rev <= tip_rev\n}",
           "replace": "pub fn certified_revision_valid(certified_rev: u64, tip_rev: u64) -> bool {\n    certified_rev <= tip_rev\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "certified_revision_valid",
           "category": "postcondition not satisfied"
         }
@@ -2075,14 +2078,14 @@
       "defect": "manifest_cut_matches ignores bucket_time_ok.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    epoch_ok && through_ok && version_ok && covered_time_ok && bucket_time_ok\n",
           "replace": "    epoch_ok && through_ok && version_ok && covered_time_ok\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "manifest_cut_matches",
           "category": "postcondition not satisfied"
         }
@@ -2092,14 +2095,14 @@
       "defect": "refusal_is_integrity ignores MissingObject.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "    is_fault || is_incorrect || is_missing_object\n",
           "replace": "    is_fault || is_incorrect\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "refusal_is_integrity",
           "category": "postcondition not satisfied"
         }
@@ -2109,14 +2112,14 @@
       "defect": "bucket_family_matches ignores founder equality.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn bucket_family_matches(domain_matches: bool, founder_matches: bool) -> bool {\n    domain_matches && founder_matches\n}",
           "replace": "pub fn bucket_family_matches(domain_matches: bool, founder_matches: bool) -> bool {\n    domain_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "bucket_family_matches",
           "category": "postcondition not satisfied"
         }
@@ -2126,14 +2129,14 @@
       "defect": "restore_member_valid admits nil member UUID.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "find": "pub fn restore_member_valid(member_is_nil: bool, manifest_names_member: bool) -> bool {\n    !member_is_nil && !manifest_names_member\n}",
           "replace": "pub fn restore_member_valid(member_is_nil: bool, manifest_names_member: bool) -> bool {\n    !manifest_names_member\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/recovery_step.rs",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
           "function": "restore_member_valid",
           "category": "postcondition not satisfied"
         }

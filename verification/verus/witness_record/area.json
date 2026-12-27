@@ -1,52 +1,52 @@
 {
   "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once and only if it names the newest certified cut of the Cell, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers no less and expires no earlier, so an expired newest publication rules out every older one (publication_advances). A put whose reply was lost is counted as applied only when the item reads back at the next version with its exact bytes (next_version, put_landed). The admitted loss retires the writer generation it expected while its grant runs (retires), a family revision follows its predecessor (revision_follows), a Cell publication advances the barrier and is refused once a loss is admitted, so the newest cut stays the one that the loss names (publication_step), and a restore exposure moves only to a later family revision (exposure_step). A page of recovery buckets takes a bucket once and never after its destruction (bucket_registration, bucket_closure), and the restorable floor of a bucket only rises (bucket_floor). The key of a record names its components apart, so none forges the path of another.",
   "caller_sources": [
-    "rust/crates/keys/src/family_head.rs",
-    "rust/crates/keys/src/family_head/recovery/witness.rs",
-    "rust/crates/keys/src/family_head/recovery/witness/tenure.rs"
+    "rust/crates/dr-recovery/src/family_head.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/witness.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::record_step::same_exposure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::check_tenure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::same_exposure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::check_tenure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::the_keeper_end_is_exclusive_in_recovery": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::header_revision": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::header_layout": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::decided": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::header_revision": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::header_layout": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::header_revision_round_trip": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::journal_read": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::resolution": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::journal_read": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::resolution": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::a_later_tip_cannot_stand_in_for_the_winner": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::grant_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::publication_advances": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::grant_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::publication_advances": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::no_renewal_shortens_a_grant": "verification/verus/witness_record/laws.rs",
     "proof::laws::another_loss_is_refused": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_admitted_loss_keeps_naming_the_newest_cut": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_expired_newest_rules_out_the_older": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::tenure_named": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::next_version": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::put_landed": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::tenure_named": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::next_version": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::put_landed": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::an_unmoved_item_settles_nothing": "verification/verus/witness_record/laws.rs",
     "proof::laws::one_read_settles_one_put": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::revision_follows": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::retires": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::publication_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::exposure_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::revision_follows": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::retires": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::publication_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::exposure_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::only_the_recorded_loss_retires": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_exposure_never_goes_back": "verification/verus/witness_record/laws.rs",
     "proof::laws::a_revision_follows_one_other": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::bucket_closure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
-    "proof::record_step::bucket_floor": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::bucket_registration": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::bucket_closure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::bucket_floor": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::a_closed_bucket_never_registers_again": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_unknown_bucket_closes_nothing": "verification/verus/witness_record/laws.rs",
     "proof::laws::a_floor_never_goes_back": "verification/verus/witness_record/laws.rs",
-    "proof::key::spell": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+    "proof::key::spell": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
     "proof::laws::a_key_names_one_list": "verification/verus/witness_record/laws.rs",
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs",
-    "proof::record_step::after_advance": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::after_advance": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
@@ -54,14 +54,14 @@
       "defect": "A new region reuses the recorded exposure.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "fence && cut && region",
           "replace": "fence && cut"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "same_exposure",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A different fence can move an existing exposure.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "fence && cut && region",
           "replace": "cut && region"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "same_exposure",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "A named replacement substitutes a different certified cut.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "fence && cut && region",
           "replace": "fence && region"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "same_exposure",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "A stored predecessor numbered zero can start a new family.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "return HeaderRevision::ZeroPredecessor;",
           "replace": "return HeaderRevision::Next(1);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "header_revision",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "The stored predecessor digest is attached to the current revision.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "HeaderLayout::Later(revision - 1)",
           "replace": "HeaderLayout::Later(revision)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "header_layout",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The journal decides revision zero.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "revision != 0 && tip >= revision",
           "replace": "tip >= revision"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "decided",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "The retry asks the journal for a later revision.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "else { JournalRead::Earlier(revision) }",
           "replace": "else { JournalRead::Earlier(tip) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "journal_read",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "Any entry at the requested revision confirms the candidate.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "else if same { Resolution::Committed }",
           "replace": "else if at == revision { Resolution::Committed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "resolution",
           "category": "postcondition not satisfied"
         }
@@ -189,33 +189,33 @@
     "tenure_ignores_interval": {
       "defect": "A verified tenure of this database covers a cut outside the certified interval.",
       "mutate": [{
-        "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "find": "} else if holds {\n        TenureCheck::Covered",
         "replace": "} else if true {\n        TenureCheck::Covered"
       }],
-      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
     },
     "tenure_checks_coverage_before_identity": {
       "defect": "A foreign interval is reported as a gap in the requested database.",
       "mutate": [{
-        "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "find": "if !tenure_named(same_domain, proven, requested) {",
         "replace": "if holds && !tenure_named(same_domain, proven, requested) {"
       }],
-      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
     },
     "tenure_ignores_database": {
       "defect": "A tenure covers another database in the same domain.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "proven == requested && same_domain",
           "replace": "same_domain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "tenure_named",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A tenure follows a database into another storage domain.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "proven == requested && same_domain",
           "replace": "proven == requested"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "tenure_named",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "A grant whose expiry has already passed is recorded.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": " || now >= until {",
           "replace": " {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "grant_step",
           "category": "postcondition not satisfied"
         }
@@ -344,14 +344,14 @@
       "defect": "Any loss may take over the grant of the admitted one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "if same_loss && held_until < until",
           "replace": "if held_until < until"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "grant_step",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "A loss that names an older cut is admitted. No import accepts its fence, so no database comes back.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "None => if newest { GrantStep::Admit } else { GrantStep::Outdated },",
           "replace": "None => GrantStep::Admit,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "grant_step",
           "category": "postcondition not satisfied"
         }
@@ -378,14 +378,14 @@
       "defect": "A newer publication may expire before the one it replaces, which then still counts as ruled out.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "same_class && next.0 >= held.0 && next.1 >= held.1",
           "replace": "same_class && next.1 >= held.1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "publication_advances",
           "category": "postcondition not satisfied"
         }
@@ -395,14 +395,14 @@
       "defect": "A publication over an older cut replaces a newer one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "same_class && next.0 >= held.0 && next.1 >= held.1",
           "replace": "same_class && next.0 >= held.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "publication_advances",
           "category": "postcondition not satisfied"
         }
@@ -412,14 +412,14 @@
       "defect": "Another writer's bytes at the next version count as this put.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "version == next && same_bytes",
           "replace": "version == next"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "put_landed",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "The same bytes at a version this put did not write count as this put.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "version == next && same_bytes",
           "replace": "same_bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "put_landed",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "A loss whose reader grant has passed still retires the writer.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "serving == expected && same_grant && now < until\n}",
           "replace": "serving == expected && same_grant\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "retires",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "A loss that the record does not hold retires the writer.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "serving == expected && same_grant && now < until\n}",
           "replace": "serving == expected && now < until\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "retires",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "A family revision is written past one that is missing.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "Some(next) => next == revision,",
           "replace": "Some(next) => next <= revision,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "revision_follows",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "A second manifest at the published barrier replaces the first.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "Some(latest) => if latest < next { PublicationStep::Publish } else { PublicationStep::Stale },\n        None => PublicationStep::Publish,\n    }",
           "replace": "Some(latest) => if latest <= next { PublicationStep::Publish } else { PublicationStep::Stale },\n        None => PublicationStep::Publish,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "publication_step",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "A cut is published after the loss that names the one before it was admitted. No import accepts the fence, so no database comes back.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "    if lost {\n        return PublicationStep::Lost;\n    }\n    match latest {",
           "replace": "    match latest {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "publication_step",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Another family identity at the revision that the exposure observed replaces it.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "} else if held < observed {\n",
           "replace": "} else if held <= observed {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "exposure_step",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "A bucket that expired by the last destroyed one registers again.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "if epoch_held || closed { PageStep::Refuse }",
           "replace": "if epoch_held { PageStep::Refuse }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "bucket_registration",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Another bucket takes an epoch that a live one has.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "if epoch_held || closed { PageStep::Refuse }",
           "replace": "if closed { PageStep::Refuse }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "bucket_registration",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "A bucket that the page does not hold is closed.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "    } else if registered {\n        PageStep::Write",
           "replace": "    } else if registered || !epoch_held {\n        PageStep::Write"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "bucket_closure",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "A request with a lower floor is written.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "Some(held) => if held < floor {",
           "replace": "Some(held) => if held != floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "bucket_floor",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "A put names the version that it replaces.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "{ None } else { Some(version + 1) },",
           "replace": "{ None } else { Some(version) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "next_version",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "A key names its components without what keeps them apart, so one component forges the path of two.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
           "find": "        out.push(b'/' as char);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
           "function": "spell",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -650,14 +650,14 @@
       "defect": "A key does not name its last component.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
           "find": "while i < parts.len() {",
           "replace": "while i < parts.len() && i != parts.len() - 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
           "function": "spell",
           "category": "assertion failed"
         }
@@ -667,14 +667,14 @@
       "defect": "An exact predecessor is treated as a missing entry.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "if predecessor { return JournalRead::Pending; }",
           "replace": "if predecessor { return JournalRead::Missing; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "journal_read",
           "category": "postcondition not satisfied"
         }
@@ -684,14 +684,14 @@
       "defect": "A recorded winner is reported as an unrecorded acknowledgement.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "Some(winner) => Ok(winner),",
           "replace": "Some(winner) => Err(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "after_advance",
           "category": "postcondition not satisfied"
         }
@@ -701,14 +701,14 @@
       "defect": "An undecided advance drops its original witness error.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "find": "Err(error) => Err(Some(error)),",
           "replace": "Err(error) => Err(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
           "function": "after_advance",
           "category": "postcondition not satisfied"
         }

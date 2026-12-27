@@ -56,8 +56,8 @@ Paths are below `rust/crates`.
 | `cell/src/decide.rs` (`certified_loss`), `cell/src/lifecycle/seats/loss.rs` | The certificate of the loss that this call just declared | FRESH. **Look** 4 |
 | `log/src/lost_end.rs` (`checked_segment`), `log/src/database_scope.rs` (`loss_record`) | A loss that the head records | KEPT. **Look** 4 |
 | `log/src/database_scope/keeper_release.rs` (`KeeperInspection::absence`, `released_by`) | A keeper's signed statement that it stores nothing | FRESH. **Look** 5 |
-| `keys/src/family_head/recovery/witness/tenure.rs` (`record`) | The tenure of our own open segment, with stamps of this moment | FRESH. **Look** 6 |
-| `keys/src/family_head/recovery/witness/tenure.rs` (`tenure`, and `keeps` in `record`) | Recorded tenure evidence | KEPT. **Look** 6 |
+| `dr-recovery/src/family_head/recovery/witness/tenure.rs` (`record`) | The tenure of our own open segment, with stamps of this moment | FRESH. **Look** 6 |
+| `dr-recovery/src/family_head/recovery/witness/tenure.rs` (`tenure`, and `keeps` in `record`) | Recorded tenure evidence | KEPT. **Look** 6 |
 | `cell-membership/src/membership.rs` (`HotWriter::bound`) | The binding of the writer that a `Hot` head names | KEPT. **Look** 7 |
 | `adapter-api/src/evidence/reply.rs`, `cut.rs`, `history/src/writer_evidence.rs`, `history/src/certificate.rs` (`CertifiedSegment::decode`, `verify_writer`) | The writer binding behind a reply to a client | KEPT. **Look** 8 |
 | `history/src/commit_proof.rs`, `writer/src/pipeline/cut_evidence.rs` (`held_votes`) | Votes that were kept, and the binding of a successor | KEPT. In a client, **Look** 8 |

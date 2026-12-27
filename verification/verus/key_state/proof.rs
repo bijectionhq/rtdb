@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/keys/src/key_state.rs"]
 mod production;
-#[path = "../../../rust/crates/keys/src/family_head/recovery/settlement.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/settlement.rs"]
 mod settlement;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;

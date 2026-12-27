@@ -321,7 +321,7 @@ struct RootBasis {
     erase: rtdb_fold_core::erasure::LedgerMark,
     /// The family erases the database was born owing and had not resolved at the cut. A resolution above the cut, as after
     /// a boundary cut that opened a segment, leaves them owed here.
-    owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
+    owed: Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
 }
 
 impl RootBasis {

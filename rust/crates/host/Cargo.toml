@@ -83,6 +83,7 @@ verus = [
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
+    "rtdb-recovery-proof/verus",
 ]
 
 [dependencies]
@@ -95,6 +96,7 @@ rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rtdb-recovery-proof.workspace = true
 rtdb-wire.workspace = true
 rtdb-database.workspace = true
 rtdb-blob.workspace = true

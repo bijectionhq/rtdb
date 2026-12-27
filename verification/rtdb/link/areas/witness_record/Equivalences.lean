@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Erase.FamilyHead
 import RTDB.System.RegionReturn
 
-/-! `keys/src/family_head/recovery/witness/record_step.rs` `follows` and `exposed`, the contracts of `revision_follows` and
+/-! `dr-recovery/src/family_head/recovery/witness/record_step.rs` `follows` and `exposed`, the contracts of `revision_follows` and
 `exposure_step` in Verus area `witness_record`, are Lean `RTDB.Erase.FamilyHead.advance` and `registerExposure`. Lean keeps the
 whole journal, and Rust the revision of its last attempt.
 

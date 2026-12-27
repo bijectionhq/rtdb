@@ -2146,7 +2146,7 @@ class LogShellTests(ShellCase):
              "let segment = unheld.segment(); segment.genesis.verify_kept_writer_binding(self.verifier.as_ref());"),
             ("log/src/parked_root.rs", "ParkCheckpoint::verify_now(segment, fence, self.verifier.now())",
              "ParkCheckpoint::verify_kept(segment, fence, self.verifier.as_ref())"),
-            ("keys/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
+            ("dr-recovery/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
         ):
             self.check_forbidden_replacements(
                 shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),

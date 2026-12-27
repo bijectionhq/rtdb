@@ -126,11 +126,11 @@ A row can name several functions that ask one question.
 | `erase-ledger/src/retirement.rs` | `generations` | absent head as default | Which generations were retired? | cannot fail | Absence comes from the register. Errors propagate. |
 | `erase-ledger/src/purge_archive.rs` | `is_settled` | `.is_ok()` | Does this archive settle the purge? | safe | "No" keeps the data. |
 | `keys/src/keyrings.rs` | `swap_closed_through` | `Err(NotFound or Punctured) => 0` | Up to where is the ring closed? | safe | The swap goes on only at or above a floor, and 0 is below each. Other errors propagate. |
-| `keys/src/family_head.rs`, `family_head/recovery/family_state.rs` | `open_witnessed`, `committed_state` | `Err(_) => recovery` | Can the local copy be read? | safe | The recovery copy is checked against the same witness. |
-| `keys/src/family_head/recovery.rs` | `ship_regional` | `.is_ok_and` | Is the shipped record the same? | safe | "No" faults. |
-| `keys/src/family_head/recovery.rs` | `admit_restore` | `database(member).is_ok()` | Is the new member already in the cut? | cannot fail | The cut is verified. The lookup's only error is "not a member". |
-| `keys/src/family_head/recovery/witness/tenure.rs`, `image.rs` | `record`, `check` | `.is_ok()` | Does the evidence prove the tenure or the ceilings? | safe | "No" refuses. |
-| `keys/src/family_head/recovery/cose.rs`, `family_state.rs`, `image.rs` | the decoders | `.ok()?` | What do these bytes say? | safe | `None` refuses the record. |
+| `dr-recovery/src/family_head.rs`, `family_head/recovery/family_state.rs` | `open_witnessed`, `committed_state` | `Err(_) => recovery` | Can the local copy be read? | safe | The recovery copy is checked against the same witness. |
+| `dr-recovery/src/family_head/recovery.rs` | `ship_regional` | `.is_ok_and` | Is the shipped record the same? | safe | "No" faults. |
+| `dr-recovery/src/family_head/recovery.rs` | `admit_restore` | `database(member).is_ok()` | Is the new member already in the cut? | cannot fail | The cut is verified. The lookup's only error is "not a member". |
+| `dr-recovery/src/family_head/recovery/witness/tenure.rs`, `image.rs` | `record`, `check` | `.is_ok()` | Does the evidence prove the tenure or the ceilings? | safe | "No" refuses. |
+| `recovery-proof/src/cose.rs`, `dr-recovery/src/family_head/recovery/{family_state,image}.rs` | the decoders | `.ok()?` | What do these bytes say? | safe | `None` refuses the record. |
 | `unit-store/src/publication.rs` | `publish_fork_staged` | `.is_err()` | Was the allocation recorded? | safe | The upload is cancelled and the error is returned. |
 | `unit-store/src/unit_name.rs` | `is_unit` | `.is_ok_and` | Is this key a sealed unit? | safe | An unknown key is none. The unit paths then refuse it. |
 | `unit-store/src/retirement.rs` | `read` | `restore(..)` is `None` | Is this name retired? | safe | `ConflictingObject`, an error. |

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
-use rtdb_keys::family_head::recovery::replaced::ControlStatements;
+use rtdb_recovery_proof::replaced::ControlStatements;
 use rtdb_keys::keyrings::{Keyring, KeyringCommit, RangeLease};
 use rtdb_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};

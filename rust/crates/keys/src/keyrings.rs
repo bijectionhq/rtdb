@@ -56,6 +56,7 @@ use rtdb_value::ordered_hex::hex_bytes;
 
 /// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
 /// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.
+#[derive(PartialEq)]
 pub struct LineageKey {
     founder: Uuid,
     key: Key32,

@@ -20,7 +20,8 @@ use logkeeper_contract::{Head, Refusal, Versioned, WriteError};
 use rtdb_domain::names::CellName;
 use rtdb_effects::plan::drive;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
-use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
+use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use rtdb_recovery_proof::replaced::ReplacedRegions;
 use rtdb_history::succession::Succession;
 use rtdb_lineage::lineage_secrets::inherit_birth;
 use rtdb_store::register::{Cell, Db};
@@ -238,11 +239,12 @@ pub(in crate::lifecycle) mod tests {
 
     use rtdb_domain::names::CellName;
     use rtdb_history::lineage::ForkPoint;
-    use rtdb_keys::family_head::recovery::{
-        Bucket, Generation, Object, RecoveryImage, RecoveryImageBuilder, RegionalKey,
+    use rtdb_recovery_proof::{Bucket, Generation, Object, RegionalKey};
+    use rtdb_dr_recovery::family_head::recovery::{
+        RecoveryImage, RecoveryImageBuilder,
         image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageLineage},
     };
-    use rtdb_keys::family_head::recovery::replaced::ReplacedRegion;
+    use rtdb_recovery_proof::replaced::ReplacedRegion;
     use rtdb_keys::keyrings::LineageKey;
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
     use rtdb_value::timestamp::Timestamp;
@@ -310,7 +312,7 @@ pub(in crate::lifecycle) mod tests {
             founder: FounderBound::Declared(0),
             replaced: Default::default(),
             destroyed: Vec::new(),
-        }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+        }.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
         let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
             locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
         };
@@ -318,7 +320,7 @@ pub(in crate::lifecycle) mod tests {
         let mut objects = vec![base];
         let mut entries = Vec::new();
         for extent in &exported.suffix {
-            let bytes = extent.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+            let bytes = extent.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
             entries.push(entry(format!("recovery/suffix-{}", extent.first().unwrap()), extent.first().unwrap(), extent.last().unwrap(), bytes.as_slice()));
             objects.push(bytes);
         }
@@ -414,7 +416,7 @@ pub(in crate::lifecycle) mod tests {
         later.point.cut.system_time = Timestamp(later.point.cut.system_time.0 + 1);
         assert!(roots.bear(&later).await.is_err());
 
-        let erase = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
+        let erase = rtdb_dr_recovery::family_head::recovery::family_state::FamilyEraseEffect {
             t_e: Timestamp(20), erase_by: Timestamp(30), inflight_micros: 5, units: [[6; 32]].into(),
         };
         image.apply_closure(SOURCE, 1, &erase.encode().unwrap()).unwrap();
@@ -437,7 +439,7 @@ pub(in crate::lifecycle) mod tests {
         let image = async |positions: &[u64]| {
             let open = ImageErases { own: positions.iter().map(|position| open(*position)).collect(), resolved: Default::default() };
             let mut image = certified_with(source.logs(), Some(open.encode().unwrap())).await;
-            let closure = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
+            let closure = rtdb_dr_recovery::family_head::recovery::family_state::FamilyEraseEffect {
                 t_e: Timestamp(20), erase_by: Timestamp(40), inflight_micros: 5, units: [[6; 32]].into(),
             };
             image.apply_closure(SOURCE, 1, &closure.encode().unwrap()).unwrap();

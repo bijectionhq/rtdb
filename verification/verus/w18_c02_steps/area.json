@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/tx/src/typed/cells.rs",
     "rust/crates/fold-persisted/src/history/definitions.rs",
-    "rust/crates/keys/src/family_head/recovery/cose.rs",
+    "rust/crates/recovery-proof/src/cose.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/auth/src/password.rs",
     "rust/crates/index/src/spatial.rs"
@@ -37,16 +37,16 @@
     "proof::definition_step::is_redefined": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::stands": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::carries": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-    "proof::cose_step::rows_word": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::rows_of": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::message_fields": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::part_fields": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::has_fields": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::awaits_item": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::item_count": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::is_named": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::fills": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-    "proof::cose_step::open_erase": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+    "proof::cose_step::rows_word": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::rows_of": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::message_fields": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::part_fields": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::has_fields": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::awaits_item": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::item_count": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::is_named": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::fills": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+    "proof::cose_step::open_erase": "rust/crates/recovery-proof/src/cose/cose_step.rs",
     "proof::restore_step::hand": "rust/crates/writer/src/pipeline/restore/restore_step.rs",
     "proof::restore_step::fence_time": "rust/crates/writer/src/pipeline/restore/restore_step.rs",
     "proof::restore_step::can_mark": "rust/crates/writer/src/pipeline/restore/restore_step.rs",
@@ -450,14 +450,14 @@
       "defect": "Writes holds that nobody read as read ones.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
-          "find": "pub(super) fn rows_word(rows: Rows) -> u64 {\n    match rows {\n        Rows::NotKnown => 0",
-          "replace": "pub(super) fn rows_word(rows: Rows) -> u64 {\n    match rows {\n        Rows::NotKnown => 1"
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+          "find": "pub fn rows_word(rows: Rows) -> u64 {\n    match rows {\n        Rows::NotKnown => 0",
+          "replace": "pub fn rows_word(rows: Rows) -> u64 {\n    match rows {\n        Rows::NotKnown => 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "rows_word",
           "category": "postcondition not satisfied"
         }
@@ -467,14 +467,14 @@
       "defect": "Reads an unknown word as no hold.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "_ => None",
           "replace": "_ => Some(Rows::Free)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "rows_of",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Gives a birth the fields of a certificate.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "Message::Birth => 7,",
           "replace": "Message::Birth => 11,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "message_fields",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Counts one more field than an object has.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "Part::Object => 5,",
           "replace": "Part::Object => 6,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "part_fields",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Reads a list with more fields than it can have.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "found == expected\n",
           "replace": "found >= expected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "has_fields",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Reads one item past the end of a list.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "(read as u64) < count",
           "replace": "(read as u64) <= count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "awaits_item",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Writes every list as an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "items as u64\n",
           "replace": "0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "item_count",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Takes the nil id for a name.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "            return true;\n        }\n        seen += 1;\n    }\n    false",
           "replace": "            return true;\n        }\n        seen += 1;\n    }\n    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "is_named",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Takes too few bytes for a whole field.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "found == width\n",
           "replace": "found <= width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "fills",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "Reads a damaged field as no open erase.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "find": "        None => None,",
           "replace": "        None => Some(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
           "function": "open_erase",
           "category": "postcondition not satisfied"
         }

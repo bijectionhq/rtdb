@@ -8,7 +8,7 @@
     "rust/crates/adapter-api/src/typed/rows.rs",
     "rust/crates/typed/src/read/arrow_rows.rs",
     "rust/crates/geometry/src/topology.rs",
-    "rust/crates/keys/src/family_head/recovery/image.rs"
+    "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
   ],
   "flags": [
     "--edition",
@@ -119,21 +119,21 @@
     "proof::topology_step::oriented_neighbor": "rust/crates/geometry/src/topology/topology_step.rs",
     "proof::topology_step::drawn_before": "rust/crates/geometry/src/topology/topology_step.rs",
     "proof::topology_step::interior_cut": "rust/crates/geometry/src/topology/topology_step.rs",
-    "proof::image_step::ordered_audience": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::suffix_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::suffix_complete": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::certified_positions": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::certified_source": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::inventory_size": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::audience_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::base_catalog": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::base_contents": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::base_coordinates": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::base_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::suffix_entry": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::record_advances": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::layout_valid": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
-    "proof::image_step::capture_version": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::ordered_audience": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_valid": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_complete": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::certified_positions": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::certified_source": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::inventory_size": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::audience_valid": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_catalog": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_contents": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_coordinates": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::base_entry": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::suffix_entry": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::record_advances": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::layout_valid": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
+    "proof::image_step::capture_version": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "proof::laws::oversize_item_is_attributed": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::chain_cannot_inherit_or_cross_pools": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::opening_requires_a_position": "verification/verus/w13_c10_steps/laws.rs",
@@ -1338,14 +1338,14 @@
       "defect": "ordered_audience returns `selectors` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    selectors && ceilings\n}",
           "replace": "    selectors\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "ordered_audience",
           "category": "postcondition not satisfied"
         }
@@ -1355,14 +1355,14 @@
       "defect": "suffix_valid returns `!nil` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    !nil && count > 0\n}",
           "replace": "    !nil\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "suffix_valid",
           "category": "postcondition not satisfied"
         }
@@ -1372,14 +1372,14 @@
       "defect": "suffix_complete returns `valid` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    finished && valid\n}",
           "replace": "    valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "suffix_complete",
           "category": "postcondition not satisfied"
         }
@@ -1389,14 +1389,14 @@
       "defect": "certified_positions returns `physical == covered` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    physical == covered && logical == version\n}",
           "replace": "    physical == covered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "certified_positions",
           "category": "postcondition not satisfied"
         }
@@ -1406,14 +1406,14 @@
       "defect": "certified_source returns `base_matches && cut_matches` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    base_matches && cut_matches && time_matches\n}",
           "replace": "    base_matches && cut_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "certified_source",
           "category": "postcondition not satisfied"
         }
@@ -1423,14 +1423,14 @@
       "defect": "inventory_size returns `objects == suffixes` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    objects > 0 && objects - 1 == suffixes\n}",
           "replace": "    objects == suffixes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "inventory_size",
           "category": "postcondition not satisfied"
         }
@@ -1440,14 +1440,14 @@
       "defect": "An unrestricted birth is rejected without a ceiling verdict.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "match within { Some(valid) => valid, None => true }",
           "replace": "match within { Some(valid) => valid, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "audience_valid",
           "category": "postcondition not satisfied"
         }
@@ -1457,14 +1457,14 @@
       "defect": "A catalog ignores a destroyed region outside its replacement history.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "effects_ordered && units_ordered && !empty_name && birth_valid && admits_destroyed\n}",
           "replace": "effects_ordered && units_ordered && !empty_name && birth_valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "base_catalog",
           "category": "postcondition not satisfied"
         }
@@ -1474,14 +1474,14 @@
       "defect": "A base may omit its deadline slots.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "root != 0 && deadlines != 0 && erases != 0",
           "replace": "root != 0 && erases != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "base_contents",
           "category": "postcondition not satisfied"
         }
@@ -1491,14 +1491,14 @@
       "defect": "A base admits the logical cut of another database.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "!nil && position != 0 && same_database && !minimum_time",
           "replace": "!nil && position != 0 && !minimum_time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "base_coordinates",
           "category": "postcondition not satisfied"
         }
@@ -1508,14 +1508,14 @@
       "defect": "base_entry returns `same_database && position == first` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    same_database && position == first && first == last\n}",
           "replace": "    same_database && position == first\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "base_entry",
           "category": "postcondition not satisfied"
         }
@@ -1525,14 +1525,14 @@
       "defect": "suffix_entry returns `match first { Some(start) => same_database && start == low, None => false }` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    match (first, last) {\n        (Some(start), Some(end)) => same_database && start == low && end == high,\n        _ => false,\n    }\n}",
           "replace": "    match first { Some(start) => same_database && start == low, None => false }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "suffix_entry",
           "category": "postcondition not satisfied"
         }
@@ -1542,14 +1542,14 @@
       "defect": "record_advances returns `contiguous && version >= previous && time >= prior` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    contiguous && version > previous && time >= prior\n}",
           "replace": "    contiguous && version >= previous && time >= prior\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "record_advances",
           "category": "postcondition not satisfied"
         }
@@ -1559,14 +1559,14 @@
       "defect": "layout_valid returns `length > 0 && !slash && !nil_database` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    length > 0 && !slash && !nil_database && !nil_attempt\n}",
           "replace": "    length > 0 && !slash && !nil_database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "layout_valid",
           "category": "postcondition not satisfied"
         }
@@ -1576,14 +1576,14 @@
       "defect": "capture_version returns `base` instead of enforcing its decision rule.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "find": "    match tail { Some(version) => version, None => base }\n}",
           "replace": "    base\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
           "function": "capture_version",
           "category": "postcondition not satisfied"
         }

@@ -21,7 +21,6 @@ verus = [
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-history/verus",
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
     "rtdb-value/verus",
@@ -37,9 +36,7 @@ subtle.workspace = true
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
-rtdb-history.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 rtdb-effects.workspace = true
 rtdb-seal.workspace = true
 rtdb-value.workspace = true

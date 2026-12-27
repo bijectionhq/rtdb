@@ -6,7 +6,7 @@ A name comes from its one declaration:
   `KeyFamily::X`       the enum in unit-store/src/unit_name/family.rs, which refuses every other object name
   `collection/<name>`  `collection_kinds!` in unit-store/src/collection_kind.rs, and `object-admission`
   `register/<name>`    each `RegisterFamily::new` and `create_only` outside tests
-  `witness/<name>`     each `WitnessKey` in keys/src/family_head/recovery/witness.rs
+  `witness/<name>`     each `WitnessKey` in dr-recovery/src/family_head/recovery/witness.rs
 The second column of the table is `deleted`, `overwritten`, `stays` or `unused`. A register without a delete in its write
 discipline cannot be `deleted`, and one that is only ever created is no `overwritten` one. A collection kind that a disposal
 keeps cannot be `deleted`, and one that a disposal removes is `deleted`.
@@ -19,7 +19,7 @@ from pathlib import Path
 PAGE = "dev/architecture/stored-growth.md"
 FAMILY = "rust/crates/unit-store/src/unit_name/family.rs"
 KINDS = "rust/crates/unit-store/src/collection_kind.rs"
-WITNESS = "rust/crates/keys/src/family_head/recovery/witness.rs"
+WITNESS = "rust/crates/dr-recovery/src/family_head/recovery/witness.rs"
 STATES = {"deleted", "overwritten", "stays", "unused"}
 ALLOWED = {
     "Cas": {"overwritten", "unused"},

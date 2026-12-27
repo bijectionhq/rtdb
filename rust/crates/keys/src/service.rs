@@ -1,10 +1,10 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use crate::names::KeyName as ServiceGeneration;
+use crate::names::{KeyName as ServiceGeneration, KeySeries};
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
 
 use logkeeper_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
@@ -137,7 +137,8 @@ type RetirementFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>
 /// (Pass L X13, X13-g'', X13-p / X13-p' / X13-p'').
 ///
 /// Per-generation destruction is private to `rtdb-keys`; callers destroy a disposed database's
-/// generation series only through [`crate::database_keys::DatabaseKeys::destroy_series`].
+/// generation series only through [`crate::database_keys::DatabaseKeys::destroy_series`], and an expired recovery
+/// bucket's generations through [`Self::destroy_recovery_generation`].
 ///
 /// ```compile_fail
 /// use rtdb_keys::KeyService;
@@ -195,6 +196,12 @@ impl KeyRetirement {
 
     pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
         service_step::same_service(service.service_id().0, self.service_id.0)
+    }
+
+    /// Destroys one generation of a recovery bucket. The owner of the bucket calls it once the bucket's fixed expiry passed;
+    /// no other series is destroyed one generation at a time from outside this crate.
+    pub async fn destroy_recovery_generation(&self, space: SpaceId, generation: u64) -> Result<()> {
+        self.destroy_generation(ServiceGeneration { series: KeySeries::RecoveryBuckets, space, generation }).await
     }
 
     pub(crate) async fn destroy_generation(&self, generation: ServiceGeneration) -> Result<()> {

@@ -1,35 +1,35 @@
 [
   {
     "name": "the_base_omits_its_open_erase_record",
-    "file": "rust/crates/keys/src/family_head/recovery/image/image_step.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "find": "root > 0 && deadlines > 0 && erases > 0",
     "replace": "root > 0 && deadlines > 0",
     "theorem": "link_base_contents_spec"
   },
   {
     "name": "the_first_of_two_openings_is_enough",
-    "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "find": "present && !repeated",
     "replace": "present",
     "theorem": "link_one_opening"
   },
   {
     "name": "a_future_bucket_is_already_settled",
-    "file": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
+    "file": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "find": "    covered <= bucket && bucket <= now\n}",
     "replace": "    covered <= bucket\n}",
     "theorem": "link_settled_time"
   },
   {
     "name": "insertion_point_opens_the_next_database",
-    "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "file": "rust/crates/recovery-proof/src/verified_step.rs",
     "find": "Err(_insertion) => None",
     "replace": "Err(_insertion) => Some(_insertion)",
     "theorem": "link_found"
   },
   {
     "name": "accepts_noncontiguous_witness",
-    "file": "rust/crates/keys/src/family_head/recovery/verified_step.rs",
+    "file": "rust/crates/recovery-proof/src/verified_step.rs",
     "find": "out == !adjacent(before, position)",
     "replace": "out == false",
     "theorem": "link_suffix_gap"

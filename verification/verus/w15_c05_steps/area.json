@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/hash.rs",
     "rust/crates/tx/src/transact.rs",
     "rust/crates/catalog/src/unit_segments.rs",
-    "rust/crates/keys/src/family_head/recovery/replaced.rs"
+    "rust/crates/recovery-proof/src/replaced.rs"
   ],
   "flags": [
     "--edition",
@@ -63,13 +63,13 @@
     "proof::segment_step::may_hold_unit": "rust/crates/catalog/src/unit_segments/segment_step.rs",
     "proof::segment_step::same_offer": "rust/crates/catalog/src/unit_segments/segment_step.rs",
     "proof::segment_step::grown_count": "rust/crates/catalog/src/unit_segments/segment_step.rs",
-    "proof::replaced_step::names_loss": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::later_end": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::speaks_of": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::are_apart": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::places_ascend": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::states_destruction": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
-    "proof::replaced_step::carried_from_another": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+    "proof::replaced_step::names_loss": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::later_end": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::speaks_of": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::are_apart": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::places_ascend": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::states_destruction": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
+    "proof::replaced_step::carried_from_another": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
     "proof::laws::a_count_goes_on_after_its_restore": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::capped_totals_ignore_the_order": "verification/verus/w15_c05_steps/laws.rs",
     "proof::laws::a_gap_states_one_number": "verification/verus/w15_c05_steps/laws.rs",
@@ -899,14 +899,14 @@
       "defect": "Accepts a loss without a region.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "    cell != 0 && !nil_loss && region != 0\n",
           "replace": "    cell != 0 && !nil_loss\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "names_loss",
           "category": "postcondition not satisfied"
         }
@@ -916,14 +916,14 @@
       "defect": "Keeps the earlier end.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "{ last } else { end },\n        None => end,\n    }\n}\n\n/// Whether a statement",
           "replace": "{ end } else { last },\n        None => end,\n    }\n}\n\n/// Whether a statement"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "later_end",
           "category": "postcondition not satisfied"
         }
@@ -933,14 +933,14 @@
       "defect": "Accepts the statement about another Cell.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "    same_loss && same_cell\n",
           "replace": "    same_loss\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "speaks_of",
           "category": "postcondition not satisfied"
         }
@@ -950,14 +950,14 @@
       "defect": "Accepts a Cell that is lost twice.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "    !same_loss && !same_cell\n",
           "replace": "    !same_loss\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "are_apart",
           "category": "postcondition not satisfied"
         }
@@ -967,14 +967,14 @@
       "defect": "Refuses statements that stand in order.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "        at += 1;\n    }\n    true\n",
           "replace": "        at += 1;\n    }\n    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "places_ascend",
           "category": "postcondition not satisfied"
         }
@@ -984,14 +984,14 @@
       "defect": "Accepts a statement of any length.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "parts.replaces_itself || parts.blank)\n        && bytes <= most\n",
           "replace": "parts.replaces_itself || parts.blank)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "states_destruction",
           "category": "postcondition not satisfied"
         }
@@ -1001,14 +1001,14 @@
       "defect": "Accepts a statement that was carried from the same Cell.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "find": "    !unnamed && !same_cell\n",
           "replace": "    !unnamed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs",
+          "file": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
           "function": "carried_from_another",
           "category": "postcondition not satisfied"
         }

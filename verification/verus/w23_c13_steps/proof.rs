@@ -10,7 +10,7 @@ mod aggregate_step;
 mod transition_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/lineage_step.rs"]
 mod lineage_step;
-#[path = "../../../rust/crates/keys/src/family_head/recovery/shipped_step.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/shipped_step.rs"]
 mod shipped_step;
 #[path = "../../../rust/crates/query-scan/src/observation_step.rs"]
 mod observation_step;

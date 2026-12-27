@@ -3558,7 +3558,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-history",
  "rtdb-index",
- "rtdb-keys",
+ "rtdb-recovery-proof",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-typed-memory",
@@ -3831,6 +3831,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -3851,6 +3852,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-recovery-proof",
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-trust",
@@ -4252,6 +4254,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-records",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-gcs",
  "rtdb-head-look",
@@ -4262,6 +4265,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
+ "rtdb-recovery-proof",
  "rtdb-s3",
  "rtdb-store",
  "rtdb-store-fs",
@@ -4302,6 +4306,35 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-dr-recovery"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "bytes",
+ "futures",
+ "keyhome",
+ "logkeeper-contract",
+ "logkeeper-proto",
+ "logkeeper-testkit",
+ "parking_lot",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-keys",
+ "rtdb-recovery-proof",
+ "rtdb-seal",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -4407,6 +4440,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-format",
@@ -4609,6 +4643,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-cow-tree",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -4872,6 +4907,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-recovery-proof",
  "rtdb-resolve",
  "rtdb-row-deadlines",
  "rtdb-session",
@@ -5037,12 +5073,10 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-history",
  "rtdb-reclaim",
  "rtdb-seal",
  "rtdb-value",
  "serde",
- "serde_json",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
@@ -5099,6 +5133,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-keys",
  "rtdb-reclaim",
+ "rtdb-recovery-proof",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5578,6 +5613,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-recovery-proof"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-resolve"
 version = "0.1.0"
 dependencies = [
@@ -5648,6 +5698,7 @@ dependencies = [
  "rcgen",
  "rtdb-blob",
  "rtdb-budget",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-keys",
  "rtdb-log",
@@ -6053,6 +6104,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-crypto",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-history",
@@ -6063,6 +6115,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
+ "rtdb-recovery-proof",
  "rtdb-scratch",
  "rtdb-seal",
  "rtdb-store",
@@ -6153,6 +6206,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-cow-tree",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-erasure",
@@ -6169,6 +6223,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-recovery-proof",
  "rtdb-row-deadlines",
  "rtdb-scratch",
  "rtdb-store",

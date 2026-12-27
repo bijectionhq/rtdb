@@ -22,7 +22,7 @@ mod naming;
 
 use std::collections::BTreeSet;
 
-use rtdb_keys::family_head::recovery::image::AppliedClosure;
+use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::{register::{Expected, RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -267,7 +267,7 @@ impl<'a> CarriedErases<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect;
+    use rtdb_dr_recovery::family_head::recovery::family_state::FamilyEraseEffect;
     use rtdb_log::terminal_register::Registers;
 
     use super::*;

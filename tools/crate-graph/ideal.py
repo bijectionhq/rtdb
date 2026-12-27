@@ -19,8 +19,8 @@ TARGET = REPO / 'dev/architecture/README.md'
 BANDS = {
     'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'client-api pg-codec wire',
-    'Transport and security': 'auth identity identity-aws net outbound principal trust',
-    'Storage and log': 'blob blob-http cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
+    'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
+    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -92,18 +92,19 @@ USES = {
     'outbound': 'net',
     'store': 'blob',
     'keys': 'blob reclaim',
+    'dr-recovery': 'keys recovery-proof',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob',
     'delivery': 'blob',
-    'unit-store': 'blob keys read-tiers reclaim scratch store',
-    'lineage': 'blob keys reclaim store unit-store',
+    'unit-store': 'blob dr-recovery keys read-tiers reclaim recovery-proof scratch store',
+    'lineage': 'blob keys reclaim recovery-proof store unit-store',
     'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
     'azure': 'blob blob-http outbound',
     'gcs': 'blob blob-http outbound',
-    's3': 'blob keys outbound',
+    's3': 'blob dr-recovery keys outbound',
     'store-fs': 'blob',
-    'writer': 'maintenance tx',
+    'writer': 'maintenance recovery-proof tx',
     'erasure': 'maintenance',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan xtql',
@@ -120,7 +121,7 @@ USES = {
     'auth': 'outbound principal trust',
     'principal': 'trust',
     'session': 'database principal trust tx',
-    'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
+    'adapter-api': 'recovery-proof trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc lang',

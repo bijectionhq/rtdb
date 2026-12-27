@@ -5,16 +5,12 @@ use std::num::NonZeroU64;
 use futures::StreamExt;
 use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::{
-    FamilyAddress, FamilyHeader, HeadIdentity,
+use rtdb_dr_recovery::family_head::{
+    FamilyAddress, FamilyHeader,
     erase_seal::{AppendGroup, SealMaterial, SealPreparation, SealRefusal, SourceIssuance, StandingErase, TargetClosure, TargetEvidence},
-    recovery::{
-        Bucket, CertificateBody, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
-        Object, RecoveryAuthority, RecoveryExposure, RecoveryImage as _, RecoveryImageBuilder, RegionalKey, Tenure,
-        family_state::{FamilyEraseEffect, RegionalFamilyMaterial},
-        image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageLineage},
-    },
+    recovery::{ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, RecoveryAuthority, RecoveryExposure, RecoveryImage as _, RecoveryImageBuilder, Tenure, family_state::{FamilyEraseEffect, RegionalFamilyMaterial}, image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageLineage}},
 };
+use rtdb_recovery_proof::{HeadIdentity, Bucket, CertificateBody, Generation, IssuerMark, Object, RegionalKey};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{coord::TimedCut, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use sha2::{Digest as _, Sha256};
@@ -88,7 +84,7 @@ async fn image_objects(
         birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
-    }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+    }.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
     let entry = |locator: String, first: u64, last: u64, plain: &[u8]| Object {
         locator, sha256: Sha256::digest(plain).into(), size: NonZeroU64::new(plain.len() as u64).unwrap(), first, last,
     };
@@ -96,7 +92,7 @@ async fn image_objects(
     let mut objects = vec![base];
     let mut entries = Vec::new();
     for extent in &exported.suffix {
-        let bytes = extent.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
+        let bytes = extent.encode(&rtdb_dr_recovery::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();
         entries.push(entry(format!("recovery/suffix-{}", extent.first().unwrap()), extent.first().unwrap(), extent.last().unwrap(), bytes.as_slice()));
         objects.push(bytes);
     }
@@ -118,7 +114,7 @@ async fn image_objects(
         .map_or(exported.base.cut.basis.version().0, |record| record.version);
     (CertificateBody {
         open_erase: None,
-        held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
+        held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
         bucket, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(),
         through: at.position.0, through_version, through_time: at.recorded_time,
         bucket_time: at.recorded_time,
@@ -1101,7 +1097,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     use std::{collections::BTreeSet, time::Duration};
     use rtdb_erase_ledger::erase_ledger::entry;
     use rtdb_domain::storage_domain::StorageDomain;
-    use rtdb_keys::family_head::{
+    use rtdb_dr_recovery::family_head::{
         erase_seal::{SealPoint, activation_for_test},
         recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
@@ -1371,7 +1367,7 @@ const OWED_UNIT: [u8; 32] = [0x0d; 32];
 /// An imported database that `owes` the erase of [`OWED_UNIT`] and was recovered without a writer: its Cell, its log, the
 /// checkpoint of the recovered root and what that root owes.
 async fn recovered_boundary(owes: bool) -> (
-    Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
+    Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
 ) {
     let (_source_cell, image, _) = source().await;
     recovered_over(image, OWED_UNIT, owes).await
@@ -1379,7 +1375,7 @@ async fn recovered_boundary(owes: bool) -> (
 
 /// [`recovered_boundary`] of a database imported from `image`, which owes the erase of `unit` where `owes`.
 async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -> (
-    Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
+    Cell, rtdb_log::DatabaseLog, logkeeper_contract::Checkpoint, Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
 ) {
     use logkeeper_contract::{Next, Sealed};
 
@@ -1479,7 +1475,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
 
     const OWED: &[u8] = b"unit/owed";
     const LATER: &[u8] = b"unit/later";
-    async fn born(cell: &Cell, child: Uuid, at: u64) -> Vec<rtdb_keys::family_head::recovery::image::AppliedClosure> {
+    async fn born(cell: &Cell, child: Uuid, at: u64) -> Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure> {
         let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
         let birth = cell.storage.reader_state(REPLACEMENT).await.unwrap().forks()
             .fork_cold(child, ForkFrom::Position(at), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms).await.unwrap();
@@ -1613,7 +1609,7 @@ async fn a_fork_of_an_imported_database_reads_every_inherited_row_before_and_aft
 }
 
 async fn restore_unwoken_fork(
-    cell: &Cell, owed: &[rtdb_keys::family_head::recovery::image::AppliedClosure], unit: [u8; 32],
+    cell: &Cell, owed: &[rtdb_dr_recovery::family_head::recovery::image::AppliedClosure], unit: [u8; 32],
 ) {
     use logkeeper_contract::{Next, SealEnvelope, Sealed};
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};

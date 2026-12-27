@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Erase.FamilyHead
 
-/-! `keys/src/family_head/retired_floor.rs` `past` and `risen`, the contracts of `expired` and `raised` in Verus area
+/-! `dr-recovery/src/family_head/retired_floor.rs` `past` and `risen`, the contracts of `expired` and `raised` in Verus area
 `retired_floor`, are Lean `RTDB.Erase.FamilyHead.Expired` and `retire`. A family that has retired nothing has no floor in Rust,
 and the floor zero in Lean. -/
 

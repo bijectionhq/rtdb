@@ -12,7 +12,7 @@ mod rows_step;
 mod arrow_rows_step;
 #[path = "../../../rust/crates/geometry/src/topology/topology_step.rs"]
 mod topology_step;
-#[path = "../../../rust/crates/keys/src/family_head/recovery/image/image_step.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs"]
 mod image_step;
 
 mod laws;

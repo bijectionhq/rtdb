@@ -1,12 +1,10 @@
 use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicUsize, Ordering}};
 
 use parking_lot::Mutex;
-use rtdb_keys::family_head::recovery::{
+use rtdb_recovery_proof::{
     Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
-    cell::{
-        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence, WriterGeneration,
-        verify_cell_cut,
-    },
+    cell::{CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence, WriterGeneration},
+    verified::verify_cell_cut,
 };
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
@@ -43,7 +41,7 @@ fn certificate() -> CellCertificate {
         census: Timestamp(14),
         databases: vec![DatabaseCut {
             open_erase: None,
-            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
+            held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 6,

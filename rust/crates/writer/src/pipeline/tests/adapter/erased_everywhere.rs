@@ -802,7 +802,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
 async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     use crate::publication::PublicationAdmission;
     use rtdb_fold_persisted::durable_roots::{ColdRoot, newest_root};
-    use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
+    use rtdb_dr_recovery::family_head::recovery::{family_state::FamilyEraseEffect, image::AppliedClosure};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
     const NAME: &[u8] = b"ann.example@mail.example";

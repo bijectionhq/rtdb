@@ -21,12 +21,14 @@ verus = [
     "rtdb-cell-records/verus",
     "rtdb-collection/verus",
     "rtdb-domain/verus",
+    "rtdb-dr-recovery/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-reclaim/verus",
+    "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-typed/verus",
@@ -40,6 +42,7 @@ rtdb-domain.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
+rtdb-dr-recovery.workspace = true
 rtdb-head-look.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
@@ -47,6 +50,7 @@ rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-net.workspace = true
 rtdb-database.workspace = true
+rtdb-recovery-proof.workspace = true
 rtdb-typed.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
@@ -108,6 +112,7 @@ rtdb-trust = { workspace = true, features = ["test-support"] }
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
+rtdb-dr-recovery = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true

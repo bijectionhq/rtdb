@@ -429,8 +429,8 @@ impl DatabaseOpener {
     /// `replacement` must already have inherited the image's fork family, so its units seal under the source lineage.
     /// `realm` is the Cell the replacement is born in.
     pub async fn import_image(
-        &self, replacement: Uuid, image: &rtdb_keys::family_head::recovery::image::CertifiedImage,
-        binding: &rtdb_keys::family_head::recovery::image::ImageBinding, realm: &rtdb_domain::names::CellName,
+        &self, replacement: Uuid, image: &rtdb_dr_recovery::family_head::recovery::image::CertifiedImage,
+        binding: &rtdb_dr_recovery::family_head::recovery::image::ImageBinding, realm: &rtdb_domain::names::CellName,
     ) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
         lineage_secrets::require_recovery_bucket(&self.units, replacement).await?;
         self.open(replacement).await?.import_image(image, binding, realm).await

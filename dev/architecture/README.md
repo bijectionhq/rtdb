@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -197,7 +197,7 @@ No crate of Foundation takes one of these.
 
 ## 3. Transport and security
 
-**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-principal`, `rtdb-trust`.
+**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-principal`, `rtdb-recovery-proof`, `rtdb-trust`.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
@@ -219,6 +219,8 @@ It also owns the process's AWS composition (`network::Aws`): one environment sna
 `rtdb-principal` owns `Principal`: configured accounts and their policy, rights-based authorization, the stable actor and the owner of a retry-key space.
 It proves nobody and opens no connection.
 `rtdb-auth` owns native credentials, OIDC authentication, login rules, and capability admission against `rtdb-trust`; it proves an account and forms its principal.
+`rtdb-recovery-proof` owns what anyone can check about the recovery of a lost Cell from bytes and public keys alone: the certificates, cuts, fences and failover receipts, their COSE codec and the verified values that only their checks make.
+It opens no key, reads no store and waits on nothing, so it has no edge above Foundation.
 
 **Allowed dependencies.** Foundation plus these named edges, within this band or to Storage and log.
 `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-principal` and `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
@@ -240,7 +242,7 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-scratch`, `rtdb-store`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-scratch`, `rtdb-store`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
@@ -265,6 +267,8 @@ What makes one is a free function, and `rtdb-log` re-exports the types alone, so
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, the key generations that a pool signs dues and seals session state under, and protected-read token key custody.
+`rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
+`KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, the buffer-pool admission Monitor `CacheBudget` with its cache of decoded pages, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
 `rtdb-delivery` owns plaintext release checks, deadlines and the transport handoff.
@@ -285,13 +289,16 @@ Filesystem and cloud providers are [Provider leaves](#11-provider-leaves), named
 - `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from `rtdb_derivation::frame`, and leaves the framing of its decisions to its own log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.
-- `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
+- `rtdb-dr-recovery -> rtdb-keys` for the regional key generations and the lineage keys that a certified image is sealed under, and for the codes of a key home that does not answer.
+- `rtdb-dr-recovery -> rtdb-recovery-proof` for the certificates and cuts that it publishes and admits.
+- `rtdb-dr-recovery -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
+- `rtdb-unit-store -> rtdb-dr-recovery` for the certified image that its test-support store opens over, and `rtdb-unit-store -> rtdb-recovery-proof` for the control statements of a replaced region.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
 - `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
-- `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
+- `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-reclaim`, `rtdb-recovery-proof`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log -> rtdb-log-release` and `rtdb-reclaim-ledger -> rtdb-log-release` for the statements that release log records. No other crate may have an edge to it, in tests either.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers and `rtdb-store` for keeper destruction evidence.
@@ -341,6 +348,7 @@ The writer takes a resolved transaction through the resolution port.
 
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-tx -> rtdb-wire` validates the shared admission evidence bytes against the original request commitment when appending or replaying an application record.
+- `rtdb-writer -> rtdb-recovery-proof` for the held rows that an exported image states.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
   `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.
@@ -507,7 +515,7 @@ Route SQL and native transactions through session, typed data and native feed an
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
-`rtdb-adapter-api` uses the passive `rtdb-keys` certificate verifier for Cell recovery evidence.
+`rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-server` uses adapter messages, auth capability bounds, trust, cell and database contracts, lineage keys, standing placement, log evidence, and transaction types.
 The adapter server uses catalog, storage, lifecycle and writer implementations in tests.
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
@@ -528,7 +536,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `rtdb-blob-http` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
-- `rtdb-s3` uses `rtdb-blob`, `rtdb-outbound` and `rtdb-keys`.
+- `rtdb-s3` uses `rtdb-blob`, `rtdb-dr-recovery`, `rtdb-outbound` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
 
 ## 14. Assembly

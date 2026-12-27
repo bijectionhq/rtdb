@@ -14,9 +14,7 @@ use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
-use rtdb_keys::{
-    family_head::recovery::{Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window},
-};
+use rtdb_recovery_proof::{Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window};
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
@@ -33,11 +31,10 @@ use super::{
 pub const REGIONAL_HEAD_NOT_CURRENT: Code =
     Code::new("rtdb.adapter/regional-head-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
-pub use rtdb_keys::family_head::recovery::HeldRows;
-pub use rtdb_keys::family_head::recovery::cell::{
-    AdmittedLoss, BirthBinding, CellCertificate, CertifiedDatabase, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut,
-    DeclaredLossBirth, LiveBucket, ReaderGrant, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
-    verify_latest_cell_cut,
+pub use rtdb_recovery_proof::HeldRows;
+pub use rtdb_recovery_proof::{
+    cell::{AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellManifest, CellRecoveryRead, CellRecoveryView, DatabaseCut, DeclaredLossBirth, LiveBucket, ReaderGrant, RegionLoss, WriterFence, WriterGeneration},
+    verified::{CertifiedDatabase, VerifiedCellCut, VerifiedCoverage, verify_cell_cut, verify_latest_cell_cut},
 };
 
 /// The head includes the exact route, register version, current cut and original singleton.
@@ -663,7 +660,7 @@ pub(crate) mod tests {
 
     #[test]
     fn fenced_database_evidence_requires_the_exact_settled_loss() {
-        use rtdb_keys::family_head::recovery::cell::verify_fenced_database_cut;
+        use rtdb_recovery_proof::verified::verify_fenced_database_cut;
 
         let (certificate, mut view) = observed();
         let manifest = certificate.manifest.digest().unwrap();

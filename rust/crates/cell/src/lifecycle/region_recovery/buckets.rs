@@ -25,10 +25,9 @@ use futures::{StreamExt as _, stream};
 use logkeeper_contract::{Head, OnlineBounds};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::plan::drive;
-use rtdb_keys::family_head::recovery::{
-    Bucket, Window,
-    buckets::{BucketGenerations, BucketSchedule, DestroyedBucket, ExpiredBucket},
-    cell::{KeeperClock, LiveBucket},
+use rtdb_recovery_proof::{Bucket, Window, cell::LiveBucket};
+use rtdb_dr_recovery::family_head::recovery::{
+    buckets::{BucketGenerations, BucketSchedule, DestroyedBucket, ExpiredBucket}, cell::KeeperClock,
     witness::RecoveryWitness,
 };
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -281,9 +280,9 @@ mod tests {
     use std::sync::atomic::AtomicI64;
 
     use rtdb_effects::manual::SharedWall;
-    use rtdb_keys::{
-        BucketKeyService, GenerationState, KeyService,
-        family_head::recovery::{buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable}},
+    use rtdb_keys::{BucketKeyService, GenerationState, KeyService};
+    use rtdb_dr_recovery::family_head::recovery::{
+        buckets::generation_name, cell::keeper_rounds::round_at, witness::{WitnessTime, memory::MemoryWitnessTable},
     };
     use rtdb_domain::storage_domain::StorageDomain;
 

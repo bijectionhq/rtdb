@@ -17,7 +17,8 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, database_id, reachable_pages, root_name},
     durable_roots::{ColdRoot, newest_replay_base},
 };
-use rtdb_keys::family_head::recovery::{HeldRows, image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit}};
+use rtdb_recovery_proof::HeldRows;
+use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked, WholeRows};
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
@@ -77,11 +78,11 @@ pub fn answered_erases(image: &CertifiedImage) -> Result<Vec<CarriedErase>> {
 pub struct ExportedHistory {
     pub base: ExportedBase,
     pub suffix: Vec<ImageSuffix>,
-    /// The source's deadline slots at exactly the cut, encoded for [`rtdb_keys::family_head::recovery::image::ImageBase`].
+    /// The source's deadline slots at exactly the cut, encoded for [`rtdb_dr_recovery::family_head::recovery::image::ImageBase`].
     pub deadlines: Zeroizing<Vec<u8>>,
     /// The erases that the source committed or resolved at or below the cut and that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
     pub open_erases: Zeroizing<Vec<u8>>,
-    /// The version of the newest erase of whole rows among them ([`rtdb_keys::family_head::recovery::CertificateBody::open_erase`]).
+    /// The version of the newest erase of whole rows among them ([`rtdb_recovery_proof::CertificateBody::open_erase`]).
     pub open_erase: Option<u64>,
     /// What the image says of retention holds. The export reads no hold yet, so it is always [`HeldRows::NotKnown`]. A reader of the
     /// hold table at the cut is a condition of `RecoveryActivation` (`dev/architecture/storage.md`).

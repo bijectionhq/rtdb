@@ -11,10 +11,8 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
 use async_trait::async_trait;
 use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
 use rtdb_cell_records::records::ControlRecords;
-use rtdb_keys::family_head::recovery::{
-    cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut, KeeperClock},
-    witness::{ParkBinding, RecoveryWitness},
-};
+use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut};
+use rtdb_dr_recovery::family_head::recovery::{cell::KeeperClock, witness::{ParkBinding, RecoveryWitness}};
 use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
@@ -372,7 +370,8 @@ mod tests {
     #[test]
     fn rotation_refreshes_a_park_when_the_successor_becomes_current() {
         use rtdb_domain::storage_domain::StorageDomain;
-        use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}};
+        use rtdb_recovery_proof::{Window, cell::{LiveBucket, WriterGeneration}};
+        use rtdb_dr_recovery::family_head::recovery::buckets::BucketSchedule;
         use rtdb_value::coord::Version;
         use uuid::Uuid;
 
@@ -385,7 +384,7 @@ mod tests {
         let next = schedule.covering(database, founder, Timestamp(20)).unwrap();
         let cut = DatabaseCut {
             open_erase: None,
-            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
+            held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
             bucket: old.clone(),
             writer_epoch: NonZeroU64::MIN,
             covered_position: 5,
@@ -397,7 +396,7 @@ mod tests {
         };
         let mut view = CellRecoveryView {
             cell: "source".into(),
-            head: rtdb_keys::family_head::recovery::IssuerMark { issuer: founder, position: 0, chain: [0; 32] },
+            head: rtdb_recovery_proof::IssuerMark { issuer: founder, position: 0, chain: [0; 32] },
             now: Timestamp(19),
             latest: None,
             live_buckets: vec![

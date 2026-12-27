@@ -8,8 +8,9 @@ use rtdb_store::ObjectRead;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rtdb_unit_store::passthrough::{framed, unframed};
-pub use rtdb_keys::family_head::recovery::replaced::{
-    CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion,
+pub use rtdb_recovery_proof::replaced::{
+    CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions,
+    SignedDestroyedRegion,
 };
 use rtdb_keys::{DataKey, keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;

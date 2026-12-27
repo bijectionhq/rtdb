@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/keys/src/family_head/recovery/witness/authority_step.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs"]
 mod authority_step;
 #[path = "../../../rust/crates/columnar/src/read_rules.rs"]
 mod read_rules;

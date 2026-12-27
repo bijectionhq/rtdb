@@ -4,16 +4,15 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_blob::ObjectKey;
-use rtdb_keys::family_head::recovery::{
-    CertificateReadRefusal, RecoveryActivation, RecoveryAuthority, RecoveryRead,
-    RegionalFamilyRead,
-    cell::{
-        AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
-        DeclaredLossBirth, KeeperClock, ReaderGrant, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
-        WriterGeneration, reader_live, verify_cell_cut, verify_fenced_database_cut,
-    },
-    failover::{FailedOver, Failover, FailoverEnd, MAX_FAILOVER_DATABASES, SignedFailover},
-    replaced::DestroyedRegion,
+use rtdb_recovery_proof::{
+    CertificateReadRefusal,
+    cell::{AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView, DeclaredLossBirth, ReaderGrant, RegionLoss, WriterFence, WriterGeneration},
+    verified::{VerifiedCellCut, verify_cell_cut, verify_fenced_database_cut},
+    failover::{FailedOver, Failover, FailoverEnd, MAX_FAILOVER_DATABASES, SignedFailover}, replaced::DestroyedRegion,
+};
+use rtdb_dr_recovery::family_head::recovery::{
+    RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead,
+    cell::{KeeperClock, WriterAuthority, reader_live},
 };
 use rtdb_lineage::lineage_secrets::RegionDestruction;
 use rtdb_value::{
@@ -524,7 +523,8 @@ fn recovery_unavailable(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_keys::family_head::recovery::{IssuerMark, cell::{WriterGeneration, keeper_rounds::KeeperAt}};
+    use rtdb_recovery_proof::{IssuerMark, cell::WriterGeneration};
+    use rtdb_dr_recovery::family_head::recovery::cell::keeper_rounds::KeeperAt;
     use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
     struct BucketReader<'a> {

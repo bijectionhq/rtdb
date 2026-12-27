@@ -15,6 +15,7 @@ test-support = ["rtdb-writer/test-support"]
 verus = [
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
+    "rtdb-domain/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",

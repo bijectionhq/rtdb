@@ -1,0 +1,60 @@
+[package]
+name = "rtdb-dr-recovery"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+test-support = ["rtdb-keys/test-support"]
+verus = [
+    "logkeeper-effects/verus",
+    "keyhome/verus",
+    "logkeeper-contract/verus",
+    "logkeeper-proto/verus",
+    "rtdb-crypto/verus",
+    "rtdb-domain/verus",
+    "rtdb-effects/verus",
+    "rtdb-history/verus",
+    "rtdb-keys/verus",
+    "rtdb-recovery-proof/verus",
+    "rtdb-seal/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+logkeeper-effects.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+keyhome.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-proto.workspace = true
+parking_lot.workspace = true
+rtdb-crypto.workspace = true
+rtdb-domain.workspace = true
+rtdb-effects.workspace = true
+rtdb-history.workspace = true
+rtdb-keys.workspace = true
+rtdb-recovery-proof.workspace = true
+rtdb-seal.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+logkeeper-testkit.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-keys = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

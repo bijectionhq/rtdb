@@ -2,24 +2,24 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/keys/src/family_head/recovery/destroyed.rs"
+        "rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs"
       ],
       "require": {
-        "destruction spends the expiry only after all three tombstones": "async fn destroy\\(self, retirement: &KeyRetirement\\) -> Result<DestroyedBucket> \\{\\s*for generation in self\\.0\\.checked_generations\\(\\)\\? \\{\\s*retirement\\.destroy_generation\\(generation_name\\(generation\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(DestroyedBucket\\(self\\.0\\)\\)"
+        "destruction spends the expiry only after all three tombstones": "async fn destroy\\(self, retirement: &KeyRetirement\\) -> Result<DestroyedBucket> \\{\\s*for generation in self\\.0\\.checked_generations\\(\\)\\? \\{\\s*retirement\\.destroy_recovery_generation\\(bucket_space\\(generation\\.database\\), generation\\.number\\)\\.await\\?;\\s*\\}\\s*Ok\\(DestroyedBucket\\(self\\.0\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_head/recovery/buckets.rs"
+        "rust/crates/dr-recovery/src/family_head/recovery/buckets.rs"
       ],
       "require": {
-        "bucket generation names separate the database space and the generation number": "let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(BUCKET_SPACE\\);\\s*digest\\.update\\(generation\\.database\\.as_bytes\\(\\)\\);\\s*KeyName \\{ series: KeySeries::RecoveryBuckets, space: SpaceId\\(digest\\.finalize\\(\\)\\.into\\(\\)\\), generation: generation\\.number \\}",
+        "bucket generation names separate the database space and the generation number": "let mut digest = Sha256::new\\(\\);\\s*digest\\.update\\(BUCKET_SPACE\\);\\s*digest\\.update\\(database\\.as_bytes\\(\\)\\);\\s*SpaceId\\(digest\\.finalize\\(\\)\\.into\\(\\)\\)\\s*\\}[\\s\\S]*?KeyName \\{ series: KeySeries::RecoveryBuckets, space: bucket_space\\(generation\\.database\\), generation: generation\\.number \\}",
         "the same domain gates generation creation and destruction": "(?s)fn require_domain\\(&self, bucket: &Bucket\\).*?if !super::same_name\\(bucket\\.domain\\.as_bytes\\(\\), self\\.domain\\.as_str\\(\\)\\.as_bytes\\(\\)\\) \\{\\s*return Err\\(fault\\([^;]+;\\s*\\}\\s*Ok\\(\\(\\)\\).*?fn create\\(&self, bucket: &Bucket\\) -> Result<\\(\\)> \\{\\s*self\\.require_domain\\(bucket\\)\\?;\\s*for generation in bucket\\.checked_generations\\(\\)\\? \\{\\s*self\\.service\\(\\)\\.create\\(generation_name\\(generation\\)\\)\\.await\\?;\\s*\\}.*?fn destroy\\(&self, expired: ExpiredBucket\\) -> Result<DestroyedBucket> \\{\\s*self\\.require_domain\\(expired\\.bucket\\(\\)\\)\\?;\\s*expired\\.destroy\\(&self\\.retirement\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_head.rs"
+        "rust/crates/dr-recovery/src/family_head.rs"
       ],
       "require": {
         "the family head requires two distinct regional names": "if recovery::same_name\\(serving\\.region\\(\\)\\.as_bytes\\(\\), recovery\\.region\\(\\)\\.as_bytes\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(KEY_HOME_FAULT,[^;]+;\\s*\\}\\s*Ok\\(Self \\{ family, witness, serving, recovery \\}\\)",

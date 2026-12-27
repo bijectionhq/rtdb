@@ -10,7 +10,7 @@
 //! Cell's erasure and disposal destroy it. No source bucket key generation or credential reaches the replacement.
 //! The family founder's stale-work authority lived in the lost Cell's Control registers; this Cell's Control
 //! re-establishes it under its own founder trust at the bound the checked image certified, never at a caller's.
-//! Its birth facts come only from the checked image, renamed into this Cell's realm ([`rtdb_keys::family_head::recovery::image::ImageBirth::rebased`]).
+//! Its birth facts come only from the checked image, renamed into this Cell's realm ([`rtdb_dr_recovery::family_head::recovery::image::ImageBirth::rebased`]).
 //! The born replacement has no Control birth record, so no route, attachment or capability reaches it, until
 //! [`ReplacementHistory::admit`] records one from the facts its birth fixed.
 
@@ -21,7 +21,10 @@ use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Poo
 use rtdb_history::lineage::LineagePolicy;
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion}};
+use rtdb_recovery_proof::{
+    cell::DeclaredLossBirth, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion},
+};
+use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_value::{
@@ -74,7 +77,7 @@ pub struct BornReplacement {
     pub version: u64,
     pub time: Timestamp,
     pub committed_birth_digest: [u8; 32],
-    /// The digest of the [`rtdb_keys::family_head::recovery::image::ImageBinding`]: the certificate, inventoried base and certified cut the birth used.
+    /// The digest of the [`rtdb_dr_recovery::family_head::recovery::image::ImageBinding`]: the certificate, inventoried base and certified cut the birth used.
     pub binding: [u8; 32],
     /// The source's tenant access as this Cell names it; `None` when the source served no tenant.
     pub access: Option<TenantAccess>,

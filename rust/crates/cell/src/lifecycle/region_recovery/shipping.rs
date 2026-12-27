@@ -19,10 +19,11 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::family_head::{
+use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyWitnessRead,
-    recovery::{RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut, confirm_unchanged_cut, cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, CoverageJournal, DatabaseCut, ShippedDatabaseCut, publish_cell_cut}, image::{ImageCapture, prepare_image_shipment}, witness::{ParkBinding, RecoveryWitness, tenure::KeeperTenures}},
+    recovery::{RecoveryActivation, RecoveryAuthority, RecoveryCustody, confirm_shipped_cut, confirm_unchanged_cut, cell::{CoverageJournal, ShippedDatabaseCut, publish_cell_cut}, image::{ImageCapture, prepare_image_shipment}, witness::{ParkBinding, RecoveryWitness, tenure::KeeperTenures}},
 };
+use rtdb_recovery_proof::cell::{BarrierDatabase, CellBarrier, CellCertificate, CellManifest, DatabaseCut};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 use logkeeper_contract::root_digest;
@@ -484,7 +485,7 @@ fn fault(message: &'static str) -> Anomaly {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
-    use rtdb_keys::family_head::recovery::{Bucket, Generation, IssuerMark, RegionalKey};
+    use rtdb_recovery_proof::{Bucket, Generation, IssuerMark, RegionalKey};
     use rtdb_value::timestamp::Timestamp;
 
     #[derive(Default)]
@@ -503,7 +504,7 @@ mod tests {
         let generation = |number| Generation { database, number };
         DatabaseCut {
             open_erase: None,
-            held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
+            held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
             bucket: Bucket {
                 domain: "domain".into(),
                 database,

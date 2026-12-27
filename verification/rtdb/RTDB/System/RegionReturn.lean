@@ -17,7 +17,7 @@ Two guards carry it, and without either a fenced Cell brings back nothing (`a_cu
 `a_loss_that_names_an_older_point_brings_back_nothing`): a loss is admitted only over the newest point, and no point is taken
 over an admitted loss.
 
-Production correspondence, in `rust/crates/keys/src/family_head/recovery`:
+Production correspondence, in `rust/crates/dr-recovery/src/family_head/recovery`:
 
 * `published` and `declares`: `witness/record_step.rs`, in `RecoveryWitness::publish` and `admit_loss` (link area
   `witness_record`).

@@ -13,6 +13,7 @@ verify = true
 verus = [
     "logkeeper-effects/verus",
     "rtdb-blob/verus",
+    "rtdb-dr-recovery/verus",
     "rtdb-effects/verus",
     "rtdb-keys/verus",
     "rtdb-value/verus",
@@ -23,6 +24,7 @@ logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
 rtdb-blob.workspace = true
+rtdb-dr-recovery.workspace = true
 rtdb-effects.workspace = true
 rtdb-keys.workspace = true
 rtdb-outbound.workspace = true

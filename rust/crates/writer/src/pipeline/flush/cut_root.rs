@@ -60,7 +60,7 @@ impl FlushWriter<'_> {
     pub(in crate::pipeline) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: FrameChain, last_masking: Lsn,
         writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
-        owed: Vec<rtdb_keys::family_head::recovery::image::AppliedClosure>,
+        owed: Vec<rtdb_dr_recovery::family_head::recovery::image::AppliedClosure>,
     ) -> Result<CutRoot> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.

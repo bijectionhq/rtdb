@@ -46,7 +46,7 @@ use logkeeper_contract::{Checkpoint, Head, Lsn, Predecessor, SegmentGenesis, Seg
 use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, RootRef, publication::{CertifiedRoot, put_root}, retained::RegisteredRetainedRoot},
 };
-use rtdb_keys::family_head::recovery::image::AppliedClosure;
+use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_log::{DatabaseLog, RootBasis, scoped_head::HeadObservation, seat::Stand, segment_continuity::SegmentContinuation};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;

@@ -16,7 +16,7 @@ use std::{collections::HashMap, num::NonZeroU64};
 
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{Client, operation::put_item::PutItemError, primitives::Blob, types::AttributeValue};
-use rtdb_keys::family_head::recovery::witness::{Put, Stored, WitnessKey, WitnessRegisters};
+use rtdb_dr_recovery::family_head::recovery::witness::{Put, Stored, WitnessKey, WitnessRegisters};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::acts;
@@ -184,7 +184,7 @@ mod tests {
     async fn enrolled(first: FirstWrite) -> (Result<()>, (usize, usize), usize) {
         use std::{sync::{Arc, Mutex}, time::Duration};
         use aws_sdk_dynamodb::config::{BehaviorVersion, Region};
-        use rtdb_keys::family_head::recovery::witness::{RecoveryWitness, WitnessTime};
+        use rtdb_dr_recovery::family_head::recovery::witness::{RecoveryWitness, WitnessTime};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let (mut listener, acceptance, http, origin) = crate::blob_store::tests::fixture_origin().await;

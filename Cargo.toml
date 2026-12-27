@@ -54,6 +54,8 @@ rtdb-store = { path = "rust/crates/store" }
 rtdb-store-fs = { path = "rust/crates/store-fs" }
 rtdb-scratch = { path = "rust/crates/scratch" }
 rtdb-keys = { path = "rust/crates/keys" }
+rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
+rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }

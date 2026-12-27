@@ -2,8 +2,8 @@
 use std::num::NonZeroU64;
 
 use rtdb_crypto::PublicKey;
-use rtdb_keys::family_head::recovery::{
-    cell::{ReaderGrant, RegionLoss, VerifiedCoverage, WriterFence},
+use rtdb_recovery_proof::{
+    cell::{ReaderGrant, RegionLoss, WriterFence}, verified::VerifiedCoverage,
     failover::{FailedOver, Failover, FailoverEnd, SignedFailover, TakenOver},
 };
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};

@@ -8,7 +8,7 @@ mod vector_step;
 mod transact_step;
 #[path = "../../../rust/crates/catalog/src/unit_segments/segment_step.rs"]
 mod segment_step;
-#[path = "../../../rust/crates/keys/src/family_head/recovery/replaced/replaced_step.rs"]
+#[path = "../../../rust/crates/recovery-proof/src/replaced/replaced_step.rs"]
 mod replaced_step;
 
 mod laws;

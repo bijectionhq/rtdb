@@ -90,7 +90,9 @@ use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_value::{byte_reader::Reader, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
-use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
+use rtdb_dr_recovery::family_head::recovery::{
+    family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding},
+};
 use uuid::Uuid;
 use crate::history::{HeadWitness, inherited_bound};
 

@@ -1,49 +1,49 @@
 [
   {
     "name": "another_erase_at_the_position_can_replay",
-    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "find": "if !effect { Applied::Closed }",
     "replace": "if !effect { Applied::Replay }",
     "theorem": "link_applied_erase_spec"
   },
   {
     "name": "a_rebuilt_group_gets_the_applied_seal",
-    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "find": "else { Applied::Rebuild }",
     "replace": "else { Applied::Replay }",
     "theorem": "link_applied_erase_spec"
   },
   {
     "name": "an_erase_at_the_mark_can_run_again",
-    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "find": "out == (position <= mark)",
     "replace": "out == (position < mark)",
     "theorem": "link_erase_reached"
   },
   {
     "name": "a_rebuilt_group_drops_source_registrations",
-    "file": "rust/crates/keys/src/family_head/erase_seal_step.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "find": "!owed && sources == 0",
     "replace": "!owed",
     "theorem": "link_at_target"
   },
   {
     "name": "a_sentinel_is_a_keeper_reading",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "if real(time) { RetirementEvidence::Ready(limit, time) }",
     "replace": "if time < i64::MAX { RetirementEvidence::Ready(limit, time) }",
     "theorem": "link_retirement_evidence_spec"
   },
   {
     "name": "a_missing_witness_hides_a_missing_bound",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "None => RetirementEvidence::Undeclared,",
     "replace": "None => RetirementEvidence::Unwitnessed,",
     "theorem": "link_retirement_evidence_spec"
   },
   {
     "name": "a_binding_is_admitted_at_the_floor",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "Some(floor) => expiry <= floor, None => false }",
     "replace": "Some(floor) => expiry < floor, None => false }",
     "theorem": "link_past",
@@ -51,7 +51,7 @@
   },
   {
     "name": "a_floor_falls",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "Some(floor) => if floor < lower { lower } else { floor }, None => lower }",
     "replace": "Some(floor) => lower, None => lower }",
     "theorem": "link_risen",
@@ -59,7 +59,7 @@
   },
   {
     "name": "retirement_expires_a_future_binding",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "else { floor }, None => lower }",
     "replace": "else { floor }, None => lower + 1 }",
     "theorem": "link_expiry_after_retirement",
@@ -67,7 +67,7 @@
   },
   {
     "name": "still_live_but_closed",
-    "file": "rust/crates/keys/src/family_head/retired_floor.rs",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
     "find": "opened && !past(lower, floor, expiry)",
     "replace": "opened || !past(lower, floor, expiry)",
     "theorem": "link_judge_target_spec"

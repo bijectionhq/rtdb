@@ -290,7 +290,7 @@ pub enum Answer {
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_records::records::JournalReply),
     PartnerRecovery(crate::lifecycle::region_recovery::partner::PartnerAnswer),
-    RecoveryImageShipped(rtdb_keys::family_head::recovery::cell::DatabaseCut),
+    RecoveryImageShipped(rtdb_recovery_proof::cell::DatabaseCut),
     Maintenance { progress: MaintenanceProgress },
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),

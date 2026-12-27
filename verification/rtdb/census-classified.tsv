@@ -6046,7 +6046,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_standing	shell	thin head-r
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_unread	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_unsettled	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	unread_ledgers	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/region_recovery.rs	check_time	shell	takes one round of the clock; reader_live decides; open callees: reader_live (keys/src/family_head/recovery/cell.rs)
+rust/crates/cell/src/lifecycle/region_recovery.rs	check_time	shell	takes one round of the clock; reader_live decides; open callees: reader_live (dr-recovery/src/family_head/recovery/cell.rs)
 rust/crates/cell/src/lifecycle/region_recovery.rs	destination	shell	passes the named replacement cell and partner region to the shared partner decision
 rust/crates/cell/src/lifecycle/region_recovery.rs	fence	shell	checks the cut and grant before sending, then verifies the receipt against a fresh view and marks later errors as prior use unknown
 rust/crates/cell/src/lifecycle/region_recovery.rs	get	shell	refuses a name outside the admitted prefix, and checks the keeper time before and after the read
@@ -6215,7 +6215,7 @@ rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	fault	shell	construct
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	held_cut	shell	ship_step::is_frozen decides; compares the shipment with its barrier
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	new	shell	ship_step::holder_configured and shipper_configured decide; constructs the value from its parts
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	publish	shell	check_cadence decides whether the period fits; prepares and publishes one image
-rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	record	shell	passes the call to record_publication; open callees: record_publication (keys/src/family_head/recovery/witness.rs)
+rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	record	shell	passes the call to record_publication; open callees: record_publication (dr-recovery/src/family_head/recovery/witness.rs)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	record_publications	shell	records each certified cut and keeps the first refusal
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	select_shipment	shell	takes the parked cut or asks a holder; check_returned decides on the answer
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	ship	shell	held_cut and check_capture decide; captures, publishes and confirms in that order
@@ -10006,6 +10006,308 @@ rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of 
 rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
+rust/crates/dr-recovery/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
+rust/crates/dr-recovery/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes
+rust/crates/dr-recovery/src/family_head.rs	header_bytes	shell	Serializes the selected revision and the predecessor variant of the header with both roots under the family-head encoding rule.
+rust/crates/dr-recovery/src/family_head.rs	header_prefix	shell	Length-prefixes the domain and appends the founder under HEADER_PURPOSE. The family-head rule fixes the byte order and fields.
+rust/crates/dr-recovery/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
+rust/crates/dr-recovery/src/family_head.rs	new	shell	Uses same_name on both regional names before storing the two media and witness.
+rust/crates/dr-recovery/src/family_head.rs	open	shell	strips the requested family prefix, decodes the layout selected by header_layout and checks the rebuilt successor against the full witnessed identity
+rust/crates/dr-recovery/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
+rust/crates/dr-recovery/src/family_head.rs	open_witnessed	shell	opens the same family and witnessed identity in recovery on any serving read failure
+rust/crates/dr-recovery/src/family_head.rs	outcome	shell	checks family equality and supplies the exact predecessor comparison to journal_read, reads the indicated entry and projects resolution
+rust/crates/dr-recovery/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
+rust/crates/dr-recovery/src/family_head.rs	settle_preparation	shell	dispatches the witnessed outcome to both regional stores and propagates both settlement results
+rust/crates/dr-recovery/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
+rust/crates/dr-recovery/src/family_head/erase_retirement.rs	check	shell	Projects selector and work dates, passes the bound and keeper reading from retirement_evidence to judge_retirement and translates both verdicts.
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	check_target	shell	passes the target witness, floor, deadline and closure to judge_target and translates its four outcomes
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	committed_seal	shell	binds the group to the committed revision and predecessor
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	encode_erase	shell	checks unit coverage before encoding the erase effect
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	erase_basis	shell	reads the first reaching revision for an occupied position and applies judge_applied to its exact effect and group under family-erase-seal
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	prepare_erase_seal	shell	dispatches the replay, rebuilt or pending basis and stages only owed closures and named source work under family-erase-seal
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	require	shell	returns the fixed activation refusal guarded by family-erase-seal
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	seal_operation	shell	frames the full group and both ordered counts, each source proof, erase_tag and optional position and effect under family-erase-seal
+rust/crates/dr-recovery/src/family_head/erase_seal.rs	validate_group	shell	projects group coordinates and source membership into admission checks
+rust/crates/dr-recovery/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/issuer_chain.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	apply_closures	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	apply_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	available_region_settlement_bound	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	binding	shell	adds the encoded bucket and locator to one binding
+rust/crates/dr-recovery/src/family_head/recovery.rs	bucket_has_region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/lib.rs	canonical	shell	one serde_json call after the domain
+rust/crates/recovery-proof/src/bucket.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/cell.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check_body_header	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check_image_cut	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	check_live_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	check_recovery_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	check_recovery_image_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	check_suffix_continuity	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	confirm_checked_head	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	covers	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	describe	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	end	shell	reads the end of the term that bucket_step::term gives
+rust/crates/dr-recovery/src/family_head/recovery.rs	facts	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	fault	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/lib.rs	fault	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/cell.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	from_frozen_shipments	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	merge_region	shell	tracks locators within one region and applies the registration verdict to the full certificate map under recovery-certificate
+rust/crates/dr-recovery/src/family_head/recovery.rs	newest	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	open_bucket_record	shell	one Record::open call under the binding of the bucket
+rust/crates/dr-recovery/src/family_head/recovery.rs	open_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	open_object	shell	opens the record and passes its bytes to Object::verify, which decides; open callees: verify (this file)
+rust/crates/dr-recovery/src/family_head/recovery.rs	open_regional_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	open_regional_object	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	prepare_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	read_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	read_fenced_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	recovery_chain	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	register_and_ship_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	registrations	shell	passes each complete regional listing and the prior map to merge_region before projecting the family with bucket_family_matches
+rust/crates/dr-recovery/src/family_head/recovery.rs	require	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	require_bucket_family	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket
+rust/crates/dr-recovery/src/family_head/recovery.rs	ship_regional	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/bucket.rs	term	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/certificate.rs	verify	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/cell.rs	verify	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	verify_certificate_read	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/recovery-proof/src/issuer_chain.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery.rs	verify_shipment_inventory	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	at_epoch	shell	Wraps epoch_term and epoch_generations in the scheduled domain, class and region names.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	checked_generations	shell	Projects the two regions and escrow, then maps each generations_match verdict to the original triple or its fault.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	covering	shell	Converts epoch_at to a nonzero epoch for at_epoch or reports time before the schedule.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	create	shell	After require_domain and checked_generations, submits each returned key name in sequence and propagates errors.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket to destroy only after require_domain
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	epoch_generations	shell	Attaches the database to the three generation_numbers or reports exhaustion.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	generation_name	shell	Encodes the database in the recovery bucket series and carries the checked generation number unchanged.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	new	shell	BucketSchedule orders the two names after schedule_allowed accepts them. BucketGenerations stores its two inputs.
+rust/crates/dr-recovery/src/family_head/recovery/buckets.rs	require_domain	shell	Projects the two domain names into same_name and translates disagreement into the recovery fault.
+rust/crates/recovery-proof/src/cell.rs	admit	shell	writer_serves decides, from the generation of a serving Cell
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
+rust/crates/recovery-proof/src/cell.rs	admits_database	shell	gathers what is known of the cut; image_admitted decides
+rust/crates/recovery-proof/src/cell.rs	asked	shell	one search of the ordered census
+rust/crates/recovery-proof/src/cell.rs	buckets_by_database	shell	groups the live buckets by their database
+rust/crates/recovery-proof/src/cell.rs	census_of	shell	census_time decides, from what the point holds of the database
+rust/crates/recovery-proof/src/cell.rs	certified_cuts	shell	certifies decides on each cut; a second one of the same database is refused
+rust/crates/recovery-proof/src/cell.rs	certified_here	shell	gives the cuts that no earlier pass left behind
+rust/crates/recovery-proof/src/cell.rs	certifies	shell	cut_certified decides, from admits_database and the point before
+rust/crates/recovery-proof/src/cell.rs	check_coordinates	shell	coordinates_named decides on the names; two scans tell the order of the databases and the kept times
+rust/crates/recovery-proof/src/cell.rs	check_live	shell	check_live_bucket, cut_settled and cut_retained decide; each refusal keeps its own answer
+rust/crates/recovery-proof/src/cell.rs	checked_scope	shell	gathers where the prefixes and regions stand; place_admitted decides
+rust/crates/recovery-proof/src/cell.rs	cut_of	shell	one search of the ordered cuts
+rust/crates/recovery-proof/src/cell.rs	digest	shell	hashes the canonical manifest after check, which decides
+rust/crates/recovery-proof/src/verified.rs	digest	shell	hashes the canonical manifest after check, which decides
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
+rust/crates/recovery-proof/src/cell.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
+rust/crates/recovery-proof/src/verified.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
+rust/crates/recovery-proof/src/cell.rs	grant	shell	gives the grant of a retired Cell
+rust/crates/recovery-proof/src/verified.rs	grant	shell	gives the grant of a retired Cell
+rust/crates/recovery-proof/src/cell.rs	holding	shell	gives the cut of the database when it is exactly the one asked for
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	keep_after	shell	takes one clock round and passes it to admit_reader, which decides
+rust/crates/recovery-proof/src/cell.rs	lacks	shell	loss_unrecorded decides, from the loss that the generation holds
+rust/crates/recovery-proof/src/cell.rs	literal_prefix	shell	prefix_byte decides on each byte
+rust/crates/recovery-proof/src/cell.rs	names	shell	looks the database up in the two lists of the point
+rust/crates/recovery-proof/src/cell.rs	object_prefix	shell	cuts the locator at its last part; literal_prefix and ObjectKey decide what a prefix may be
+rust/crates/recovery-proof/src/cell.rs	outside_scope	shell	puts one fixed error together
+rust/crates/recovery-proof/src/cell.rs	point	shell	pass_empty decides whether the pass stands; each database keeps the cut of the point before or is named without one
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	publish_cell_cut	shell	reads the barrier and the newest point, lets point decide, and publishes the manifest once
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	reader_live	shell	IrreversibleDeadline::judge of Logkeeper decides; each verdict keeps its own answer
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	retire	shell	asks the journal to retire once, and believes only the receipt that the journal then holds
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	round	shell	test support: gives the round of the instant that it holds
+rust/crates/dr-recovery/src/family_head/recovery/cell.rs	round_at	shell	test support: gives the round of one exact keeper
+rust/crates/recovery-proof/src/cell.rs	select_fence	shell	fence_step decides; each step keeps its own answer
+rust/crates/recovery-proof/src/cell.rs	shipment_prefix	shell	one format of the prefix and the barrier
+rust/crates/recovery-proof/src/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file), into_detached (crypto/src/signed.rs)
+rust/crates/recovery-proof/src/cell.rs	under_prefix	shell	one comparison of a locator with a prefix
+rust/crates/recovery-proof/src/cell.rs	verify_installation	shell	installation_bound decides on the coordinates and Signed on the signature
+rust/crates/recovery-proof/src/cell.rs	writer_fenced	shell	puts one fixed error together
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	create	shell	passes sealed bytes to the medium selected by custody_medium
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	medium	shell	projects the two pairs and translates the exhaustive custody_medium result into regional faults
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	new	shell	sorts two media by region and maps same_name on their region bytes to the duplicate fault
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	open_registration	shell	decodes the fixed prefix and JSON, checking the complete locator key and canonical encoding with same_name
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	read_sealed	shell	requires the named object on the medium selected by custody_medium
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	register_shipment	shell	writes the same canonical record to each signed region via medium and create_exact, propagating each error
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
+rust/crates/dr-recovery/src/family_head/recovery/custody.rs	registration_key	shell	prefixes the ordered hexadecimal SHA-256 digest of the locator with the custody namespace
+rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs	destroy	shell	Consumes the expiry and awaits each tombstone in checked_generations order, propagating failure before constructing DestroyedBucket.
+rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	advance	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	applied	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	check	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	check_closure_chain	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	closure_interval	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	closure_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	committed_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	create	shell	one conditional put; a lost put and any other error keep apart
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	create_exact	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	decode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	encode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	erase	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	family_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	first_reaching	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	founded	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	founding	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	head	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	introduced	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	issuer_mark	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	new	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	prepare	shell	reads the state of the header and passes the header to create_exact; open callees: state (this file), create_exact (this file)
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	prepare_successor	shell	stages the next state and passes its root to FamilyHeader::successor; open callees: stage (this file), successor (this file)
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	read	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	read_closure	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	read_header	shell	reads one object; FamilyHeader::open and state decide whether it is the one asked for; open callees: require (this file), state (this file)
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	read_registration	shell	reads one object from the medium; open callees: require (this file)
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	recovery_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	registered_shipments	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	repeated	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	require	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	root	shell	passes the encoded state to root_of
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	root_of	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	settle	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	stage	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	successor	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	unavailable	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/family_state.rs	write	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	apply_closure	shell	checks issuer progression and records the decoded erase effect
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	birth_closures	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	build	shell	decodes the inventory in order and advances only on a contiguous suffix record
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	certified_basis_covers_retirement	shell	looks up the effect in the sorted retirement list
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	check	shell	projects restricted audience evidence into audience_valid and passes coordinates, byte lengths and catalog observations to the three base checks
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	check_certified	shell	compares physical and logical coordinates before binding to the certificate
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	checked	shell	rejects the reserved all-zero salt
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	decode	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	digest	shell	hashes the canonical binding bytes
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	draw	shell	draws the image salt and refuses the all-zero value
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	encode	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	first	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	last	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	new	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	open_base	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	prepare_image_shipment	shell	inventories individually salted objects and passes them to the shipment authority
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_access	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_birth	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_cut	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_founder	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_restricted	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	read_selector	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	rebased	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	replacement_terms	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	skip	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	through	shell	projects the latest extent position and time or the base cut
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	through_version	shell	projects the latest extent version through capture_version
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	write	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_birth	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_founder	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/image.rs	write_selector	shell	reads or writes canonical image fields in certificate order
+rust/crates/dr-recovery/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (dr-recovery/src/family_head/recovery.rs)
+rust/crates/dr-recovery/src/family_head/recovery/opened.rs	check_cut	shell	checks the bucket first and maps cut_retired on the signed floor and logical version to CutRetired
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	certified_cut	shell	Copies authenticated certificate fields and digests the exact signed bytes.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	certified_family	shell	Obtains the tenure and reads the certificate from both regions between eligibility checks.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	confirm_shipped_cut	shell	Pairs the returned cut with the family identity from both readbacks.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	confirm_unchanged_cut	shell	Checks the erase, bucket and witnessed family before reusing a confirmed cut.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	into_cut	shell	Projects the cut from the checked handoff.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	into_parts	shell	Checks the retained certificate invariants at handoff and returns the cut and family identity.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	publish	shell	Coordinates create-only publication and both authenticated regional readbacks under the live cut checks.
+rust/crates/dr-recovery/src/family_head/recovery/shipped.rs	read_back	shell	Opens one regional certificate and compares its complete projected cut with the requested cut.
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	apply_admitted_writer	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	barrier_parked_admitted	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	bucket_page	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	change_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	change_page	shell	runs the caller's step over the page that BucketPage::checked accepts; open callees: update (this file), checked (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	checked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	close_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	committed_at	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	compare_and_advance	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	compare_and_put	shell	Checks record_size_admitted and next_version, passes a successful readback to put_landed and preserves prior-use uncertainty on every unresolved write.
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	compare_and_retire	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	covered_databases	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	create_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	create_item	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	decide_parked_record	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	decode	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	encode	shell	passes the value to canonical
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	enroll_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	enrolled_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	exposure_predecessor	shell	Translates naming and same_exposure into a vacant slot, the original family identity, or a refusal of a spent or mismatched replacement.
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	from	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	generation	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	give_up_exposure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	holds_epoch	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	latest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	link	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_buckets	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	live_buckets_of	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	loss_covered	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	names	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	newest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	newest_eligible	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	next_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	now	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	parked_cut	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publish	shell	opens the checked barrier, replays the original mark on both reads and checks its exact pass over the newest point under recovery-certificate
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	publish_manifest	shell	applies publication_step and the predecessor and live bucket checks before advancing the observed record under recovery-certificate
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	published_manifest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_family_revision	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_generation	shell	reads the writer generation of the enrolled cell; open callees: enrolled_cell (this file), generation (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_index	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_page	shell	reads one register; BucketPage::checked decides whether it is the page asked for; open callees: checked (this file), decode (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	read_pages	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_parked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	record_tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	register_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	register_exposure_record	shell	Uses naming to bind the replacement and same_exposure to bind its cut, region and fence before applying exposure_step to the observed family.
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	reserve_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	tenure_evidence	shell	reads one register and decodes it; open callees: decode (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	update	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	writer_fenced	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness.rs	writer_loss_state	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	bucket_key	shell	Passes the domain and generation through require_domain and regional_generation before encoding the binding.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (dr-recovery/src/family_head/recovery/family_state.rs)
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Forwards the generation chosen by local_key or reports the absent region.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (dr-recovery/src/family_head/recovery/witness.rs)
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	lineage_unavailable	shell	Formats a key-home anomaly with the lineage reader error.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	listed_region	shell	Projects the two complete regional entries and the requested one into regional_member.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	new	shell	The serving key reader maps named_region to the missing-region fault before construction.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (dr-recovery/src/family_head/recovery/witness.rs)
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	open_regional_bucket	shell	Projects the listed_region verdict into the bucket error or passes the requested generation to open.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	register_exposure	shell	Opens the witnessed grant, live bucket and floor through exposure_bound, fenced, admit_reader, check_live_bucket and cut_retained, then brackets registration with still_current on the same head.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	require_domain	shell	Translates the byte comparison of the two domains in same_name to the recovery fault.
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	source_lineage	shell	the witness requires the settled grant, admitted reader and live bucket before dispatch, and each regional reader checks the domain before reading the founder
+rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	kept	shell	passes the verifier result and cut coordinates to named, which checks identity and coverage
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	named	shell	passes the authenticated domain, database and keeper coverage to check_tenure and maps each verdict to the corresponding result
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	new	shell	assembles the keeper reader or imports the public key of the supplied segment signer
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	record	shell	checks fresh evidence with named and supplies kept verification of existing evidence to the witness write
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	sign	shell	always refuses raw signing with the fixed tenure fault
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	tenure	shell	reads the exact witness key and imports the verified segment key with the checked successor of its inclusive last position
 rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared atomic flag
 rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present
 rust/crates/effects/src/act.rs	over	shell	runs the supplied future in the task-local scope of this watch
@@ -20582,7 +20884,7 @@ rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service 
 rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
 rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service identity and grant scope to end_series and drives the admitted plan with the same retirement handle
-rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
+rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or dr-recovery/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/database_secret.rs	answer	shell	performs the secret_run request on the original database and record, reporting only the opened readback or a completed write under deadline-copies
 rust/crates/keys/src/database_secret.rs	derive	shell	derives page and name keys with the ordered purpose and database inputs
@@ -20597,346 +20899,6 @@ rust/crates/keys/src/database_secret.rs	read	shell	reads a wrapped record withou
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
 rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
-rust/crates/keys/src/family_head.rs	commit	shell	prepares both copies only for a pending outcome, then passes the compare reply and fresh journal outcome to after_advance
-rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes
-rust/crates/keys/src/family_head.rs	header_bytes	shell	Serializes the selected revision and the predecessor variant of the header with both roots under the family-head encoding rule.
-rust/crates/keys/src/family_head.rs	header_prefix	shell	Length-prefixes the domain and appends the founder under HEADER_PURPOSE. The family-head rule fixes the byte order and fields.
-rust/crates/keys/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
-rust/crates/keys/src/family_head.rs	new	shell	Uses same_name on both regional names before storing the two media and witness.
-rust/crates/keys/src/family_head.rs	open	shell	strips the requested family prefix, decodes the layout selected by header_layout and checks the rebuilt successor against the full witnessed identity
-rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
-rust/crates/keys/src/family_head.rs	open_witnessed	shell	opens the same family and witnessed identity in recovery on any serving read failure
-rust/crates/keys/src/family_head.rs	outcome	shell	checks family equality and supplies the exact predecessor comparison to journal_read, reads the indicated entry and projects resolution
-rust/crates/keys/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
-rust/crates/keys/src/family_head.rs	settle_preparation	shell	dispatches the witnessed outcome to both regional stores and propagates both settlement results
-rust/crates/keys/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
-rust/crates/keys/src/family_head/erase_retirement.rs	check	shell	Projects selector and work dates, passes the bound and keeper reading from retirement_evidence to judge_retirement and translates both verdicts.
-rust/crates/keys/src/family_head/erase_seal.rs	activation_for_test	shell	constructs the test activation token
-rust/crates/keys/src/family_head/erase_seal.rs	check_target	shell	passes the target witness, floor, deadline and closure to judge_target and translates its four outcomes
-rust/crates/keys/src/family_head/erase_seal.rs	commit_erase_seal	shell	translates the committed or superseded witness outcome
-rust/crates/keys/src/family_head/erase_seal.rs	committed_seal	shell	binds the group to the committed revision and predecessor
-rust/crates/keys/src/family_head/erase_seal.rs	encode_erase	shell	checks unit coverage before encoding the erase effect
-rust/crates/keys/src/family_head/erase_seal.rs	erase_basis	shell	reads the first reaching revision for an occupied position and applies judge_applied to its exact effect and group under family-erase-seal
-rust/crates/keys/src/family_head/erase_seal.rs	prepare_erase_seal	shell	dispatches the replay, rebuilt or pending basis and stages only owed closures and named source work under family-erase-seal
-rust/crates/keys/src/family_head/erase_seal.rs	require	shell	returns the fixed activation refusal guarded by family-erase-seal
-rust/crates/keys/src/family_head/erase_seal.rs	seal_operation	shell	frames the full group and both ordered counts, each source proof, erase_tag and optional position and effect under family-erase-seal
-rust/crates/keys/src/family_head/erase_seal.rs	validate_group	shell	projects group coordinates and source membership into admission checks
-rust/crates/keys/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	apply_closures	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	apply_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	available_region_settlement_bound	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	binding	shell	adds the encoded bucket and locator to one binding
-rust/crates/keys/src/family_head/recovery.rs	bucket_has_region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	canonical	shell	one serde_json call after the domain
-rust/crates/keys/src/family_head/recovery.rs	check	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_body_header	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_image_cut	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_live_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_recovery_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_recovery_image_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	check_suffix_continuity	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	confirm_checked_head	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	covers	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	describe	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	end	shell	reads the end of the term that bucket_step::term gives
-rust/crates/keys/src/family_head/recovery.rs	facts	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	fault	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	from	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	from_frozen_shipments	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	invalid_bucket	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	merge_region	shell	tracks locators within one region and applies the registration verdict to the full certificate map under recovery-certificate
-rust/crates/keys/src/family_head/recovery.rs	newest	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	open_bucket_record	shell	one Record::open call under the binding of the bucket
-rust/crates/keys/src/family_head/recovery.rs	open_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	open_object	shell	opens the record and passes its bytes to Object::verify, which decides; open callees: verify (this file)
-rust/crates/keys/src/family_head/recovery.rs	open_regional_image	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	open_regional_object	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	prepare_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	read_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	read_fenced_certificate	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	recovery_chain	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	region	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	register_and_ship_shipment	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	registrations	shell	passes each complete regional listing and the prior map to merge_region before projecting the family with bucket_family_matches
-rust/crates/keys/src/family_head/recovery.rs	require	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	require_bucket_family	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	seal_object	shell	one Record::seal call under the binding of the bucket
-rust/crates/keys/src/family_head/recovery.rs	ship_regional	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	term	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	verify	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	verify_certificate_read	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	verify_issuer_interval	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery.rs	verify_shipment_inventory	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
-rust/crates/keys/src/family_head/recovery/buckets.rs	at_epoch	shell	Wraps epoch_term and epoch_generations in the scheduled domain, class and region names.
-rust/crates/keys/src/family_head/recovery/buckets.rs	checked_generations	shell	Projects the two regions and escrow, then maps each generations_match verdict to the original triple or its fault.
-rust/crates/keys/src/family_head/recovery/buckets.rs	covering	shell	Converts epoch_at to a nonzero epoch for at_epoch or reports time before the schedule.
-rust/crates/keys/src/family_head/recovery/buckets.rs	create	shell	After require_domain and checked_generations, submits each returned key name in sequence and propagates errors.
-rust/crates/keys/src/family_head/recovery/buckets.rs	destroy	shell	passes the expired bucket to destroy only after require_domain
-rust/crates/keys/src/family_head/recovery/buckets.rs	epoch_generations	shell	Attaches the database to the three generation_numbers or reports exhaustion.
-rust/crates/keys/src/family_head/recovery/buckets.rs	generation_name	shell	Encodes the database in the recovery bucket series and carries the checked generation number unchanged.
-rust/crates/keys/src/family_head/recovery/buckets.rs	new	shell	BucketSchedule orders the two names after schedule_allowed accepts them. BucketGenerations stores its two inputs.
-rust/crates/keys/src/family_head/recovery/buckets.rs	require_domain	shell	Projects the two domain names into same_name and translates disagreement into the recovery fault.
-rust/crates/keys/src/family_head/recovery/cell.rs	admit	shell	writer_serves decides, from the generation of a serving Cell
-rust/crates/keys/src/family_head/recovery/cell.rs	admit_reader	shell	passes the expiry and the time to reader_live, which decides; open callees: reader_live (this file)
-rust/crates/keys/src/family_head/recovery/cell.rs	admits_database	shell	gathers what is known of the cut; image_admitted decides
-rust/crates/keys/src/family_head/recovery/cell.rs	asked	shell	one search of the ordered census
-rust/crates/keys/src/family_head/recovery/cell.rs	buckets_by_database	shell	groups the live buckets by their database
-rust/crates/keys/src/family_head/recovery/cell.rs	census_of	shell	census_time decides, from what the point holds of the database
-rust/crates/keys/src/family_head/recovery/cell.rs	certified_cuts	shell	certifies decides on each cut; a second one of the same database is refused
-rust/crates/keys/src/family_head/recovery/cell.rs	certified_here	shell	gives the cuts that no earlier pass left behind
-rust/crates/keys/src/family_head/recovery/cell.rs	certifies	shell	cut_certified decides, from admits_database and the point before
-rust/crates/keys/src/family_head/recovery/cell.rs	check	shell	gathers how the coordinates stand; coordinates_named, place_admitted, loss_declared and birth_certified decide
-rust/crates/keys/src/family_head/recovery/cell.rs	check_coordinates	shell	coordinates_named decides on the names; two scans tell the order of the databases and the kept times
-rust/crates/keys/src/family_head/recovery/cell.rs	check_live	shell	check_live_bucket, cut_settled and cut_retained decide; each refusal keeps its own answer
-rust/crates/keys/src/family_head/recovery/cell.rs	checked_scope	shell	gathers where the prefixes and regions stand; place_admitted decides
-rust/crates/keys/src/family_head/recovery/cell.rs	cut_of	shell	one search of the ordered cuts
-rust/crates/keys/src/family_head/recovery/cell.rs	digest	shell	hashes the canonical manifest after check, which decides
-rust/crates/keys/src/family_head/recovery/cell.rs	fence	shell	lacks and select_fence decide; an admission that this call sent makes each later error keep a possible prior use
-rust/crates/keys/src/family_head/recovery/cell.rs	grant	shell	gives the grant of a retired Cell
-rust/crates/keys/src/family_head/recovery/cell.rs	holding	shell	gives the cut of the database when it is exactly the one asked for
-rust/crates/keys/src/family_head/recovery/cell.rs	keep_after	shell	takes one clock round and passes it to admit_reader, which decides
-rust/crates/keys/src/family_head/recovery/cell.rs	lacks	shell	loss_unrecorded decides, from the loss that the generation holds
-rust/crates/keys/src/family_head/recovery/cell.rs	literal_prefix	shell	prefix_byte decides on each byte
-rust/crates/keys/src/family_head/recovery/cell.rs	names	shell	looks the database up in the two lists of the point
-rust/crates/keys/src/family_head/recovery/cell.rs	object_prefix	shell	cuts the locator at its last part; literal_prefix and ObjectKey decide what a prefix may be
-rust/crates/keys/src/family_head/recovery/cell.rs	outside_scope	shell	puts one fixed error together
-rust/crates/keys/src/family_head/recovery/cell.rs	point	shell	pass_empty decides whether the pass stands; each database keeps the cut of the point before or is named without one
-rust/crates/keys/src/family_head/recovery/cell.rs	publish_cell_cut	shell	reads the barrier and the newest point, lets point decide, and publishes the manifest once
-rust/crates/keys/src/family_head/recovery/cell.rs	reader_live	shell	IrreversibleDeadline::judge of Logkeeper decides; each verdict keeps its own answer
-rust/crates/keys/src/family_head/recovery/cell.rs	retire	shell	asks the journal to retire once, and believes only the receipt that the journal then holds
-rust/crates/keys/src/family_head/recovery/cell.rs	round	shell	test support: gives the round of the instant that it holds
-rust/crates/keys/src/family_head/recovery/cell.rs	round_at	shell	test support: gives the round of one exact keeper
-rust/crates/keys/src/family_head/recovery/cell.rs	select_fence	shell	fence_step decides; each step keeps its own answer
-rust/crates/keys/src/family_head/recovery/cell.rs	shipment_prefix	shell	one format of the prefix and the barrier
-rust/crates/keys/src/family_head/recovery/cell.rs	sign	shell	signs the binding after check, which decides; open callees: check (this file), into_detached (crypto/src/signed.rs)
-rust/crates/keys/src/family_head/recovery/cell.rs	under_prefix	shell	one comparison of a locator with a prefix
-rust/crates/keys/src/family_head/recovery/cell.rs	verify	shell	loss_declared, follows and birth_certified decide; the grant must be the settled one of the same fence
-rust/crates/keys/src/family_head/recovery/cell.rs	verify_installation	shell	installation_bound decides on the coordinates and Signed on the signature
-rust/crates/keys/src/family_head/recovery/cell.rs	writer_fenced	shell	puts one fixed error together
-rust/crates/keys/src/family_head/recovery/cose.rs	array	shell	cose_step::has_fields decides on the count
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_bucket	shell	reads the fields in their fixed order; part checks their count
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_cbor	shell	reads the fields in their fixed order and refuses bytes behind them
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_generation	shell	reads the fields in their fixed order; part checks their count
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_held_rows	shell	cose_step::rows_of decides what the word says
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_mark	shell	reads the fields in their fixed order; part checks their count
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_object	shell	reads the fields in their fixed order; part checks their count
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_open_erase	shell	cose_step::open_erase decides what the field says
-rust/crates/keys/src/family_head/recovery/cose.rs	decode_regional_key	shell	reads the fields in their fixed order; part checks their count
-rust/crates/keys/src/family_head/recovery/cose.rs	encode	shell	writes the fields in their fixed order; cose_step gives each count and word
-rust/crates/keys/src/family_head/recovery/cose.rs	encode_bucket	shell	writes the fields in their fixed order; cose_step::part_fields counts them
-rust/crates/keys/src/family_head/recovery/cose.rs	encode_cbor	shell	writes the fields in their fixed order
-rust/crates/keys/src/family_head/recovery/cose.rs	encode_object	shell	writes the fields in their fixed order; cose_step::part_fields counts them
-rust/crates/keys/src/family_head/recovery/cose.rs	fixed	shell	cose_step::fills decides whether the bytes fill the field
-rust/crates/keys/src/family_head/recovery/cose.rs	list	shell	cose_step::awaits_item decides how many items are read
-rust/crates/keys/src/family_head/recovery/cose.rs	nonzero	shell	reads a number and lets the library refuse zero
-rust/crates/keys/src/family_head/recovery/cose.rs	part	shell	gives array the count that cose_step::part_fields names
-rust/crates/keys/src/family_head/recovery/cose.rs	uuid	shell	cose_step::is_named decides whether the id is taken
-rust/crates/keys/src/family_head/recovery/custody.rs	create	shell	passes sealed bytes to the medium selected by custody_medium
-rust/crates/keys/src/family_head/recovery/custody.rs	medium	shell	projects the two pairs and translates the exhaustive custody_medium result into regional faults
-rust/crates/keys/src/family_head/recovery/custody.rs	new	shell	sorts two media by region and maps same_name on their region bytes to the duplicate fault
-rust/crates/keys/src/family_head/recovery/custody.rs	open_registration	shell	decodes the fixed prefix and JSON, checking the complete locator key and canonical encoding with same_name
-rust/crates/keys/src/family_head/recovery/custody.rs	read_sealed	shell	requires the named object on the medium selected by custody_medium
-rust/crates/keys/src/family_head/recovery/custody.rs	register_shipment	shell	writes the same canonical record to each signed region via medium and create_exact, propagating each error
-rust/crates/keys/src/family_head/recovery/custody.rs	registration	shell	passes the body and the locator to canonical
-rust/crates/keys/src/family_head/recovery/custody.rs	registration_key	shell	prefixes the ordered hexadecimal SHA-256 digest of the locator with the custody namespace
-rust/crates/keys/src/family_head/recovery/destroyed.rs	destroy	shell	Consumes the expiry and awaits each tombstone in checked_generations order, propagating failure before constructing DestroyedBucket.
-rust/crates/keys/src/family_head/recovery/destroyed.rs	of	shell	IrreversibleDeadline::judge of Logkeeper decides; only its verdict Past gives a destroyed bucket
-rust/crates/keys/src/family_head/recovery/family_state.rs	advance	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	applied	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	check	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	check_closure_chain	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	closure_interval	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	closure_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	committed_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	create	shell	one conditional put; a lost put and any other error keep apart
-rust/crates/keys/src/family_head/recovery/family_state.rs	create_exact	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	decode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	encode	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	erase	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	family_key	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	first_reaching	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	founded	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	founding	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	head	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	introduced	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	issuer_mark	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	new	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	prepare	shell	reads the state of the header and passes the header to create_exact; open callees: state (this file), create_exact (this file)
-rust/crates/keys/src/family_head/recovery/family_state.rs	prepare_successor	shell	stages the next state and passes its root to FamilyHeader::successor; open callees: stage (this file), successor (this file)
-rust/crates/keys/src/family_head/recovery/family_state.rs	read	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	read_closure	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	read_header	shell	reads one object; FamilyHeader::open and state decide whether it is the one asked for; open callees: require (this file), state (this file)
-rust/crates/keys/src/family_head/recovery/family_state.rs	read_registration	shell	reads one object from the medium; open callees: require (this file)
-rust/crates/keys/src/family_head/recovery/family_state.rs	recovery_state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	registered_shipments	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	repeated	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	require	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	root	shell	passes the encoded state to root_of
-rust/crates/keys/src/family_head/recovery/family_state.rs	root_of	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	settle	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	stage	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	state	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	successor	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	unavailable	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/family_state.rs	write	shell	thin family-state serialization and validation shell delegating decisions to verified witness_step
-rust/crates/keys/src/family_head/recovery/image.rs	apply_closure	shell	checks issuer progression and records the decoded erase effect
-rust/crates/keys/src/family_head/recovery/image.rs	birth_closures	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	build	shell	decodes the inventory in order and advances only on a contiguous suffix record
-rust/crates/keys/src/family_head/recovery/image.rs	certified_basis_covers_retirement	shell	looks up the effect in the sorted retirement list
-rust/crates/keys/src/family_head/recovery/image.rs	check	shell	projects restricted audience evidence into audience_valid and passes coordinates, byte lengths and catalog observations to the three base checks
-rust/crates/keys/src/family_head/recovery/image.rs	check_certified	shell	compares physical and logical coordinates before binding to the certificate
-rust/crates/keys/src/family_head/recovery/image.rs	checked	shell	rejects the reserved all-zero salt
-rust/crates/keys/src/family_head/recovery/image.rs	decode	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	digest	shell	hashes the canonical binding bytes
-rust/crates/keys/src/family_head/recovery/image.rs	draw	shell	draws the image salt and refuses the all-zero value
-rust/crates/keys/src/family_head/recovery/image.rs	encode	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	first	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	last	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	new	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	open_base	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	prepare_image_shipment	shell	inventories individually salted objects and passes them to the shipment authority
-rust/crates/keys/src/family_head/recovery/image.rs	read	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_access	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_birth	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_cut	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_founder	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_restricted	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	read_selector	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	rebased	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	replacement_terms	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	skip	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	through	shell	projects the latest extent position and time or the base cut
-rust/crates/keys/src/family_head/recovery/image.rs	through_version	shell	projects the latest extent version through capture_version
-rust/crates/keys/src/family_head/recovery/image.rs	write	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	write_birth	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	write_founder	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/image.rs	write_selector	shell	reads or writes canonical image fields in certificate order
-rust/crates/keys/src/family_head/recovery/opened.rs	check	shell	passes the bucket, window and time to check_live_bucket, which decides; open callees: check_live_bucket (keys/src/family_head/recovery.rs)
-rust/crates/keys/src/family_head/recovery/opened.rs	check_cut	shell	checks the bucket first and maps cut_retired on the signed floor and logical version to CutRetired
-rust/crates/keys/src/family_head/recovery/replaced.rs	admits	shell	places_ascend decides over the places of complete statements
-rust/crates/keys/src/family_head/recovery/replaced.rs	check	shell	states_destruction and carried_from_another decide
-rust/crates/keys/src/family_head/recovery/replaced.rs	checked	shell	refuses the statement of another Cell, and verifies the signature
-rust/crates/keys/src/family_head/recovery/replaced.rs	decode	shell	reads the list and refuses trailing bytes
-rust/crates/keys/src/family_head/recovery/replaced.rs	decode_cbor	shell	reads the statement and refuses trailing bytes
-rust/crates/keys/src/family_head/recovery/replaced.rs	distinct	shell	are_apart decides over every two losses
-rust/crates/keys/src/family_head/recovery/replaced.rs	encode	shell	writes the list
-rust/crates/keys/src/family_head/recovery/replaced.rs	encode_cbor	shell	writes the statement
-rust/crates/keys/src/family_head/recovery/replaced.rs	followed_by	shell	distinct decides
-rust/crates/keys/src/family_head/recovery/replaced.rs	images_end	shell	later_end decides over each loss
-rust/crates/keys/src/family_head/recovery/replaced.rs	new	shell	names_loss decides
-rust/crates/keys/src/family_head/recovery/replaced.rs	parts	shell	reads what a statement leaves out
-rust/crates/keys/src/family_head/recovery/replaced.rs	place_of	shell	speaks_of decides over each loss
-rust/crates/keys/src/family_head/recovery/replaced.rs	read	shell	distinct decides over a list; reads the fields in order
-rust/crates/keys/src/family_head/recovery/replaced.rs	same_losses	shell	compares the operation and the Cell of each loss in order
-rust/crates/keys/src/family_head/recovery/replaced.rs	sign	shell	checks the statement before it signs it
-rust/crates/keys/src/family_head/recovery/replaced.rs	verify	shell	checks the statement, and then its detached signature
-rust/crates/keys/src/family_head/recovery/replaced.rs	write	shell	writes the fields in order
-rust/crates/keys/src/family_head/recovery/shipped.rs	certified_cut	shell	Copies authenticated certificate fields and digests the exact signed bytes.
-rust/crates/keys/src/family_head/recovery/shipped.rs	certified_family	shell	Obtains the tenure and reads the certificate from both regions between eligibility checks.
-rust/crates/keys/src/family_head/recovery/shipped.rs	confirm_shipped_cut	shell	Pairs the returned cut with the family identity from both readbacks.
-rust/crates/keys/src/family_head/recovery/shipped.rs	confirm_unchanged_cut	shell	Checks the erase, bucket and witnessed family before reusing a confirmed cut.
-rust/crates/keys/src/family_head/recovery/shipped.rs	into_cut	shell	Projects the cut from the checked handoff.
-rust/crates/keys/src/family_head/recovery/shipped.rs	into_parts	shell	Checks the retained certificate invariants at handoff and returns the cut and family identity.
-rust/crates/keys/src/family_head/recovery/shipped.rs	publish	shell	Coordinates create-only publication and both authenticated regional readbacks under the live cut checks.
-rust/crates/keys/src/family_head/recovery/shipped.rs	read_back	shell	Opens one regional certificate and compares its complete projected cut with the requested cut.
-rust/crates/keys/src/family_head/recovery/verified.rs	certified	shell	Adds the witness time of this view to the verified cut and bucket end returned by entry.
-rust/crates/keys/src/family_head/recovery/verified.rs	database	shell	Projects the cut returned by entry. The other database accessor reads the fenced cut.
-rust/crates/keys/src/family_head/recovery/verified.rs	entry	shell	Looks up the manifest slot through found and passes both rows at that index to pair and image.
-rust/crates/keys/src/family_head/recovery/verified.rs	live_end	shell	passes the first two exact matches to opening, then asks check_live and the selected window for its exclusive end
-rust/crates/keys/src/family_head/recovery/verified.rs	living	shell	Passes each successful row to with_census with the time of its own database.
-rust/crates/keys/src/family_head/recovery/verified.rs	one_lives	shell	Clones the refusal selected by collective_refusal or returns success.
-rust/crates/keys/src/family_head/recovery/verified.rs	uncovered	shell	constructs IncompleteHistory for a missing database image
-rust/crates/keys/src/family_head/recovery/verified.rs	verify_cell_cut	shell	Binds the witness and contiguous suffix to the certificate before judging every bucket in manifest order.
-rust/crates/keys/src/family_head/recovery/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
-rust/crates/keys/src/family_head/recovery/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
-rust/crates/keys/src/family_head/recovery/witness.rs	admit_loss	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	advance_family_tip	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	advance_floor	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	apply_admitted_writer	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	barrier_parked_admitted	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	bucket_page	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	change_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	change_page	shell	runs the caller's step over the page that BucketPage::checked accepts; open callees: update (this file), checked (this file)
-rust/crates/keys/src/family_head/recovery/witness.rs	checked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	close_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	committed_at	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_advance	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_put	shell	Checks record_size_admitted and next_version, passes a successful readback to put_landed and preserves prior-use uncertainty on every unresolved write.
-rust/crates/keys/src/family_head/recovery/witness.rs	compare_and_retire	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	covered_databases	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	create_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	create_item	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	decide_parked_record	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	decode	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	encode	shell	passes the value to canonical
-rust/crates/keys/src/family_head/recovery/witness.rs	enroll_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	enrolled_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	exposure_predecessor	shell	Translates naming and same_exposure into a vacant slot, the original family identity, or a refusal of a spent or mismatched replacement.
-rust/crates/keys/src/family_head/recovery/witness.rs	from	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	generation	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	give_up_exposure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	holds_epoch	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	latest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	link	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	live_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	live_buckets	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	live_buckets_of	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	loss_covered	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	names	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	newest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	newest_eligible	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	next_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	now	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	parked_cut	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	publish	shell	opens the checked barrier, replays the original mark on both reads and checks its exact pass over the newest point under recovery-certificate
-rust/crates/keys/src/family_head/recovery/witness.rs	publish_manifest	shell	applies publication_step and the predecessor and live bucket checks before advancing the observed record under recovery-certificate
-rust/crates/keys/src/family_head/recovery/witness.rs	published_manifest	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	read_cell	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	read_family_revision	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	read_generation	shell	reads the writer generation of the enrolled cell; open callees: enrolled_cell (this file), generation (this file)
-rust/crates/keys/src/family_head/recovery/witness.rs	read_immutable	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	read_index	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	read_page	shell	reads one register; BucketPage::checked decides whether it is the page asked for; open callees: checked (this file), decode (this file)
-rust/crates/keys/src/family_head/recovery/witness.rs	read_pages	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	record_parked	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	record_publication	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	record_tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	register_bucket	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	register_exposure_record	shell	Uses naming to bind the replacement and same_exposure to bind its cut, region and fence before applying exposure_step to the observed family.
-rust/crates/keys/src/family_head/recovery/witness.rs	reserve_barrier	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	tenure	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	tenure_evidence	shell	reads one register and decodes it; open callees: decode (this file)
-rust/crates/keys/src/family_head/recovery/witness.rs	update	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	view	shell	reads the record and the live buckets of a cell and copies them into a view; open callees: generation (this file), enrolled_cell (this file), live_buckets_of (this file)
-rust/crates/keys/src/family_head/recovery/witness.rs	writer_fenced	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness.rs	writer_loss_state	shell	thin recovery witness I/O shell delegating decisions to verified witness_step, record_step and exposure_slot
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	bucket_key	shell	Passes the domain and generation through require_domain and regional_generation before encoding the binding.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	closure_interval	shell	passes the call on
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	committed_state	shell	reads the state of the header or passes the call on; open callees: recovery_state (keys/src/family_head/recovery/family_state.rs)
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	eligible_bucket	shell	Forwards the generation chosen by local_key or reports the absent region.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	family_tip	shell	reads the index of the family of a bucket; open callees: read_index (keys/src/family_head/recovery/witness.rs)
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	inherited_lineage	shell	pairs the founder with what source_lineage returns; open callees: source_lineage (this file)
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	lineage_unavailable	shell	Formats a key-home anomaly with the lineage reader error.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	listed_region	shell	Projects the two complete regional entries and the requested one into regional_member.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	new	shell	The serving key reader maps named_region to the missing-region fault before construction.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	open_regional_bucket	shell	Projects the listed_region verdict into the bucket error or passes the requested generation to open.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	register_exposure	shell	Opens the witnessed grant, live bucket and floor through exposure_bound, fenced, admit_reader, check_live_bucket and cut_retained, then brackets registration with still_current on the same head.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	require_domain	shell	Translates the byte comparison of the two domains in same_name to the recovery fault.
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	source_lineage	shell	the witness requires the settled grant, admitted reader and live bucket before dispatch, and each regional reader checks the domain before reading the founder
-rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	kept	shell	passes the verifier result and cut coordinates to named, which checks identity and coverage
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	named	shell	passes the authenticated domain, database and keeper coverage to check_tenure and maps each verdict to the corresponding result
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	new	shell	assembles the keeper reader or imports the public key of the supplied segment signer
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	record	shell	checks fresh evidence with named and supplies kept verification of existing evidence to the witness write
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign	shell	always refuses raw signing with the fixed tenure fault
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
-rust/crates/keys/src/family_head/recovery/witness/tenure.rs	tenure	shell	reads the exact witness key and imports the verified segment key with the checked successor of its inclusive last position
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21108,7 +21070,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	assurance	shell	reads the setti
 rust/crates/keys/src/keyrings/lineage_secrets.rs	create	shell	keeps a new key of a family
 rust/crates/keys/src/keyrings/lineage_secrets.rs	create_custody	shell	keeps a new key of a custody group
 rust/crates/keys/src/keyrings/lineage_secrets.rs	custody_key	shell	opens the custody key that the key home holds
-rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease under its lock and passes one retirement to the key home; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), commit (keys/src/family_head.rs)
+rust/crates/keys/src/keyrings/lineage_secrets.rs	delete	shell	clears the lease under its lock and passes one retirement to the key home; open callees: slot (keys/src/bucket.rs or keys/src/keyrings/leases.rs), clear (keys/src/keyrings/leases.rs), commit (dr-recovery/src/family_head.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	domain	shell	names the domain of the replica
 rust/crates/keys/src/keyrings/lineage_secrets.rs	held	shell	asks the key home whether the family key is live
 rust/crates/keys/src/keyrings/lineage_secrets.rs	held_state	shell	names the state of a held entry for the steps that decide
@@ -21122,7 +21084,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	open_on	shell	opens the key hom
 rust/crates/keys/src/keyrings/lineage_secrets.rs	opening_key	shell	gives the leased key of a family
 rust/crates/keys/src/keyrings/lineage_secrets.rs	read	shell	reads the entry of a family and names its state
 rust/crates/keys/src/keyrings/lineage_secrets.rs	retired	shell	asks the key home whether the family is retired
-rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (keys/src/family_head.rs), hex (keys/src/bucket.rs)
+rust/crates/keys/src/keyrings/lineage_secrets.rs	revoke_custody	shell	passes one retirement to the key home; open callees: commit (dr-recovery/src/family_head.rs), hex (keys/src/bucket.rs)
 rust/crates/keys/src/keyrings/lineage_secrets.rs	unordered	shell	names the refusal of an unordered answer
 rust/crates/keys/src/keyrings/lineage_secrets.rs	with_clock	shell	makes a keyring with a given clock
 rust/crates/keys/src/keyrings/lineage_secrets.rs	wrapped	shell	wraps a key for its family
@@ -21163,7 +21125,7 @@ rust/crates/keys/src/memory.rs	object_name_key	shell	derives the name key of the
 rust/crates/keys/src/memory.rs	of	shell	gives the one fixed source for every database
 rust/crates/keys/src/memory.rs	qualification	shell	states that no replica is in step
 rust/crates/keys/src/memory.rs	refused	shell	memory_step::refusal decides; maps it to the key failure
-rust/crates/keys/src/memory.rs	regional_key_home	shell	builds the two regions of a test key home and opens each service over them
+rust/crates/dr-recovery/src/memory.rs	regional_key_home	shell	builds the two regions of a test key home and opens each service over them
 rust/crates/keys/src/memory.rs	register_bucket	shell	builds a memory bucket under the name
 rust/crates/keys/src/memory.rs	slot_state	shell	maps the standing to the state that key_state decides over, case by case
 rust/crates/keys/src/memory.rs	standing	shell	reads whether the slot holds a key; memory_step::standing decides
@@ -28635,6 +28597,52 @@ rust/crates/reclaim/src/removal.rs	keep_reason	shell	translates a kernel retenti
 rust/crates/reclaim/src/removal.rs	superseded_damaged	shell	projects a damaged root at the first readable publication bound for ranking
 rust/crates/reclaim/src/removal.rs	superseded_roots	shell	joins kernel deletion keys to their listed coordinates
 rust/crates/reclaim/src/removal.rs	unneeded	shell	passes the post-probe register, claim and lineage holds to Unneeded::decide
+rust/crates/recovery-proof/src/cose.rs	array	shell	cose_step::has_fields decides on the count
+rust/crates/recovery-proof/src/cose.rs	decode_bucket	shell	reads the fields in their fixed order; part checks their count
+rust/crates/recovery-proof/src/cose.rs	decode_cbor	shell	reads the fields in their fixed order and refuses bytes behind them
+rust/crates/recovery-proof/src/cose.rs	decode_generation	shell	reads the fields in their fixed order; part checks their count
+rust/crates/recovery-proof/src/cose.rs	decode_held_rows	shell	cose_step::rows_of decides what the word says
+rust/crates/recovery-proof/src/cose.rs	decode_mark	shell	reads the fields in their fixed order; part checks their count
+rust/crates/recovery-proof/src/cose.rs	decode_object	shell	reads the fields in their fixed order; part checks their count
+rust/crates/recovery-proof/src/cose.rs	decode_open_erase	shell	cose_step::open_erase decides what the field says
+rust/crates/recovery-proof/src/cose.rs	decode_regional_key	shell	reads the fields in their fixed order; part checks their count
+rust/crates/recovery-proof/src/cose.rs	encode	shell	writes the fields in their fixed order; cose_step gives each count and word
+rust/crates/recovery-proof/src/cose.rs	encode_bucket	shell	writes the fields in their fixed order; cose_step::part_fields counts them
+rust/crates/recovery-proof/src/cose.rs	encode_cbor	shell	writes the fields in their fixed order
+rust/crates/recovery-proof/src/cose.rs	encode_object	shell	writes the fields in their fixed order; cose_step::part_fields counts them
+rust/crates/recovery-proof/src/cose.rs	fixed	shell	cose_step::fills decides whether the bytes fill the field
+rust/crates/recovery-proof/src/cose.rs	list	shell	cose_step::awaits_item decides how many items are read
+rust/crates/recovery-proof/src/cose.rs	nonzero	shell	reads a number and lets the library refuse zero
+rust/crates/recovery-proof/src/cose.rs	part	shell	gives array the count that cose_step::part_fields names
+rust/crates/recovery-proof/src/cose.rs	uuid	shell	cose_step::is_named decides whether the id is taken
+rust/crates/recovery-proof/src/replaced.rs	admits	shell	places_ascend decides over the places of complete statements
+rust/crates/recovery-proof/src/replaced.rs	check	shell	states_destruction and carried_from_another decide
+rust/crates/recovery-proof/src/replaced.rs	checked	shell	refuses the statement of another Cell, and verifies the signature
+rust/crates/recovery-proof/src/replaced.rs	decode	shell	reads the list and refuses trailing bytes
+rust/crates/recovery-proof/src/replaced.rs	decode_cbor	shell	reads the statement and refuses trailing bytes
+rust/crates/recovery-proof/src/replaced.rs	distinct	shell	are_apart decides over every two losses
+rust/crates/recovery-proof/src/replaced.rs	encode	shell	writes the list
+rust/crates/recovery-proof/src/replaced.rs	encode_cbor	shell	writes the statement
+rust/crates/recovery-proof/src/replaced.rs	followed_by	shell	distinct decides
+rust/crates/recovery-proof/src/replaced.rs	images_end	shell	later_end decides over each loss
+rust/crates/recovery-proof/src/replaced.rs	new	shell	names_loss decides
+rust/crates/recovery-proof/src/replaced.rs	parts	shell	reads what a statement leaves out
+rust/crates/recovery-proof/src/replaced.rs	place_of	shell	speaks_of decides over each loss
+rust/crates/recovery-proof/src/replaced.rs	read	shell	distinct decides over a list; reads the fields in order
+rust/crates/recovery-proof/src/replaced.rs	same_losses	shell	compares the operation and the Cell of each loss in order
+rust/crates/recovery-proof/src/replaced.rs	sign	shell	checks the statement before it signs it
+rust/crates/recovery-proof/src/replaced.rs	verify	shell	checks the statement, and then its detached signature
+rust/crates/recovery-proof/src/replaced.rs	write	shell	writes the fields in order
+rust/crates/recovery-proof/src/verified.rs	certified	shell	Adds the witness time of this view to the verified cut and bucket end returned by entry.
+rust/crates/recovery-proof/src/verified.rs	database	shell	Projects the cut returned by entry. The other database accessor reads the fenced cut.
+rust/crates/recovery-proof/src/verified.rs	entry	shell	Looks up the manifest slot through found and passes both rows at that index to pair and image.
+rust/crates/recovery-proof/src/verified.rs	live_end	shell	passes the first two exact matches to opening, then asks check_live and the selected window for its exclusive end
+rust/crates/recovery-proof/src/verified.rs	living	shell	Passes each successful row to with_census with the time of its own database.
+rust/crates/recovery-proof/src/verified.rs	one_lives	shell	Clones the refusal selected by collective_refusal or returns success.
+rust/crates/recovery-proof/src/verified.rs	uncovered	shell	constructs IncompleteHistory for a missing database image
+rust/crates/recovery-proof/src/verified.rs	verify_cell_cut	shell	Binds the witness and contiguous suffix to the certificate before judging every bucket in manifest order.
+rust/crates/recovery-proof/src/verified.rs	verify_fenced_database_cut	shell	Checks the requested publication with manifest_selected before asking the writer fence and the verified cut for their proofs.
+rust/crates/recovery-proof/src/verified.rs	verify_latest_cell_cut	shell	Wraps verify_cell_cut only when manifest_selected confirms its digest against the witness.
 rust/crates/resolve/src/lower.rs	catalog_effects	shell	merges tables and index edits in the order of lower_step::created_before
 rust/crates/resolve/src/lower.rs	declared_schema	shell	strips the null leg of the declared type of _id
 rust/crates/resolve/src/lower.rs	index_edit	shell	translates one index edit to its declaration and refuses an ordered index without a column

@@ -13,7 +13,7 @@ When the frozen shipments of a key family are settled in both regions.
 * `Reads`: what each flag of a bucket owes to the authority that it was read from. `settled_releases`: with it, no
   material of the bucket outlives a settled answer.
 
-Rust: `rtdb_keys::family_head::recovery::settlement::answer` (Verus area `key_state`), read by
+Rust: `rtdb_dr_recovery::family_head::recovery::settlement::answer` (Verus area `key_state`), read by
 `ReplicaSettlement::from_frozen_shipments`. No Link area equates the two definitions. `Reads` is the contract of
 `ReplicaJournal::bucket_settlement`, a premise here.
 -/

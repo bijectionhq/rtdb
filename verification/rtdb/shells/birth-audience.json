@@ -76,7 +76,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_head/recovery/image.rs"
+        "rust/crates/dr-recovery/src/family_head/recovery/image.rs"
       ],
       "require": {
         "an audience that admitted no one is closed at the replacement": "match\\s+identities\\.rebased\\(\\&self\\.realm,\\s+to\\)\\s+\\{\\s+None\\s+=>\\s+ImageAccess::Closed,"

@@ -60,7 +60,7 @@ pub mod timeline_entries;
 pub mod binding_unit;
 #[path = "../../../rust/crates/typed/src/submit/stored.rs"]
 pub mod stage_expiry;
-#[path = "../../../rust/crates/keys/src/family_head/stored.rs"]
+#[path = "../../../rust/crates/dr-recovery/src/family_head/stored.rs"]
 pub mod family_header;
 #[path = "../../../rust/crates/keys/src/keyrings/keyring/successor_fields.rs"]
 pub mod successor_fields;

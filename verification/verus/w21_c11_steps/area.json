@@ -1,9 +1,9 @@
 {
   "summary": "Witness admission, IID runs, database secrets, typed column reads, partner recovery and storage limits.",
   "caller_sources": [
-    "rust/crates/keys/src/family_head/recovery/custody.rs",
-    "rust/crates/keys/src/family_head/recovery/shipped.rs",
-    "rust/crates/keys/src/family_head/recovery/witness/authority.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/custody.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
+    "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/keys/src/database_secret.rs",
     "rust/crates/tx/src/typed/cells/columnar.rs",
@@ -18,18 +18,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::authority_step::custody_medium": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::custody_medium": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::laws::custody_requires_both_pairs": "verification/verus/w21_c11_steps/laws.rs",
-    "proof::authority_step::named_region": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::same_name": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::same_generation": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::local_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::regional_key": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::regional_member": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::settled": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::fenced": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::same_head": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
-    "proof::authority_step::still_current": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::named_region": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_name": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_generation": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::local_key": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::regional_key": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::regional_member": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::settled": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::fenced": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::same_head": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+    "proof::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
     "proof::read_rules::iid_width": "rust/crates/columnar/src/read_rules.rs",
     "proof::read_rules::iid_values": "rust/crates/columnar/src/read_rules.rs",
     "proof::values_step::row_out_of_bounds": "rust/crates/columnar/src/values_step.rs",
@@ -86,11 +86,11 @@
     "recovery_custody_unsigned_region": {
       "defect": "A local medium outside the signed pair can serve a recovery object.",
       "mutate": [{
-        "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+        "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
         "find": "if !same_name(first, region) && !same_name(second, region) {",
         "replace": "if same_name(first, region) && !same_name(second, region) {"
       }],
-      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs", "function": "custody_medium", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs", "function": "custody_medium", "category": "postcondition not satisfied"}]
     },
     "an_oversized_iid_is_admitted": {
       "defect": "The declared identifier width permits extra bytes.",
@@ -114,14 +114,14 @@
       "defect": "A first-region lookup returns the other region's generation.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
           "find": "if same_name(left.0, region) { return Some(left.1); }",
           "replace": "if same_name(left.0, region) { return Some(right.1); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
           "function": "local_key",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Accepts a name and a generation from different entries.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
           "find": "regional_key(right.0, right.1, asked.0, asked.1)",
           "replace": "regional_key(right.0, left.1, asked.0, asked.1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
           "function": "regional_member",
           "category": "postcondition not satisfied"
         }

@@ -18,12 +18,11 @@ use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db, PoolRe
 use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
-use rtdb_keys::family_head::recovery::{
-    cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
-    failover::{Failover, SignedFailover},
-    image::{CertifiedImage, ImageBinding},
+use rtdb_recovery_proof::{
+    cell::{CellRecoveryView, DeclaredLossBirth}, verified::VerifiedCellCut, failover::{Failover, SignedFailover},
     replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
+use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Expected, Register, RegisterKey, RegisterStore, Tag, Tagged};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};

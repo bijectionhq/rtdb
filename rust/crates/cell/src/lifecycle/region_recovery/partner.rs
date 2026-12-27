@@ -22,14 +22,14 @@ use rtdb_blob::{Dated, ObjectKey, Observed};
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_history::lineage::{AudienceSeed, BirthStatement, BirthTerms, ForkPoint};
-use rtdb_keys::family_head::recovery::{
-    CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore,
-    cell::{
-        CellRecoveryRead, DatabaseCut, KeeperClock, ReaderGrant, VerifiedCellCut, WriterFence, verify_cell_cut,
-        verify_fenced_database_cut,
-    },
-    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageLineage},
+use rtdb_recovery_proof::{
+    CertificateReadRefusal, CertificateReadReport, cell::{CellRecoveryRead, DatabaseCut, ReaderGrant, WriterFence},
+    verified::{VerifiedCellCut, verify_cell_cut, verify_fenced_database_cut},
     replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
+};
+use rtdb_dr_recovery::family_head::recovery::{
+    RecoveryActivation, RecoveryImage, RestoreRequest, admit_restore, cell::{KeeperClock, admit_reader, keep_after},
+    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageLineage},
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
@@ -441,13 +441,13 @@ impl PartnerRecovery {
     }
 
     /// Opens the source behind the settled fence once its reader is admitted on a fresh keeper round of this node's
-    /// clock ([`ReaderGrant::admit_reader`]); no host clock decides it.
+    /// clock ([`admit_reader`]); no host clock decides it.
     async fn open_source(
         &self, cut: &VerifiedCellCut<'_>, database: &DatabaseCut, grant: &ReaderGrant,
     ) -> Result<(RegionalOpening, ObjectKey, Timestamp)> {
-        grant.admit_reader(self.clock.round().await?)?;
+        admit_reader(grant, self.clock.round().await?)?;
         let expires_at = database.bucket.expires_at.min(grant.expires_at);
-        let prefix = database.object_prefix()?;
+        let prefix = ObjectKey::new(database.object_prefix()?)?;
         let opening = self.source.open(RegionalSourceCut {
             source_cell: &cut.manifest().cell,
             fence: &grant.fence,
@@ -461,7 +461,7 @@ impl PartnerRecovery {
             return Err(out_of_scope("Family material is outside the admitted recovery region"));
         }
         // The round before the open refuses early; one begun after the open completed admits it.
-        Ok((grant.keep_after(self.clock.as_ref(), opening).await?, prefix, expires_at))
+        Ok((keep_after(grant, self.clock.as_ref(), opening).await?, prefix, expires_at))
     }
 }
 
@@ -522,7 +522,7 @@ impl PartnerRecovery {
         ).await?;
         let lineage = opening.authority.inherited_lineage(&database.bucket, self.clock.round().await?).await?;
         // A round begun after the key was read admits it; on refusal the key is dropped before the birth wraps it.
-        let lineage = grant.keep_after(self.clock.as_ref(), lineage).await?;
+        let lineage = keep_after(grant, self.clock.as_ref(), lineage).await?;
         let binding = image.check_certified(database)?;
         let (_, logical) = RecoveryImage::cut(&image);
         let manifest = cut.manifest();

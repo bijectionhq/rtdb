@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use bytes::Bytes;
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{SignatureAlgorithm, signed::{Signable, Signed, SigningDomain}};
-use rtdb_keys::family_head::{HeadIdentity, recovery::{CertificateReadReport, VerifiedCertificateRead}};
+use rtdb_recovery_proof::{CertificateReadReport, HeadIdentity};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
     coord::DatabaseId,
@@ -33,12 +33,12 @@ pub struct ReadContext<'a> {
 }
 
 /// Project the checked certificate and sign it with the serving pool's current signer.
-pub fn seal(opened: &VerifiedCertificateRead, context: ReadContext<'_>, signer: &PoolSigner) -> Result<proto::RecoveryCertificateRead> {
+pub fn seal(opened: &CertificateReadReport, context: ReadContext<'_>, signer: &PoolSigner) -> Result<proto::RecoveryCertificateRead> {
     let mut read = proto::RecoveryCertificateRead {
-        sealed_certificate: Bytes::copy_from_slice(opened.certificate()),
-        certified_head: Some(encode_certified_head(&opened.report())),
-        checked_family_head: Some(encode_family_head(opened.checked_head())),
-        witnessed_now_micros: opened.witnessed_now().0,
+        sealed_certificate: Bytes::copy_from_slice(&opened.certificate),
+        certified_head: Some(encode_certified_head(opened)),
+        checked_family_head: Some(encode_family_head(opened.checked_head)),
+        witnessed_now_micros: opened.witnessed_now.0,
         route_generation: context.route_generation.get(),
         seal: Bytes::new(),
     };

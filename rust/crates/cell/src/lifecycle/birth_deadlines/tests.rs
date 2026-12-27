@@ -8,7 +8,8 @@ use rtdb_history::{
     lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, ForkPoint},
     row_deadline::{Armed, Edit, RowAddress, Slot, continued_deadline_event_id},
 };
-use rtdb_keys::family_head::recovery::{RecoveryImage as _, replaced::{ReplacedRegion, ReplacedRegions}};
+use rtdb_dr_recovery::family_head::recovery::RecoveryImage as _;
+use rtdb_recovery_proof::replaced::{ReplacedRegion, ReplacedRegions};
 use rtdb_keys::keyrings::{Key32, LineageKey};
 use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};

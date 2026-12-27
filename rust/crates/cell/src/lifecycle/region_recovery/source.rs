@@ -22,10 +22,11 @@ use rtdb_crypto::Signer;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_domain::names::CellName;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_keys::family_head::{
-    FamilyAddress, FamilyHead, HeadIdentity,
-    recovery::{Bucket, cell::{BarrierDatabase, KeeperClock, LiveBucket}, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageLineage}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
+use rtdb_dr_recovery::family_head::{
+    FamilyAddress, FamilyHead,
+    recovery::{cell::KeeperClock, family_state::FamilyHeads, image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageLineage}, Tenure, witness::{RecoveryWitness, authority::WriterTenures, tenure::{KeeperTenures, WriterTenureSigner}}},
 };
+use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBucket}};
 use rtdb_lineage::lineage_secrets::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
@@ -184,7 +185,7 @@ impl WriterImageSource {
 }
 
 /// Binds the founder's family head, live bucket and retirement effects to a capture.
-/// A serving capture uses the time of its barrier ([`CellBarrier::bucket_time`](rtdb_keys::family_head::recovery::cell::CellBarrier::bucket_time)).
+/// A serving capture uses the time of its barrier ([`CellBarrier::bucket_time`](rtdb_recovery_proof::cell::CellBarrier::bucket_time)).
 /// A park uses the floor of a keeper round, since its final position can be new while its last logical write time predates that
 /// bucket. No other node then reads that time as one to come.
 pub struct WitnessCaptureBinding {
@@ -318,7 +319,8 @@ fn fault(message: &'static str) -> Anomaly {
 mod tests {
     use std::num::NonZeroU64;
 
-    use rtdb_keys::family_head::recovery::{Window, buckets::BucketSchedule};
+    use rtdb_recovery_proof::Window;
+    use rtdb_dr_recovery::family_head::recovery::buckets::BucketSchedule;
     use rtdb_value::{coord::Version, timestamp::Timestamp};
 
     use super::*;
@@ -366,7 +368,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_node_lends_no_tenure_signer_for_a_database_it_does_not_hold() {
-        use rtdb_keys::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable};
+        use rtdb_dr_recovery::family_head::recovery::witness::{WitnessTime, memory::MemoryWitnessTable};
 
         let table = MemoryWitnessTable::new(["eu-west-1", "eu-west-2", "eu-central-1"]);
         let wall = rtdb_effects::manual::SharedWall::over(Arc::new(std::sync::atomic::AtomicI64::new(150)));

@@ -6,7 +6,7 @@
     "rust/crates/keys/src/memory.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs",
     "rust/crates/seal/src/frames.rs",
-    "rust/crates/keys/src/family_head/recovery.rs"
+    "rust/crates/dr-recovery/src/family_head/recovery.rs"
   ],
   "required_functions": {
     "proof::production::create": "rust/crates/keys/src/key_state.rs",
@@ -27,9 +27,9 @@
     "proof::distinct_ordinals_have_distinct_nonces": "verification/verus/key_state/proof.rs",
     "proof::a_frame_draws_no_nonce_twice": "verification/verus/key_state/proof.rs",
     "proof::a_new_frame_draws_its_first_nonces": "verification/verus/key_state/proof.rs",
-    "proof::settlement::answer": "rust/crates/keys/src/family_head/recovery/settlement.rs",
-    "proof::settlement::Regional::keeps_pending": "rust/crates/keys/src/family_head/recovery/settlement.rs",
-    "proof::settlement::Regional::is_settled": "rust/crates/keys/src/family_head/recovery/settlement.rs"
+    "proof::settlement::answer": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
+    "proof::settlement::Regional::keeps_pending": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
+    "proof::settlement::Regional::is_settled": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs"
   },
   "controls": {
     "every_chunk_has_one_nonce": {
@@ -70,14 +70,14 @@
       "defect": "A bucket whose escrow has not irreversibly expired no longer keeps the answer pending, so a Replica purge is admitted over a recoverable escrow.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "find": "if !(bucket.escrow_expired && bucket.issued_settled) || bucket.primary.keeps_pending()",
           "replace": "if !bucket.issued_settled || bucket.primary.keeps_pending()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "function": "answer",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -87,14 +87,14 @@
       "defect": "An outage dated at an extreme time reads as a real outage rather than pending.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "find": "Regional::UnavailableSince(since) => *since == i64::MIN || *since == i64::MAX,",
           "replace": "Regional::UnavailableSince(since) => *since == i64::MIN,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "function": "keeps_pending",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "A region unavailable since a real time counts as settled, so the answer is Settled over a region that never reported its tombstone.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "find": "settled_so_far = settled_so_far && bucket.primary.is_settled() && bucket.secondary.is_settled();",
           "replace": "settled_so_far = settled_so_far && bucket.primary.is_settled();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "function": "answer",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -194,14 +194,14 @@
       "defect": "`is_settled` answers `false` where it must answer `true` for `Regional::Settled`.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "find": "Regional::Settled => true,",
           "replace": "Regional::Settled => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/family_head/recovery/settlement.rs",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/settlement.rs",
           "function": "is_settled",
           "category": "postcondition not satisfied"
         }

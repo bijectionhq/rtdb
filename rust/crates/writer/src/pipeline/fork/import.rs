@@ -35,7 +35,7 @@ use rtdb_fold_persisted::{
     durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
 };
 use rtdb_domain::names::CellName;
-use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
 use rtdb_unit_store::publication::UploadTag;

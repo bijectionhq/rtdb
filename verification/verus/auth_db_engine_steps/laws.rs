@@ -1,5 +1,5 @@
 //! End-to-end laws over the pure decision modules carved out of `auth/src/lib.rs`,
-//! `keys/src/family_head/recovery/{witness,family_state}.rs`, `keys/src/keyrings.rs`,
+//! `dr-recovery/src/family_head/recovery/{witness,family_state}.rs`, `keys/src/keyrings.rs`,
 //! and `database/src/feeds/adapter_read.rs`.
 
 use crate::adapter_read_step::*;

@@ -2,11 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use logkeeper_effects::Pause;
-use rtdb_keys::{
-    family_head::recovery::{
-        Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
-        cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence},
-    },
+use rtdb_recovery_proof::{
+    Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
+    cell::{AdmittedLoss, CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, ReaderGrant, RegionLoss, WriterFence},
 };
 use rtdb_value::timestamp::Timestamp;
 
@@ -97,7 +95,7 @@ impl CellCoverageRead for Cuts {
             barrier: ONE, census: Timestamp(19),
             databases: vec![DatabaseCut {
                 open_erase,
-                held_rows: rtdb_keys::family_head::recovery::HeldRows::NotKnown,
+                held_rows: rtdb_recovery_proof::HeldRows::NotKnown,
                 bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),
                 certificate_locator: "recovery/cell/19/1/certificate".into(), certificate_digest: [7; 32],
