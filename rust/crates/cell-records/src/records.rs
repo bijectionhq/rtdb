@@ -2,13 +2,15 @@
 use rtdb_register_schema::register::{Owner, RegisterKey, RegisterPrefix};
 use rtdb_value::error::Result;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 
+#[cfg_attr(verus_keep_ghost, verifier::verify, verifier::exec)]
 const OWNER: Owner = rtdb_register_schema::register_owner!();
 
 impl ControlFamily {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 52] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,

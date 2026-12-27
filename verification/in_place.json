@@ -19370,11 +19370,10 @@
       }
     },
     "rust/crates/cell-records": {
-      "areas_only": [
-        "rust/crates/cell-records/src/records/control_family.rs"
-      ],
       "required": {
-        "rtdb_cell_records::gone_answer::gone_answer": "rust/crates/cell-records/src/gone_answer.rs"
+        "rtdb_cell_records::gone_answer::gone_answer": "rust/crates/cell-records/src/gone_answer.rs",
+        "rtdb_cell_records::records::control_family::ControlFamily::create_only": "rust/crates/cell-records/src/records/control_family.rs",
+        "rtdb_cell_records::records::control_family::ControlFamily::declaration": "rust/crates/cell-records/src/records/control_family.rs"
       },
       "controls": {
         "a_birth_under_way_is_gone": {
@@ -19382,6 +19381,18 @@
           "file": "rust/crates/cell-records/src/gone_answer.rs",
           "find": "if birth_stands { GoneAnswer::UnderWay } else { GoneAnswer::Gone }",
           "replace": "GoneAnswer::Gone"
+        },
+        "cell_records_pool_grant_uses_cell_scope": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::create_only",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "CreateOnlyScope::Pool => GrantClass::PoolCreateOnly,",
+          "replace": "CreateOnlyScope::Pool => GrantClass::CellCreateOnly,"
+        },
+        "cell_records_authority_cut_loses_control_only_grant": {
+          "function": "rtdb_cell_records::records::control_family::ControlFamily::declaration",
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,",
+          "replace": "GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
         }
       }
     },
