@@ -26,6 +26,9 @@ use crate::{
 };
 use rtdb_budget::admission::Admission;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_read_step;
+
 /// The feature that a server has to have to answer a join.
 pub const JOIN_FEATURE: &str = "typed.join";
 
@@ -170,25 +173,25 @@ impl JoinQuery {
     /// Refuses a join that no table could answer. What a table does not have is refused once its definition is read.
     pub fn check(&self) -> Result<()> {
         self.run_order()?;
-        if !(1..=MAX_JOIN_ROWS).contains(&self.limit) {
+        if !join_read_step::is_bounded(self.limit as usize, MAX_JOIN_ROWS as usize) {
             return Err(invalid(format!("A join answers 1 to {MAX_JOIN_ROWS} rows")));
         }
         let width = self.output.width();
-        if !(1..=MAX_COLUMNS).contains(&width) {
+        if !join_read_step::is_bounded(width, MAX_COLUMNS) {
             return Err(invalid(format!("A join answers 1 to {MAX_COLUMNS} columns")));
         }
         if self.output.columns().any(|column| !self.shows(column.relation)) {
             return Err(invalid("A join answers with columns of the relations that show their rows"));
         }
         let ordered: BTreeSet<_> = self.order.iter().map(|key| key.output).collect();
-        if ordered.len() != self.order.len() || ordered.last().is_some_and(|&last| last >= width) {
+        if !join_read_step::orders_each_once(ordered.len(), self.order.len(), ordered.last().copied(), width) {
             return Err(invalid("A join orders by columns of its answer, each once"));
         }
         Ok(())
     }
 
     fn shows(&self, relation: usize) -> bool {
-        match relation.checked_sub(1) {
+        match join_read_step::joined_at(relation) {
             None => true,
             Some(at) => self.joins.get(at).is_some_and(|join| shows_right(join.mode)),
         }
@@ -196,7 +199,7 @@ impl JoinQuery {
 
     /// The order in which the joins run. Each comes after those that its key reads.
     fn run_order(&self) -> Result<Vec<usize>> {
-        if self.joins.iter().any(|join| !(1..=MAX_JOIN_KEYS).contains(&join.on.len())) {
+        if self.joins.iter().any(|join| !join_read_step::is_bounded(join.on.len(), MAX_JOIN_KEYS)) {
             return Err(invalid(format!("A join key names 1 to {MAX_JOIN_KEYS} fields")));
         }
         let edges: Vec<_> = self.joins.iter().map(|join| DagRelationship {
@@ -208,7 +211,7 @@ impl JoinQuery {
     /// The columns that the join reads of `relation`.
     fn needs(&self, relation: usize) -> BTreeSet<String> {
         let lefts = self.joins.iter().flat_map(|join| &join.on).map(|on| &on.left);
-        let own = relation.checked_sub(1).and_then(|at| self.joins.get(at)).into_iter()
+        let own = join_read_step::joined_at(relation).and_then(|at| self.joins.get(at)).into_iter()
             .flat_map(|join| &join.on).map(|on| on.right.clone());
         lefts.chain(self.output.columns()).filter(|column| column.relation == relation)
             .map(|column| column.field.clone()).chain(own).collect()
@@ -268,7 +271,7 @@ impl Scan<'_> {
 
     async fn window(&self, pages: &mut impl JoinPages, after: Option<Keyset>, account: &Account) -> Result<Window> {
         let JoinPage { def, rows, resume } = pages.page(self.query(after.clone())).await?;
-        if resume.is_some() && resume == after {
+        if join_read_step::is_stalled(resume.is_some(), resume == after) {
             return Err(invalid("The page of a join did not advance"));
         }
         if let Some(missing) = self.needs.iter().find(|field| column_type(&def, field).is_none()) {
@@ -300,7 +303,7 @@ enum Cell {
 
 impl Cell {
     fn of(column: &TupleColumn, last: Option<usize>) -> Self {
-        if last == Some(column.relation) {
+        if join_read_step::is_of_partner(column.relation, last) {
             Self::Partner(column.field.clone())
         } else {
             Self::Tuple(join_chain::column(column.relation, &column.field))
@@ -335,7 +338,8 @@ impl Kept<'_> {
     /// Lets go of the rows behind the wanted ones.
     fn settle(&mut self, budget: &mut impl Admission) -> Result<()> {
         sort(&mut self.rows, self.order);
-        for dropped in self.rows.drain(self.wanted.min(self.rows.len())..) {
+        let kept = join_read_step::kept_rows(self.wanted, self.rows.len());
+        for dropped in self.rows.drain(kept..) {
             budget.release(row_bytes(dropped.iter())?);
         }
         Ok(())
@@ -348,7 +352,7 @@ impl JoinConsumer for Kept<'_> {
         require_ordered(self.order, |at| row.get(at).copied())?;
         budget.charge(row_bytes(row.iter().copied())?)?;
         self.rows.push(row.into_iter().cloned().collect());
-        if self.rows.len() >= self.wanted.saturating_mul(2).max(SIDE_LIMIT) { self.settle(budget)?; }
+        if join_read_step::has_to_settle(self.rows.len(), self.wanted, SIDE_LIMIT) { self.settle(budget)?; }
         Ok(Fold::Folded(()))
     }
 }
@@ -375,7 +379,7 @@ fn require_ordered<'v>(order: &[JoinOrder], value: impl Fn(usize) -> Option<&'v 
 fn compare(order: &[JoinOrder], left: &[Value], right: &[Value]) -> Ordering {
     let asked = order.iter().map(|key| {
         let decided = compare_values(left.get(key.output).unwrap_or(&NULL), right.get(key.output).unwrap_or(&NULL));
-        if key.descending { decided.reverse() } else { decided }
+        join_read_step::directed(key.descending, decided)
     });
     let whole = left.iter().zip(right).map(|(left, right)| compare_written(left, right));
     asked.chain(whole).find(|decided| decided.is_ne()).unwrap_or(Ordering::Equal)
@@ -390,8 +394,7 @@ fn page(query: &JoinQuery, mut rows: Vec<Vec<Value>>) -> Result<JoinAnswer> {
     let mut bytes = 0;
     for row in rows.into_iter().skip(query.skip as usize) {
         bytes = checked_add_bytes(bytes, row_bytes(row.iter())?)?;
-        let past_bytes = bytes > JOIN_ANSWER_BYTES && !answer.rows.is_empty();
-        if past_bytes || answer.rows.len() >= query.limit as usize {
+        if join_read_step::ends_answer(bytes, JOIN_ANSWER_BYTES, answer.rows.len(), query.limit as usize) {
             answer.more = true;
             break;
         }
@@ -430,18 +433,20 @@ pub async fn read_join(pages: &mut impl JoinPages, query: &JoinQuery, account: A
     query.check()?;
     let mut host = Answering { pages, refused: false };
     let answered = answer(&mut host, query, account).await;
-    answered.map_err(|refusal| if refusal.is_memory_exhausted() && !host.refused { over_account() } else { refusal })
+    answered.map_err(|refusal| {
+        if join_read_step::is_over_account(refusal.is_memory_exhausted(), host.refused) { over_account() } else { refusal }
+    })
 }
 
 fn over_account() -> Anomaly { Anomaly::from_code(JOIN_STATE, "The join holds more than one join may hold") }
 
 async fn answer(pages: &mut impl JoinPages, query: &JoinQuery, account: Account) -> Result<JoinAnswer> {
     let order = query.run_order()?;
-    let last = order.last().map(|step| step.saturating_add(1));
+    let last = order.last().map(|&step| join_read_step::relation_of(step));
     let mut budget = account.scoped_admission();
     let rows = match &query.output {
         JoinOutput::Rows(columns) => {
-            let wanted = (query.skip as usize).saturating_add(query.limit as usize).saturating_add(1);
+            let wanted = join_read_step::wanted(query.skip as usize, query.limit as usize);
             let cells = columns.iter().map(|column| Cell::of(column, last)).collect();
             let mut kept = Kept { cells, order: &query.order, wanted, rows: Vec::new() };
             drive(pages, query, &order, &account, &mut kept, &mut budget).await?;
@@ -472,7 +477,7 @@ async fn drive(
     let mut defs = Vec::with_capacity(query.joins.len());
     let mut partners = Vec::with_capacity(query.joins.len());
     for (at, join) in query.joins.iter().enumerate() {
-        let scan = Scan { predicate: &join.relation, needs: query.needs(at.saturating_add(1)) };
+        let scan = Scan { predicate: &join.relation, needs: query.needs(join_read_step::relation_of(at)) };
         let (def, partner) = partner(pages, &scan, join, account, &mut relations).await?;
         defs.push(def);
         partners.push(partner);
@@ -487,7 +492,7 @@ async fn drive(
         let Window { def, rows, held, next } = base.window(pages, after, account).await?;
         let active = {
             let types = |column: &TupleColumn| {
-                let def = match column.relation.checked_sub(1) { None => Some(&def), Some(at) => defs.get(at) };
+                let def = match join_read_step::joined_at(column.relation) { None => Some(&def), Some(at) => defs.get(at) };
                 def.and_then(|def| column_type(def, &column.field))
             };
             JoinTraversal::<()>::open(rows, held, plan.clone(), &types, account.clone())?

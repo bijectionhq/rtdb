@@ -88,14 +88,20 @@ impl Request {
         match self {
             Self::Create(_) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
-            Self::Fork(_) => Verb::Fork,
-            Self::DiscardFork(_) => Verb::DiscardFork,
+            Self::Fork(_) | Self::DiscardFork(_) => self.fork_verb(),
             Self::Attach(request) => verb_step::attachment(matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. })),
             Self::Restore(_) => Verb::Restore,
             Self::SealTerminal(request) => verb_step::terminal(request.evidence.split_children.len()),
-            Self::Suspend(_) => Verb::Suspend,
-            Self::Resume(_) => Verb::Resume,
+            Self::Suspend(_) | Self::Resume(_) => self.standing_verb(),
         }
+    }
+
+    fn fork_verb(&self) -> Verb {
+        if matches!(self, Self::DiscardFork(_)) { Verb::DiscardFork } else { Verb::Fork }
+    }
+
+    fn standing_verb(&self) -> Verb {
+        if matches!(self, Self::Resume(_)) { Verb::Resume } else { Verb::Suspend }
     }
 }
 
@@ -355,7 +361,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector,
     ) -> Result<admin::NamedDatabase> {
         self.api.require_current_administrator(actor).await?;
-        let caller = self.administrator(actor);
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
         let response = match self.api.create_database(&caller, &request, actor).await {
             Ok(Done::Created(created)) => named_database(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
@@ -367,7 +373,7 @@ impl DatabaseLifecycle for PoolLifecycle {
 
     async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
         self.api.require_current_administrator(actor).await?;
-        let caller = self.administrator(actor);
+        let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
         if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
         let statement = drop_statement(request.statement.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
         let response = match self.api.delete_database(&caller, &request, statement).await {

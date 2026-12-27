@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_watch_step;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rtdb_domain::{names::PoolName, placement::DbRef};
 use rtdb_log::{
@@ -17,13 +17,14 @@ use crate::cell::row_due::RowDueStatement;
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{decode, read_proof}};
 use rtdb_budget::memory::MemoryReservation;
+use rtdb_cell::head_access::{Db, FiredRowDue};
 use rtdb_pool_feed::{
     Claim, Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
 };
 use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_history::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
     rights::Right,
@@ -53,10 +54,10 @@ struct PageChanges {
     first: Option<proto::refusal::feed_item_position::Cell>,
     by_database: BTreeMap<Bytes, EncodedChange>,
     /// The databases whose change on this page advanced their fired index.
-    row_due: std::collections::BTreeSet<uuid::Uuid>,
+    row_due: BTreeSet<uuid::Uuid>,
     /// The databases of this page whose audience does not admit the reader. A later page asks again, because the attach of
     /// a fork gives it its audience.
-    left_out: std::collections::BTreeSet<uuid::Uuid>,
+    left_out: BTreeSet<uuid::Uuid>,
 }
 
 impl PageChanges {
@@ -104,6 +105,12 @@ impl PageChanges {
             .get(id)
             .and_then(|change| change.value.cursor.as_ref())
             .or_else(|| prior.get(id).map(|held| &held.cursor))
+    }
+
+    /// The cursor to advance for `id`. A database that this feed has not told yet begins with an empty one.
+    fn opened(&self, prior: &DatabaseCursors, id: &Bytes) -> proto::PoolWatchDatabaseCursor {
+        self.cursor(prior, id).cloned()
+            .unwrap_or_else(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() })
     }
 
     fn push(
@@ -155,6 +162,9 @@ struct AppliedPage {
     end: FeedPageEnd,
     horizons: FeedHorizons,
 }
+
+/// What the birth of a database adds to its change.
+type BirthTold = (Option<FrameCoordinates>, Option<proto::pool_watch_lifecycle::Detail>);
 
 /// Whom changes are applied for, and within which intervals.
 #[derive(Clone, Copy)]
@@ -448,23 +458,12 @@ impl PoolWatch {
         cursors: &DatabaseCursors,
         changes: &mut PageChanges,
     ) -> Reply<Applied> {
-        let FeedReader { node, principal, capability, verifier, ranges } = *reader;
-        if !ranges.iter().any(|range| range.contains(&change.feed_key)) {
+        if !self.reads_change(reader, change)? {
             return Ok(Applied::Consumed);
         }
-        let now = self.wall.now();
-        let db_id = change.db.db.into_bytes();
-        let target = AccessTarget::FeedOf { id: db_id, birth_key: &change.feed_key };
-        if !capability
-            .rights_on(target, now)
-            .map_err(|error| refusal(&error))?
-            .contains(Right::Read)
-        {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-
-        let id = Bytes::copy_from_slice(&db_id);
+        let FeedReader { node, principal, verifier, .. } = *reader;
         let database = change.db.db;
+        let id = Bytes::copy_from_slice(database.as_bytes());
         if changes.left_out.contains(&database) {
             return Ok(Applied::Consumed);
         }
@@ -474,18 +473,25 @@ impl PoolWatch {
             changes.left_out.insert(database);
             return Ok(Applied::Consumed);
         }
-        let mut state = changes
-            .cursor(cursors, &id)
-            .cloned()
-            .unwrap_or_else(|| proto::PoolWatchDatabaseCursor {
-                database_id: id.clone(),
-                ..Default::default()
-            });
+        let mut state = changes.opened(cursors, &id);
 
         let Some(head) = advance_cursor(verifier, change, quorum, &id, &mut state).await? else {
             return Ok(Applied::AwaitingPredecessor);
         };
+        self.publish(reader, change, id, state, head, changes)
+    }
 
+    /// Whether `change` lies in the intervals that are asked for. The capability has to read the feed of one that does.
+    fn reads_change(&self, reader: &FeedReader<'_>, change: &FeedChange) -> Reply<bool> {
+        if !reader.ranges.iter().any(|range| range.contains(&change.feed_key)) { return Ok(false); }
+        let target = AccessTarget::FeedOf { id: change.db.db.into_bytes(), birth_key: &change.feed_key };
+        let rights = reader.capability.rights_on(target, self.wall.now()).map_err(|error| refusal(&error))?;
+        if !rights.contains(Right::Read) { return Err(Reason::Forbidden(Empty {})); }
+        Ok(true)
+    }
+
+    /// The versions that a birth opens, and the detail of a forked one. Any other change has neither.
+    fn birth_told(node: &NodeHeads, change: &FeedChange) -> Reply<BirthTold> {
         let mut line = None;
         let detail = if let Some(birth_bytes) = &change.birth {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
@@ -505,7 +511,17 @@ impl PoolWatch {
         } else {
             None
         };
+        Ok((line, detail))
+    }
 
+    /// Puts an authenticated change on the page, with the cursor that it leads to.
+    fn publish(
+        &self, reader: &FeedReader<'_>, change: &FeedChange, id: Bytes, state: proto::PoolWatchDatabaseCursor,
+        head: proto::PoolWatchHead, changes: &mut PageChanges,
+    ) -> Reply<Applied> {
+        let FeedReader { node, capability, .. } = *reader;
+        let database = change.db.db;
+        let (line, detail) = Self::birth_told(node, change)?;
         let event = wire_event(&change.kind, head, detail);
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
         let committed = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
@@ -526,7 +542,7 @@ impl PoolWatch {
                 replay_segment_id: None,
             },
             proto::refusal::feed_item_position::Cell {
-                database_id: Bytes::copy_from_slice(&db_id),
+                database_id: Bytes::copy_from_slice(database.as_bytes()),
                 head_version: change.head_version,
                 source_id: change.source_id,
                 source_sequence: change.source_seq,
@@ -547,11 +563,25 @@ impl PoolWatch {
     /// so the page names each database whose dues it does not list in full, one it could not
     /// judge or that lay past its bound of forks included.
     async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Cleared<RowDues>> {
-        let mut clipped = std::collections::BTreeSet::new();
+        let (fired, mut clipped) = self.fired_dues(node, changes).await?;
+        if fired.is_empty() {
+            return Ok(Cleared::unerasable(RowDues { events: Vec::new(), clipped: database_names(clipped) }, NoErasable::Directory));
+        }
+        let (standing, closure) = node.clear_deadlines(&self.pool, fired, |_| true).await?.split();
+        clipped.extend(standing.unjudged);
+        clipped.extend(standing.beyond);
+        let events = standing.deadlines.into_iter()
+            .map(|(due, _, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
+        Ok(closure.over(RowDues { events, clipped: database_names(clipped) }))
+    }
+
+    /// What the fired index holds of each database that `changes` names as due, and the databases it was not read in full for.
+    async fn fired_dues(&self, node: &NodeHeads, changes: &PageChanges) -> Reply<(Vec<FiredRowDue>, BTreeSet<Db>)> {
+        let mut clipped = BTreeSet::new();
         let mut fired = Vec::new();
         let mut silent = rtdb_cell::head_access::SILENT_DATABASES;
         for &db in &changes.row_due {
-            let db = rtdb_cell::head_access::Db(db);
+            let db = Db(db);
             // Nothing answers. The page names the others unread, and does not wait for each of them.
             let Some(left) = pool_watch_step::due_limit(silent, fired.len(), ROW_DUES_PER_PAGE) else {
                 clipped.insert(db);
@@ -562,19 +592,12 @@ impl PoolWatch {
             silent = pool_watch_step::silence_left(silent, read.silent, rtdb_cell::head_access::SILENT_DATABASES);
             fired.extend(read.dues);
         }
-        let names = |clipped: std::collections::BTreeSet<rtdb_cell::head_access::Db>| {
-            clipped.into_iter().map(|db| Bytes::copy_from_slice(db.0.as_bytes())).collect()
-        };
-        if fired.is_empty() {
-            return Ok(Cleared::unerasable(RowDues { events: Vec::new(), clipped: names(clipped) }, NoErasable::Directory));
-        }
-        let (standing, closure) = node.clear_deadlines(&self.pool, fired, |_| true).await?.split();
-        clipped.extend(standing.unjudged);
-        clipped.extend(standing.beyond);
-        let events = standing.deadlines.into_iter()
-            .map(|(due, _, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
-        Ok(closure.over(RowDues { events, clipped: names(clipped) }))
+        Ok((fired, clipped))
     }
+}
+
+fn database_names(databases: BTreeSet<Db>) -> Vec<Bytes> {
+    databases.into_iter().map(|db| Bytes::copy_from_slice(db.0.as_bytes())).collect()
 }
 
 /// A position as the wire carries it, empty for none.
@@ -628,58 +651,63 @@ fn last_segment(last: Option<&SegmentGenesis>, held: Option<&BatchSeal>) -> Repl
     })
 }
 
+/// The checkpoint that a fence sealed at the cut of a parked head.
+fn fence_evidence(observed: &HeadProjection, cut: &SealedCut, proof: &DurablePoint) -> Option<proto::parked_head::Evidence> {
+    let checkpoint = proof.checkpoint().filter(|checkpoint| pool_watch_step::checkpoint_at(
+        matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }),
+        checkpoint.through.0, cut.through.0, checkpoint.chain == cut.chain,
+    ))?;
+    Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
+        writer_epoch: observed.writer_epoch.0,
+        checkpoint: checkpoint.bytes().into(),
+    }))
+}
+
+/// The proof of an ended head and the cause that the wire tells. The head and `end` have to agree on how it ended.
+fn ended_cause<'a>(
+    cause: &'a EndCause, end: &HeadEnd,
+) -> Reply<(&'a DurablePoint, proto::pool_watch_ended::Cause)> {
+    use proto::pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split};
+    let destination = |to: &Successor| Destination {
+        pool: to.pool.name.as_str().into(), database_id: Bytes::copy_from_slice(to.db.as_bytes()),
+    };
+    Ok(match (cause, end) {
+        (EndCause::Lost { durable, .. }, HeadEnd::Lost { successor }) =>
+            (durable, Cause::Lost(Loss { successor: successor.as_ref().map(destination) })),
+        (EndCause::Closed { proof, last, held, .. }, HeadEnd::Dropped | HeadEnd::Decided(_)) =>
+            (proof, Cause::Terminal(Terminal { last_segment: last_segment(last.as_deref(), held.as_deref())? })),
+        (EndCause::Closed { proof, last, held, .. }, HeadEnd::Split { children }) => (proof, Cause::Split(Split {
+            successors: children.iter().map(|SplitChild { successor, filter }| split::Successor {
+                pool: successor.pool.name.as_str().into(),
+                child: Some(proto::SplitChild {
+                    database_id: Bytes::copy_from_slice(successor.db.as_bytes()),
+                    filter_digest: Bytes::copy_from_slice(filter),
+                }),
+            }).collect(),
+            last_segment: last_segment(last.as_deref(), held.as_deref())?,
+        })),
+        (EndCause::Lost { .. }, _) | (EndCause::Closed { .. }, HeadEnd::Lost { .. }) => return Err(incomplete()),
+    })
+}
+
 /// `end` is how an ended head ended, which [`rtdb_log::ended::head_end`] alone says.
 pub(super) fn wire_head(
     observed: &HeadProjection, end: Option<&HeadEnd>, db: &DbRef, id: &Bytes,
 ) -> Reply<proto::PoolWatchHead> {
-    use proto::{
-        pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split},
-        pool_watch_head::Head as WireHead,
-    };
+    use proto::pool_watch_head::Head as WireHead;
     let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
     let at = observed.head.value.recorded().0;
     let head = match &observed.head.value {
         Head::Open { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
-        Head::Sealed { cut: SealedCut { through, chain, opaque_root_digest }, proof } => {
-            let evidence = proof
-                .checkpoint()
-                .filter(|checkpoint| pool_watch_step::checkpoint_at(
-                    matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }),
-                    checkpoint.through.0, through.0, checkpoint.chain == *chain,
-                ))
-                .map(|checkpoint| proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
-                    writer_epoch: observed.writer_epoch.0,
-                    checkpoint: checkpoint.bytes().into(),
-                }));
-            WireHead::Parked(proto::ParkedHead {
-                through: at,
-                chain: Bytes::copy_from_slice(chain),
-                opaque_root_digest: Bytes::copy_from_slice(opaque_root_digest),
-                proof: proof_bytes(proof),
-                evidence,
-            })
-        }
+        Head::Sealed { cut, proof } => WireHead::Parked(proto::ParkedHead {
+            through: at,
+            chain: Bytes::copy_from_slice(&cut.chain),
+            opaque_root_digest: Bytes::copy_from_slice(&cut.opaque_root_digest),
+            proof: proof_bytes(proof),
+            evidence: fence_evidence(observed, cut, proof),
+        }),
         Head::Ended { cut: SealedCut { chain, opaque_root_digest, .. }, cause } => {
-            let destination = |to: &Successor| Destination {
-                pool: to.pool.name.as_str().into(), database_id: Bytes::copy_from_slice(to.db.as_bytes()),
-            };
-            let (proof, cause) = match (cause, end.ok_or_else(incomplete)?) {
-                (EndCause::Lost { durable, .. }, HeadEnd::Lost { successor }) =>
-                    (durable, Cause::Lost(Loss { successor: successor.as_ref().map(destination) })),
-                (EndCause::Closed { proof, last, held, .. }, HeadEnd::Dropped | HeadEnd::Decided(_)) =>
-                    (proof, Cause::Terminal(Terminal { last_segment: last_segment(last.as_deref(), held.as_deref())? })),
-                (EndCause::Closed { proof, last, held, .. }, HeadEnd::Split { children }) => (proof, Cause::Split(Split {
-                    successors: children.iter().map(|SplitChild { successor, filter }| split::Successor {
-                        pool: successor.pool.name.as_str().into(),
-                        child: Some(proto::SplitChild {
-                            database_id: Bytes::copy_from_slice(successor.db.as_bytes()),
-                            filter_digest: Bytes::copy_from_slice(filter),
-                        }),
-                    }).collect(),
-                    last_segment: last_segment(last.as_deref(), held.as_deref())?,
-                })),
-                (EndCause::Lost { .. }, _) | (EndCause::Closed { .. }, HeadEnd::Lost { .. }) => return Err(incomplete()),
-            };
+            let (proof, cause) = ended_cause(cause, end.ok_or_else(incomplete)?)?;
             WireHead::Ended(proto::PoolWatchEnded {
                 chain: Bytes::copy_from_slice(chain),
                 opaque_root_digest: Bytes::copy_from_slice(opaque_root_digest),
@@ -710,19 +738,9 @@ async fn advance_cursor(
     id: &Bytes,
     state: &mut proto::PoolWatchDatabaseCursor,
 ) -> Reply<Option<proto::PoolWatchHead>> {
-    let observed = HeadProjection::from_parts(
-        Versioned {
-            owner: log_address::group_id(&change.db.pool),
-            value: change.head.clone(),
-            version: HeadVersion(change.head_version),
-            annex: Bytes::new(),
-        },
-        rtdb_value::coord::WriterEpoch(change.head_version),
-        HeadVersion(change.head_version),
-        Default::default(),
-    );
+    let observed = observed_head(change);
     verifier.verify_head(&change.db, &observed).map_err(unverified)?;
-    if matches!(&observed.head.value, Head::Open { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref()) {
+    if !opens_feed(&observed.head.value, &change.feed_key) {
         return Err(incomplete());
     }
     let end = match &change.kind {
@@ -735,44 +753,82 @@ async fn advance_cursor(
         if !links_head(verifier, &change.db, state, &observed, lost, &head)? {
             return Ok(None);
         }
-        let prior = state.committed.as_ref().and_then(|cut| cut.position.map(|at| (at, cut.time_micros)));
-        let mut cut = head.cut.clone().ok_or_else(incomplete)?;
-        let at = cut.position.ok_or_else(incomplete)?;
-        if let pool_watch_step::HeadCut::Replace(time) = pool_watch_step::head_cut(prior, at, cut.time_micros, lost) {
-            cut.time_micros = time;
-            state.committed = Some(cut);
-        }
-        if lost { state.last = None; }
-        state.head = Some(head.clone());
+        take_head(state, &head, lost)?;
     }
+    Ok(take_seal(verifier, change, quorum, id, state).await?.map(|()| head))
+}
 
-    if let Some((genesis, seal)) = &change.seal {
-        let advance = match seal_step(verifier, state, &change.feed_key, genesis, seal).await? {
-            SealStep::Wait => return Ok(None),
-            SealStep::Advance => true,
-            SealStep::Duplicate => false,
-        };
-        let prior = state.committed.as_ref().and_then(|cut| cut.position);
-        if let Some(at) = pool_watch_step::seal_cut(
-            advance, quorum.map(|point| point.0), seal.commit.0, seal.last.0, genesis.base.0, prior,
-        ) {
-            let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
-            let time_micros = match verifier
-                .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), Lsn(at))
-                .await
-                .map_err(|error| refusal(&error))?
-            {
-                WatchTime::Batch(time) => Some(time),
-                WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
-                WatchTime::Missing => None,
-            };
-            state.committed = Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros });
-        }
-        if advance {
-            state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
-        }
+fn observed_head(change: &FeedChange) -> HeadProjection {
+    HeadProjection::from_parts(
+        Versioned {
+            owner: log_address::group_id(&change.db.pool),
+            value: change.head.clone(),
+            version: HeadVersion(change.head_version),
+            annex: Bytes::new(),
+        },
+        rtdb_value::coord::WriterEpoch(change.head_version),
+        HeadVersion(change.head_version),
+        Default::default(),
+    )
+}
+
+/// Whether an open head writes to the feed that the change came by.
+fn opens_feed(head: &Head, feed_key: &[u8]) -> bool {
+    !matches!(head, Head::Open { genesis, .. } if genesis.feed_key.as_bytes() != feed_key)
+}
+
+/// Moves the cursor to a head that was linked to it.
+fn take_head(state: &mut proto::PoolWatchDatabaseCursor, head: &proto::PoolWatchHead, lost: bool) -> Reply<()> {
+    let prior = state.committed.as_ref().and_then(|cut| cut.position.map(|at| (at, cut.time_micros)));
+    let mut cut = head.cut.clone().ok_or_else(incomplete)?;
+    let at = cut.position.ok_or_else(incomplete)?;
+    if let pool_watch_step::HeadCut::Replace(time) = pool_watch_step::head_cut(prior, at, cut.time_micros, lost) {
+        cut.time_micros = time;
+        state.committed = Some(cut);
     }
-    Ok(Some(head))
+    if lost { state.last = None; }
+    state.head = Some(head.clone());
+    Ok(())
+}
+
+/// Moves the cursor along the seal of `change`, if it has one. `None` when the seal waits for its predecessor.
+async fn take_seal(
+    verifier: &PoolFeedVerifier, change: &FeedChange, quorum: Option<Lsn>, id: &Bytes,
+    state: &mut proto::PoolWatchDatabaseCursor,
+) -> Reply<Option<()>> {
+    let Some((genesis, seal)) = &change.seal else { return Ok(Some(())) };
+    let advance = match seal_step(verifier, state, &change.feed_key, genesis, seal).await? {
+        SealStep::Wait => return Ok(None),
+        SealStep::Advance => true,
+        SealStep::Duplicate => false,
+    };
+    let prior = state.committed.as_ref().and_then(|cut| cut.position);
+    if let Some(at) = pool_watch_step::seal_cut(
+        advance, quorum.map(|point| point.0), seal.commit.0, seal.last.0, genesis.base.0, prior,
+    ) {
+        let time_micros = sealed_time(verifier, genesis, state, at).await?;
+        state.committed = Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros });
+    }
+    if advance {
+        state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
+    }
+    Ok(Some(()))
+}
+
+/// The time of the cut `at`. A cut without a batch since the last one keeps the time of that.
+async fn sealed_time(
+    verifier: &PoolFeedVerifier, genesis: &SegmentGenesis, state: &proto::PoolWatchDatabaseCursor, at: u64,
+) -> Reply<Option<i64>> {
+    let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
+    Ok(match verifier
+        .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), Lsn(at))
+        .await
+        .map_err(|error| refusal(&error))?
+    {
+        WatchTime::Batch(time) => Some(time),
+        WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
+        WatchTime::Missing => None,
+    })
 }
 
 fn links_head(
@@ -834,7 +890,6 @@ pub(super) fn cursor_head(
     db: &DbRef,
     state: &proto::PoolWatchDatabaseCursor,
 ) -> Reply<Option<HeldHead>> {
-    use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WireHead};
     let Some(last) = &state.head else { return Ok(None) };
     let scope = last.scope.as_ref().ok_or_else(incomplete)?;
     let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
@@ -848,58 +903,8 @@ pub(super) fn cursor_head(
         return Err(incomplete());
     }
     let at = Lsn(cut.position);
-    let inline_genesis = |evidence: &proto::SealEvidence| {
-        let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
-        if seal.is_some() || genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
-        verifier.verify_genesis(&genesis).map_err(unverified)?;
-        Ok(genesis)
-    };
-    let stated = |chain: &[u8], root: &[u8], proof: &[u8]| -> Reply<(SealedCut, DurablePoint)> {
-        let cut = SealedCut {
-            through: at,
-            chain: chain.try_into().map_err(|_| incomplete())?,
-            opaque_root_digest: root.try_into().map_err(|_| incomplete())?,
-        };
-        Ok((cut, read_proof(proof).ok_or_else(incomplete)?))
-    };
-    let value = match last.head.as_ref().ok_or_else(incomplete)? {
-        WireHead::Awake(awake) => Head::open(inline_genesis(awake.sealed.as_ref().ok_or_else(incomplete)?)?),
-        WireHead::Parked(parked) if parked.through == at.0 => {
-            let (cut, proof) = stated(&parked.chain, &parked.opaque_root_digest, &parked.proof)?;
-            Head::Sealed { cut, proof }
-        }
-        WireHead::Ended(ended) => {
-            let (cut, proof) = stated(&ended.chain, &ended.opaque_root_digest, &ended.proof)?;
-            let last_segment = match ended.cause.as_ref().ok_or_else(incomplete)? {
-                Cause::Moved(_) => return Err(incomplete()),
-                Cause::Lost(loss) => {
-                    if let Some(to) = &loss.successor { destination(&to.pool, &to.database_id)?; }
-                    if !proves_lost(db, &cut, &proof) { return Err(incomplete()); }
-                    return Ok(Some(HeldHead::Lost));
-                }
-                Cause::Terminal(terminal) => &terminal.last_segment,
-                Cause::Split(split) => {
-                    split_into(db, split)?;
-                    &split.last_segment
-                }
-            };
-            let (last, held) = match last_segment {
-                None => (None, None),
-                Some(evidence) => {
-                    let exact = match proto::SealKind::try_from(evidence.kind).map_err(|_| incomplete())? {
-                        proto::SealKind::Exact => true,
-                        proto::SealKind::Covering => false,
-                    };
-                    let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
-                    let (genesis, held) = pool_watch_step::open_terminal(exact, genesis, seal).ok_or_else(incomplete)?;
-                    if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
-                    verifier.verify_genesis(&genesis).map_err(unverified)?;
-                    (Some(Box::new(genesis)), held.map(Box::new))
-                }
-            };
-            Head::Ended { cut, cause: EndCause::Closed { proof, last, held, memo: Bytes::new() } }
-        }
-        _ => return Err(incomplete()),
+    let Some(value) = opened_head(verifier, db, last.head.as_ref().ok_or_else(incomplete)?, at)? else {
+        return Ok(Some(HeldHead::Lost));
     };
     let version = HeadVersion(last.version);
     let head = HeadProjection::from_parts(
@@ -911,6 +916,81 @@ pub(super) fn cursor_head(
     if head.head.value.recorded() != at { return Err(incomplete()); }
     verifier.verify_head(db, &head).map_err(unverified)?;
     Ok(Some(HeldHead::Stands(head.head.value)))
+}
+
+/// The head that a cursor states at `at`. `None` for a declared loss, which no [`Head`] is made of.
+fn opened_head(
+    verifier: &PoolFeedVerifier, db: &DbRef, head: &proto::pool_watch_head::Head, at: Lsn,
+) -> Reply<Option<Head>> {
+    use proto::pool_watch_head::Head as WireHead;
+    match head {
+        WireHead::Awake(awake) => {
+            let genesis = inline_genesis(verifier, db, awake.sealed.as_ref().ok_or_else(incomplete)?)?;
+            Ok(Some(Head::open(genesis)))
+        }
+        WireHead::Parked(parked) if parked.through == at.0 => {
+            let (cut, proof) = stated_cut(at, &parked.chain, &parked.opaque_root_digest, &parked.proof)?;
+            Ok(Some(Head::Sealed { cut, proof }))
+        }
+        WireHead::Ended(ended) => ended_head(verifier, db, ended, at),
+        _ => Err(incomplete()),
+    }
+}
+
+fn inline_genesis(verifier: &PoolFeedVerifier, db: &DbRef, evidence: &proto::SealEvidence) -> Reply<SegmentGenesis> {
+    let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+    if seal.is_some() || genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
+    verifier.verify_genesis(&genesis).map_err(unverified)?;
+    Ok(genesis)
+}
+
+fn stated_cut(at: Lsn, chain: &[u8], root: &[u8], proof: &[u8]) -> Reply<(SealedCut, DurablePoint)> {
+    let cut = SealedCut {
+        through: at,
+        chain: chain.try_into().map_err(|_| incomplete())?,
+        opaque_root_digest: root.try_into().map_err(|_| incomplete())?,
+    };
+    Ok((cut, read_proof(proof).ok_or_else(incomplete)?))
+}
+
+fn ended_head(verifier: &PoolFeedVerifier, db: &DbRef, ended: &proto::PoolWatchEnded, at: Lsn) -> Reply<Option<Head>> {
+    use proto::pool_watch_ended::Cause;
+    let (cut, proof) = stated_cut(at, &ended.chain, &ended.opaque_root_digest, &ended.proof)?;
+    let last_segment = match ended.cause.as_ref().ok_or_else(incomplete)? {
+        Cause::Moved(_) => return Err(incomplete()),
+        Cause::Lost(loss) => {
+            if let Some(to) = &loss.successor { destination(&to.pool, &to.database_id)?; }
+            if !proves_lost(db, &cut, &proof) { return Err(incomplete()); }
+            return Ok(None);
+        }
+        Cause::Terminal(terminal) => &terminal.last_segment,
+        Cause::Split(split) => {
+            split_into(db, split)?;
+            &split.last_segment
+        }
+    };
+    let (last, held) = terminal_segment(verifier, db, last_segment.as_ref())?;
+    Ok(Some(Head::Ended { cut, cause: EndCause::Closed { proof, last, held, memo: Bytes::new() } }))
+}
+
+/// The last segment of a log that was awake at its end, authenticated, and the batch that an incident selected.
+fn terminal_segment(
+    verifier: &PoolFeedVerifier, db: &DbRef, evidence: Option<&proto::SealEvidence>,
+) -> Reply<(Option<Box<SegmentGenesis>>, Option<Box<BatchSeal>>)> {
+    Ok(match evidence {
+        None => (None, None),
+        Some(evidence) => {
+            let exact = match proto::SealKind::try_from(evidence.kind).map_err(|_| incomplete())? {
+                proto::SealKind::Exact => true,
+                proto::SealKind::Covering => false,
+            };
+            let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+            let (genesis, held) = pool_watch_step::open_terminal(exact, genesis, seal).ok_or_else(incomplete)?;
+            if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
+            verifier.verify_genesis(&genesis).map_err(unverified)?;
+            (Some(Box::new(genesis)), held.map(Box::new))
+        }
+    })
 }
 
 /// The database that a cursor names as one that continues another.
@@ -928,7 +1008,7 @@ fn split_into(db: &DbRef, split: &proto::pool_watch_ended::Split) -> Reply<()> {
         let child = successor.child.as_ref().ok_or_else(incomplete)?;
         if child.filter_digest.len() != size_of::<[u8; 32]>() { return Err(incomplete()); }
         destination(&successor.pool, &child.database_id).map(|(_, child)| child)
-    }).collect::<Reply<std::collections::BTreeSet<_>>>()?;
+    }).collect::<Reply<BTreeSet<_>>>()?;
     if !pool_watch_step::split_children(children.contains(&db.db), children.len(), split.successors.len()) {
         return Err(incomplete());
     }

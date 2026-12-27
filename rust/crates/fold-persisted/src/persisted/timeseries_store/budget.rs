@@ -4,15 +4,20 @@ use super::{Edit, InstantSeriesManifest, Op, Sample, TableRef, Version, values};
 use super::store_step::{RootPart, root_add, root_charge, root_excess};
 use rtdb_value::error::{Anomaly, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod budget_step;
+use budget_step::{directory_bytes, is_projected, total};
+
 fn named(lengths: &[usize]) -> usize {
-    lengths.iter().copied().fold(root_charge(RootPart::NamedEntry), root_add)
+    total(root_charge(RootPart::NamedEntry), lengths)
 }
 
 // Reserve one directory entry per occurrence, even when two values deduplicate.
 // A page reference takes 72 bytes plus its tag and a share of the enclosing branches.
 pub(super) fn sample_bytes(row: &Sample, length: u64) -> usize {
-    let parts = length.div_ceil(crate::catalog::SeriesPages::WIDTH as u64);
-    let directory = 128u64.saturating_add(parts.saturating_mul(96));
+    let width = crate::catalog::SeriesPages::WIDTH as u64;
+    let directory = directory_bytes(length / width, length % width != 0);
     let bytes = root_add(128, usize::try_from(directory).unwrap_or(usize::MAX));
     std::iter::once(&row.label).chain(&row.units)
         .map(|field| root_charge(RootPart::SampleField { bytes: field.len() })).fold(bytes, root_add)
@@ -21,7 +26,7 @@ pub(super) fn sample_bytes(row: &Sample, length: u64) -> usize {
 fn edit_bytes(edit: &Edit, projected: bool) -> usize {
     let fields = [edit.table.schema.len(), edit.table.name.len(), edit.place.len(),
         edit.series_id.len(), edit.key_payload.len(), edit.label.len()];
-    let bytes = fields.into_iter().fold(root_charge(RootPart::Edit), root_add);
+    let bytes = total(root_charge(RootPart::Edit), &fields);
     let Op::Put(row) = &edit.op else { return bytes };
     let length = if projected {
         let Ok((_, length)) = values::reference(&row.value) else { return usize::MAX };
@@ -33,12 +38,12 @@ fn edit_bytes(edit: &Edit, projected: bool) -> usize {
 impl InstantSeriesManifest {
     pub(super) fn recount_feed(&mut self) {
         self.feed_bytes = self.events.iter().fold(0, |held, (at, edits)| {
-            edits.iter().map(|(_, edit)| edit_bytes(edit, at.0 <= self.value_through)).fold(held, root_add)
+            edits.iter().map(|(_, edit)| edit_bytes(edit, is_projected(at.0, self.value_through))).fold(held, root_add)
         });
     }
 
     pub(super) fn charge_edits(&mut self, version: Version, edits: &[Edit]) {
-        self.feed_bytes = edits.iter().map(|edit| edit_bytes(edit, version.0 <= self.value_through))
+        self.feed_bytes = edits.iter().map(|edit| edit_bytes(edit, is_projected(version.0, self.value_through)))
             .fold(self.feed_bytes, root_add);
     }
 

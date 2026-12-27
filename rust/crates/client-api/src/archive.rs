@@ -18,6 +18,7 @@ use rtdb_typed::{
 use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 use serde::{Deserialize, Serialize};
 
+mod archive_step;
 mod catalog;
 mod custody;
 mod journal;
@@ -60,6 +61,24 @@ pub enum ArchiveError {
     TooLarge,
 }
 
+impl ArchiveError {
+    fn text(self) -> &'static str {
+        match self {
+            Self::AuthorityUnavailable => "the right to release the archive could not be established",
+            Self::GrantRevoked => "the archive may not be released to this caller",
+            Self::SourceChanged => "the source of the archive changed",
+            Self::Unavailable => "the source of the archive gave no answer",
+            Self::ClosurePending => "older erasures are still being looked up",
+            Self::PublicationUnknown => "nobody knows whether the archive was published",
+            Self::InvalidHistory => "the archive does not follow from its history",
+            Self::OutsideArchive => "the archive does not reach that point",
+            Self::Corrupt => "the archive is corrupt",
+            Self::Pinned => "a pin holds that part of the archive",
+            Self::TooLarge => "the archive exceeds its budget",
+        }
+    }
+}
+
 impl From<Refusal> for ArchiveError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
@@ -79,21 +98,7 @@ impl From<Refusal> for ArchiveError {
 }
 
 impl fmt::Display for ArchiveError {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        out.write_str(match self {
-            Self::AuthorityUnavailable => "the right to release the archive could not be established",
-            Self::GrantRevoked => "the archive may not be released to this caller",
-            Self::SourceChanged => "the source of the archive changed",
-            Self::Unavailable => "the source of the archive gave no answer",
-            Self::ClosurePending => "older erasures are still being looked up",
-            Self::PublicationUnknown => "nobody knows whether the archive was published",
-            Self::InvalidHistory => "the archive does not follow from its history",
-            Self::OutsideArchive => "the archive does not reach that point",
-            Self::Corrupt => "the archive is corrupt",
-            Self::Pinned => "a pin holds that part of the archive",
-            Self::TooLarge => "the archive exceeds its budget",
-        })
-    }
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result { out.write_str(self.text()) }
 }
 
 impl std::error::Error for ArchiveError {}
@@ -124,8 +129,8 @@ impl ReplicationCursor {
         let mut units = self.0.dependencies.range((after, Unbounded)).copied();
         let dependencies = units.by_ref().take(observation::CLOSURE_PAGE_UNITS).collect();
         ClosurePage {
-            basis: ClosureBasis::new(&self.0), manifest: self.0.digest, ordinal: at.map_or(0, |at| at.0.ordinal),
-            terminal: units.next().is_none(), dependencies,
+            basis: ClosureBasis::new(&self.0), manifest: self.0.digest, ordinal: archive_step::page_ordinal(at.map(|at| at.0.ordinal)),
+            terminal: archive_step::is_last(units.next().is_some()), dependencies,
         }
     }
 }
@@ -313,8 +318,7 @@ impl ArchiveHandle {
     ) -> Result<T, ArchiveError> {
         let mut taken = None;
         self.source.capture(ArchiveRequest(request), Box::new(|reply| taken = Some(take(reply)))).await?;
-        // A source that says that it delivered and did not is a source without an answer.
-        taken.unwrap_or(Err(ArchiveError::Unavailable))
+        archive_step::delivered(taken, ArchiveError::Unavailable)
     }
 
     /// The head of the source and the revision of its erasures, for [`ArchiveCustody::observe`].

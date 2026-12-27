@@ -1,0 +1,314 @@
+{
+  "summary": "Pure decisions for the filters and batches of external tables, the replies to typed reads, the wire numbers of a series reduction and the packing of samples.",
+  "caller_sources": [
+    "rust/crates/query/src/external.rs",
+    "rust/crates/query/src/context/snapshot.rs",
+    "rust/crates/adapter-api/src/typed/series.rs",
+    "rust/crates/adapter-api/src/typed/read_admission.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::external_step::mirrored": "rust/crates/query/src/external/external_step.rs",
+    "proof::external_step::oriented": "rust/crates/query/src/external/external_step.rs",
+    "proof::external_step::is_offered": "rust/crates/query/src/external/external_step.rs",
+    "proof::external_step::after_batch": "rust/crates/query/src/external/external_step.rs",
+    "proof::external_step::is_declared": "rust/crates/query/src/external/external_step.rs",
+    "proof::snapshot_w39_step::sees_externals": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+    "proof::snapshot_w39_step::names_external": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+    "proof::series_step::source_number": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+    "proof::series_step::source_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+    "proof::series_step::reading_number": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+    "proof::series_step::reading_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+    "proof::read_admission_w39_step::basis_holds": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::order_covers": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::shape_agrees": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::cursor_time": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::continuation": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::is_recordable": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::is_section_of_rows": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::is_ranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::may_have_metadata": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::records_component": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::selects_component": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::read_admission_w39_step::join_advances": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
+    "proof::timeseries_store_w39_step::saturated": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::is_referenced": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::laws::inputs_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::methods_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::zero_names_no_input_and_no_method": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::a_range_that_meets_keeps_one_value": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::less_is_what_greater_or_equal_leaves": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::a_continuation_pins_the_time_of_its_cut": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::packing_ignores_the_order_of_samples": "verification/verus/w39_c05_steps/laws.rs",
+    "proof::laws::packing_never_shrinks_a_block": "verification/verus/w39_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c05_external_mirrored": {
+      "defect": "Offers a closed bound where the statement wrote a strict one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "find": "ExternalComparison::Less => ExternalComparison::Greater,",
+          "replace": "ExternalComparison::Less => ExternalComparison::GreaterOrEqual,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "mirrored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_external_oriented": {
+      "defect": "Reads a constant on the left as if it stood on the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "find": "if constant_first { mirrored(comparison) } else { comparison }",
+          "replace": "if constant_first { comparison } else { comparison }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "oriented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_external_is_offered": {
+      "defect": "Offers a filter on an undefined value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "find": "!null && !undefined",
+          "replace": "!null"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "is_offered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_external_after_batch": {
+      "defect": "Leaves the rest of a partition unread after an empty batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "find": "if count == 0 { Pull::Again } else { Pull::Give }",
+          "replace": "if count == 0 { Pull::NextPartition } else { Pull::Give }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "after_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_external_is_declared": {
+      "defect": "Takes a null in a column that was declared without nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "find": "(nullable || nulls == 0)",
+          "replace": "(nullable || nulls <= 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "is_declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_snapshot_sees_externals": {
+      "defect": "Lets external rows decide a write.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+          "find": "!restricted && !decides_write",
+          "replace": "!restricted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+          "function": "sees_externals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_snapshot_names_external": {
+      "defect": "Lets an external catalog hide a database of the same name.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+          "find": "!stored && external",
+          "replace": "external"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
+          "function": "names_external",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_series_source_number": {
+      "defect": "Sends frames as fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "find": "match source { Source::Fields => 1, Source::Frames => 2 }\n}\n\n/// None",
+          "replace": "match source { Source::Fields => 1, Source::Frames => 1 }\n}\n\n/// None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "function": "source_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_series_source_of": {
+      "defect": "Reads each input as the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "find": "1 => Some(Source::Fields), 2 => Some(Source::Frames)",
+          "replace": "1 => Some(Source::Frames), 2 => Some(Source::Fields)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "function": "source_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_series_reading_number": {
+      "defect": "Sends interpolation as the next reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "find": "match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 3 }\n}\n\n/// None",
+          "replace": "match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 2 }\n}\n\n/// None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "function": "reading_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_series_reading_of": {
+      "defect": "Interpolates for a method that it does not know.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "find": "3 => Some(Reading::Linear), _ => None",
+          "replace": "_ => Some(Reading::Linear)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
+          "function": "reading_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_packing_saturated": {
+      "defect": "Leaves a charge out of the sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "find": "{ u64::MAX } else { held + more }",
+          "replace": "{ u64::MAX } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "function": "saturated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_packing_packed_bytes": {
+      "defect": "Packs the values of a block without charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "find": "saturated(saturated(held, content), value)",
+          "replace": "saturated(held, content)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "function": "packed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_packing_is_referenced": {
+      "defect": "Refers to the value of a sample that has no commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "find": "origin != 0 && origin <= through",
+          "replace": "origin <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "function": "is_referenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_packing_is_spent": {
+      "defect": "Takes a mask that no retained edit made.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "find": "!block_left && !end_left",
+          "replace": "!block_left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -9,23 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
 
-/// What the records of one successor show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ChildShown {
-    /// The newest cut that a covered root of the successor's own register holds. A pending root covers nothing.
-    pub own_root: Option<u64>,
-    /// The disposal of the successor was admitted, or its birth was refused for good.
-    pub disposed: bool,
-}
-
-/// How one successor stands to the log that ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChildStanding {
-    OwnRoot { through: u64 },
-    Disposed,
-    /// The successor may still need the log, or nobody could read its records.
-    Unsettled,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settled_children_step;
+use settled_children_step::standing;
+pub use settled_children_step::{ChildShown, ChildStanding};
 
 /// Every successor whose standing decides whether the log may go: those that the end of the log names, whether or not the
 /// lineage manifest links them.
@@ -33,15 +20,7 @@ pub fn children_to_judge(successors: impl IntoIterator<Item = Uuid>) -> BTreeSet
 
 /// Judges each of `children` by what it shows. One without an entry in `shown` could not be read, so it is unsettled.
 pub fn judge_children(children: &BTreeSet<Uuid>, shown: &BTreeMap<Uuid, ChildShown>) -> Vec<(Uuid, ChildStanding)> {
-    children.iter().map(|child| (*child, standing(shown.get(child).copied().unwrap_or_default()))).collect()
-}
-
-fn standing(shown: ChildShown) -> ChildStanding {
-    match shown {
-        ChildShown { disposed: true, .. } => ChildStanding::Disposed,
-        ChildShown { own_root: Some(through), .. } => ChildStanding::OwnRoot { through },
-        ChildShown { own_root: None, disposed: false } => ChildStanding::Unsettled,
-    }
+    children.iter().map(|child| (*child, standing(shown.get(child).copied()))).collect()
 }
 
 #[cfg(test)]

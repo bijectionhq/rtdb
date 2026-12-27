@@ -1,0 +1,238 @@
+{
+  "summary": "Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image.",
+  "caller_sources": [
+    "rust/crates/client/src/interests.rs",
+    "rust/crates/client/src/interests/subscription.rs",
+    "rust/crates/domain/src/placement.rs",
+    "rust/crates/embedded/src/maintenance.rs",
+    "rust/crates/adapter-api/src/typed/read_admission/materialized.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::interests_step::is_current": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::is_new_outage": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::known_through": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::subscription_step::moves_cut": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+    "proof::subscription_step::least_known": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+    "proof::placement_step::is_one_database": "rust/crates/domain/src/placement/placement_step.rs",
+    "proof::maintenance_step::next_pause": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+    "proof::maintenance_step::is_unchanged": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+    "proof::maintenance_step::blocked_after": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+    "proof::materialized_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::is_within": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::takes_count": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::materialized_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
+    "proof::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+    "proof::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+    "proof::laws::a_stream_belongs_to_one_run": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::standing_longer_never_costs_a_send": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::a_wake_ignores_the_order_of_changes": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::what_is_known_ignores_the_order_of_selections": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::a_database_has_one_identity": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::a_pause_grows_up_to_the_longest": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::only_a_full_image_waits": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::a_later_cut_keeps_a_row": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::an_unseen_order_has_a_hidden_key": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::slices_follow_each_other": "verification/verus/w39_c10_steps/laws.rs",
+    "proof::laws::the_last_slice_ends_the_image": "verification/verus/w39_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c10_interests_is_current": {
+      "defect": "Takes the stream of any run for the one of this run.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "        Some(held) => held == run,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_interests_is_new_outage": {
+      "defect": "Gives a stream that broke at once all of its sends again.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "        Some(nanos) => nanos >= standing,\n        None => false,\n",
+          "replace": "        Some(_) => true,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "is_new_outage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_interests_known_through": {
+      "defect": "Forgets how far a follower has read.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "        Some(version) => version,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "known_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_subscription_moves_cut": {
+      "defect": "Moves a wake back to an earlier cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+          "find": "    told > held\n}",
+          "replace": "    told != held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+          "function": "moves_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_subscription_least_known": {
+      "defect": "Tells the version of the last selection for all of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+          "find": "fn least_known(held: Option<u64>, next: u64) -> u64 {\n    match held {\n        Some(least) => if next < least { next } else { least },",
+          "replace": "fn least_known(held: Option<u64>, next: u64) -> u64 {\n    match held {\n        Some(_) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/subscription/subscription_step.rs",
+          "function": "least_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_placement_is_one_database": {
+      "defect": "Takes databases of two storage domains for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/placement/placement_step.rs",
+          "find": "fn is_one_database(one: u128, other: u128, cell: bool, domain: bool) -> bool {\n    one == other && cell && domain\n}\n",
+          "replace": "fn is_one_database(one: u128, other: u128, cell: bool, domain: bool) -> bool {\n    one == other && cell\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/placement/placement_step.rs",
+          "function": "is_one_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_maintenance_next_pause": {
+      "defect": "Keeps the long pause after a rotation.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "find": "    if rotated {\n        first\n",
+          "replace": "    if rotated {\n        last\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "function": "next_pause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_maintenance_is_unchanged": {
+      "defect": "Copies an image again that did not fit, over the same journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "find": "    blocked == collected\n",
+          "replace": "    blocked != collected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_maintenance_blocked_after": {
+      "defect": "Waits for a change after a failure that would pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "find": "fn blocked_after(at: u64, capacity: bool) -> Option<u64> {\n    if capacity { Some(at) } else { None }\n",
+          "replace": "fn blocked_after(at: u64, capacity: bool) -> Option<u64> {\n    if capacity { Some(at) } else { Some(at) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
+          "function": "blocked_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_root_slices_hold": {
+      "defect": "Takes slices that leave the end of the image out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "find": "before < bytes && bytes - before <= width,",
+          "replace": "before < bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "function": "slices_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_root_slice_of": {
+      "defect": "Runs every slice on to the end of the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "find": "Some(start) if start < bytes => (start, if width <= bytes - start { start + width } else { bytes }),",
+          "replace": "Some(start) if start < bytes => (start, bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+          "function": "slice_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,8 @@
 //! The pages of a scan ([`AnalyticalReader`]), as a cell sends them. They are Arrow already, and are not turned into rows on the way.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod request_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrow_w39_step;
 mod admission;
 mod refusal;
 #[cfg(test)]
@@ -20,6 +22,7 @@ use tonic::metadata::MetadataValue;
 
 use crate::{HostedDatabase, answers::{self, malformed}, connections::Lane, hedge::Copied};
 use admission::{Asked, Reply};
+use arrow_w39_step::Told;
 
 pub use refusal::{ERROR_HEADER, ReadError, ReadStatus};
 
@@ -38,11 +41,14 @@ impl HostedDatabase {
             let mut replies = client.read_within(request, admission::affordable).await.map_err(answers::failed)?.into_inner();
             let reply = crate::database::only(&mut replies).await?;
             match asked.admit(reply).map_err(|_| malformed())? {
-                Reply::Refused(refusal) => match ReadError::from(refusal.clone()) {
-                    ReadError::Protocol(_) => Err(malformed()),
-                    error if error.page_size_exceeded() => Ok(Reply::Refused(refusal)),
-                    _ => Err(status::refused(&refusal)),
-                },
+                Reply::Refused(refusal) => {
+                    let error = ReadError::from(refusal.clone());
+                    match arrow_w39_step::told(matches!(error, ReadError::Protocol(_)), error.page_size_exceeded()) {
+                        Told::Malformed => Err(malformed()),
+                        Told::TooLarge => Ok(Reply::Refused(refusal)),
+                        Told::Refused => Err(status::refused(&refusal)),
+                    }
+                }
                 page @ Reply::Page(_) => Ok(page),
             }
         }).await

@@ -38,6 +38,8 @@ mod bucket_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod region_recovery_w39_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
 mod release_run;
 mod replacement_run;
@@ -73,9 +75,9 @@ impl FailoverRequest {
     pub fn new(operation: Uuid, source_cell: String, manifest_digest: [u8; 32], databases: Vec<TakeOver>) -> Result<Self> {
         let invalid = |message: &'static str| Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message));
         if operation.is_nil() || source_cell.is_empty() { return invalid("A failover names its loss and the lost Cell"); }
-        if databases.is_empty() || databases.len() > MAX_FAILOVER_DATABASES { return invalid("A failover names 1 to 64 databases"); }
+        if !region_recovery_w39_step::is_counted(databases.len(), MAX_FAILOVER_DATABASES) { return invalid("A failover names 1 to 64 databases"); }
         let ids: BTreeSet<Uuid> = databases.iter().flat_map(|named| [named.source, named.replacement]).collect();
-        if ids.len() < 2 * databases.len() || ids.contains(&Uuid::nil()) { return invalid("A failover names each database once"); }
+        if !region_recovery_w39_step::names_each_once(ids.len(), databases.len(), ids.contains(&Uuid::nil())) { return invalid("A failover names each database once"); }
         Ok(Self { operation, source_cell, manifest_digest, databases })
     }
 
@@ -291,7 +293,7 @@ impl RecoveryLifecycle {
                 Ok(FailedOver { source, replacement, end: FailoverEnd::IdSpent })
             }
             Err(held) => {
-                tracing::debug!(%source, %replacement, %held, "The database stays bound to its replacement");
+                tracing::debug!(%source, %replacement, code = %held.code.name, "The database stays bound to its replacement");
                 Err(error)
             }
         }
@@ -435,7 +437,7 @@ impl RegionalRecovery for RecoveryLifecycle {
                 operation, source_cell, replacement_cell: self.cell.clone(), partner_region: self.region.clone(), manifest_digest,
                 expected_writer_generation: expected_generation(&view.writer),
             },
-            reader_expires_at: Timestamp(view.now.0.saturating_add(READER_GRANT_MICROS)),
+            reader_expires_at: Timestamp(region_recovery_w39_step::grant_end(view.now.0, READER_GRANT_MICROS)),
         };
         let grant = self.fence(&admitted, &certificate).await?;
         // One after the other: each checks that nothing else moved the witness of the lost Cell while it read there.
@@ -444,7 +446,7 @@ impl RegionalRecovery for RecoveryLifecycle {
             match self.take_over(&certificate, &grant.fence, named).await {
                 Ok(end) => ended.push(end),
                 Err(error) => {
-                    tracing::warn!(source = %named.source, replacement = %named.replacement, %error, "A database was not taken over");
+                    tracing::warn!(source = %named.source, replacement = %named.replacement, code = %error.code.name, "A database was not taken over");
                     unsettled.get_or_insert(error);
                 }
             }

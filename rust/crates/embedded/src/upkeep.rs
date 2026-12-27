@@ -2,10 +2,13 @@
 //!
 //! An active object. It sleeps until a turn of the database tells it that there may be work, and then opens a stopped database
 //! again in place and runs a checkpoint that is due. The database stays with its session, and the thread ends with that.
+mod upkeep_step;
+
 use std::{io, sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel}, thread::{Builder, JoinHandle}, time::Duration};
 
-const FIRST: Duration = Duration::from_secs(1);
-const LAST: Duration = Duration::from_secs(60);
+/// The shortest and the longest pause, in seconds.
+const FIRST: u64 = 1;
+const LAST: u64 = 60;
 
 pub(crate) struct Upkeep {
     /// `None` only while this ends.
@@ -37,15 +40,19 @@ impl Drop for Upkeep {
 }
 
 fn run(woken: &Receiver<()>, mut work: impl FnMut() -> io::Result<()>) {
-    let mut retry: Option<Duration> = None;
+    let mut retry: Option<u64> = None;
     loop {
-        let ended = match retry {
-            None => woken.recv().is_err(),
-            // A turn during the pause ends it early: whoever turned found the database running, so the cause may be gone.
-            Some(pause) => matches!(woken.recv_timeout(pause), Err(RecvTimeoutError::Disconnected)),
-        };
-        if ended { return; }
-        retry = work().is_err().then(|| retry.map_or(FIRST, |pause| (pause * 2).min(LAST)));
+        if is_over(woken, retry) { return; }
+        retry = upkeep_step::next_pause(work().is_err(), retry, FIRST, LAST);
+    }
+}
+
+/// Waits for a wake, or for the pause to pass where there is one. True once nobody can wake the worker any more.
+fn is_over(woken: &Receiver<()>, pause: Option<u64>) -> bool {
+    match pause {
+        None => woken.recv().is_err(),
+        // A turn during the pause ends it early: whoever turned found the database running, so the cause may be gone.
+        Some(pause) => matches!(woken.recv_timeout(Duration::from_secs(pause)), Err(RecvTimeoutError::Disconnected)),
     }
 }
 
@@ -78,7 +85,7 @@ mod tests {
         }).unwrap();
         upkeep.wake();
         seen.recv().unwrap();
-        seen.recv_timeout(LAST).unwrap();
+        seen.recv_timeout(Duration::from_secs(LAST)).unwrap();
         drop(upkeep);
         assert_eq!(runs.load(Ordering::SeqCst), 2);
     }

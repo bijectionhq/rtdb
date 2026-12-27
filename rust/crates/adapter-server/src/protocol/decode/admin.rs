@@ -17,6 +17,9 @@ use super::cell::{DecodedResume, DecodedSuspend};
 use super::cell_step::scope_writer_epoch_valid;
 use crate::protocol::fields::{require, reserved_uuid, retry_key};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admin_step;
+
 /// A branch of a whole database under a name, at a version that its caller chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedDatabaseFork {
@@ -46,7 +49,7 @@ impl TryFrom<admin::ForkDatabaseRequest> for DecodedDatabaseFork {
         retry_key(&request.retry_key)?;
         let parent = reserved_uuid(&request.parent_database_id)?;
         let child = reserved_uuid(&request.database_id)?;
-        require(parent != child, "A fork requires a distinct child")?;
+        require(admin_step::makes_another(parent.0.as_u128(), child.0.as_u128()), "A fork requires a distinct child")?;
         let at = present("at", request.at).map_err(field_refused)?;
         Ok(Self { parent, at: Version(at), child, name: name(&request.name)?, retry_key: request.retry_key.into() })
     }

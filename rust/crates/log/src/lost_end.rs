@@ -2,6 +2,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lost_end_step;
 use lost_end_step as step;
+#[path = "lost_end_w39_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lost_end_w39_step;
 
 use logkeeper_contract::{
     Checkpoint, CheckpointEvidence, Digest32, DurablePoint, EMPTY_CHAIN, EndCause, EvidenceVerifier, Head, HeadVersion, LossCertificate, Lsn,
@@ -104,10 +107,10 @@ impl Survivor {
     }
 
     /// The last position of the log of `db` that this keeps. A history of another database is all before the first one.
-    fn position_in(self, db: Uuid) -> u64 { if self.history == Some(db) { self.position } else { 0 } }
+    fn position_in(self, db: Uuid) -> u64 { lost_end_w39_step::kept_position(self.history == Some(db), self.position) }
 
     /// Whether this is no root of a database other than `db`.
-    fn is_of(self, db: Uuid) -> bool { self.history.is_none_or(|history| history == db) }
+    fn is_of(self, db: Uuid) -> bool { lost_end_w39_step::is_of_lost(self.history.map(|history| history == db)) }
 
     pub(crate) fn point(self) -> link::Point { link::Point { position: self.position, chain: self.chain } }
 }
@@ -280,10 +283,7 @@ impl LossRecord {
     ) -> ReadResult<SegmentRef> {
         let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
         verifier.now().replication().refuse_other(segment.members())?;
-        let unrooted = match durable {
-            DurablePoint::Checkpoint(kept) if !kept.has_root() => Some(kept),
-            _ => None,
-        };
+        let unrooted = unrooted(durable);
         let reach = evidence::Reach {
             durable: durable.through().0,
             end: end.0,
@@ -293,11 +293,7 @@ impl LossRecord {
             accounted: unrooted.is_some_and(|kept| segment.genesis.replaced_end().as_ref() == Some(kept.as_ref())
                 && self.given_up.as_ref().is_some_and(|given_up| given_up.accounts_for(kept, self.survivor))),
         };
-        if !evidence::replaced_by(self.predecessor, version.0)
-            || !crate::log_address::names(segment.log_ref(), db)
-            // A successor starts on an older database only where no root of this one survives.
-            || (!self.survivor.is_of(db.db) && durable.checkpoint().is_some_and(Checkpoint::has_root))
-            || !segment.genesis.well_formed_with_replication(verifier.now().replication())
+        if !self.tells_of(&segment, db, version, durable, verifier)
             || !segment.genesis.verify_kept_writer_binding(verifier)
             || !evidence::holds(reach)
         {
@@ -305,6 +301,25 @@ impl LossRecord {
         }
         certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?;
         Ok(segment)
+    }
+
+    /// Whether this record stands right before `version`, on a well-formed segment of `db`, with a place where its successor may start.
+    fn tells_of(
+        &self, segment: &SegmentRef, db: &DbRef, version: HeadVersion, durable: &DurablePoint, verifier: &dyn EvidenceVerifier,
+    ) -> bool {
+        evidence::replaced_by(self.predecessor, version.0)
+            && crate::log_address::names(segment.log_ref(), db)
+            && lost_end_w39_step::may_start(self.survivor.is_of(db.db), durable.checkpoint().is_some_and(Checkpoint::has_root))
+            && segment.genesis.well_formed_with_replication(verifier.now().replication())
+    }
+}
+
+/// The newest durable checkpoint, where it names no root.
+#[allow(clippy::borrowed_box, reason = "The caller compares it with `Box::as_ref`.")]
+fn unrooted(durable: &DurablePoint) -> Option<&Box<Checkpoint>> {
+    match durable {
+        DurablePoint::Checkpoint(kept) if !kept.has_root() => Some(kept),
+        _ => None,
     }
 }
 

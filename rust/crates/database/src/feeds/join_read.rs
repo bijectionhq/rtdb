@@ -13,6 +13,9 @@ use rtdb_value::{coord::TimedCut as Cut, error::Result, scope::ScopeFilter};
 use super::{TypedReadOptions, read_typed_at};
 use crate::{errors::broken_read, read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_read_step;
+
 struct HeldPages<'a> {
     head: &'a CapturedHead,
     storage: &'a DatabaseFiles,
@@ -38,9 +41,9 @@ impl JoinPages for HeldPages<'_> {
     }
 
     fn fund(&mut self, peak: u64) -> Result<()> {
-        match peak.checked_sub(self.budget.charged()) {
-            Some(more) if more > 0 => self.budget.charge(more),
-            _ => Ok(()),
+        match join_read_step::uncharged(peak, self.budget.charged()) {
+            Some(more) => self.budget.charge(more),
+            None => Ok(()),
         }
     }
 

@@ -6,6 +6,9 @@ use bytes::Bytes;
 use rtdb_typed::read::series::Values;
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_step;
+
 type Directory = BTreeMap<[u8; 32], (u64, Option<Bytes>)>;
 
 /// The writer can checkpoint a live head repeatedly without installing it.
@@ -25,9 +28,8 @@ struct ProjectedBlock {
 impl SeriesProjections {
     pub(crate) fn held_bytes(&self) -> usize {
         self.0.values().fold(0usize, |total, image| {
-            total.saturating_add(std::mem::size_of::<ProjectedBlock>() + 128)
-                .saturating_add(image.block.bytes.len())
-                .saturating_add(std::mem::size_of_val(image.slots.as_ref()))
+            values_step::held_with(total, std::mem::size_of::<ProjectedBlock>() + 128, image.block.bytes.len(),
+                std::mem::size_of_val(image.slots.as_ref()))
         })
     }
 }
@@ -40,7 +42,7 @@ pub(super) fn reference(bytes: &[u8]) -> Result<([u8; 32], u64)> {
 
 impl Values for InstantSeriesManifest {
     fn reference(&self, origin: Version, sample: &Sample) -> Result<Option<([u8; 32], u64)>> {
-        if origin.0 == 0 || origin.0 > self.value_through { return Ok(None); }
+        if !values_step::is_committed(origin.0, self.value_through) { return Ok(None); }
         let (id, len) = reference(&sample.value)?;
         if !self.pages.contains(&id, len) { return Err(invalid("Missing series value extent")); }
         Ok(Some((id, len)))
@@ -70,7 +72,7 @@ impl InstantSeriesManifest {
         &self, origin: Version, sample: &mut Sample, charge: impl FnOnce(u64) -> Result<()>,
     ) -> Result<()> {
         if let Some((id, len)) = self.reference(origin, sample)? {
-            charge(len.saturating_mul(2).saturating_add(self.load_scratch(len)))?;
+            charge(values_step::read_charge(len, self.load_scratch(len)))?;
             sample.value = self.load(id, len).await?.to_vec();
         }
         Ok(())
@@ -120,45 +122,64 @@ impl InstantSeriesManifest {
             }
         }
         for store in next.series.values_mut() {
-            if store.inline.len() != store.blocks.len() { return Err(invalid("Missing inline block extent")); }
-            let split = store.blocks.partition_point(|block| block.created_at.0 <= self.value_through);
-            // Erasure, packing and rewind can drop references even in the stable prefix.
-            // Trace the retained extents, never the entire previous directory.
-            for extent in store.inline.iter().take(split) {
-                for image in extent.slots.iter() {
-                    let (id, len) = image.value.ok_or_else(|| invalid("Missing checkpoint commitment"))?;
-                    if !self.pages.contains(&id, len) { return Err(invalid("Missing series value extent")); }
-                    values.entry(id).or_insert((len, None));
-                }
-            }
-            for (block, extent) in store.blocks.iter_mut().zip(&mut store.inline).skip(split) {
-                let key = (block.block_id, self.value_through);
-                let projection = if let Some(previous) = prior.0.get(&key) {
-                    for slot in previous.slots.iter() {
-                        let (id, len) = slot.value.ok_or_else(|| invalid("Missing projected value commitment"))?;
-                        values.entry(id).or_insert((len, None));
-                    }
-                    Arc::clone(previous)
-                } else {
-                    Arc::new(self.project_block(block, through, &mut values)?)
-                };
-                // Masks are mutable and never part of the cached immutable descriptor.
-                let masks = std::mem::take(&mut block.retractions);
-                *block = projection.block.clone();
-                block.retractions = masks;
-                extent.decode_bytes = projection.decode_bytes;
-                extent.slots = Arc::clone(&projection.slots);
-                projections.insert(key, projection);
-            }
-            store.value_through = through.0;
+            self.checkpoint_store(store, through, prior, &mut values, &mut projections)?;
         }
         Ok((next, values, SeriesProjections(Arc::new(projections))))
     }
 
+    /// Traces what the projected blocks of a store name, and projects the rest of its blocks.
+    fn checkpoint_store(
+        &self, store: &mut PersistedTimeSeriesStore, through: Version, prior: &SeriesProjections,
+        values: &mut Directory, projections: &mut BTreeMap<([u8; 32], u64), Arc<ProjectedBlock>>,
+    ) -> Result<()> {
+        if !values_step::is_paired(store.inline.len(), store.blocks.len()) { return Err(invalid("Missing inline block extent")); }
+        let split = store.blocks.partition_point(|block| values_step::is_projected(block.created_at.0, self.value_through));
+        // Erasure, packing and rewind can drop references even in the stable prefix.
+        // Trace the retained extents, never the entire previous directory.
+        for image in store.inline.iter().take(split).flat_map(|extent| extent.slots.iter()) {
+            let (id, len) = image.value.ok_or_else(|| invalid("Missing checkpoint commitment"))?;
+            if !self.pages.contains(&id, len) { return Err(invalid("Missing series value extent")); }
+            values.entry(id).or_insert((len, None));
+        }
+        for (block, extent) in store.blocks.iter_mut().zip(&mut store.inline).skip(split) {
+            let key = (block.block_id, self.value_through);
+            let projection = self.projection(block, through, prior.0.get(&key), values)?;
+            // Masks are mutable and never part of the cached immutable descriptor.
+            let masks = std::mem::take(&mut block.retractions);
+            *block = projection.block.clone();
+            block.retractions = masks;
+            extent.decode_bytes = projection.decode_bytes;
+            extent.slots = Arc::clone(&projection.slots);
+            projections.insert(key, projection);
+        }
+        store.value_through = through.0;
+        Ok(())
+    }
+
+    /// The projection of a block: the earlier one where there is one, and else a new one.
+    fn projection(
+        &self, block: &PersistedTimeSeriesBlock, through: Version, previous: Option<&Arc<ProjectedBlock>>, values: &mut Directory,
+    ) -> Result<Arc<ProjectedBlock>> {
+        let Some(previous) = previous else { return Ok(Arc::new(self.project_block(block, through, values)?)) };
+        for slot in previous.slots.iter() {
+            let (id, len) = slot.value.ok_or_else(|| invalid("Missing projected value commitment"))?;
+            values.entry(id).or_insert((len, None));
+        }
+        Ok(Arc::clone(previous))
+    }
+
     pub(crate) fn bind_pages(&mut self, pages: crate::catalog::SeriesPages, through: Version) -> Result<()> {
-        if !self.is_empty() && self.value_through != through.0 {
+        if !values_step::is_same_cut(self.is_empty(), self.value_through, through.0) {
             return Err(invalid("Series value directory at a different cut"));
         }
+        let named = self.named_values(&pages)?;
+        if !values_step::reaches_all(named.len(), pages.len()) { return Err(invalid("Unreachable series value in checkpoint")); }
+        self.pages = pages;
+        Ok(())
+    }
+
+    /// The values that the edits and the samples name. `pages` has to hold each of them.
+    fn named_values(&self, pages: &crate::catalog::SeriesPages) -> Result<std::collections::BTreeSet<[u8; 32]>> {
         let mut ids = std::collections::BTreeSet::new();
         let mut check = |(id, len)| -> Result<()> {
             if !pages.contains(&id, len) { return Err(invalid("Series index names an absent value")); }
@@ -168,13 +189,9 @@ impl InstantSeriesManifest {
         for (_, edit) in self.events.values().flatten() {
             if let Op::Put(sample) = &edit.op { check(reference(&sample.value)?)?; }
         }
-        for extent in self.series.values().flat_map(|store| &store.inline) {
-            for image in extent.slots.iter() {
-                check(image.value.ok_or_else(|| invalid("Unprojected checkpoint sample"))?)?;
-            }
+        for image in self.series.values().flat_map(|store| &store.inline).flat_map(|extent| extent.slots.iter()) {
+            check(image.value.ok_or_else(|| invalid("Unprojected checkpoint sample"))?)?;
         }
-        if ids.len() != pages.len() { return Err(invalid("Unreachable series value in checkpoint")); }
-        self.pages = pages;
-        Ok(())
+        Ok(ids)
     }
 }

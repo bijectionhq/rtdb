@@ -8,6 +8,10 @@
 //! object but the one that its last head names ([`delete_evidence`]). That head stays for good, and whoever reads it opens
 //! the evidence of its End.
 
+#[path = "kept_evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kept_evidence_step;
+
 use rtdb_blob::{ObjectKey, RegisterSpace};
 use rtdb_domain::placement::DbRef;
 use rtdb_value::format_tag;
@@ -16,6 +20,7 @@ use sha2::{Digest, Sha256};
 use super::seal_preparations::{same_bytes, tagged_record};
 use super::*;
 use crate::head_annex::Control;
+use kept_evidence_step::LastNames;
 
 /// What a kept evidence proves. The tag of the kind opens the object and is under its digest, so evidence of one kind never
 /// opens as another.
@@ -85,9 +90,14 @@ impl ScopedHeadRegisters {
     /// The evidence that the End of `db` selected, from the annex of its head.
     pub async fn terminal_evidence(&self, db: &DbRef, annex: &[u8]) -> ReadResult<Bytes> {
         let annex = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?;
-        let Some(Control::Terminal { digest }) = annex.control else { return Err(Refusal::InvalidBasis) };
+        let Some(digest) = terminal_of(annex.control) else { return Err(Refusal::InvalidBasis) };
         self.evidence(db, EvidenceKind::Terminal, digest).await
     }
+}
+
+/// The digest that a Terminal control names. No other control names the evidence of an End.
+fn terminal_of(control: Option<Control>) -> Option<EvidenceDigest> {
+    if let Some(Control::Terminal { digest }) = control { Some(digest) } else { None }
 }
 
 /// The last value of the head of a database whose registers are disposed of.
@@ -103,11 +113,12 @@ impl LastHead<'_> {
     /// The evidence that the head names. An End without a Terminal control names none.
     fn names(self) -> ReadResult<Option<EvidenceDigest>> {
         let Self::Ended(head) = self else { return Ok(None) };
-        if !matches!(head.value, Head::Ended { .. }) { return Err(Refusal::InvalidBasis); }
-        Ok(match HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.control {
-            Some(Control::Terminal { digest }) => Some(digest),
-            _ => None,
-        })
+        let named = HeadAnnex::decode(&head.annex).map(|annex| terminal_of(annex.control));
+        match kept_evidence_step::last_names(matches!(head.value, Head::Ended { .. }), named) {
+            LastNames::NotEnded => Err(Refusal::InvalidBasis),
+            LastNames::Unreadable => Err(Refusal::Corrupted),
+            LastNames::Names(digest) => Ok(digest),
+        }
     }
 }
 
@@ -125,7 +136,7 @@ pub async fn delete_evidence(registers: &RegisterSpace, db: &DbRef, last: LastHe
     let named = last.names().map_err(crate::log_error)?.map(|digest| stored(evidence_key(db, digest))).transpose()?;
     let directory = stored(sidecar_key(db, "evidence"))?;
     let kept = registers.list_all(Some(&directory), &rtdb_blob::ReadContext::foreground()).await?;
-    for object in kept.into_iter().filter(|object| named.as_ref() != Some(&object.key)) {
+    for object in kept.into_iter().filter(|object| kept_evidence_step::is_disposed(named.as_ref().map(|key| *key == object.key))) {
         if registers.delete_tagged(&object.key, &object.tag).await? == rtdb_blob::DeleteOutcome::Conflict {
             return Err(crate::log_error(Refusal::Busy));
         }

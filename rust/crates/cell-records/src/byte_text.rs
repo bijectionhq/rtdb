@@ -9,6 +9,9 @@ use rtdb_log::EvidenceDigest;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod byte_text_step;
+
 /// A value that is written as one text, or as null where it is an option without a value.
 pub trait ByteText: Sized {
     fn to_text(&self) -> Option<String>;
@@ -33,8 +36,7 @@ impl ByteText for EvidenceDigest {
 impl<T: ByteText> ByteText for Option<T> {
     fn to_text(&self) -> Option<String> { self.as_ref().and_then(T::to_text) }
     fn from_text(text: Option<String>) -> Option<Self> {
-        let Some(text) = text else { return Some(None) };
-        T::from_text(Some(text)).map(Some)
+        byte_text_step::nullable(text.is_some(), T::from_text(text))
     }
 }
 

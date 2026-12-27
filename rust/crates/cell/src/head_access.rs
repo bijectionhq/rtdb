@@ -252,13 +252,7 @@ pub(crate) async fn observed_line(
     log: &DatabaseLog, observed: &HeadObservation, roots: Option<&UnitStore>,
 ) -> Result<Option<FrameCoordinates>> {
     let birth = observed.birth(&log.db).map_err(keeper_refusal)?;
-    let head_kind = match &observed.head.value {
-        Head::Open { .. } => head_access_step::HeadLineKind::Hot,
-        Head::Sealed { .. } => head_access_step::HeadLineKind::Cold,
-        Head::Ended { cut, .. } if cut.opaque_root_digest == NO_ROOT => head_access_step::HeadLineKind::EndWithoutRoot,
-        Head::Ended { .. } => head_access_step::HeadLineKind::EndWithRoot,
-    };
-    match (head_access_step::observed_line_source(birth.is_some(), head_kind), birth, &observed.head.value) {
+    match (head_access_step::observed_line_source(birth.is_some(), head_line_kind(&observed.head.value)), birth, &observed.head.value) {
         (head_access_step::ObservedLineSource::SignedBirth, Some(birth), _) => birth.version_line(log.facts()).map(Some),
         (head_access_step::ObservedLineSource::FirstFrame, _, Head::Open { genesis, .. }) => log.first_frame_line(genesis).await,
         (head_access_step::ObservedLineSource::DecodeRoot, ..) => {
@@ -270,6 +264,15 @@ pub(crate) async fn observed_line(
             birth_root_line(&image.decode()?).map(Some)
         }
         _ => Ok(None),
+    }
+}
+
+fn head_line_kind(head: &Head) -> head_access_step::HeadLineKind {
+    match head {
+        Head::Open { .. } => head_access_step::HeadLineKind::Hot,
+        Head::Sealed { .. } => head_access_step::HeadLineKind::Cold,
+        Head::Ended { cut, .. } if cut.opaque_root_digest == NO_ROOT => head_access_step::HeadLineKind::EndWithoutRoot,
+        Head::Ended { .. } => head_access_step::HeadLineKind::EndWithRoot,
     }
 }
 
@@ -731,14 +734,19 @@ impl HeadAccess {
         if !head_access_step::unnamed_belongs_to_database(published == Some(name), state_matches) {
             return Ok(NameGone::Unknown);
         }
-        match self.logs.of(&pool).await?.database(database).head().await {
-            Ok(head) if matches!(head.value, Head::Ended { .. }) =>
-                return head_evidence::ended(&records, &self.cell, db, &head).await,
-            Ok(_) | Err(Refusal::NotFound) => {}
-            Err(error) if is_retired_unborn(&error) => return Ok(NameGone::Unknown),
-            Err(error) => return Err(keeper_refusal(error)),
+        self.end_of_named(&records, &pool, db, state.as_ref()).await
+    }
+
+    /// The end of `db`, which `state` names, from its head in `pool`. Where the head tells no end, the name tells what it can.
+    async fn end_of_named(
+        &self, records: &rtdb_cell_records::records::ControlRecords, pool: &Pool, db: Db, state: Option<&rtdb_cell_records::records::NameRecord>,
+    ) -> Result<NameGone> {
+        match self.logs.of(pool).await?.database(db.0).head().await {
+            Ok(head) if matches!(head.value, Head::Ended { .. }) => head_evidence::ended(records, &self.cell, db, &head).await,
+            Ok(_) | Err(Refusal::NotFound) => Ok(head_evidence::told_by_name(db, state)),
+            Err(error) if is_retired_unborn(&error) => Ok(NameGone::Unknown),
+            Err(error) => Err(keeper_refusal(error)),
         }
-        Ok(head_evidence::told_by_name(db, state.as_ref()))
     }
 
     pub async fn read(&self, pool: &str, database: AdmittedDatabase, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {

@@ -6,6 +6,11 @@ use logkeeper_contract::{BoxFuture, ObjectOperation};
 use logkeeper_proto::TaggedObject;
 use rtdb_blob::{CreateOutcome, ObjectKey, ReadContext, RegisterSpace, ReplaceOutcome, error::Error};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod head_objects_step;
+use head_objects_step::{Failure, Told};
+
 type Reply<'a, T> = BoxFuture<'a, Result<T, RegisterError>>;
 
 /// The objects that the log tier of a node reads and writes: the heads in Logkeeper's own registers, and what RTDB keeps beside
@@ -21,7 +26,7 @@ impl HeadObjects {
 
     /// The key within the cell's registers, or `None` for an object of Logkeeper.
     fn beside_head(&self, key: &str) -> Result<Option<ObjectKey>, RegisterError> {
-        if !key.strip_prefix(self.registers.prefix().as_str()).is_some_and(|below| below.starts_with('/')) { return Ok(None); }
+        if !head_objects_step::lies_below(key.as_bytes(), self.registers.prefix().as_str().as_bytes()) { return Ok(None); }
         let key = ObjectKey::new(key).map_err(|error| RegisterError::Failed(error.to_string()))?;
         Ok(key.strip_prefix(self.registers.prefix()))
     }
@@ -67,20 +72,29 @@ impl Objects for HeadObjects {
 }
 
 fn unread(key: &str, error: Error) -> RegisterError {
+    told(head_objects_step::read_told(failure(&error)), ObjectOperation::Get, key, &error)
+}
+
+/// After an error that leaves a doubt the caller reads the object.
+fn unwritten(key: &str, error: Error) -> RegisterError {
+    told(head_objects_step::write_told(failure(&error)), ObjectOperation::Put, key, &error)
+}
+
+fn failure(error: &Error) -> Failure {
     match error {
-        Error::PermissionDenied { .. } => RegisterError::denied(ObjectOperation::Get, key),
-        Error::InvalidKey(_) => RegisterError::Failed(error.to_string()),
-        _ => RegisterError::Busy,
+        Error::PermissionDenied { .. } => Failure::Denied,
+        Error::InvalidKey(_) => Failure::BadKey,
+        Error::Unsent(_) | Error::IoLaneFull => Failure::Unsent,
+        _ => Failure::Unknown,
     }
 }
 
-/// Only an error that proves that no request left is definite. After any other the caller reads the object.
-fn unwritten(key: &str, error: Error) -> RegisterError {
-    match error {
-        Error::PermissionDenied { .. } => RegisterError::denied(ObjectOperation::Put, key),
-        Error::InvalidKey(_) => RegisterError::Failed(error.to_string()),
-        Error::Unsent(_) | Error::IoLaneFull => RegisterError::Busy,
-        _ => RegisterError::Ambiguous,
+fn told(told: Told, operation: ObjectOperation, key: &str, error: &Error) -> RegisterError {
+    match told {
+        Told::Denied => RegisterError::denied(operation, key),
+        Told::Failed => RegisterError::Failed(error.to_string()),
+        Told::Busy => RegisterError::Busy,
+        Told::Ambiguous => RegisterError::Ambiguous,
     }
 }
 

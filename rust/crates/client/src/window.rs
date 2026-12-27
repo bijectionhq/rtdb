@@ -6,6 +6,9 @@ use rtdb_value::error::{Anomaly, Kind, UnavailableKind};
 
 use crate::{DatabaseSession, PageStep, Registration, retry::Sends, window_step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_w39_step;
+
 /// The dense interest numbers issued by one opening. Reopen from the
 /// original cursor if a registration follows an unobserved page.
 pub struct FeedWindow {
@@ -20,7 +23,7 @@ impl FeedWindow {
 
     pub fn register(&mut self, id: u64, after: u64) -> Registration {
         let step = window_step::registration(self.after == after, self.pending.contains(&id));
-        if step == Registration::Take { self.pending.remove(&id); }
+        if window_w39_step::takes(step) { self.pending.remove(&id); }
         step
     }
 
@@ -51,7 +54,7 @@ impl FeedRecovery<'_> {
     /// The caller has admitted an interruption, never a definitive refusal,
     /// restoration or history loss. None ends the attempt without a page.
     pub fn broken(&mut self, error: &Anomaly, standing: Duration, entropy: &dyn Entropy) -> Option<Duration> {
-        if standing >= STANDING { self.sends = Sends::new(); }
+        if window_w39_step::is_new_outage(standing.as_nanos(), STANDING.as_nanos()) { self.sends = Sends::new(); }
         self.session.learn(error);
         self.sends.pause(error, entropy)
     }

@@ -12,6 +12,8 @@ use rtdb_value::scope::ScopeFilter;
 
 use crate::{Bound, Directory, EmbeddedDatabase, inline::run_inline};
 
+mod archive_step;
+
 #[async_trait]
 impl ArchiveSource for EmbeddedDatabase<Bound> {
     /// The database is held until `deliver` returns, so nothing commits, erases or takes the log over in between.
@@ -53,7 +55,7 @@ impl DirectoryJournal {
 
     /// Such a journal has whole images and no turns after one.
     fn admit(journal: AttachmentJournal) -> io::Result<Self> {
-        if journal.records() != 0 { return Err(io::ErrorKind::InvalidData.into()); }
+        if !archive_step::has_whole_images(journal.records()) { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(Self(journal))
     }
 }

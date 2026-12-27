@@ -4,9 +4,13 @@
 //! view is as durable as the rows, stands at every cut that the rows stand at, and is rebuilt by nobody after a restart.
 //! [`ViewDef::query`] reads the view of one scope, and [`ViewDef::content`] says what the answer holds.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod view_step;
+
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
+use view_step::{Fault, Misread};
 use crate::{
     errors::INVALID_PREDICATE,
     filter::{Column, Compare, Filter, OrderKey, Predicate},
@@ -64,16 +68,26 @@ impl ViewDef {
 
     /// Refuses a view that no table could keep. Whether the columns of a table fit is judged with its definition.
     pub fn check(&self) -> Result<()> {
-        if self.columns().is_empty() { return Err(invalid(format!("View {} names no column to keep", self.name))); }
-        // A sum may be of a column of its scope, but a key names each column once.
-        if !matches!(self.kind, ViewKind::Sum { .. }) && self.columns().iter().any(|column| self.scope.contains(column)) {
-            return Err(invalid(format!("View {} names a column of its scope again", self.name)));
+        match view_step::judged(self.columns().len(), self.names_scope_again(), self.limit(), MAX_ANSWER_ROWS) {
+            None => Ok(()),
+            Some(Fault::NoColumn) => Err(invalid(format!("View {} names no column to keep", self.name))),
+            Some(Fault::ScopeAgain) => Err(invalid(format!("View {} names a column of its scope again", self.name))),
+            Some(Fault::Limit) => Err(invalid(format!("View {} keeps 1 to {MAX_ANSWER_ROWS} rows", self.name))),
         }
-        if let ViewKind::TopK { limit, .. } = self.kind && !(1..=MAX_ANSWER_ROWS).contains(&limit) {
-            return Err(invalid(format!("View {} keeps 1 to {MAX_ANSWER_ROWS} rows", self.name)));
-        }
-        Ok(())
     }
+
+    fn is_total(&self) -> bool { matches!(self.kind, ViewKind::Sum { .. }) }
+
+    /// The rows that a top k keeps.
+    fn limit(&self) -> Option<u32> {
+        match self.kind {
+            ViewKind::TopK { limit, .. } => Some(limit),
+            ViewKind::Sum { .. } | ViewKind::Distinct { .. } => None,
+        }
+    }
+
+    /// A sum may be of a column of its scope, but a key names each column once.
+    fn names_scope_again(&self) -> bool { !self.is_total() && self.columns().iter().any(|column| self.scope.contains(column)) }
 
     /// The index that keeps the view.
     pub fn index(&self) -> IndexDef {
@@ -94,11 +108,18 @@ impl ViewDef {
     /// column of the scope.
     pub fn query(&self, selected: Predicate, scope: &[Value]) -> Result<Query> {
         self.check()?;
-        if scope.len() != self.scope.len() {
-            return Err(invalid(format!("View {} has {} columns in its scope", self.name, self.scope.len())));
+        match view_step::misread(scope.len(), self.scope.len(), selected.filter.is_some()) {
+            None => {}
+            Some(Misread::Scope) => return Err(invalid(format!("View {} has {} columns in its scope", self.name, self.scope.len()))),
+            Some(Misread::Filtered) => return Err(invalid("A view is read by its scope and takes no filter")),
         }
-        if selected.filter.is_some() { return Err(invalid("A view is read by its scope and takes no filter")); }
-        let shape = match &self.kind {
+        // A total is found by its group, and the others by the leading columns of their key.
+        let filter = view_step::is_narrowed(self.is_total(), scope.len()).then(|| self.filter(scope));
+        Ok(Query { predicate: Predicate { filter, ..selected }, shape: self.shape(scope), staged: Default::default(), section_after: None })
+    }
+
+    fn shape(&self, scope: &[Value]) -> Shape {
+        match &self.kind {
             ViewKind::Sum { .. } => Shape::Total { index: self.name.clone(), group: scope.to_vec(), frame: None },
             ViewKind::Distinct { columns } => Shape::CompleteGroups { group_by: columns.clone(), measures: vec![Measure::Count] },
             ViewKind::TopK { order, descending, limit } => {
@@ -108,27 +129,23 @@ impl ViewDef {
                     limit: *limit, after: None,
                 }
             }
-        };
-        // A total is found by its group, and the others by the leading columns of their key.
-        let filter = if matches!(self.kind, ViewKind::Sum { .. }) { None } else { self.filter(scope) };
-        Ok(Query { predicate: Predicate { filter, ..selected }, shape, staged: Default::default(), section_after: None })
+        }
     }
 
-    fn filter(&self, scope: &[Value]) -> Option<Filter> {
-        let terms: Vec<_> = self.scope.iter().cloned().map(Column::Field).zip(scope).map(|(column, value)| {
+    fn filter(&self, scope: &[Value]) -> Filter {
+        Filter::And(self.scope.iter().cloned().map(Column::Field).zip(scope).map(|(column, value)| {
             if value.is_null() { Filter::IsNull(column) } else { Filter::Compare { column, op: Compare::Eq, value: value.clone() } }
-        }).collect();
-        (!terms.is_empty()).then_some(Filter::And(terms))
+        }).collect())
     }
 
     /// What `answer` holds, or `None` for an answer of another query.
     pub fn content<R, C, D>(&self, answer: Answer<R, C, D>) -> Option<ViewContent<R>> {
         match (&self.kind, answer) {
-            (ViewKind::Sum { columns }, Answer::Total { count, sums }) if sums.len() == columns.len() =>
+            (ViewKind::Sum { columns }, Answer::Total { count, sums }) if view_step::has_each_sum(sums.len(), columns.len()) =>
                 Some(ViewContent::Sums { rows: count, sums }),
             (ViewKind::Distinct { columns }, Answer::Groups(groups)) =>
                 groups.into_iter().map(|group| distinct(group, columns.len())).collect::<Option<_>>().map(ViewContent::Distinct),
-            (ViewKind::TopK { limit, .. }, Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. }) if rows.len() <= *limit as usize =>
+            (ViewKind::TopK { limit, .. }, Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. }) if view_step::is_top(rows.len(), *limit) =>
                 Some(ViewContent::Top(rows)),
             _ => None,
         }
@@ -138,7 +155,7 @@ impl ViewDef {
 fn distinct(group: Group, width: usize) -> Option<DistinctValue> {
     let Group { key, measures } = group;
     match measures.as_slice() {
-        [Value::Int64(rows)] if key.len() == width => Some(DistinctValue { values: key, rows: u64::try_from(*rows).ok()? }),
+        [Value::Int64(rows)] => view_step::counted(*rows, key.len(), width).map(|rows| DistinctValue { values: key, rows }),
         _ => None,
     }
 }

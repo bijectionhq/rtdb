@@ -4,8 +4,13 @@
 //! one. The client verifies the same bytes in a discard receipt.
 
 use logkeeper_contract::{Digest32, FeedKey};
-use rtdb_domain::placement::{DbRef, PoolId, Scope};
+use rtdb_domain::placement::{DbRef, PoolId};
+use rtdb_value::field;
 use uuid::Uuid;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unborn_step;
+use unborn_step as step;
 
 const TAG: &[u8] = b"rtdb/unborn-head/v1\0";
 
@@ -35,40 +40,40 @@ impl UnbornFenceReceipt {
     /// `None` for any bytes that [`Self::bytes`] does not write.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut rest = bytes.strip_prefix(TAG)?;
-        let cell = text(&mut rest)?.try_into().ok()?;
-        let domain = text(&mut rest)?.try_into().ok()?;
-        let name = text(&mut rest)?.try_into().ok()?;
-        let db = Uuid::from_bytes(fixed(&mut rest)?);
+        let child = child(&mut rest)?;
         let feed_key = FeedKey::new(counted(&mut rest)?.to_vec())?;
-        let (reservation, decision) = (fixed(&mut rest)?, fixed(&mut rest)?);
-        if !rest.is_empty() { return None; }
-        Some(Self { child: Scope { cell, pool: PoolId::new(domain, name) }.db(db), feed_key, reservation, decision })
+        let (reservation, decision) = (field::array(&mut rest)?, field::array(&mut rest)?);
+        if !step::is_whole(rest.len()) { return None; }
+        Some(Self { child, feed_key, reservation, decision })
     }
 }
 
 /// A name has at most 63 bytes and a feed key at most [`logkeeper_contract::MAX_FEED_KEY_BYTES`], so every length fits.
 fn put(out: &mut Vec<u8>, part: &[u8]) {
-    out.extend_from_slice(&(part.len() as u16).to_be_bytes());
+    out.extend_from_slice(&step::length_bytes(part.len()));
     out.extend_from_slice(part);
 }
 
-fn fixed<const N: usize>(rest: &mut &[u8]) -> Option<[u8; N]> {
-    let (head, tail) = rest.split_first_chunk::<N>()?;
-    *rest = tail;
-    Some(*head)
-}
-
 fn counted<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let length = usize::from(u16::from_be_bytes(fixed(rest)?));
-    let (head, tail) = rest.split_at_checked(length)?;
-    *rest = tail;
-    Some(head)
+    let [high, low] = field::array::<2>(rest)?;
+    field::take(rest, step::length_of(high, low))
 }
 
-fn text(rest: &mut &[u8]) -> Option<String> { String::from_utf8(counted(rest)?.to_vec()).ok() }
+/// The next part, if it is a name of the grammar of `T`.
+fn name<T: TryFrom<String>>(rest: &mut &[u8]) -> Option<T> {
+    let text = String::from_utf8(counted(rest)?.to_vec()).ok()?;
+    T::try_from(text).ok()
+}
+
+fn child(rest: &mut &[u8]) -> Option<DbRef> {
+    let (cell, domain, pool) = (name(rest)?, name(rest)?, name(rest)?);
+    Some(DbRef { cell, pool: PoolId::new(domain, pool), db: Uuid::from_bytes(field::array(rest)?) })
+}
 
 #[cfg(test)]
 mod tests {
+    use rtdb_domain::placement::Scope;
+
     use super::*;
 
     fn receipt() -> UnbornFenceReceipt {

@@ -25,14 +25,17 @@ use rtdb_value::{
 
 use crate::{Database, Decision, ReadRequest, Settlement, SubmitError};
 
+mod schema_step;
+use schema_step::{Next, Rest};
+
 /// How long a lease is taken for. The database keeps an abandoned preparation for no longer.
 const LEASE_MICROS: i64 = 10 * 60 * 1_000_000;
 /// A lease with less left is taken again.
 const RENEW_MICROS: i64 = LEASE_MICROS / 2;
 /// How long the answer of one step may be asked for.
 const KEY_MICROS: i64 = 60 * 60 * 1_000_000;
-const FIRST_PAUSE: Duration = Duration::from_millis(100);
-const LAST_PAUSE: Duration = Duration::from_secs(5);
+const FIRST_PAUSE_MILLIS: u64 = 100;
+const LAST_PAUSE_MILLIS: u64 = 5_000;
 /// So many calls in a row may fail without an answer.
 const LOST_CALLS: u32 = 8;
 
@@ -69,7 +72,7 @@ impl Schema {
     /// Refuses two definitions of one table, because neither could stand.
     pub fn new(tables: Vec<TableSchema>) -> Result<Self, Anomaly> {
         let names: BTreeSet<&TableName> = tables.iter().map(|wanted| &wanted.def.table).collect();
-        if names.len() < tables.len() { return Err(crate::invalid("The schema defines a table twice")); }
+        if !schema_step::is_each_once(names.len(), tables.len()) { return Err(crate::invalid("The schema defines a table twice")); }
         Ok(Self(tables))
     }
 
@@ -173,34 +176,71 @@ pub async fn status<D: Database + ?Sized>(database: &D, schema: &Schema) -> Resu
 /// A future that is dropped leaves preparations whose leases end by themselves.
 pub async fn apply<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, schema: &Schema) -> Result<SchemaStatus, SchemaError> {
     let mut waiting: Vec<&TableSchema> = schema.0.iter().collect();
-    let (mut pause, mut lost) = (FIRST_PAUSE, 0);
+    let mut waits = Waits::new();
     loop {
-        // Every table takes its step in each round, so their builds go on side by side.
-        let mut still = Vec::new();
-        let (mut moved, mut unanswered) = (false, None);
-        for wanted in waiting {
-            match step(database, host, wanted).await {
-                Ok(Step::Stands) => moved = true,
-                Ok(Step::Again) => { moved = true; still.push(wanted); }
-                Ok(Step::Builds) => still.push(wanted),
-                Err(SchemaError::Database(anomaly)) if passes(&anomaly) => { unanswered = Some(anomaly); still.push(wanted); }
-                Err(error) => return Err(error),
-            }
-        }
-        waiting = still;
+        let round = round(database, host, waiting).await?;
+        waiting = round.still;
         let Some(first) = waiting.first() else { break };
-        lost = if unanswered.is_some() { lost + 1 } else { 0 };
-        if moved {
-            pause = FIRST_PAUSE;
-            if unanswered.is_none() { continue; }
+        if !waits.goes_on(host, round.moved, round.unanswered.is_some()).await {
+            return Err(round.unanswered.map_or_else(|| SchemaError::Unbuilt { table: first.def.table.clone() }, SchemaError::Database));
         }
-        let awaited = if unanswered.is_some() { Awaited::Answer } else { Awaited::Build };
-        if lost >= LOST_CALLS || !host.pause(awaited, pause).await {
-            return Err(unanswered.map_or_else(|| SchemaError::Unbuilt { table: first.def.table.clone() }, SchemaError::Database));
-        }
-        pause = (pause * 2).min(LAST_PAUSE);
     }
     Ok(SchemaStatus { tables: schema.0.iter().map(|wanted| (wanted.def.table.clone(), TableState::Standing)).collect() })
+}
+
+/// What one round came to. Every table takes its step in each round, so their builds go on side by side.
+#[derive(Default)]
+struct Round<'a> {
+    /// The tables that do not stand yet.
+    still: Vec<&'a TableSchema>,
+    moved: bool,
+    unanswered: Option<Anomaly>,
+}
+
+async fn round<'a, D: Database + ?Sized>(
+    database: &D, host: &dyn SchemaHost, waiting: Vec<&'a TableSchema>,
+) -> Result<Round<'a>, SchemaError> {
+    let mut round = Round::default();
+    for wanted in waiting { round.take(wanted, step(database, host, wanted).await)?; }
+    Ok(round)
+}
+
+impl<'a> Round<'a> {
+    fn take(&mut self, wanted: &'a TableSchema, came: Result<Step, SchemaError>) -> Result<(), SchemaError> {
+        match came {
+            Ok(Step::Stands) => self.moved = true,
+            Ok(Step::Again) => { self.moved = true; self.still.push(wanted); }
+            Ok(Step::Builds) => self.still.push(wanted),
+            Err(SchemaError::Database(anomaly)) if passes(&anomaly) => { self.unanswered = Some(anomaly); self.still.push(wanted); }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+}
+
+/// How long the next pause is, and how many calls in a row had no answer.
+struct Waits {
+    pause_millis: u64,
+    lost: u32,
+}
+
+impl Waits {
+    fn new() -> Self { Self { pause_millis: FIRST_PAUSE_MILLIS, lost: 0 } }
+
+    /// Waits as long as the last round asks for. `false` once waiting changes nothing.
+    async fn goes_on(&mut self, host: &dyn SchemaHost, moved: bool, unanswered: bool) -> bool {
+        self.lost = schema_step::missed(self.lost, unanswered);
+        if moved { self.pause_millis = FIRST_PAUSE_MILLIS; }
+        match schema_step::rest(moved, unanswered, self.lost, LOST_CALLS) {
+            Rest::Skip => return true,
+            Rest::GiveUp => return false,
+            Rest::Pause => {}
+        }
+        let awaited = if unanswered { Awaited::Answer } else { Awaited::Build };
+        let waited = host.pause(awaited, Duration::from_millis(self.pause_millis)).await;
+        self.pause_millis = schema_step::longer(self.pause_millis, LAST_PAUSE_MILLIS);
+        waited
+    }
 }
 
 /// What one step of a table came to.
@@ -212,28 +252,29 @@ enum Step {
     Builds,
 }
 
-/// What stands of a table decides what is asked of the database next.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Next {
-    Nothing,
-    Define,
-    Prepare,
-    Wait,
+/// The preparations that stand beside a table.
+struct Stages<'a> {
+    own: Vec<&'a DescribedStage>,
+    /// Another definition prepares an index on the table.
+    contested: bool,
 }
 
-/// `own` is how long the own preparations are held for and whether they are whole, where there are any. The definition is asked
-/// for once they are whole, and without any: the database knows best which index it lacks.
-///
-/// Only the database knows the label column, so a table that stands is defined once more for its label. That would end what
-/// others prepare on it, so it waits for them.
-fn next(standing: bool, labels: bool, contested: bool, own: Option<(i64, bool)>) -> Next {
-    match own {
-        _ if standing && !labels => Next::Nothing,
-        _ if standing && contested => Next::Wait,
-        _ if standing => Next::Define,
-        None | Some((_, true)) => Next::Define,
-        Some((left, false)) if left < RENEW_MICROS => Next::Prepare,
-        Some((_, false)) => Next::Wait,
+impl<'a> Stages<'a> {
+    fn of(described: Option<&'a Described>, owner: &[u8; 32]) -> Self {
+        let (own, others): (Vec<&DescribedStage>, Vec<&DescribedStage>) =
+            described.into_iter().flat_map(|described| &described.staged).partition(|stage| stage.owner == owner);
+        Self { own, contested: !others.is_empty() }
+    }
+
+    /// The build that no later step can finish.
+    fn blocked(&self) -> Option<IndexBuild> {
+        self.own.iter().find(|stage| matches!(stage.failure, Some(StageFailure::Final { .. }))).map(|stage| build(stage))
+    }
+
+    /// How long the own preparations are held for and whether they are whole, where there are any.
+    fn held(&self, now: Timestamp) -> Option<(i64, bool)> {
+        let end = self.own.iter().map(|stage| stage.expires_at_micros).min()?;
+        Some((schema_step::left_until(end, now.0), self.own.iter().all(|stage| stage.coverage.complete())))
     }
 }
 
@@ -241,36 +282,39 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
     let table = &wanted.def.table;
     let described = describe(database, table).await?;
     let owner = wanted.def.digest()?;
-    let (own, others): (Vec<&DescribedStage>, Vec<&DescribedStage>) =
-        described.iter().flat_map(|described| &described.staged).partition(|stage| stage.owner == owner);
-    if let Some(stage) = own.iter().find(|stage| matches!(stage.failure, Some(StageFailure::Final { .. }))) {
-        return Err(SchemaError::Blocked { table: table.clone(), build: build(stage) });
-    }
+    let stages = Stages::of(described.as_ref(), &owner);
+    if let Some(build) = stages.blocked() { return Err(SchemaError::Blocked { table: table.clone(), build }); }
     let now = database.witnessed_time().await?;
-    let held = own.iter().map(|stage| stage.expires_at_micros).min()
-        .map(|end| (end.saturating_sub(now.0), own.iter().all(|stage| stage.coverage.complete())));
+    let held = stages.held(now);
     let standing = state(&wanted.def, &owner, described.as_ref()) == TableState::Standing;
-    match next(standing, wanted.visibility.is_some(), !others.is_empty(), held) {
-        Next::Nothing => return Ok(Step::Stands),
-        Next::Wait => return Ok(Step::Builds),
-        Next::Prepare => return prepare(database, host, wanted, owner, now).await,
-        Next::Define => {}
+    match schema_step::next(standing, wanted.visibility.is_some(), stages.contested, held, RENEW_MICROS) {
+        Next::Nothing => Ok(Step::Stands),
+        Next::Wait => Ok(Step::Builds),
+        Next::Prepare => prepare(database, host, wanted, owner, now).await,
+        Next::Define => define(database, host, wanted, owner, now, held).await,
     }
-    let define = match &wanted.visibility {
+}
+
+/// The change that takes a table to its definition.
+fn definition(wanted: &TableSchema) -> Mutation {
+    match &wanted.visibility {
         Some(visibility) => Mutation::DefineGoverned { def: wanted.def.clone(), visibility: visibility.clone() },
         None => Mutation::Define(wanted.def.clone()),
-    };
-    match submit(database, host, define, now).await? {
+    }
+}
+
+async fn define<D: Database + ?Sized>(
+    database: &D, host: &dyn SchemaHost, wanted: &TableSchema, owner: [u8; 32], now: Timestamp, held: Option<(i64, bool)>,
+) -> Result<Step, SchemaError> {
+    match submit(database, host, definition(wanted), now).await? {
         None => Ok(Step::Again),
         Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Stands),
         Some(Decision::Refused { refusal, .. }) => {
             if !matches!(refusal.site_and_cause().1, Refusal::IndexBuilding { .. }) {
-                return Err(SchemaError::Refused { table: table.clone(), refusal });
+                return Err(SchemaError::Refused { table: wanted.def.table.clone(), refusal });
             }
-            match held {
-                Some((left, _)) if left >= RENEW_MICROS => Ok(Step::Builds),
-                _ => prepare(database, host, wanted, owner, now).await,
-            }
+            if schema_step::keeps(held, RENEW_MICROS) { return Ok(Step::Builds); }
+            prepare(database, host, wanted, owner, now).await
         }
     }
 }
@@ -278,7 +322,7 @@ async fn step<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, wanted:
 async fn prepare<D: Database + ?Sized>(
     database: &D, host: &dyn SchemaHost, wanted: &TableSchema, owner: [u8; 32], now: Timestamp,
 ) -> Result<Step, SchemaError> {
-    let lease = StageLease { owner: owner.to_vec(), expires_at_micros: now.0.saturating_add(LEASE_MICROS) };
+    let lease = StageLease { owner: owner.to_vec(), expires_at_micros: schema_step::ends_at(now.0, LEASE_MICROS) };
     match submit(database, host, Mutation::PrepareIndex { def: wanted.def.clone(), lease }, now).await? {
         None | Some(Decision::Applied(_) | Decision::Validated { .. }) => Ok(Step::Again),
         Some(Decision::Refused { refusal, .. }) => {
@@ -296,26 +340,26 @@ async fn submit<D: Database + ?Sized>(
 ) -> Result<Option<Decision>, SchemaError> {
     let request = Submit {
         database_id: LogId::of(database.id()).bytes(),
-        retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(now.0.saturating_add(KEY_MICROS)), host.draw()?)?),
+        retry_key: RetryIdentity::from(BoundedIdentity::minted(Timestamp(schema_step::ends_at(now.0, KEY_MICROS)), host.draw()?)?),
         guards: Vec::new(), ops: vec![step], alternative: None, within: None, fence_lineage: None, blinding: None,
     };
     match database.submit(&request).await {
-        Ok(decision) => return Ok(Some(decision)),
-        Err(SubmitError::NotApplied(anomaly)) => return Err(anomaly.into()),
-        Err(SubmitError::Forgotten(_)) => return Ok(None),
-        Err(SubmitError::Unknown(_)) => {}
+        Ok(decision) => Ok(Some(decision)),
+        Err(SubmitError::NotApplied(anomaly)) => Err(anomaly.into()),
+        Err(SubmitError::Forgotten(_)) => Ok(None),
+        Err(SubmitError::Unknown(_)) => settle(database, host, &request).await,
     }
-    let (mut pause, mut lost) = (FIRST_PAUSE, 0);
+}
+
+/// Asks for the fate of a step whose answer was lost, until somebody can say it.
+async fn settle<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, request: &Submit) -> Result<Option<Decision>, SchemaError> {
+    let mut waits = Waits::new();
     loop {
-        match database.settle(&request).await {
+        match database.settle(request).await {
             Ok(Settlement::Decided(decision)) => return Ok(Some(decision)),
             Ok(Settlement::Excluded | Settlement::Forgotten(_)) => return Ok(None),
-            Err(anomaly) => {
-                lost += 1;
-                if lost >= LOST_CALLS || !host.pause(Awaited::Answer, pause).await { return Err(SchemaError::Unsettled(anomaly)); }
-            }
+            Err(anomaly) => if !waits.goes_on(host, false, true).await { return Err(SchemaError::Unsettled(anomaly)); },
         }
-        pause = (pause * 2).min(LAST_PAUSE);
     }
 }
 

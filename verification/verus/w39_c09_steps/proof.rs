@@ -1,0 +1,16 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/adapter-api/src/typed/join/join_step.rs"]
+mod join_step;
+#[path = "../../../rust/crates/client-api/src/schema/schema_step.rs"]
+mod schema_step;
+#[path = "../../../rust/crates/log/src/head_annex/succession/succession_step.rs"]
+mod succession_step;
+#[path = "../../../rust/crates/history/src/unborn/unborn_step.rs"]
+mod unborn_step;
+#[path = "../../../rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs"]
+mod basis_codec_step;
+
+mod laws;
+
+fn main() {}

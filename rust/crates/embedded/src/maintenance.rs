@@ -3,8 +3,11 @@
 //! witnessed time and executor. No callback survives a turn.
 use std::time::Duration;
 
-const FIRST: Duration = Duration::from_secs(1);
-const LAST: Duration = Duration::from_secs(60);
+mod maintenance_step;
+
+/// The shortest and the longest pause, in seconds.
+const FIRST: u64 = 1;
+const LAST: u64 = 60;
 
 /// Why retention may need to move even when no new image is due.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,14 +23,25 @@ pub enum Failure<E> {
     Other(E),
 }
 
+impl<E> Failure<E> {
+    /// The error, and whether the image was full.
+    fn into_parts(self) -> (bool, E) {
+        match self {
+            Self::Capacity(error) => (true, error),
+            Self::Other(error) => (false, error),
+        }
+    }
+}
+
 /// State belongs to a single worker, never shared across openings.
 pub struct Maintenance {
     blocked_at: Option<u64>,
-    delay: Duration,
+    /// The next pause, in seconds.
+    pause: u64,
 }
 
 impl Default for Maintenance {
-    fn default() -> Self { Self { blocked_at: None, delay: FIRST } }
+    fn default() -> Self { Self { blocked_at: None, pause: FIRST } }
 }
 
 impl Maintenance {
@@ -40,38 +54,47 @@ impl Maintenance {
         collect: impl Fn(Probe) -> Result<u64, E>,
         checkpoint: impl FnOnce() -> Result<(), Failure<E>>,
     ) -> (Duration, Result<(), E>) {
-        let work = (|| {
-            if let Some(at) = self.blocked_at {
-                if collect(Probe::Capacity)? == at { return Ok(false); }
-                self.blocked_at = None;
-            }
-            let at = match due()? {
-                Some(at) => at,
-                None => {
-                    collect(Probe::OutstandingErase)?;
-                    let Some(at) = due()? else { return Ok(false) };
-                    at
-                }
-            };
-            match checkpoint() {
-                Ok(()) => Ok(true),
-                Err(Failure::Capacity(error)) => {
-                    self.blocked_at = Some(at);
-                    Err(error)
-                }
-                Err(Failure::Other(error)) => Err(error),
-            }
-        })();
-        let pause = self.delay;
-        self.delay = if matches!(work, Ok(true)) { FIRST } else { (pause * 2).min(LAST) };
-        (pause, work.map(|_| ()))
+        let work = self.rotate(due, collect, checkpoint);
+        let pause = self.pause;
+        self.pause = maintenance_step::next_pause(matches!(work, Ok(true)), pause, FIRST, LAST);
+        (Duration::from_secs(pause), work.map(|_| ()))
     }
+
+    /// Whether a rotation was due and succeeded.
+    fn rotate<E>(
+        &mut self,
+        due: impl Fn() -> Result<Option<u64>, E>,
+        collect: impl Fn(Probe) -> Result<u64, E>,
+        checkpoint: impl FnOnce() -> Result<(), Failure<E>>,
+    ) -> Result<bool, E> {
+        if let Some(blocked) = self.blocked_at {
+            if maintenance_step::is_unchanged(blocked, collect(Probe::Capacity)?) { return Ok(false); }
+            self.blocked_at = None;
+        }
+        let Some(at) = due_at(due, collect)? else { return Ok(false) };
+        checkpoint().map(|()| true).map_err(|failure| {
+            let (capacity, error) = failure.into_parts();
+            self.blocked_at = maintenance_step::blocked_after(at, capacity);
+            error
+        })
+    }
+}
+
+/// The sequence at which a rotation is due. Where none is, an outstanding erase can still make one due.
+fn due_at<E>(
+    due: impl Fn() -> Result<Option<u64>, E>, collect: impl Fn(Probe) -> Result<u64, E>,
+) -> Result<Option<u64>, E> {
+    if let Some(at) = due()? { return Ok(Some(at)); }
+    collect(Probe::OutstandingErase)?;
+    due()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    const FIRST: Duration = Duration::from_secs(super::FIRST);
 
     #[test]
     fn capacity_waits_for_a_changed_sequence_including_at_the_same_cut() {

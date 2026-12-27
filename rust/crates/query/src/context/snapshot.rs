@@ -7,6 +7,9 @@ use rtdb_fold_persisted::typed_columns::{DefinedColumns, ReadDefinitions, may_de
 use rtdb_plan::{Catalog, DroppedTable, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshot_w39_step;
+
 /// Only an unopened catalog can load tables. Its admission already owns the basis.
 #[derive(Clone)]
 enum ReadStage {
@@ -338,13 +341,12 @@ impl CatalogSnapshot {
     /// The external tables that the reader sees. An external row has no label to judge, so a reader whose rows are
     /// restricted sees none, and neither does a read whose answer can decide a write.
     pub(crate) fn externals(&self) -> Option<&crate::ExternalCatalogs> {
-        (!self.restricts_schema && !self.transaction_scoped).then_some(self.externals.as_ref())
+        snapshot_w39_step::sees_externals(self.restricts_schema, self.transaction_scoped).then_some(self.externals.as_ref())
     }
 
     /// The external tables of the catalog `name`, which no database of the read has.
     fn externals_in(&self, name: &str) -> Option<&crate::ExternalCatalogs> {
-        if self.databases.contains_key(name) { return None; }
-        self.externals().filter(|externals| externals.holds(name))
+        self.externals().filter(|externals| snapshot_w39_step::names_external(self.databases.contains_key(name), externals.holds(name)))
     }
 
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.

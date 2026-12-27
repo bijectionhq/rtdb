@@ -3,6 +3,10 @@
 //! A name is a contract with one meaning, and a new meaning has a new name. A build is no such contract, so nothing here
 //! speaks of one. Each process that relays or serves a call judges the names that the call carries, and refuses it before the
 //! work if it lacks one. No reconnect can therefore bring an answer from a process that means something else.
+#[path = "capabilities_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod capabilities_step;
+
 use std::collections::BTreeSet;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
@@ -23,7 +27,7 @@ impl Capabilities {
         let names: BTreeSet<String> = names.into_iter().map(Into::into).collect();
         if !names.iter().all(|name| is_name(name)) { return Err(refused()); }
         let listed = names.iter().map(String::as_str).collect::<Vec<_>>().join(",");
-        let header = (!names.is_empty()).then(|| AsciiMetadataValue::try_from(listed.as_str())).transpose().map_err(|_| refused())?;
+        let header = capabilities_step::has_header(names.len()).then(|| AsciiMetadataValue::try_from(listed.as_str())).transpose().map_err(|_| refused())?;
         Ok(Self { names, header })
     }
 
@@ -38,7 +42,7 @@ impl Capabilities {
 }
 
 fn is_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'-'))
+    !name.is_empty() && name.bytes().all(capabilities_step::is_name_byte)
 }
 
 #[cfg(test)]

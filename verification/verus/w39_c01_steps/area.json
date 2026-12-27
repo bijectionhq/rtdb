@@ -1,0 +1,571 @@
+{
+  "summary": "Pure decisions for joins over held relations, the pages of a series catalog, series checkpoints, kept views, embedded reads, instant series reads and refused scan pages.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/join_read.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
+    "rust/crates/client-api/src/view.rs",
+    "rust/crates/embedded/src/session.rs",
+    "rust/crates/client/src/arrow.rs",
+    "rust/crates/typed/src/read/series.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_read_step::is_bounded": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::orders_each_once": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::joined_at": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::relation_of": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::is_stalled": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::is_of_partner": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::wanted": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::has_to_settle": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::kept_rows": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::ends_answer": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::directed": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::join_read_step::is_over_account": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+    "proof::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::begins_page": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::is_full": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::series_catalog_step::lacks_register": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::values_step::is_committed": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::read_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::held_with": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_paired": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_same_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
+    "proof::session_w39_step::is_beyond": "rust/crates/embedded/src/session/session_w39_step.rs",
+    "proof::session_w39_step::is_owed": "rust/crates/embedded/src/session/session_w39_step.rs",
+    "proof::session_w39_step::tells_times": "rust/crates/embedded/src/session/session_w39_step.rs",
+    "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
+    "proof::series_w39_step::plus": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::boundary_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::row_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::delivery_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::is_of_query": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::before_window": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::walks_back": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::is_covered": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::beside_cursor": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::becomes_row": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::is_staged": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::series_w39_step::meets_frames": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::laws::relations_are_told_apart": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::turning_twice_gives_the_order_back": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::an_answer_that_ended_stays_ended": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::no_register_chunk_follows_a_value": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::a_commitment_stays_one": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::a_value_costs_every_reader_the_same": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::charges_add_up_in_any_order": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::descending_reverses_ascending": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::only_an_owed_proof_is_beyond": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
+    "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c01_join_is_bounded": {
+      "defect": "A join answers no rows or no columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    count >= 1 && count <= most\n",
+          "replace": "    count <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "is_bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_orders_each_once": {
+      "defect": "A join orders twice by one column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    distinct == keys && match last {",
+          "replace": "    match last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "orders_each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_joined_at": {
+      "defect": "A column is read of the relation behind its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "if relation == 0 { None } else { Some(relation - 1) }\n",
+          "replace": "if relation == 0 { None } else { Some(relation) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "joined_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_relation_of": {
+      "defect": "The first join takes the number of the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "if at < usize::MAX { at + 1 } else { at }\n",
+          "replace": "at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "relation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_is_stalled": {
+      "defect": "The last page of a relation counts as one that did not advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    resumes && same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "is_stalled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_is_of_partner": {
+      "defect": "A join without steps reads its columns of a partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "is_of_partner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_wanted": {
+      "defect": "No row is held that says whether more follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "{ usize::MAX } else { skip + limit + 1 }",
+          "replace": "{ usize::MAX } else { skip + limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_has_to_settle": {
+      "defect": "A long answer sorts its rows again for each one that it takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    rows >= twice && rows >= least\n",
+          "replace": "    rows >= least\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "has_to_settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_kept_rows": {
+      "defect": "Rows are drained from behind the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "if wanted < rows { wanted } else { rows }\n",
+          "replace": "wanted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "kept_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_ends_answer": {
+      "defect": "A row above the byte bound is never answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    (bytes > most && shown > 0) || shown >= limit\n}\n\n/// The order of two",
+          "replace": "    bytes > most || shown >= limit\n}\n\n/// The order of two"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "ends_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_directed": {
+      "defect": "Every order descends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    if !descending { return order; }\n    match order {",
+          "replace": "    match order {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "directed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_join_is_over_account": {
+      "defect": "A host without memory at the time refuses the join for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "find": "    exhausted && !by_host\n",
+          "replace": "    exhausted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_read/join_read_step.rs",
+          "function": "is_over_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_is_filled": {
+      "defect": "An empty node is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    count >= 1 && count <= most\n",
+          "replace": "    count <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_begins_page": {
+      "defect": "A page of no items is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "Some(byte) => byte == 0 && items > 0,",
+          "replace": "Some(byte) => byte == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "begins_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_is_full": {
+      "defect": "A page ends at its first item.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    items == most\n",
+          "replace": "    items != most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_needs_level": {
+      "defect": "A root gets a level above it without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    pages > 1\n",
+          "replace": "    pages > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "needs_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_may_open": {
+      "defect": "A page is read twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    first_time && depth <= most\n",
+          "replace": "    depth <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_held_with": {
+      "defect": "A read that no memory could hold counts as less.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "if held > usize::MAX - more { usize::MAX } else { held + more }",
+          "replace": "if held > usize::MAX - more { held } else { held + more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "held_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_after_chunk": {
+      "defect": "A chunk follows a short one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "{ Some(length == most) } else { None }",
+          "replace": "{ Some(true) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "after_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_catalog_lacks_register": {
+      "defect": "A catalog without a root is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "    rooted && chunks == 0\n",
+          "replace": "    chunks == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "lacks_register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_is_committed": {
+      "defect": "The raw value of a staged sample is read as a commitment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    origin != 0 && origin <= through\n",
+          "replace": "    origin <= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_is_projected": {
+      "defect": "The last projected block is projected again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    created <= through\n",
+          "replace": "    created < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "is_projected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_read_charge": {
+      "defect": "The copy in the sample is not charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    let twice = length * 2;",
+          "replace": "    let twice = length;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "read_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_held_with": {
+      "defect": "The slots of a projection are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "{ usize::MAX } else { second + slots }",
+          "replace": "{ usize::MAX } else { second }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "held_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_is_paired": {
+      "defect": "A block without its extent is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    extents == blocks\n",
+          "replace": "    extents <= blocks\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "is_paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_is_same_cut": {
+      "defect": "A head without series takes no value directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    empty || at == through\n",
+          "replace": "    at == through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "is_same_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_values_reaches_all": {
+      "defect": "A value that no series names is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "    named == stored\n",
+          "replace": "    named != stored\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "reaches_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_view_is_filled": {
+      "defect": "A full view reads one more page.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/view/view_step.rs",
+          "find": "    rows >= limit\n",
+          "replace": "    rows > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/view/view_step.rs",
+          "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_arrow_told": {
+      "defect": "A refusal that breaks the protocol makes the scan ask for fewer rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/arrow_w39_step.rs",
+          "find": "    if malformed {\n",
+          "replace": "    if malformed && !too_large {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/arrow_w39_step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

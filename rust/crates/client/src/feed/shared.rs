@@ -1,4 +1,7 @@
 //! One change feed that carries many interests under one authority.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shared_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
@@ -11,6 +14,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use tonic::Streaming;
 
 use super::{Commands, Heard, Read, end, ended, event, gap, lost, read_page, registration};
+use shared_step::{Ends, Joined};
 use crate::{answers::{self, malformed}, retry::may_repeat};
 
 type Opened = Result<Streaming<proto::ChangesReply>, Anomaly>;
@@ -81,6 +85,11 @@ impl SharedFeed {
             reply = replies.next() => reply,
             () = clock.sleep_until(due.unwrap_or_else(|| clock.now())), if due.is_some() => Err(answers::unanswered()),
         };
+        self.heard(reply)
+    }
+
+    /// The next answer is due from here on.
+    fn heard(&mut self, reply: Result<Option<proto::ChangesReply>, Anomaly>) -> Option<Notice> {
         let notice = match reply {
             Ok(Some(reply)) => self.cursor.hear(reply),
             Ok(None) => Some(Notice::Broken(ended())),
@@ -89,7 +98,7 @@ impl SharedFeed {
                 told(lost(anomaly, goes_on))
             }
         };
-        self.due = (!self.cursor.asked.is_empty()).then(|| self.clock.now() + self.patience);
+        self.due = shared_step::is_awaiting(self.cursor.asked.len()).then(|| self.clock.now() + self.patience);
         notice
     }
 }
@@ -134,32 +143,59 @@ impl SharedCursor {
     fn read(&mut self, reply: proto::ChangesReply) -> Result<Option<Notice>, Anomaly> {
         answers::from_database(self.id, &reply.database_id)?;
         Ok(match reply.outcome.ok_or_else(malformed)? {
-            Outcome::Registered(proto::InterestRegistered { id, after, .. }) => {
-                if !self.asked.remove(&id) { return Err(malformed()); }
-                Some(if after == self.after.0 { Notice::Registered { id, after: self.after } } else { Notice::Broken(gap()) })
-            }
-            Outcome::InterestRefused(proto::InterestRefused { id, refusal }) => {
-                if !self.asked.remove(&id) { return Err(malformed()); }
-                self.followed.remove(&id);
-                Some(Notice::Refused { id, anomaly: status::refused(&refusal.ok_or_else(malformed)?) })
-            }
+            Outcome::Registered(registered) => Some(self.registered(&registered)?),
+            Outcome::InterestRefused(refused) => Some(self.refused(refused)?),
             Outcome::Unregistered(id) => {
                 self.followed.remove(&id);
                 Some(Notice::Unregistered { id })
             }
             Outcome::Page(page) => self.page(&page)?,
             Outcome::Restored(restored) => Some(Notice::Ended(CursorEnd::Restored(answers::restore(&restored)?))),
+            Outcome::Ended(over) => Some(self.interest_ended(over)?),
+            authority => self.authority(authority)?,
+        })
+    }
+
+    fn registered(&mut self, registered: &proto::InterestRegistered) -> Result<Notice, Anomaly> {
+        let id = registered.id;
+        match shared_step::joined(self.asked.remove(&id), registered.after, self.after.0) {
+            Joined::Unasked => Err(malformed()),
+            Joined::Elsewhere => Ok(Notice::Broken(gap())),
+            Joined::Here => Ok(Notice::Registered { id, after: self.after }),
+        }
+    }
+
+    fn refused(&mut self, refused: proto::InterestRefused) -> Result<Notice, Anomaly> {
+        let proto::InterestRefused { id, refusal } = refused;
+        if !self.asked.remove(&id) { return Err(malformed()); }
+        self.followed.remove(&id);
+        Ok(Notice::Refused { id, anomaly: status::refused(&refusal.ok_or_else(malformed)?) })
+    }
+
+    fn interest_ended(&mut self, over: proto::InterestEnded) -> Result<Notice, Anomaly> {
+        let proto::InterestEnded { id, refusal } = over;
+        let refusal = refusal.ok_or_else(malformed)?;
+        let lapsed = matches!(refusal.reason, Some(proto::refusal::Reason::Unauthorized(_)));
+        match shared_step::ended(lapsed, self.followed.contains_key(&id)) {
+            Ends::Feed => Ok(Notice::Broken(ended())),
+            Ends::Unknown => Err(malformed()),
+            Ends::Interest => {
+                self.followed.remove(&id);
+                Ok(Notice::Dropped { id, anomaly: status::refused(&refusal) })
+            }
+        }
+    }
+
+    /// What an outcome says of the authority of the feed. [`Self::read`] takes every outcome about an interest or a page.
+    fn authority(&self, outcome: Outcome) -> Result<Option<Notice>, Anomaly> {
+        Ok(match outcome {
             Outcome::Refusal(refusal) => told(end(self.id, Some(refusal))),
             Outcome::AuthorityRefused(proto::AuthorityRefused { refusal, .. }) => told(end(self.id, refusal)),
-            Outcome::Ended(proto::InterestEnded { id, refusal }) => {
-                let refusal = refusal.ok_or_else(malformed)?;
-                if matches!(refusal.reason, Some(proto::refusal::Reason::Unauthorized(_))) { return Ok(Some(Notice::Broken(ended()))); }
-                self.followed.remove(&id).ok_or_else(malformed)?;
-                Some(Notice::Dropped { id, anomaly: status::refused(&refusal) })
-            }
             // The one authority of the feed lapsed. The next feed has a fresh one, and says so if that is refused too.
             Outcome::AuthorityEnded(_) => Some(Notice::Broken(ended())),
-            Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_) => return Err(malformed()),
+            Outcome::AuthorityUnregistered(_) | Outcome::IndexedPage(_) | Outcome::RegistryChanged(_)
+            | Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
+            | Outcome::Page(_) | Outcome::Restored(_) => return Err(malformed()),
             Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
             | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
             | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => None,

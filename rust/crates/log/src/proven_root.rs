@@ -7,12 +7,22 @@ use bytes::Bytes;
 use logkeeper_contract::{BoxFuture, Checkpoint, Digest32, Lsn, ReadResult, Refusal, SealedCut, root_digest};
 use rtdb_domain::placement::DbRef;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod proven_root_step;
+use proven_root_step::ReadBack;
+
 /// What a root object says of itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredRoot {
     pub reference: Bytes,
     pub through: Lsn,
     pub chain: Digest32,
+}
+
+impl StoredRoot {
+    fn cut(&self) -> SealedCut {
+        SealedCut { through: self.through, chain: self.chain, opaque_root_digest: root_digest(&self.reference) }
+    }
 }
 
 /// Reads root objects back. The resolver in `fold-persisted` implements it.
@@ -41,10 +51,13 @@ impl ProvenRoot {
     /// is another root, and [`Refusal::InvalidBasis`] for a cut that names none.
     pub async fn read_back(roots: &dyn RootReadBack, db: &DbRef, cut: SealedCut) -> ReadResult<Self> {
         if !Checkpoint::names_root(&cut.opaque_root_digest) { return Err(Refusal::InvalidBasis); }
-        let stored = roots.read_back(db, &cut).await?.ok_or(Refusal::NotFound)?;
-        let read = SealedCut { through: stored.through, chain: stored.chain, opaque_root_digest: root_digest(&stored.reference) };
-        if read != cut { return Err(Refusal::Corrupted); }
-        Ok(Self { db: db.clone(), cut })
+        let stored = roots.read_back(db, &cut).await?;
+        let same = stored.as_ref().is_some_and(|stored| stored.cut() == cut);
+        match proven_root_step::judged(stored.is_some(), same) {
+            ReadBack::Missing => Err(Refusal::NotFound),
+            ReadBack::Other => Err(Refusal::Corrupted),
+            ReadBack::Proven => Ok(Self { db: db.clone(), cut }),
+        }
     }
 
     /// [`Self::read_back`] for the root that `checkpoint` names. It does not check the evidence of the checkpoint.
@@ -57,12 +70,12 @@ impl ProvenRoot {
 
     /// Whether this is the root that `checkpoint` names: of the same database, whatever pool holds it, and at the same cut.
     pub fn proves(&self, checkpoint: &Checkpoint) -> bool {
-        crate::log_address::names(&checkpoint.log_ref, &self.db) && cut_of(checkpoint) == self.cut
+        proven_root_step::covers(crate::log_address::names(&checkpoint.log_ref, &self.db), cut_of(checkpoint) == self.cut)
     }
 
     /// `checkpoint` with this proof, where it proves it.
     pub fn rooted(&self, checkpoint: Checkpoint) -> Option<RootedCheckpoint> {
-        self.proves(&checkpoint).then_some(RootedCheckpoint(checkpoint))
+        proven_root_step::handed_on(self.proves(&checkpoint), checkpoint).map(RootedCheckpoint)
     }
 
     /// A proof that no store was asked for.
@@ -82,7 +95,9 @@ pub struct RootedCheckpoint(Checkpoint);
 
 impl RootedCheckpoint {
     /// A checkpoint without a root, which leaves nothing to prove. `None` where it names one.
-    pub fn rootless(checkpoint: Checkpoint) -> Option<Self> { (!checkpoint.has_root()).then_some(Self(checkpoint)) }
+    pub fn rootless(checkpoint: Checkpoint) -> Option<Self> {
+        proven_root_step::handed_on(!checkpoint.has_root(), checkpoint).map(Self)
+    }
 
     pub fn checkpoint(&self) -> &Checkpoint { &self.0 }
 

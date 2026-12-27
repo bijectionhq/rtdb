@@ -3,6 +3,8 @@
 //! [`AdminClient`] speaks `rtdb.admin.v1`. Every order names its database by its id, and the router of the cell finds the pool.
 //! An order can be sent again as it was, and then gets the same answer, so a lost answer is asked for once more here.
 //! [`AdminClient::failover_region`] is the one order that goes to the operator listener of a cell.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admin_step;
 mod messages;
 
 use std::{future::Future, sync::Arc, time::Duration};
@@ -33,7 +35,9 @@ impl std::fmt::Debug for Login {
 
 impl Login {
     pub fn password(user: &str, secret: &str) -> Result<Self, Anomaly> {
-        if user.is_empty() || user.contains(':') { return Err(invalid("The name of an account is not empty and has no colon")); }
+        if !admin_step::account_fits(user.is_empty(), user.contains(':')) {
+            return Err(invalid("The name of an account is not empty and has no colon"));
+        }
         let mut value = AsciiMetadataValue::try_from(format!("Basic {}", STANDARD.encode(format!("{user}:{secret}"))))
             .map_err(|_| invalid("The login cannot be sent"))?;
         value.set_sensitive(true);
@@ -63,12 +67,13 @@ impl OrderKey {
 
     /// The key begins with its time. RTDB forgets it by that time, so a key made long before its first use may be refused.
     pub fn new(made_at: Timestamp, drawn: [u8; 16]) -> Result<Self, Anomaly> {
-        let millis = u64::try_from(made_at.0 / 1_000).map_err(|_| invalid("A key is made after 1970"))?;
+        let millis = admin_step::key_millis(made_at.0).ok_or_else(|| invalid("A key is made after 1970"))?;
         Ok(Self([&millis.to_be_bytes()[..], &drawn].concat()))
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, Anomaly> {
-        if (Self::SHORTEST..=Self::LONGEST).contains(&bytes.len()) { Ok(Self(bytes)) } else { Err(invalid("A key has 16 to 64 bytes")) }
+        if !admin_step::key_fits(bytes.len(), Self::SHORTEST, Self::LONGEST) { return Err(invalid("A key has 16 to 64 bytes")); }
+        Ok(Self(bytes))
     }
 
     pub fn as_bytes(&self) -> &[u8] { &self.0 }

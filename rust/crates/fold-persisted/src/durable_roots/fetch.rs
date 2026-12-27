@@ -10,6 +10,10 @@
 #[path = "fetch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fetch_step;
+#[path = "fetch_w39_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fetch_w39_step;
+use fetch_w39_step::Fault;
 
 use std::{
     sync::{Arc, Mutex, OnceLock},
@@ -191,17 +195,19 @@ async fn stored(store: &UnitStore, db: Uuid, cut: &SealedCut) -> Result<Option<C
 /// What `read` proves of a checkpoint of `db`. A birth root is the root of another history, or of none.
 fn proof(db: Uuid, read: Result<Option<ColdImage>>) -> std::result::Result<Option<StoredRoot>, Refusal> {
     let Some(image) = read.map_err(refusal)? else { return Ok(None) };
-    if image.basis.own_checkpoint().is_none() || !image.is_owned_by(db) { return Err(Refusal::Corrupted); }
+    if !fetch_w39_step::confirms(image.basis.own_checkpoint().is_some(), image.is_owned_by(db)) { return Err(Refusal::Corrupted); }
     Ok(Some(StoredRoot { through: image.through, chain: image.chain(), reference: image.root }))
 }
 
 fn refusal(error: Anomaly) -> Refusal {
-    if [crate::errors::ROOT_MALFORMED, crate::errors::ROOT_MISMATCH].contains(&error.code) {
-        return Refusal::Corrupted;
-    }
+    let damaged = [crate::errors::ROOT_MALFORMED, crate::errors::ROOT_MISMATCH].contains(&error.code);
     // Another build may read it.
-    if [crate::errors::ROOT_FORMAT, crate::errors::FOLD_ENCODER].contains(&error.code) { return Refusal::FormatUnsupported; }
-    Refusal::Unreachable
+    let foreign = [crate::errors::ROOT_FORMAT, crate::errors::FOLD_ENCODER].contains(&error.code);
+    match fetch_w39_step::fault(damaged, foreign) {
+        Fault::Corrupted => Refusal::Corrupted,
+        Fault::Unsupported => Refusal::FormatUnsupported,
+        Fault::Unreachable => Refusal::Unreachable,
+    }
 }
 
 #[cfg(test)]

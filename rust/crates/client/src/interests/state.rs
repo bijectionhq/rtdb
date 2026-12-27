@@ -1,12 +1,16 @@
 //! What the followers of one hub share: which selections are on the stream, and the commits that not all of them have read.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod state_step;
+
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
-use rtdb_client_api::{COMMANDS_IN_FLIGHT, ChangeEvent, CursorEnd, Feed, Follow, InterestPage, Rebuild};
+use rtdb_client_api::{COMMANDS_IN_FLIGHT, ChangeEvent, CursorEnd, Feed, Follow, InterestEvent, InterestPage, Rebuild};
 use rtdb_typed::{changes::{ChangeAction, ChangeGroup, series_event_bytes}, interest::Selection, model::Row};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}};
 use tokio::sync::Notify;
 
 use super::{Followed, FollowedPage};
+use state_step as step;
 
 /// The commits that are kept for a follower which does not read. One that is further behind reads the history itself.
 const KEPT_COMMITS: usize = 256;
@@ -29,6 +33,16 @@ enum Cover {
     From(Version),
     /// The stream does not carry it, so each follower reads the changes on its own.
     Alone,
+}
+
+impl Cover {
+    /// The version after which the kept commits are all that is selected.
+    fn since(self) -> Option<u64> {
+        match self {
+            Self::From(from) => Some(from.0),
+            Self::Asked | Self::Alone => None,
+        }
+    }
 }
 
 struct Seat {
@@ -103,26 +117,28 @@ pub(super) struct State {
 
 impl Interest {
     fn later(&self, cursor: Version) -> impl Iterator<Item = &Commit> {
-        self.commits.iter().map(|kept| &kept.commit).filter(move |commit| commit.at > cursor)
+        self.commits.iter().map(|kept| &kept.commit).filter(move |commit| step::is_unread(commit.at.0, cursor.0))
     }
 
     /// Whether everything after the cursor, up to the position of the stream, is nothing.
     fn quiet_after(&self, cursor: Version) -> bool {
-        matches!(self.cover, Cover::From(from) if from <= cursor) && self.later(cursor).next().is_none()
+        step::is_carried(self.cover.since(), cursor.0) && self.later(cursor).next().is_none()
     }
 
     /// Moves every cursor that has nothing left to read to the position of the stream.
     fn catch_up(&mut self, era: u64, position: Version) {
-        let quiet: Vec<u64> = self.seats.iter().filter(|(_, seat)| seat.era == era && self.quiet_after(seat.cursor)).map(|(&id, _)| id).collect();
+        let quiet: Vec<u64> = self.seats.iter()
+            .filter(|(_, seat)| step::stands(seat.era, era, false, self.quiet_after(seat.cursor))).map(|(&id, _)| id).collect();
         for id in quiet {
-            if let Some(seat) = self.seats.get_mut(&id) { seat.cursor = seat.cursor.max(position); }
+            if let Some(seat) = self.seats.get_mut(&id) { seat.cursor = Version(step::advanced(seat.cursor.0, position.0)); }
         }
     }
 
     /// Lets go of the commits that no follower still has to read, and of the oldest where there are too many.
     fn trim(&mut self) {
         while let Some(oldest) = self.commits.front().map(|kept| kept.commit.at) {
-            if self.commits.len() <= KEPT_COMMITS && self.seats.values().any(|seat| seat.cursor < oldest) { return; }
+            let unread = self.seats.values().any(|seat| step::is_unread(oldest.0, seat.cursor.0));
+            if !step::may_forget(self.commits.len(), KEPT_COMMITS, unread) { return; }
             self.forget_oldest();
         }
     }
@@ -137,7 +153,7 @@ impl Interest {
     fn forget_oldest(&mut self) -> Option<usize> {
         let Kept { commit, bytes } = self.commits.pop_front()?;
         self.bytes -= bytes;
-        if let Cover::From(from) = &mut self.cover { *from = (*from).max(commit.at); }
+        if let Cover::From(from) = &mut self.cover { *from = Version(step::advanced(from.0, commit.at.0)); }
         Some(bytes)
     }
 
@@ -203,16 +219,25 @@ impl State {
             interest.trim();
             return false;
         }
-        let Some(gone) = self.interests.remove(&place.interest) else { return false };
+        self.retire(place.interest)
+    }
+
+    /// Ends an interest that nobody follows any more. True if it was the last one.
+    fn retire(&mut self, id: u64) -> bool {
+        let Some(gone) = self.interests.remove(&id) else { return false };
         self.keys.remove(&gone.key);
-        self.unanswered.remove(&place.interest);
-        let orders = self.orders.len();
-        self.orders.retain(|order| !matches!(order, Order::Register(id, _) if *id == place.interest));
-        // What was never sent, or refused, has nothing to end.
-        if gone.cover != Cover::Alone && self.orders.len() == orders { self.orders.push_back(Order::Unregister(place.interest)); }
+        self.unanswered.remove(&id);
+        self.withdraw(id, gone.cover == Cover::Alone);
         if !self.interests.is_empty() { return false; }
         self.begin_era(None);
         true
+    }
+
+    /// Takes back a registration that is not sent yet, and orders the end of one that was.
+    fn withdraw(&mut self, id: u64, alone: bool) {
+        let queued = self.orders.len();
+        self.orders.retain(|order| !matches!(order, Order::Register(held, _) if *held == id));
+        if step::owes_end(alone, queued, self.orders.len()) { self.orders.push_back(Order::Unregister(id)); }
     }
 
     fn taken(&self, place: Place) -> Option<(&Interest, &Seat)> {
@@ -237,27 +262,39 @@ impl State {
     pub(super) fn look(&mut self, place: Place, until: Option<Version>) -> Look {
         let Some((interest, seat)) = self.taken(place) else { return Look::Broken(vacant()) };
         if let Some(rebuild) = seat.expired { return Look::Told(Followed::Ended(CursorEnd::Expired(rebuild))); }
-        if until.is_some_and(|until| until <= self.covered(interest, seat)) { return Look::Reached; }
-        let cursor = seat.cursor;
-        let apart = || Look::Apart(Follow { selection: interest.selection.clone(), after: cursor, limit_commits: 0 }, self.era);
+        if until.is_some_and(|until| step::is_reached(until.0, self.covered(interest, seat).0)) { return Look::Reached; }
         if seat.era != self.era {
-            let known = self.verdict.as_ref().filter(|verdict| seat.era + 1 == self.era && verdict.at == cursor);
-            let Some(end) = known.map(|verdict| verdict.end) else { return apart() };
+            let Some(end) = self.known_end(seat) else { return self.apart(interest, seat.cursor) };
             self.end(place, self.era, end);
             return Look::Told(Followed::Ended(end));
         }
-        match interest.cover {
-            Cover::Alone => return apart(),
-            Cover::From(from) if cursor < from => return apart(),
-            Cover::Asked | Cover::From(_) => {}
-        }
+        if step::asks_apart(interest.cover == Cover::Alone, interest.cover.since(), seat.cursor.0) { return self.apart(interest, seat.cursor); }
+        self.look_on(place, until)
+    }
+
+    /// What the stream has for a follower that stands on it.
+    fn look_on(&mut self, place: Place, until: Option<Version>) -> Look {
         if let Some(page) = self.page(place) { return Look::Told(Followed::Page(page)); }
-        if self.taken(place).is_some_and(|(_, seat)| seat.outages != self.outages) {
-            self.attend(place);
-            return Look::Broken(self.outage.clone().unwrap_or_else(vacant));
-        }
+        if let Some(outage) = self.unheard_outage(place) { return Look::Broken(outage); }
         if let Some(until) = until { self.await_version(place, until); }
         Look::Wait
+    }
+
+    fn apart(&self, interest: &Interest, after: Version) -> Look {
+        Look::Apart(Follow { selection: interest.selection.clone(), after, limit_commits: 0 }, self.era)
+    }
+
+    /// Why the last run of the stream ended, if the seat stood where that run did.
+    fn known_end(&self, seat: &Seat) -> Option<CursorEnd> {
+        let verdict = self.verdict.as_ref()?;
+        step::hears_end(seat.era, self.era, verdict.at.0, seat.cursor.0).then_some(verdict.end)
+    }
+
+    /// An outage that the follower does not know of. It is told once.
+    fn unheard_outage(&mut self, place: Place) -> Option<Anomaly> {
+        if self.taken(place)?.1.outages == self.outages { return None; }
+        self.attend(place);
+        Some(self.outage.clone().unwrap_or_else(vacant))
     }
 
     /// A seat waits for one version at a time, so a wait that was dropped leaves nothing behind.
@@ -271,16 +308,16 @@ impl State {
     pub(super) fn page(&mut self, place: Place) -> Option<FollowedPage> {
         let (interest, seat) = self.taken(place)?;
         if seat.era != self.era || seat.expired.is_some() { return None; }
-        if !matches!(interest.cover, Cover::From(from) if from <= seat.cursor) { return None; }
+        if !step::is_carried(interest.cover.since(), seat.cursor.0) { return None; }
         let commits: Vec<Commit> = interest.later(seat.cursor).cloned().collect();
         let through = self.cut.filter(|_| !commits.is_empty())?;
-        self.seat(place, |seat| seat.cursor = seat.cursor.max(through.basis.version()));
+        self.seat(place, |seat| seat.cursor = Version(step::advanced(seat.cursor.0, through.basis.version().0)));
         Some(FollowedPage { through, commits })
     }
 
     fn covered(&self, interest: &Interest, seat: &Seat) -> Version {
-        let stands = seat.era == self.era && seat.expired.is_none() && interest.quiet_after(seat.cursor);
-        self.position.filter(|_| stands).map_or(seat.cursor, |position| position.max(seat.cursor))
+        let stands = step::stands(seat.era, self.era, seat.expired.is_some(), interest.quiet_after(seat.cursor));
+        Version(step::covered(seat.cursor.0, self.position.map(|position| position.0), stands))
     }
 
     /// The version up to which the follower knows of every change.
@@ -330,13 +367,13 @@ impl State {
 
     /// The orders that the stream has credit for, the oldest first.
     pub(super) fn orders(&mut self) -> Vec<Order> {
-        let sent = self.orders.len().min(COMMANDS_IN_FLIGHT.saturating_sub(self.in_flight));
+        let sent = step::credit(self.orders.len(), COMMANDS_IN_FLIGHT, self.in_flight);
         self.in_flight += sent;
         self.orders.drain(..sent).collect()
     }
 
     /// The stream answered an order, which gives its credit back.
-    pub(super) fn answered_order(&mut self) { self.in_flight = self.in_flight.saturating_sub(1); }
+    pub(super) fn answered_order(&mut self) { self.in_flight = step::less(self.in_flight, 1); }
 
     pub(super) fn registered(&mut self, id: u64, after: Version) {
         self.answered_order();
@@ -367,31 +404,10 @@ impl State {
     }
 
     pub(super) fn told(&mut self, page: InterestPage) {
-        // A registration that is still on its way takes effect after this page, so the kept commits end before it.
-        for id in &self.unanswered {
-            let Some(interest) = self.interests.get_mut(id).filter(|interest| interest.cover != Cover::Asked) else { continue };
-            if let Some(position) = self.position { interest.catch_up(self.era, position); }
-            interest.uncover();
-            interest.news.notify_waiters();
-        }
-        let mut touched = BTreeSet::new();
-        for ChangeGroup { at, events } in page.commits {
-            let mut parts: BTreeMap<u64, Vec<ChangeEvent>> = BTreeMap::new();
-            for event in events { parts.entry(event.interest).or_default().push(event.event); }
-            for (id, events) in parts {
-                let Some(interest) = self.interests.get_mut(&id).filter(|interest| matches!(interest.cover, Cover::From(_))) else { continue };
-                interest.keep(ChangeGroup { at, events });
-                touched.insert(id);
-            }
-        }
-        let position = page.through.basis.version();
-        (self.position, self.cut) = (Some(position), Some(page.through));
-        while let Some((_, id, seat)) = self.awaited.first().copied().filter(|(until, ..)| *until <= position) {
-            self.awaited.pop_first();
-            let Some(interest) = self.interests.get_mut(&id) else { continue };
-            if let Some(seat) = interest.seats.get_mut(&seat) { seat.awaits = None; }
-            interest.news.notify_waiters();
-        }
+        self.close_unanswered();
+        let touched = self.keep_page(page.commits);
+        (self.position, self.cut) = (Some(page.through.basis.version()), Some(page.through));
+        self.wake_reached(page.through.basis.version());
         for id in &touched {
             if let Some(interest) = self.interests.get_mut(id) { interest.trim(); }
         }
@@ -401,14 +417,50 @@ impl State {
         }
     }
 
+    /// Ends the kept commits of each interest that is being registered anew.
+    fn close_unanswered(&mut self) {
+        // A registration that is still on its way takes effect after this page, so the kept commits end before it.
+        for id in &self.unanswered {
+            let Some(interest) = self.interests.get_mut(id).filter(|interest| interest.cover != Cover::Asked) else { continue };
+            if let Some(position) = self.position { interest.catch_up(self.era, position); }
+            interest.uncover();
+            interest.news.notify_waiters();
+        }
+    }
+
+    /// Keeps the commits of a page, and names the interests that they change.
+    fn keep_page(&mut self, commits: Vec<ChangeGroup<InterestEvent>>) -> BTreeSet<u64> {
+        let mut touched = BTreeSet::new();
+        for ChangeGroup { at, events } in commits {
+            let mut parts: BTreeMap<u64, Vec<ChangeEvent>> = BTreeMap::new();
+            for event in events { parts.entry(event.interest).or_default().push(event.event); }
+            for (id, events) in parts {
+                let Some(interest) = self.interests.get_mut(&id).filter(|interest| matches!(interest.cover, Cover::From(_))) else { continue };
+                interest.keep(ChangeGroup { at, events });
+                touched.insert(id);
+            }
+        }
+        touched
+    }
+
+    /// Wakes each follower that waits for no later version than `position`.
+    fn wake_reached(&mut self, position: Version) {
+        while let Some((_, id, seat)) = self.awaited.first().copied().filter(|(until, ..)| step::is_reached(until.0, position.0)) {
+            self.awaited.pop_first();
+            let Some(interest) = self.interests.get_mut(&id) else { continue };
+            if let Some(seat) = interest.seats.get_mut(&seat) { seat.awaits = None; }
+            interest.news.notify_waiters();
+        }
+    }
+
     /// Lets go of commits until the rest fits [`KEPT_BYTES`]. Those who lose one read the history at their own pace.
     fn make_room(&mut self) {
         let held: usize = self.interests.values().map(|interest| interest.bytes).sum();
-        let mut over = held.saturating_sub(KEPT_BYTES);
+        let mut over = step::less(held, KEPT_BYTES);
         while over > 0 {
             let Some(largest) = self.interests.values_mut().max_by_key(|interest| interest.bytes) else { return };
             let Some(freed) = largest.forget_oldest() else { return };
-            over = over.saturating_sub(freed);
+            over = step::less(over, freed);
         }
     }
 

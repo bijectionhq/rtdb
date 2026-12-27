@@ -15,6 +15,8 @@ use rtdb_value::{
 
 use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, Verify, invalid};
 
+mod view_step;
+
 /// One scope of one view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewRequest {
@@ -86,7 +88,7 @@ async fn top(
             }
             _ => return Err(broken()),
         };
-        if best.len() >= limit { break; }
+        if view_step::is_filled(best.len(), limit) { break; }
         let mut page = database.read(&request.asking(at, Ask { query: query.clone(), after })).await?;
         answer = page.answers.pop().ok_or_else(broken)?.answer;
     }

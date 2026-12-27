@@ -1,0 +1,510 @@
+{
+  "summary": "Pure decisions for scalar keys, the pages of series values, kept evidence, feature names, the origin of a root, root reads and the start after a loss.",
+  "caller_sources": [
+    "rust/crates/scalar/src/scalar_key.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
+    "rust/crates/log/src/scoped_head/kept_evidence.rs",
+    "rust/crates/client/src/capabilities.rs",
+    "rust/crates/log/src/root_basis.rs",
+    "rust/crates/fold-persisted/src/durable_roots/fetch.rs",
+    "rust/crates/log/src/lost_end.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scalar_key_step::tag_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::kind_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::bit_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::word_32": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::number_32": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::word_64": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::number_64": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::word_128": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::number_128": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::mark_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::sign_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::place_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::pair_of": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::scalar_key_step::last_pair": "rust/crates/scalar/src/scalar_key_step.rs",
+    "proof::series_step::width": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::page_count": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::right_count": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::right_part": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::part_range": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::raised": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::series_step::needs_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_step.rs",
+    "proof::kept_evidence_step::last_names": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+    "proof::kept_evidence_step::is_disposed": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+    "proof::capabilities_step::is_name_byte": "rust/crates/client/src/capabilities_step.rs",
+    "proof::capabilities_step::has_header": "rust/crates/client/src/capabilities_step.rs",
+    "proof::root_basis_step::own": "rust/crates/log/src/root_basis_step.rs",
+    "proof::root_basis_step::parent": "rust/crates/log/src/root_basis_step.rs",
+    "proof::root_basis_step::cut": "rust/crates/log/src/root_basis_step.rs",
+    "proof::fetch_w39_step::confirms": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+    "proof::fetch_w39_step::fault": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+    "proof::lost_end_w39_step::kept_position": "rust/crates/log/src/lost_end_w39_step.rs",
+    "proof::lost_end_w39_step::is_of_lost": "rust/crates/log/src/lost_end_w39_step.rs",
+    "proof::lost_end_w39_step::may_start": "rust/crates/log/src/lost_end_w39_step.rs",
+    "proof::laws::a_tag_names_one_kind": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::words_keep_the_order": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::an_end_sorts_before_a_zero": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::signs_sort_as_their_numbers": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_length_has_one_page_count": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::every_page_holds_something": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::pages_leave_no_gap": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_root_has_one_origin": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_fork_is_born_at_zero": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::the_separator_is_in_no_name": "verification/verus/w39_c04_steps/laws.rs",
+    "proof::laws::a_foreign_start_keeps_nothing": "verification/verus/w39_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c04_scalar_tag_of": {
+      "defect": "Gives an integer the tag of a float.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "        Kind::Fixed(Fixed::Integer) => 4,\n",
+          "replace": "        Kind::Fixed(Fixed::Integer) => 5,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "tag_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_kind_of": {
+      "defect": "Reads the key of a text as bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "        9 => Some(Kind::Varied(Varied::Text)),\n",
+          "replace": "        9 => Some(Kind::Varied(Varied::Bytes)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_bit_of": {
+      "defect": "Reads every byte but zero as true.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "    if byte == 0 { Some(false) } else if byte == 1 { Some(true) } else { None }\n",
+          "replace": "    if byte == 0 { Some(false) } else { Some(true) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "bit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_word_32": {
+      "defect": "Leaves the days after the epoch below those before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "number as u32 + 0x8000_0000 }",
+          "replace": "number as u32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "word_32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_number_32": {
+      "defect": "Reads each day after the epoch as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "{ (word - 0x8000_0000) as i32 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "number_32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_word_64": {
+      "defect": "Leaves the positive integers below the negative ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "number as u64 + 0x8000_0000_0000_0000 }",
+          "replace": "number as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "word_64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_number_64": {
+      "defect": "Reads each positive integer as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "{ (word - 0x8000_0000_0000_0000) as i64 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "number_64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_word_128": {
+      "defect": "Leaves the positive durations below the negative ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "        number as u128 + 0x8000_0000_0000_0000_0000_0000_0000_0000\n",
+          "replace": "        number as u128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "word_128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_number_128": {
+      "defect": "Reads each positive duration as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "        (word - 0x8000_0000_0000_0000_0000_0000_0000_0000) as i128\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "number_128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_mark_of": {
+      "defect": "Reads any byte after a zero as the end of the payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "{ Some(Mark::Zero) } else { None }",
+          "replace": "{ Some(Mark::Zero) } else { Some(Mark::End) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "mark_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_sign_of": {
+      "defect": "Reads a negative decimal as a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "if byte == 0 { Some(Sign::Negative) }",
+          "replace": "if byte == 0 { Some(Sign::Positive) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "sign_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_place_of": {
+      "defect": "Moves the leading digit of a decimal by one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "    word as i32 - 0x8000\n",
+          "replace": "    word as i32 - 0x7fff\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_pair_of": {
+      "defect": "Takes a byte above every pair for a pair of digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "    if shown == 0 || shown > 100 { None }",
+          "replace": "    if shown == 0 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "pair_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_scalar_last_pair": {
+      "defect": "Counts the padding of an odd last digit as a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "{ (10, pair / 10, 1) }",
+          "replace": "{ (100, pair, 2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "function": "last_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_kept_last_names": {
+      "defect": "Takes a damaged annex for one that names no evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+          "find": "        None => LastNames::Unreadable,\n",
+          "replace": "        None => LastNames::Names(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+          "function": "last_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_kept_is_disposed": {
+      "defect": "Deletes the evidence that the last head names.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+          "find": "        Some(named) => !named,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/kept_evidence_step.rs",
+          "function": "is_disposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_feature_is_name_byte": {
+      "defect": "Lets a comma into a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/capabilities_step.rs",
+          "find": "byte == 46 || byte == 45\n}\n\n/// Whether a set",
+          "replace": "byte == 46 || byte == 45 || byte == 44\n}\n\n/// Whether a set"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/capabilities_step.rs",
+          "function": "is_name_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_feature_has_header": {
+      "defect": "Gives an empty set an empty header.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/capabilities_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/capabilities_step.rs",
+          "function": "has_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_basis_own": {
+      "defect": "Takes the loss of a database for one before any checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "find": "        Origin::Lost(durable) => durable,\n",
+          "replace": "        Origin::Lost(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_basis_parent": {
+      "defect": "Forgets the parent of a child.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "find": "        Origin::Fork(checkpoint) => Some(checkpoint),\n",
+          "replace": "        Origin::Fork(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "function": "parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_basis_cut": {
+      "defect": "Puts a birth at position one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "find": "        None => (0, empty),\n",
+          "replace": "        None => (1, empty),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/root_basis_step.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_fetch_confirms": {
+      "defect": "Confirms a checkpoint on the root of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+          "find": "    own_checkpoint && owned\n",
+          "replace": "    own_checkpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+          "function": "confirms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_fetch_fault": {
+      "defect": "Tells a damaged root as one that no store answered for.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+          "find": "    if damaged { Fault::Corrupted }",
+          "replace": "    if damaged { Fault::Unreachable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",
+          "function": "fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_loss_kept_position": {
+      "defect": "Keeps a position of another database's log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "find": "    if own { position } else { 0 }\n}\n\n#[cfg_attr",
+          "replace": "    position\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "function": "kept_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_loss_is_of_lost": {
+      "defect": "Takes the history of another database for the lost one's.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "function": "is_of_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c04_loss_may_start": {
+      "defect": "Starts a successor elsewhere though a root of the lost database survives.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "find": "    own_history || !rooted\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end_w39_step.rs",
+          "function": "may_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

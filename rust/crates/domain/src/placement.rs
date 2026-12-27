@@ -9,6 +9,9 @@ use uuid::Uuid;
 
 use crate::names::{CellName, DomainName, PoolName};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placement_step;
+
 /// A data pool of a storage domain. It displays as `domain/name`.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,7 +53,9 @@ pub struct DbRef {
 impl DbRef {
     /// Whether both name one database, whatever pool of its storage domain each places it in.
     pub fn same_database(&self, other: &Self) -> bool {
-        self.db == other.db && self.cell == other.cell && self.pool.domain == other.pool.domain
+        placement_step::is_one_database(
+            self.db.as_u128(), other.db.as_u128(), self.cell == other.cell, self.pool.domain == other.pool.domain,
+        )
     }
 
     pub fn scope(&self) -> Scope { Scope { cell: self.cell.clone(), pool: self.pool.clone() } }

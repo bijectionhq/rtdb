@@ -15,6 +15,8 @@ use tokio::sync::{Mutex as Turn, Notify};
 
 use crate::{Effects, HostedDatabase, database::HostedInterests, retry::Sends, window::STANDING};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interests_step;
 mod state;
 mod subscription;
 
@@ -127,7 +129,10 @@ impl Follower {
     pub async fn through(&mut self, version: Version) -> Result<Option<Followed>, Anomaly> { self.advance(Some(version)).await }
 
     /// The version up to which every change is known to the caller.
-    pub fn covered_through(&self) -> Version { self.hub.state.lock().covered_through(self.place).unwrap_or_default() }
+    pub fn covered_through(&self) -> Version {
+        let covered = self.hub.state.lock().covered_through(self.place);
+        Version(interests_step::known_through(covered.map(|at| at.0)))
+    }
 
     /// Goes on from another version, at which the caller has read again.
     pub fn resume(&mut self, at: Version) { self.hub.state.lock().resume(self.place, at); }
@@ -191,7 +196,7 @@ impl Hub {
     fn order(&self, stream: &mut Stream, place: Place) {
         let Some(source) = &self.source else { return };
         let mut state = self.state.lock();
-        if !stream.open.as_ref().is_some_and(|(era, _)| *era == state.era()) {
+        if !interests_step::is_current(stream.open.as_ref().map(|(era, _)| *era), state.era()) {
             let Some(after) = state.open(place) else { return };
             stream.stands_since = None;
             stream.open = Some((state.era(), source.open(after)));
@@ -216,24 +221,21 @@ impl Hub {
             Notice::Unregistered { .. } => state.answered_order(),
             Notice::Dropped { id, .. } => state.dropped(id),
             Notice::Page(page) => state.told(page),
-            Notice::Ended(end) => {
-                *stream = Stream::default();
-                state.lost(Some(end));
-            }
+            Notice::Ended(end) => lose(stream, &mut state, Some(end)),
             // Each follower asks the database itself, which says what is wrong with its own cursor and selection.
-            Notice::Failed(_) => {
-                *stream = Stream::default();
-                state.lost(None);
-            }
-            Notice::Broken(anomaly) => {
-                stream.open = None;
-                match self.pause(stream, &anomaly) {
-                    Some(pause) => stream.pause_until = Some(self.effects.clock.now() + pause),
-                    None => {
-                        stream.sends = None;
-                        state.gave_up(anomaly);
-                    }
-                }
+            Notice::Failed(_) => lose(stream, &mut state, None),
+            Notice::Broken(anomaly) => self.recover(stream, &mut state, anomaly),
+        }
+    }
+
+    /// Says when another stream may be opened at the same cursor, or tells the followers that none will be for now.
+    fn recover(&self, stream: &mut Stream, state: &mut State, anomaly: Anomaly) {
+        stream.open = None;
+        match self.pause(stream, &anomaly) {
+            Some(pause) => stream.pause_until = Some(self.effects.clock.now() + pause),
+            None => {
+                stream.sends = None;
+                state.gave_up(anomaly);
             }
         }
     }
@@ -242,9 +244,15 @@ impl Hub {
     fn pause(&self, stream: &mut Stream, anomaly: &Anomaly) -> Option<Duration> {
         if let Some(source) = &self.source { source.learn(anomaly); }
         let stood = stream.stands_since.take().map(|since| self.effects.clock.now().saturating_duration_since(since));
-        if stood.is_some_and(|stood| stood >= STANDING) { stream.sends = None; }
+        if interests_step::is_new_outage(stood.map(|stood| stood.as_nanos()), STANDING.as_nanos()) { stream.sends = None; }
         stream.sends.get_or_insert_with(Sends::new).pause(anomaly, &*self.effects.entropy)
     }
+}
+
+/// The cursor of the stream goes no further, so the stream ends with all that was known of it.
+fn lose(stream: &mut Stream, state: &mut State, end: Option<CursorEnd>) {
+    *stream = Stream::default();
+    state.lost(end);
 }
 
 #[cfg(test)]

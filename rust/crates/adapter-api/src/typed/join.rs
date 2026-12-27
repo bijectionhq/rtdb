@@ -9,11 +9,17 @@ use rtdb_wire::status::Status;
 use super::{invalid, predicate, predicate_to_wire, value, value_to_wire};
 use crate::{data::v1::{self as proto, join as wire}, status::invalid_request_status};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_step;
+use join_step::Judged;
+
 /// A relation or a value is named by a small number. One that has no form on the wire is one that no join has.
-fn ordinal(at: usize) -> Result<u32, Status> { u32::try_from(at).map_err(|_| invalid("a join names a relation or a value that it does not have")) }
+fn ordinal(at: usize) -> Result<u32, Status> {
+    join_step::word(at).ok_or_else(|| invalid("a join names a relation or a value that it does not have"))
+}
 
 fn place(told: Option<u32>) -> Result<usize, Status> {
-    told.and_then(|at| usize::try_from(at).ok()).ok_or_else(|| invalid("a join column or order names its place"))
+    join_step::place_of(told).ok_or_else(|| invalid("a join column or order names its place"))
 }
 
 fn column_to_wire(column: &TupleColumn) -> Result<wire::Column, Status> {
@@ -43,17 +49,22 @@ fn mode(told: i32) -> Result<Mode, Status> {
     }
 }
 
+fn key_to_wire(on: &JoinOn) -> Result<wire::On, Status> {
+    Ok(wire::On { left: Some(column_to_wire(&on.left)?), right: on.right.clone() })
+}
+
+fn key(told: &wire::On) -> Result<JoinOn, Status> {
+    let left = told.left.as_ref().ok_or_else(|| invalid("a join key names its left column"))?;
+    Ok(JoinOn { left: column(left)?, right: told.right.clone() })
+}
+
 fn step_to_wire(join: &Join) -> Result<wire::Step, Status> {
-    let on = join.on.iter().map(|on| Ok(wire::On { left: Some(column_to_wire(&on.left)?), right: on.right.clone() }))
-        .collect::<Result<_, Status>>()?;
+    let on = join.on.iter().map(key_to_wire).collect::<Result<_, Status>>()?;
     Ok(wire::Step { relation: Some(predicate_to_wire(&join.relation)), mode: mode_to_wire(join.mode).into(), on })
 }
 
 fn step(told: &wire::Step) -> Result<Join, Status> {
-    let on = told.on.iter().map(|on| {
-        let left = on.left.as_ref().ok_or_else(|| invalid("a join key names its left column"))?;
-        Ok(JoinOn { left: column(left)?, right: on.right.clone() })
-    }).collect::<Result<_, Status>>()?;
+    let on = told.on.iter().map(key).collect::<Result<_, Status>>()?;
     Ok(Join { relation: predicate(told.relation.as_ref())?, mode: mode(told.mode)?, on })
 }
 
@@ -78,24 +89,35 @@ fn measure(told: &wire::Measure) -> Result<JoinMeasure, Status> {
     }
 }
 
+fn columns_to_wire(columns: &[TupleColumn]) -> Result<Vec<wire::Column>, Status> { columns.iter().map(column_to_wire).collect() }
+
+fn columns(told: &[wire::Column]) -> Result<Vec<TupleColumn>, Status> { told.iter().map(column).collect() }
+
 fn output_to_wire(output: &JoinOutput) -> Result<wire::Output, Status> {
-    let columns = |columns: &[TupleColumn]| columns.iter().map(column_to_wire).collect::<Result<Vec<_>, _>>();
     Ok(match output {
-        JoinOutput::Rows(shown) => wire::Output::Rows(wire::Columns { columns: columns(shown)? }),
+        JoinOutput::Rows(shown) => wire::Output::Rows(wire::Columns { columns: columns_to_wire(shown)? }),
         JoinOutput::Groups { by, measures } => wire::Output::Groups(wire::Groups {
-            by: columns(by)?, measures: measures.iter().map(measure_to_wire).collect::<Result<_, _>>()?,
+            by: columns_to_wire(by)?, measures: measures.iter().map(measure_to_wire).collect::<Result<_, _>>()?,
         }),
     })
 }
 
 fn output(told: Option<&wire::Output>) -> Result<JoinOutput, Status> {
     Ok(match told.ok_or_else(|| invalid("a join names its output"))? {
-        wire::Output::Rows(shown) => JoinOutput::Rows(shown.columns.iter().map(column).collect::<Result<_, _>>()?),
+        wire::Output::Rows(shown) => JoinOutput::Rows(columns(&shown.columns)?),
         wire::Output::Groups(groups) => JoinOutput::Groups {
-            by: groups.by.iter().map(column).collect::<Result<_, _>>()?,
+            by: columns(&groups.by)?,
             measures: groups.measures.iter().map(measure).collect::<Result<_, _>>()?,
         },
     })
+}
+
+fn order_to_wire(key: &JoinOrder) -> Result<wire::Order, Status> {
+    Ok(wire::Order { output: Some(ordinal(key.output)?), descending: key.descending })
+}
+
+fn order(told: &wire::Order) -> Result<JoinOrder, Status> {
+    Ok(JoinOrder { output: place(told.output)?, descending: told.descending })
 }
 
 pub fn join_to_wire(join: &JoinQuery) -> Result<proto::Join, Status> {
@@ -103,8 +125,7 @@ pub fn join_to_wire(join: &JoinQuery) -> Result<proto::Join, Status> {
         base: Some(predicate_to_wire(&join.base)),
         steps: join.joins.iter().map(step_to_wire).collect::<Result<_, _>>()?,
         output: Some(output_to_wire(&join.output)?),
-        order: join.order.iter()
-            .map(|key| Ok(wire::Order { output: Some(ordinal(key.output)?), descending: key.descending })).collect::<Result<_, Status>>()?,
+        order: join.order.iter().map(order_to_wire).collect::<Result<_, _>>()?,
         skip: join.skip,
         limit: join.limit,
     })
@@ -116,8 +137,7 @@ pub fn join(told: &proto::Join) -> Result<JoinQuery, Status> {
         base: predicate(told.base.as_ref())?,
         joins: told.steps.iter().map(step).collect::<Result<_, _>>()?,
         output: output(told.output.as_ref())?,
-        order: told.order.iter()
-            .map(|key| Ok(JoinOrder { output: place(key.output)?, descending: key.descending })).collect::<Result<_, Status>>()?,
+        order: told.order.iter().map(order).collect::<Result<_, _>>()?,
         skip: told.skip,
         limit: told.limit,
     };
@@ -133,10 +153,12 @@ pub fn join_answer_to_wire(answer: &JoinAnswer) -> proto::JoinRows {
 /// The rows of a page, each as wide as the request asked for and no more of them than its limit.
 pub fn join_answer(asked: &JoinQuery, told: &proto::JoinRows) -> Result<JoinAnswer, Status> {
     let width = asked.output.width();
-    if told.rows.len() > asked.limit as usize || told.rows.iter().any(|row| row.values.len() != width) {
-        return Err(invalid("a join answered with rows that were not asked for"));
+    let wide = told.rows.iter().all(|row| join_step::is_wide(row.values.len(), width));
+    match join_step::judged(told.rows.len(), asked.limit, wide, told.more) {
+        Judged::Taken => {}
+        Judged::Unasked => return Err(invalid("a join answered with rows that were not asked for")),
+        Judged::Stalled => return Err(invalid("a join that goes on answered nothing")),
     }
-    if told.more && told.rows.is_empty() { return Err(invalid("a join that goes on answered nothing")); }
     let rows = told.rows.iter().map(|row| row.values.iter().map(|item| value(Some(item))).collect()).collect::<Result<_, Status>>()?;
     Ok(JoinAnswer { rows, more: told.more })
 }

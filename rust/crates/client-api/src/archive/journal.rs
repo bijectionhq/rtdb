@@ -12,6 +12,9 @@ use rtdb_value::coord::Version;
 
 use super::{ArchiveError, ArchiveHandle, Digest, ReplicationCursor};
 
+mod journal_step;
+use journal_step::{Held, RefusedBy, Upkeep};
+
 /// Where a copy keeps its one image. `rtdb-embedded` has one over a directory.
 pub trait ArchiveJournal: Send {
     /// The birth of the storage, which no path and no image replaces.
@@ -79,7 +82,10 @@ impl From<CommitError> for JournalError {
             CommitError::Unknown(expectation, error) => Self::Unknown(CheckpointReceipt::of(expectation), error),
             CommitError::Refused(error) => {
                 let refusal = error.get_ref().and_then(|inner| inner.downcast_ref::<Refusal>()).copied();
-                refusal.map_or(Self::Refused(error), |refusal| Self::Source(refusal.into()))
+                match journal_step::refused_by(refusal) {
+                    RefusedBy::Journal => Self::Refused(error),
+                    RefusedBy::Source(refusal) => Self::Source(refusal.into()),
+                }
             }
         }
     }
@@ -130,6 +136,16 @@ pub enum JournalState {
     Retired(RetiredCopy),
 }
 
+impl JournalState {
+    fn held(self) -> Held<ReplicationCursor, RetiredCopy> {
+        match self {
+            Self::Empty => Held::Nothing,
+            Self::Active { cursor, .. } => Held::Copy(cursor),
+            Self::Retired(retired) => Held::End(retired),
+        }
+    }
+}
+
 /// What became of an image that was to be published.
 #[derive(Debug)]
 pub enum Publication {
@@ -162,7 +178,7 @@ impl ArchiveHandle {
             let mut journal = Attached(journal);
             let mut loan = checkpoint::guard_journal(&source, &mut journal)?;
             let published = at_once(loan.with_observed(tip, |_, erased, mut window| {
-                if !erased.is_empty() { return Ok(Publication::Erased(erased)); }
+                if !journal_step::may_store(erased.len()) { return Ok(Publication::Erased(erased)); }
                 checkpoint::checkpoint(&mut window, predecessor.map(|cursor| &cursor.0), tip, image)
                     .map(|held| Publication::Stored(CheckpointReceipt::of(held)))
             }))??;
@@ -183,10 +199,10 @@ impl ArchiveHandle {
 
     /// Ends the copy if one of its units is erased. Call it for every copy that nobody advances, on the host's schedule.
     pub async fn reconcile(&self, journal: &mut dyn ArchiveJournal) -> Result<Option<RetiredCopy>, JournalError> {
-        let cursor = match inspect_journal(journal).map_err(JournalError::Refused)? {
-            JournalState::Empty => return Ok(None),
-            JournalState::Retired(retired) => return Ok(Some(retired)),
-            JournalState::Active { cursor, .. } => cursor,
+        let held = inspect_journal(journal).map_err(JournalError::Refused)?.held();
+        let cursor = match journal_step::upkeep(held) {
+            Upkeep::Answered(retired) => return Ok(retired),
+            Upkeep::AskSource(cursor) => cursor,
         };
         self.ask(Request::Reconcile { prior: cursor.0 }, |reply| {
             let source = Observed::of(reply.captured);

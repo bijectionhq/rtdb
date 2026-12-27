@@ -1,0 +1,413 @@
+{
+  "summary": "Pure decisions for joins on the wire, the application of a schema, the succession of an ended head, unborn receipts, the evidence of a page and the stored basis of a root.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/join.rs",
+    "rust/crates/client-api/src/schema.rs",
+    "rust/crates/log/src/head_annex/succession.rs",
+    "rust/crates/history/src/unborn.rs",
+    "rust/crates/client/src/evidence.rs",
+    "rust/crates/fold-persisted/src/durable_roots/basis_codec.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_step::word": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+    "proof::join_step::place_of": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+    "proof::join_step::is_wide": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+    "proof::join_step::judged": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+    "proof::schema_step::next": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::keeps": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::ends_at": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::left_until": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::missed": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::longer": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::schema_step::is_each_once": "rust/crates/client-api/src/schema/schema_step.rs",
+    "proof::succession_step::may_split": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+    "proof::succession_step::count_byte": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+    "proof::succession_step::tag_of": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+    "proof::succession_step::told_by": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+    "proof::unborn_step::length_bytes": "rust/crates/history/src/unborn/unborn_step.rs",
+    "proof::unborn_step::length_of": "rust/crates/history/src/unborn/unborn_step.rs",
+    "proof::unborn_step::is_whole": "rust/crates/history/src/unborn/unborn_step.rs",
+    "proof::evidence_step::shows_committed": "rust/crates/client/src/evidence/evidence_step.rs",
+    "proof::basis_codec_step::tag_of": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+    "proof::basis_codec_step::stated_by": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+    "proof::laws::a_place_comes_back_from_the_wire": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::an_answer_that_goes_on_shows_a_row": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_higher_limit_takes_no_less": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_standing_table_is_never_prepared": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_run_waits_only_under_a_long_lease": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_new_lease_is_long_enough": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::only_silence_ends_a_run": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_pause_never_shrinks": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_succession_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::an_admitted_split_is_counted_whole": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_length_has_one_form": "verification/verus/w39_c09_steps/laws.rs",
+    "proof::laws::a_basis_is_never_mistaken": "verification/verus/w39_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c09_join_word": {
+      "defect": "Names a place that has no form on the wire by its last 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "    if at as u64 <= 0xffff_ffffu64 { Some(at as u32) } else { None }\n",
+          "replace": "    Some(at as u32)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_join_place_of": {
+      "defect": "Reads a place that is left out as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "        None => None,\n",
+          "replace": "        None => Some(0),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_join_is_wide": {
+      "defect": "Takes a row with fewer values than were asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "    values == width\n",
+          "replace": "    values <= width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "function": "is_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_join_judged": {
+      "defect": "Takes an answer that goes on without a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "find": "    if more && rows == 0 { Judged::Stalled } else { Judged::Taken }\n",
+          "replace": "    Judged::Taken\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/join/join_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_next": {
+      "defect": "Defines a table again for its label while another definition prepares an index on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "        return if contested { Next::Wait } else { Next::Define };\n",
+          "replace": "        return Next::Define;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_keeps": {
+      "defect": "Waits for a build under a lease that is about to end.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "        Some((left, _)) => left >= renew,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_ends_at": {
+      "defect": "Ends a lease when it is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "else { end as i64 }",
+          "replace": "else { now }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "ends_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_left_until": {
+      "defect": "Says that no time is left of any lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "else { left as i64 }",
+          "replace": "else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "left_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_missed": {
+      "defect": "Counts lost calls on past an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if !unanswered {\n        return 0;\n    }\n    if lost",
+          "replace": "    if !unanswered {\n        return lost;\n    }\n    if lost"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_rest": {
+      "defect": "Asks again without end a database that never answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if lost < most { Rest::Pause } else { Rest::GiveUp }\n",
+          "replace": "    Rest::Pause\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "rest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_longer": {
+      "defect": "Never lets a pause grow.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if pause > longest / 2 { longest } else { pause * 2 }\n",
+          "replace": "    if pause > longest / 2 { longest } else { pause }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "longer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_schema_is_each_once": {
+      "defect": "Takes a schema that defines a table twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    names >= tables\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "function": "is_each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_succession_may_split": {
+      "defect": "Admits a split that names one child twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "find": "    children >= 2 && children <= most && distinct == children\n",
+          "replace": "    children >= 2 && children <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "function": "may_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_succession_count_byte": {
+      "defect": "Counts nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "find": "    count as u8\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "function": "count_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_succession_tag_of": {
+      "defect": "Writes a loss with a successor as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "find": "        Told::LostTo => 3,\n    }\n}\n\n/// What a tag",
+          "replace": "        Told::LostTo => 2,\n    }\n}\n\n/// What a tag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "function": "tag_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_succession_told_by": {
+      "defect": "Reads an unknown tag as no succession.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => Some(Told::Nothing),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/succession/succession_step.rs",
+          "function": "told_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_unborn_length_bytes": {
+      "defect": "Writes the less significant byte of a length first.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "find": "    [(short / 256) as u8, (short % 256) as u8]\n",
+          "replace": "    [(short % 256) as u8, (short / 256) as u8]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "function": "length_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_unborn_length_of": {
+      "defect": "Reads only the last byte of a length.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "find": "    high as usize * 256 + low as usize\n",
+          "replace": "    low as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "function": "length_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_unborn_is_whole": {
+      "defect": "Takes a receipt with bytes behind its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "find": "    left == 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/unborn/unborn_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_basis_tag_of": {
+      "defect": "Writes the basis of a fork as that of a flush.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "find": "        Stated::Fork => 2,\n    }\n}\n\n/// The basis",
+          "replace": "        Stated::Fork => 1,\n    }\n}\n\n/// The basis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "function": "tag_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c09_basis_stated_by": {
+      "defect": "Takes an empty basis with bytes behind its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "find": "        0 => if rest == 0 { Some(Stated::Empty) } else { None },\n",
+          "replace": "        0 => Some(Stated::Empty),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/basis_codec/basis_codec_step.rs",
+          "function": "stated_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

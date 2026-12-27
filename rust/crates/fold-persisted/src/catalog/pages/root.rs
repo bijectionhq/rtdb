@@ -34,6 +34,9 @@ use crate::history::{DbHead, IndexHead, InstantSeriesManifest};
 use super::series_catalog::SeriesCatalog;
 use crate::persisted::timeseries_store::SeriesProjections;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_w39_step;
+
 const SERIES: &[&str] = &[InstantSeriesManifest::NAME];
 
 /// The head's value-free register snapshots, one encoded entry: inline in the top page while it is small, otherwise
@@ -881,8 +884,8 @@ impl BoundedCatalog {
         }
         let schema = &self.root.schema_page;
         for (slot, page) in schema.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
-            let start = slot * SCHEMA_WIDTH;
-            pages.push((page.name, schema.bytes.slice(start..schema.bytes.len().min(start + SCHEMA_WIDTH))));
+            let (start, end) = root_w39_step::slice_of(slot, schema.bytes.len(), SCHEMA_WIDTH);
+            pages.push((page.name, schema.bytes.slice(start..end)));
         }
         if let Some(page) = self.root.stats_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.root.stats_page.bytes.clone()));
@@ -902,7 +905,7 @@ impl BoundedCatalog {
         if !root_step::head_child_count_matches(self.root.head.pages.len(), head::count(self.root.head.bytes.len())) {
             return Err(corrupt("The checkpoint register entry has the wrong number of children"));
         }
-        if self.root.schema_page.pages.len() != self.root.schema_page.bytes.len().div_ceil(SCHEMA_WIDTH) {
+        if !root_w39_step::slices_hold(self.root.schema_page.pages.len(), self.root.schema_page.bytes.len(), SCHEMA_WIDTH) {
             return Err(corrupt("The checkpoint schema image has the wrong number of children"));
         }
         let top = TopPage {

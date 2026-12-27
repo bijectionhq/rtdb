@@ -1,0 +1,78 @@
+//! How the pages of the series catalog are cut, and which of them a reader refuses.
+//!
+//! `verification/verus/w39_c01_steps` mounts this file.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn held(count: usize, most: usize) -> bool { 1 <= count <= most }
+
+/// A register chunk stands before every value, and only the last one may be short.
+pub(super) open spec fn in_place(full: bool, values: usize) -> bool { full && values == 0 }
+
+}
+
+/// Whether a node has something in it and is no wider than `most`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> held(count, most)))]
+pub(super) fn is_filled(count: usize, most: usize) -> bool {
+    count >= 1 && count <= most
+}
+
+/// Whether a value begins a new page, so that an insertion does not shift every page behind it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first == Some(0u8) && items > 0))]
+pub(super) fn begins_page(first: Option<u8>, items: usize) -> bool {
+    match first {
+        Some(byte) => byte == 0 && items > 0,
+        None => false,
+    }
+}
+
+/// Whether a page takes no further item.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires items <= most,
+    ensures out <==> !(items < most),
+))]
+pub(super) fn is_full(items: usize, most: usize) -> bool {
+    items == most
+}
+
+/// Whether the pages of a level still need one above them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> pages >= 2))]
+pub(super) fn needs_level(pages: usize) -> bool {
+    pages > 1
+}
+
+/// Whether a reader takes a page: none twice, and none below `most` levels.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first_time && depth <= most))]
+pub(super) fn may_open(first_time: bool, depth: usize, most: usize) -> bool {
+    first_time && depth <= most
+}
+
+/// The bytes that a reader holds once it has read `more`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if held + more <= usize::MAX { held + more } else { usize::MAX as int },
+))]
+pub(super) fn held_with(held: usize, more: usize) -> usize {
+    if held > usize::MAX - more { usize::MAX } else { held + more }
+}
+
+/// Takes the next chunk of the register, of `length` bytes, and says whether it was a full one. None where it is misplaced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> in_place(full, values),
+    out matches Some(next) ==> next == (length == most),
+))]
+pub(super) fn after_chunk(full: bool, values: usize, length: usize, most: usize) -> Option<bool> {
+    if full && values == 0 { Some(length == most) } else { None }
+}
+
+/// Whether a catalog that has a root was read without its register.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rooted && chunks == 0))]
+pub(super) fn lacks_register(rooted: bool, chunks: usize) -> bool {
+    rooted && chunks == 0
+}

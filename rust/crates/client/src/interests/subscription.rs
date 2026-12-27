@@ -8,6 +8,9 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
 
 use super::{Followed, FollowedPage, Follower};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod subscription_step;
+
 /// Why a reader reads again.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wake {
@@ -27,13 +30,17 @@ pub struct Touched {
 
 impl Touched {
     fn add(&mut self, selection: usize, page: &FollowedPage) {
-        if page.through.basis.version() > self.at.basis.version() { self.at = page.through; }
+        self.move_to(page.through);
         self.selections.insert(selection);
     }
 
     fn merge(&mut self, later: Self) {
-        if later.at.basis.version() > self.at.basis.version() { self.at = later.at; }
+        self.move_to(later.at);
         self.selections.extend(later.selections);
+    }
+
+    fn move_to(&mut self, told: TimedCut) {
+        if subscription_step::moves_cut(self.at.basis.version().0, told.basis.version().0) { self.at = told; }
     }
 }
 
@@ -94,7 +101,9 @@ impl Subscription {
     }
 
     /// The version up to which every change of every selection is known to the caller. None without a selection.
-    pub fn covered_through(&self) -> Option<Version> { self.legs.iter().map(Follower::covered_through).min() }
+    pub fn covered_through(&self) -> Option<Version> {
+        self.legs.iter().fold(None, |known, leg| Some(subscription_step::least_known(known, leg.covered_through().0))).map(Version)
+    }
 
     /// Goes on from the version of a new read of everything.
     pub fn rearm(&mut self, basis: Version) {

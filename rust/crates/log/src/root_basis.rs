@@ -1,5 +1,10 @@
 //! What a root of a database is exact over. Logkeeper stores the digest of a root and nothing of its origin.
 
+#[path = "root_basis_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_basis_step;
+use root_basis_step::{self as step, Origin};
+
 use logkeeper_contract::{Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, LossCertificate, Lsn};
 
 /// The origin of a root. The root object holds it beside the root's reference bytes.
@@ -20,26 +25,27 @@ pub enum RootBasis {
 impl RootBasis {
     /// The checkpoint of this database's own log at the root's cut.
     pub fn own_checkpoint(&self) -> Option<&Checkpoint> {
-        match self {
-            Self::Checkpoint(checkpoint) => Some(checkpoint),
-            Self::Lost { durable, .. } => durable.checkpoint(),
-            Self::Empty | Self::Fork { .. } => None,
-        }
+        step::own(self.origin())
     }
 
     /// The checkpoint of the parent that a child was born on.
     pub fn parent(&self) -> Option<&Checkpoint> {
-        match self {
-            Self::Fork { parent } => Some(parent),
-            Self::Empty | Self::Checkpoint(_) | Self::Lost { .. } => None,
-        }
+        step::parent(self.origin())
     }
 
     /// Where a root on this basis stands in the log of its database.
     pub fn cut(&self) -> (Lsn, Digest32) {
-        match self.own_checkpoint() {
-            Some(checkpoint) => (checkpoint.through, checkpoint.chain),
-            None => (Lsn(0), EMPTY_CHAIN),
+        let own = self.own_checkpoint().map(|checkpoint| (checkpoint.through.0, checkpoint.chain));
+        let (through, chain) = step::cut(own, EMPTY_CHAIN);
+        (Lsn(through), chain)
+    }
+
+    fn origin(&self) -> Origin<&Checkpoint> {
+        match self {
+            Self::Empty => Origin::Empty,
+            Self::Checkpoint(checkpoint) => Origin::Own(checkpoint),
+            Self::Fork { parent } => Origin::Fork(parent),
+            Self::Lost { durable, .. } => Origin::Lost(durable.checkpoint()),
         }
     }
 }

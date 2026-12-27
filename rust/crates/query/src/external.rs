@@ -17,6 +17,11 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, o
 
 use crate::{execution::Execution, invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod external_step;
+use external_step as step;
+pub use external_step::ExternalComparison;
+
 /// A table that another system keeps.
 #[async_trait]
 pub trait ExternalTableSource: Send + Sync {
@@ -52,34 +57,18 @@ pub struct ExternalScan {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExternalFilter {
     pub column: String,
-    pub comparison: Comparison,
+    pub comparison: ExternalComparison,
     pub value: Value,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison { Equal, Less, LessOrEqual, Greater, GreaterOrEqual }
-
-impl Comparison {
-    fn of(op: BinaryOp) -> Option<Self> {
-        match op {
-            BinaryOp::Eq => Some(Self::Equal),
-            BinaryOp::Lt => Some(Self::Less),
-            BinaryOp::LtEq => Some(Self::LessOrEqual),
-            BinaryOp::Gt => Some(Self::Greater),
-            BinaryOp::GtEq => Some(Self::GreaterOrEqual),
-            _ => None,
-        }
-    }
-
-    /// The comparison that says the same with its sides exchanged.
-    fn mirrored(self) -> Self {
-        match self {
-            Self::Equal => Self::Equal,
-            Self::Less => Self::Greater,
-            Self::LessOrEqual => Self::GreaterOrEqual,
-            Self::Greater => Self::Less,
-            Self::GreaterOrEqual => Self::LessOrEqual,
-        }
+fn comparison_of(op: BinaryOp) -> Option<ExternalComparison> {
+    match op {
+        BinaryOp::Eq => Some(ExternalComparison::Equal),
+        BinaryOp::Lt => Some(ExternalComparison::Less),
+        BinaryOp::LtEq => Some(ExternalComparison::LessOrEqual),
+        BinaryOp::Gt => Some(ExternalComparison::Greater),
+        BinaryOp::GtEq => Some(ExternalComparison::GreaterOrEqual),
+        _ => None,
     }
 }
 
@@ -213,20 +202,28 @@ async fn offered_filters(scan: &Scan, schema: &Schema, execution: &Execution) ->
     while let Some(predicate) = pending.pop() {
         let Expr::Binary { op, left, right } = predicate else { continue };
         if *op == BinaryOp::And { pending.extend([right.as_ref(), left.as_ref()]); continue; }
-        let Some(comparison) = Comparison::of(*op) else { continue };
-        let (column, comparison, constant) = match (left.as_ref(), right.as_ref()) {
-            (Expr::Column { id, .. }, constant @ (Expr::Literal(_) | Expr::Parameter { .. })) => (id, comparison, constant),
-            (constant @ (Expr::Literal(_) | Expr::Parameter { .. }), Expr::Column { id, .. }) => (id, comparison.mirrored(), constant),
-            _ => continue,
-        };
-        let Some(column) = schema.position(*column).and_then(|place| schema.fields().get(place)) else { continue };
-        if !scan.table.columns.contains_key(&column.name) { continue; }
+        let Some((column, comparison, constant)) = compared(scan, schema, *op, left, right) else { continue };
         let scope = execution.scope()?;
         let value = execution.evaluate(&scope, constant, &Schema::default(), &[]).await?;
-        if matches!(value, Value::Null | Value::Undefined) { continue; }
-        filters.push(ExternalFilter { column: column.name.clone(), comparison, value });
+        if !step::is_offered(matches!(value, Value::Null), matches!(value, Value::Undefined)) { continue; }
+        filters.push(ExternalFilter { column, comparison, value });
     }
     Ok(filters)
+}
+
+/// The column of the table that `left op right` compares with a constant, how it compares, and the constant.
+fn compared<'a>(
+    scan: &Scan, schema: &Schema, op: BinaryOp, left: &'a Expr, right: &'a Expr,
+) -> Option<(String, ExternalComparison, &'a Expr)> {
+    let comparison = comparison_of(op)?;
+    let (column, constant, constant_first) = match (left, right) {
+        (Expr::Column { id, .. }, constant @ (Expr::Literal(_) | Expr::Parameter { .. })) => (id, constant, false),
+        (constant @ (Expr::Literal(_) | Expr::Parameter { .. }), Expr::Column { id, .. }) => (id, constant, true),
+        _ => return None,
+    };
+    let column = schema.fields().get(schema.position(*column)?)?;
+    if !scan.table.columns.contains_key(&column.name) { return None; }
+    Some((column.name.clone(), step::oriented(comparison, constant_first), constant))
 }
 
 impl ExternalCursor {
@@ -235,10 +232,11 @@ impl ExternalCursor {
             self.execution.context.check_cancelled()?;
             if self.current.is_none() { self.current = self.partitions.next(); }
             let Some(partition) = self.current.as_mut() else { return Ok(None) };
-            match partition.next_batch().await? {
-                Some(batch) if batch.num_rows() == 0 => rtdb_effects::consume_budget().await,
-                Some(batch) => return Ok(Some(batch)),
-                None => self.current = None,
+            let given = partition.next_batch().await?;
+            match step::after_batch(given.as_ref().map(RecordBatch::num_rows)) {
+                step::Pull::Give => return Ok(given),
+                step::Pull::Again => rtdb_effects::consume_budget().await,
+                step::Pull::NextPartition => self.current = None,
             }
         }
     }
@@ -247,9 +245,11 @@ impl ExternalCursor {
     fn check(&self, batch: &RecordBatch) -> Result<()> {
         if batch.num_columns() != self.declared.len() { return Err(undeclared("its number of columns")); }
         for (declared, (given, array)) in self.declared.iter().zip(batch.schema_ref().fields().iter().zip(batch.columns())) {
-            let same = given.name() == declared.name() && given.data_type() == declared.data_type() && given.metadata() == declared.metadata();
-            if !same { return Err(undeclared(declared.name())); }
-            if !declared.is_nullable() && array.logical_null_count() != 0 { return Err(undeclared(declared.name())); }
+            let nulls = if declared.is_nullable() { 0 } else { array.logical_null_count() };
+            if !step::is_declared(
+                given.name() == declared.name(), given.data_type() == declared.data_type(), given.metadata() == declared.metadata(),
+                declared.is_nullable(), nulls,
+            ) { return Err(undeclared(declared.name())); }
         }
         rtdb_columnar::validate_client_columns(&self.declared.iter().cloned().collect::<arrow_schema::Fields>(), batch.columns())
     }

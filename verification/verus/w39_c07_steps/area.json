@@ -1,0 +1,156 @@
+{
+  "summary": "Pure decisions for the answers to an order, the epochs of a page, the groups of a series fold, the series budget and the successors of an ended log.",
+  "caller_sources": [
+    "rust/crates/client/src/admin/messages.rs",
+    "rust/crates/client/src/answers.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs",
+    "rust/crates/log/src/settled_children.rs",
+    "rust/crates/typed/src/series_query.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::messages_step::is_same": "rust/crates/client/src/admin/messages/messages_step.rs",
+    "proof::messages_step::is_pair": "rust/crates/client/src/admin/messages/messages_step.rs",
+    "proof::messages_step::is_proof": "rust/crates/client/src/admin/messages/messages_step.rs",
+    "proof::messages_step::ends_each": "rust/crates/client/src/admin/messages/messages_step.rs",
+    "proof::messages_step::accounts_for": "rust/crates/client/src/admin/messages/messages_step.rs",
+    "proof::answers_w39_step::epochs": "rust/crates/client/src/answers/answers_w39_step.rs",
+    "proof::answers_w39_step::is_checked": "rust/crates/client/src/answers/answers_w39_step.rs",
+    "proof::answers_w39_step::is_unmoved": "rust/crates/client/src/answers/answers_w39_step.rs",
+    "proof::answers_w39_step::answers_join": "rust/crates/client/src/answers/answers_w39_step.rs",
+    "proof::budget_step::total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+    "proof::budget_step::directory_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+    "proof::budget_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+    "proof::settled_children_step::is_among": "rust/crates/log/src/settled_children/settled_children_step.rs",
+    "proof::settled_children_step::is_exact": "rust/crates/log/src/settled_children/settled_children_step.rs",
+    "proof::settled_children_step::verdict": "rust/crates/log/src/settled_children/settled_children_step.rs",
+    "proof::series_query_step::takes_measures": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::is_one_series": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::is_support": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::follows": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::ends_at_edge": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::is_count": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::apart": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::series_query_step::held": "rust/crates/typed/src/series_query/series_query_step.rs",
+    "proof::laws::an_undone_head_fits_one_order": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::a_silent_page_checked_nothing": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::told_epochs_are_compared_or_refused": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::charges_come_in_any_order": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::a_longer_value_costs_no_less": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::a_successor_left_out_is_refused": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::an_end_without_successors_is_settled": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::a_forward_grid_reads_no_later_sample": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::no_sample_gives_no_number": "verification/verus/w39_c07_steps/laws.rs",
+    "proof::laws::no_instant_is_told_of_twice": "verification/verus/w39_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c07_budget_total": {
+      "defect": "Forgets the parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "    }\n    total\n}",
+          "replace": "    }\n    held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_budget_directory_bytes": {
+      "defect": "Forgets the header of the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "    128 + 96 * count\n",
+          "replace": "    96 * count\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "function": "directory_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_budget_is_projected": {
+      "defect": "Counts the last projected version in full.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "    at <= value_through\n",
+          "replace": "    at < value_through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "function": "is_projected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_children_is_among": {
+      "defect": "Misses a database that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "find": "            return true;",
+          "replace": "            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "function": "is_among",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_children_is_exact": {
+      "defect": "Takes successors of another number.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "find": "    if shown.len() != named.len() {\n        return false;",
+          "replace": "    if shown.len() != named.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "function": "is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c07_children_verdict": {
+      "defect": "Settles an end that a successor still reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "find": "        Verdict::Awaited\n",
+          "replace": "        Verdict::Settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/settled_children/settled_children_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

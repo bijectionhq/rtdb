@@ -21,6 +21,9 @@ pub(crate) mod control;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod optional;
 use optional::{put_optional, read_optional};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_annex_w39_step;
+use head_annex_w39_step::{Stamp, stamp, told_length};
 mod standing;
 mod succession;
 pub use control::ControlKind;
@@ -178,14 +181,14 @@ impl HeadAnnex {
     /// Adds `namespace` to the ledger's marks, and answers whether it was absent. A full set refuses one more for good, with
     /// [`crate::errors::LINEAGE_STAMPS_FULL`], and nothing else of the database is refused by it.
     pub fn stamp_lineage(&mut self, namespace: [u8; 32]) -> Result<bool, Refusal> {
-        if self.lineage_stamps.contains(&namespace) { return Ok(false); }
-        if self.lineage_stamps.len() >= MAX_LINEAGE_STAMPS {
-            return Err(Refusal::JudgeRefused {
+        match stamp(self.lineage_stamps.contains(&namespace), self.lineage_stamps.len(), MAX_LINEAGE_STAMPS) {
+            Stamp::Stands => Ok(false),
+            Stamp::Full => Err(Refusal::JudgeRefused {
                 code: crate::errors::LINEAGE_STAMPS_FULL.name.to_owned(),
                 detail: format!("This database already keeps the fences of {MAX_LINEAGE_STAMPS} lineages"),
-            });
+            }),
+            Stamp::Added => Ok(self.lineage_stamps.insert(namespace)),
         }
-        Ok(self.lineage_stamps.insert(namespace))
     }
 
     pub fn has_pending_row_deadline_append(&self) -> bool { self.row_deadline_append.is_some() }
@@ -242,11 +245,7 @@ impl HeadAnnex {
         for namespace in &self.lineage_stamps { out.extend_from_slice(namespace); }
         match &self.control {
             None => out.push(NO_CONTROL),
-            Some(control) => {
-                out.push(control.kind().wire());
-                out.extend_from_slice(&u16::try_from(control.bytes().len()).map_err(|_| too_large())?.to_be_bytes());
-                out.extend_from_slice(control.bytes());
-            }
+            Some(control) => put_control(&mut out, control).ok_or_else(too_large)?,
         }
         succession::put(&mut out, self.succession.as_ref());
         if out.len() > MAX_HEAD_ANNEX { return Err(too_large()); }
@@ -292,6 +291,15 @@ fn read_namespaces(input: &mut &[u8]) -> Option<BTreeSet<[u8; 32]>> {
         read.insert(namespace);
     }
     Some(read)
+}
+
+/// `None` for a control that its two bytes of length cannot name.
+fn put_control(out: &mut Vec<u8>, control: &Control) -> Option<()> {
+    let length = told_length(control.bytes().len())?;
+    out.push(control.kind().wire());
+    out.extend_from_slice(&length.to_be_bytes());
+    out.extend_from_slice(control.bytes());
+    Some(())
 }
 
 fn read_control(input: &mut &[u8]) -> Option<Option<Control>> {

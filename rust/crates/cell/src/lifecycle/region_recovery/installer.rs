@@ -520,25 +520,36 @@ impl RegionalReplacementInstaller {
         &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, act: import_run::Act<Tagged<ReplacementClaim>, Tag, [u8; 32]>,
     ) -> Result<Heard<[u8; 32]>> {
         use import_run::Act;
-        let replacement = intent.replacement;
         Ok(match act {
             Act::Look | Act::Again => Told::Found(self.imports.look(intent).await?),
-            Act::Check => Told::Free(self.history.is_free(replacement).await?),
             Act::Take => self.imports.take(intent).await?,
+            Act::Vouch(claim) => self.imports.vouch(intent, claim).await?,
+            Act::GiveBack(why) => Told::Given(self.imports.give_back(self.history.as_ref(), intent, why).await?),
+            Act::Bind => Told::Found(self.imports.bind(intent).await?),
+            act => self.birth_act(intent, cut, act).await?,
+        })
+    }
+
+    /// Carries out an act on the replacement itself. [`Self::import_act`] takes every act on the registers of the import.
+    async fn birth_act(
+        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, act: import_run::Act<Tagged<ReplacementClaim>, Tag, [u8; 32]>,
+    ) -> Result<Heard<[u8; 32]>> {
+        use import_run::Act;
+        let replacement = intent.replacement;
+        Ok(match act {
+            Act::Check => Told::Free(self.history.is_free(replacement).await?),
             Act::Reserve(claim) => {
                 self.history.reserve(intent, cut.database(intent.source)?.bucket.expires_at).await?;
                 Told::Reserved(claim)
             }
             Act::Vet(claim) => Told::Vetted { claim, free: self.history.is_free(replacement).await? },
-            Act::Vouch(claim) => self.imports.vouch(intent, claim).await?,
-            Act::GiveBack(why) => Told::Given(self.imports.give_back(self.history.as_ref(), intent, why).await?),
             Act::Release => {
                 self.release_reservation(intent).await?;
                 Told::Released
             }
-            Act::Bind => Told::Found(self.imports.bind(intent).await?),
             Act::Bear(bound) => Told::Born { bound, born: self.history.bear(intent).await? },
             Act::Settle { bound, born } => self.settle_birth(intent, cut, bound, born).await?,
+            Act::Look | Act::Again | Act::Take | Act::Vouch(_) | Act::GiveBack(_) | Act::Bind => return Err(unsettled()),
         })
     }
 

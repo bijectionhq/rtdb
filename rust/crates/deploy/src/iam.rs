@@ -343,12 +343,7 @@ fn class_prefixes(principal: Principal) -> Vec<Resource> {
 /// The role statements of `principal`.
 fn role_statements(principal: Principal) -> Vec<Statement> {
     let mut statements = CLASSES.into_iter().flat_map(|class| class_statements(principal, class)).collect::<Vec<_>>();
-    statements.push(Statement::allow(
-        format!("{}RegistersBucketProfile", principal.sid()),
-        vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
-        vec![Resource::Bucket(Store::Registers)],
-        None,
-    ));
+    statements.push(bucket_profile(principal));
     let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
     let writes_heads = matches!(heads, HeadRight::Write);
     let prefixes = if step::reads_heads(heads) {
@@ -375,6 +370,15 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
         statements.push(Statement::allow("NodeKeeperSidecarsWrite".into(), vec!["s3:PutObject"], vec![Resource::DomainKeeperSidecars], None));
     }
     statements
+}
+
+fn bucket_profile(principal: Principal) -> Statement {
+    Statement::allow(
+        format!("{}RegistersBucketProfile", principal.sid()),
+        vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
+        vec![Resource::Bucket(Store::Registers)],
+        None,
+    )
 }
 
 fn head_create() -> Statement {

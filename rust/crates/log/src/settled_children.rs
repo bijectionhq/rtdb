@@ -8,6 +8,11 @@ use uuid::Uuid;
 
 use crate::ended::{HeadEnd, head_end};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settled_children_step;
+use settled_children_step::{Verdict, is_exact, verdict};
+
 /// What the own head of a successor shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildStanding {
@@ -38,16 +43,18 @@ impl SettledChildren {
     /// Refuses [`Refusal::InvalidBasis`] for a head that has not ended, a successor left out and a database that the end does
     /// not name, and [`Refusal::Busy`] while one is [`ChildStanding::Unsettled`].
     pub fn of(parent: Uuid, head: &Versioned<Head>, edges: &[(Uuid, ChildStanding)]) -> ReadResult<Self> {
-        let named: Vec<Uuid> = match head_end(head)?.ok_or(Refusal::InvalidBasis)? {
+        let named: Vec<u128> = match head_end(head)?.ok_or(Refusal::InvalidBasis)? {
             HeadEnd::Dropped | HeadEnd::Decided(_) => Vec::new(),
-            HeadEnd::Split { children } => children.iter().map(|child| child.successor.db).collect(),
-            HeadEnd::Lost { successor } => successor.iter().map(|successor| successor.db).collect(),
+            HeadEnd::Split { children } => children.iter().map(|child| child.successor.db.as_u128()).collect(),
+            HeadEnd::Lost { successor } => successor.iter().map(|successor| successor.db.as_u128()).collect(),
         };
-        // An end names each successor once, so equal counts leave no edge over.
-        let exact = edges.len() == named.len() && named.iter().all(|db| edges.iter().any(|(edge, _)| edge == db));
-        if !exact { return Err(Refusal::InvalidBasis); }
-        if edges.iter().any(|(_, standing)| *standing == ChildStanding::Unsettled) { return Err(Refusal::Busy); }
-        Ok(Self { parent, head: head.clone() })
+        let shown: Vec<u128> = edges.iter().map(|(db, _)| db.as_u128()).collect();
+        let unsettled = edges.iter().any(|(_, standing)| *standing == ChildStanding::Unsettled);
+        match verdict(is_exact(&shown, &named), unsettled) {
+            Verdict::Settled => Ok(Self { parent, head: head.clone() }),
+            Verdict::Misnamed => Err(Refusal::InvalidBasis),
+            Verdict::Awaited => Err(Refusal::Busy),
+        }
     }
 
     /// Whether this was judged on `head` of `db`.

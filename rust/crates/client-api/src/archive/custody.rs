@@ -10,6 +10,8 @@ use rtdb_value::coord::{DatabaseId, Version};
 
 use super::{ArchiveError, Digest};
 
+mod custody_step;
+
 /// The database that copies are derived from: its id, its writer and the birth of its keeper.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceBirth(SourceIdentity);
@@ -49,7 +51,9 @@ impl CustodyRefusal {
     pub fn code(&self) -> &'static str { self.0.code() }
 
     /// A copy was left between two states. [`ArchiveCustody::cleanup`] says what to remove.
-    pub fn owes_cleanup(&self) -> bool { matches!(self.0, Rejection::CleanupRequired | Rejection::PublicationUnknown) }
+    pub fn owes_cleanup(&self) -> bool {
+        custody_step::owes_cleanup(self.0 == Rejection::CleanupRequired, self.0 == Rejection::PublicationUnknown)
+    }
 
     /// The source could not be observed, so the visit says nothing about the copy.
     pub fn unavailable() -> Self { Self(Rejection::AuthorityUnavailable) }
@@ -64,12 +68,10 @@ impl CustodyRefusal {
 impl From<ArchiveError> for CustodyRefusal {
     fn from(error: ArchiveError) -> Self {
         Self(match error {
-            ArchiveError::AuthorityUnavailable => Rejection::AuthorityUnavailable,
-            ArchiveError::GrantRevoked => Rejection::GrantRevoked,
+            ArchiveError::AuthorityUnavailable => Rejection::AuthorityUnavailable, ArchiveError::GrantRevoked => Rejection::GrantRevoked,
             ArchiveError::SourceChanged => Rejection::ChangedSelection,
             ArchiveError::Unavailable => Rejection::ProviderUnavailable,
-            ArchiveError::ClosurePending => Rejection::ClosurePending,
-            ArchiveError::PublicationUnknown => Rejection::PublicationUnknown,
+            ArchiveError::ClosurePending => Rejection::ClosurePending, ArchiveError::PublicationUnknown => Rejection::PublicationUnknown,
             ArchiveError::OutsideArchive => Rejection::HistoryCollected,
             ArchiveError::TooLarge => Rejection::BudgetExhausted,
             ArchiveError::InvalidHistory | ArchiveError::Corrupt | ArchiveError::Pinned => Rejection::UnexpectedHead,

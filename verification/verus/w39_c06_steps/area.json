@@ -1,0 +1,228 @@
+{
+  "summary": "Pure decisions for the journal of a derived copy, nullable byte fields, fork ids, roots read back, series searches and failover orders.",
+  "caller_sources": [
+    "rust/crates/client-api/src/archive/journal.rs",
+    "rust/crates/cell-records/src/byte_text.rs",
+    "rust/crates/adapter-server/src/protocol/decode/admin.rs",
+    "rust/crates/log/src/proven_root.rs",
+    "rust/crates/typed/src/read/series/range.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::journal_step::may_store": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+    "proof::journal_step::refused_by": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+    "proof::journal_step::upkeep": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+    "proof::byte_text_step::nullable": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+    "proof::admin_step::makes_another": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+    "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
+    "proof::proven_root_step::covers": "rust/crates/log/src/proven_root/proven_root_step.rs",
+    "proof::proven_root_step::handed_on": "rust/crates/log/src/proven_root/proven_root_step.rs",
+    "proof::range_w39_step::keyed": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
+    "proof::range_w39_step::in_common": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
+    "proof::range_w39_step::clipped": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
+    "proof::range_w39_step::search_from": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
+    "proof::region_recovery_w39_step::is_counted": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+    "proof::region_recovery_w39_step::names_each_once": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+    "proof::region_recovery_w39_step::grant_end": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+    "proof::laws::a_descending_stream_turns_the_order": "verification/verus/w39_c06_steps/laws.rs",
+    "proof::laws::a_key_leads_back": "verification/verus/w39_c06_steps/laws.rs",
+    "proof::laws::a_search_has_one_part_in_a_node": "verification/verus/w39_c06_steps/laws.rs",
+    "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w39_c06_journal_may_store": {
+      "defect": "Stores an image that holds an erased unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "find": "    erased == 0\n",
+          "replace": "    erased <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "function": "may_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_journal_refused_by": {
+      "defect": "Blames the journal for what the source refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "find": "        Some(told) => RefusedBy::Source(told),\n",
+          "replace": "        Some(_) => RefusedBy::Journal,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "function": "refused_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_journal_upkeep": {
+      "defect": "Forgets that a copy ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "find": "        Held::End(end) => Upkeep::Answered(Some(end)),\n",
+          "replace": "        Held::End(_) => Upkeep::Answered(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
+          "function": "upkeep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_byte_text_nullable": {
+      "defect": "Reads a malformed text as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+          "find": "        None => None,\n",
+          "replace": "        None => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/byte_text/byte_text_step.rs",
+          "function": "nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_admin_makes_another": {
+      "defect": "Lets a fork overwrite its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+          "find": "    parent != child\n",
+          "replace": "    parent == child\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/admin/admin_step.rs",
+          "function": "makes_another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_proven_root_judged": {
+      "defect": "Takes another root for the root of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "find": "        ReadBack::Other\n",
+          "replace": "        ReadBack::Proven\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_proven_root_covers": {
+      "defect": "Lets the proof of one database cover another.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "find": "    same_log && same_cut\n",
+          "replace": "    same_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_proven_root_handed_on": {
+      "defect": "Hands on a checkpoint without its proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "find": "    if may { Some(checkpoint) } else { None }\n",
+          "replace": "    Some(checkpoint)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/proven_root/proven_root_step.rs",
+          "function": "handed_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_region_recovery_is_counted": {
+      "defect": "Takes an order that names no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "find": "    databases > 0 && databases <= most\n",
+          "replace": "    databases <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "function": "is_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_region_recovery_names_each_once": {
+      "defect": "Lets a failover name a nil id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "find": "    !nil && databases <= ids / 2\n",
+          "replace": "    databases <= ids / 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "function": "names_each_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_region_recovery_grant_end": {
+      "defect": "Ends a grant at once where its sum is past the end of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ now } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
+          "function": "grant_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
