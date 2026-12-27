@@ -20,7 +20,8 @@ pub mod submit {
     pub use crate::branch::Branch;
     pub use crate::messages::submit::*;
 }
-pub mod family { pub use crate::messages::proto; }
+extern crate self as rtdb_tx_contract;
+pub use messages::proto;
 
 #[path = "../../../rust/crates/tx/src/family/words.rs"]
 mod words;

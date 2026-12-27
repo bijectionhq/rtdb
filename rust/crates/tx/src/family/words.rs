@@ -20,7 +20,7 @@ use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, stored_words_model))]
 use vstd::prelude::*;
 
-use crate::family::proto::{
+use rtdb_tx_contract::proto::{
     self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind,
     row_deadline_edited::MinimumArm, typed_column::Kind as ColumnKind, typed_index_def::total::OnExpire as ExpiryWord,
     valid_select::Kind as SelectKind, CompareOp, Empty,

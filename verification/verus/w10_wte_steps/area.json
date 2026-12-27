@@ -78,7 +78,7 @@
     "proof::entry_step::custody_edep_valid": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::entry_section_gate": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::orphan_qualifier_without_batch": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::is_trust_authority_tag": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::trust_carrier": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::progress_step::database_owes_root_flag": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::waits_for_audit_flag": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::audited_under_flag": "rust/crates/erasure/src/progress/progress_step.rs",
@@ -1138,19 +1138,19 @@
         }
       ]
     },
-    "w10_entry_step_is_trust_authority_tag_wrong_tag_byte": {
-      "defect": "is_trust_authority_tag matches tag byte 0x60 instead of 0x62.",
+    "w10_entry_step_trust_carrier_accepts_application": {
+      "defect": "A fingerprinted application enters as a trust-only batch.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        Some(b) => b == 0x62u8,\n",
-          "replace": "        Some(b) => b == 0x60u8,\n"
+          "find": "    authority && !fingerprint",
+          "replace": "    authority"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "is_trust_authority_tag",
+          "function": "trust_carrier",
           "category": "postcondition not satisfied"
         }
       ]

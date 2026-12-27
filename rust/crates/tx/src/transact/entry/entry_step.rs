@@ -196,14 +196,10 @@ pub fn orphan_qualifier_without_batch(
         || has_binding
 }
 
-/// Whether a `TxBatch` payload begins with the protobuf tag `0x62` (field 12, `TransactionAuthority`).
-#[cfg_attr(verus_keep_ghost, verus_spec(is_trust =>
-    ensures
-        is_trust == (first_byte == Some(0x62u8)),
+/// An application fingerprint excludes a trust-only batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (authority && !fingerprint),
 ))]
-pub fn is_trust_authority_tag(first_byte: Option<u8>) -> bool {
-    match first_byte {
-        Some(b) => b == 0x62u8,
-        None => false,
-    }
+pub fn trust_carrier(authority: bool, fingerprint: bool) -> bool {
+    authority && !fingerprint
 }

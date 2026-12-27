@@ -12,7 +12,8 @@ use rtdb_domain::scope::ScopeTagColumn;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
-use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
+use rtdb_tx_contract::proto;
+use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
 use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_address, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
@@ -20,8 +21,8 @@ pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::{branch, window as history_window};
-use super::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
-use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
+use rtdb_tx_contract::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
+use rtdb_tx_contract::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, UniqueCondition, UniqueGroup};
@@ -2067,7 +2068,7 @@ mod definition_round_trip {
             kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default(), on_expire: Default::default(), bound: None, },
         });
         let bytes = table_def(&def, None).encode_to_vec();
-        let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
+        let decoded = table_def_of(Some(rtdb_tx_contract::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
         let lost = proto::TypedTableDef { placed_by_key_place: None, ..table_def(&def, None) };
         assert!(table_def_of(Some(lost)).is_err(), "a definition says where its rows are");

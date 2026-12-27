@@ -62,7 +62,7 @@ fn deps_stay_within_the_kernel_dag() {
             "rtdb-format", "rtdb-frame-evidence", "rtdb-geometry", "rtdb-history", "rtdb-index", "rtdb-ipc",
             "rtdb-keys", "rtdb-lineage", "rtdb-log", "rtdb-reclaim", "rtdb-reclaim-ledger", "rtdb-record-payload",
             "rtdb-row-deadlines", "rtdb-schema-vocab", "rtdb-scratch", "rtdb-store", "rtdb-text", "rtdb-text-epochs",
-            "rtdb-typed", "rtdb-unit-store", "rtdb-value",
+            "rtdb-tx-contract", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-format", &[
             "rtdb-arrow-ipc", "rtdb-budget", "rtdb-columnar", "rtdb-history", "rtdb-ipc", "rtdb-schema-vocab",
@@ -117,6 +117,9 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-store", &["rtdb-blob", "rtdb-buggify", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-text", &["rtdb-value"][..]),
         ("rtdb-text-epochs", &["rtdb-domain", "rtdb-index", "rtdb-text", "rtdb-value"][..]),
+        ("rtdb-tx-contract", &[
+            "rtdb-budget", "rtdb-columnar", "rtdb-domain", "rtdb-frame-evidence", "rtdb-ipc", "rtdb-schema-vocab", "rtdb-typed", "rtdb-value",
+        ][..]),
         ("rtdb-typed", &[
             "rtdb-budget", "rtdb-columnar", "rtdb-domain", "rtdb-geometry", "rtdb-history", "rtdb-index",
             "rtdb-index-witness", "rtdb-text", "rtdb-text-epochs", "rtdb-value",

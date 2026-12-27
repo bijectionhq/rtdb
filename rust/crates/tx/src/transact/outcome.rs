@@ -6,12 +6,13 @@
 //! through `SchemaAdmitted` before it writes the family.
 
 use prost::Message;
+use rtdb_tx_contract::proto;
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -28,7 +29,7 @@ impl TransactionRecord {
         if tx.write_admission.is_some() {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A committed admission requires its authenticated owner section"));
         }
-        encode_tx(tx, true).map(Bytes::from)
+        encode_tx(tx).map(Bytes::from)
     }
 
     /// The record [`TransactionRecord::encode`] encoded, its adapter evidence restored from the submit frame it carries,
@@ -194,17 +195,23 @@ impl ResolvedTransact {
 
 /// Encodes `tx` for an entry's `TxBatch` payload without cloning `tx` or `tx.receipt`:
 /// owner sections carry metadata and write admission outside the batch.
-pub(super) fn encode_for_entry(tx: &ResolvedTransact) -> Result<Vec<u8>> {
-    encode_tx(tx, false)
+pub(super) fn record_for_entry(tx: &ResolvedTransact) -> Result<proto::TransactionRecord> {
+    let mut record = record_fields(tx, false)?;
+    let (length, write) = receipt_writer(&tx.receipt, false)?;
+    let receipt = write(Vec::with_capacity(length)).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared receipt length")
+    })?;
+    record.fingerprint = Some(tx.fingerprint.to_vec());
+    record.receipt = Some(family::decode(&receipt)?);
+    Ok(record)
 }
 
-fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
+fn record_fields(tx: &ResolvedTransact, include_metadata: bool) -> Result<proto::TransactionRecord> {
     let Some(request) = &tx.request else {
         return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its request"));
     };
     tx.check_unit_mints(tx.dated_units())?;
-    let (length, write) = receipt_writer(&tx.receipt, false)?;
-    let message = proto::TransactionRecord {
+    Ok(proto::TransactionRecord {
         fingerprint: None, receipt: None,
         metadata: if include_metadata { tx.metadata.message()? } else { None },
         effects: tx.effects.iter().map(effect).collect(),
@@ -223,7 +230,12 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
         retained_copies: Some(tx.retained_copies),
-    };
+    })
+}
+
+fn encode_tx(tx: &ResolvedTransact) -> Result<Vec<u8>> {
+    let message = record_fields(tx, true)?;
+    let (length, write) = receipt_writer(&tx.receipt, false)?;
     recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
         message.encode(&mut bytes).ok()?;
         Some(bytes)

@@ -15,7 +15,9 @@ use rtdb_fold_persisted::said_limits::{bound_says as key_says, time_says};
 use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
-use crate::family::proto::{
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::contract as rtdb_tx_contract;
+use rtdb_tx_contract::proto::{
     self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, BoundedAdd, CountRange, Cut, Effects,
     Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
     TableRef, TypedValidTime, Window, Filter, Predicate, TypedTable, ValidSelect,

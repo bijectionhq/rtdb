@@ -144,7 +144,7 @@ pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, resolution: &Famil
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::family::proto;
+    use rtdb_tx_contract::proto;
     use prost::Message as _;
 
     #[test]

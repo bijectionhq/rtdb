@@ -1,5 +1,6 @@
 [package]
 name = "rtdb-tx-contract"
+links = "rtdb-tx-contract"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +13,12 @@ verify = true
 [features]
 verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-frame-evidence/verus", "rtdb-ipc/verus", "rtdb-schema-vocab/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
+[build-dependencies]
+prost-build.workspace = true
+protoc-bin-vendored.workspace = true
+
 [dependencies]
+prost.workspace = true
 serde_json.workspace = true
 bytes.workspace = true
 rtdb-budget.workspace = true

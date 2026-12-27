@@ -17,8 +17,8 @@ use super::{
     fence_floors::{issuer_of, issuer_to_wire, stamp_of},
     snapshots::{invalid, malformed, SNAPSHOT},
 };
+use rtdb_tx_contract::fold::{fence_edits as wire, fence_floors};
 use crate::{
-    proto::{self, fence_edits as wire, fence_floors},
     schemas::{FENCE_EDITS_ID, FENCE_EDITS_NAME},
 };
 
@@ -131,7 +131,7 @@ impl Schema for FenceEdits {
     const ID: SchemaId = FENCE_EDITS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::FenceEdits {
+        Ok(rtdb_tx_contract::fold::FenceEdits {
             namespace: Some(self.namespace.0.to_vec()),
             incarnation: Some(self.incarnation.bytes().to_vec()),
             operations: self.operations.iter().map(encode_fence_operation).collect(),
@@ -140,7 +140,7 @@ impl Schema for FenceEdits {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let message = proto::FenceEdits::decode(bytes).map_err(malformed)?;
+        let message = rtdb_tx_contract::fold::FenceEdits::decode(bytes).map_err(malformed)?;
         let namespace = FenceNamespace(SNAPSHOT.fixed(message.namespace.as_deref(), "the fence edits' namespace")?);
         let incarnation = FenceIncarnation::from_bytes(SNAPSHOT.fixed(message.incarnation.as_deref(), "the fence edits' incarnation")?);
         let operations = message

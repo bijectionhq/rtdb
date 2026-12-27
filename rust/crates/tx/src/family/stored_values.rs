@@ -19,7 +19,7 @@ use rtdb_value::text_order::texts_are_ordered;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
-use crate::family::proto::{typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector}, Empty, TypedValue};
+use rtdb_tx_contract::proto::{typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector}, Empty, TypedValue};
 
 const NO_VALUE: &str = "A tx outcome record leaves out a typed value";
 const NO_KIND: &str = "A tx outcome record leaves out a typed value's kind";

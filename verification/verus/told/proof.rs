@@ -37,7 +37,10 @@ pub use messages::{cell, data, disposal, submit, v1};
 pub mod told { pub use crate::{drop_statement as disposal, holds, reach}; }
 pub mod fence { pub use crate::issued; }
 /// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
-pub mod family { pub use crate::messages::kept as proto; }
+pub mod contract {
+    pub use crate::messages::kept as proto;
+    pub use crate::messages::folded as fold;
+}
 pub use messages::folded as proto;
 /// `bytes::Bytes`.
 pub type Bytes = Vec<u8>;

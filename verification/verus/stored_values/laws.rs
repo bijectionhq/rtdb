@@ -2,7 +2,7 @@
 //
 // Left open: `typed.rs` refuses a value that is left out, and turns a lack into the refusal of a record.
 
-use crate::family::proto::{typed_value::Kind, TypedValue};
+use rtdb_tx_contract::proto::{typed_value::Kind, TypedValue};
 use crate::signed_bytes::one_number;
 use crate::stored_values::*;
 use rtdb_typed::model::Value;

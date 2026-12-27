@@ -364,7 +364,7 @@ The control plane implements the port in `rtdb-cell-due`, which names no writer.
 `rtdb-dues` may use Foundation, `rtdb-attachment`, Storage and log, `rtdb-erase-ledger` and `rtdb-row-deadlines`.
 `rtdb-erase-ledger` may use Foundation, Storage and log and `rtdb-fold-core`.
 `rtdb-catalog` may use Foundation, Storage and log, and `rtdb-fold-core`.
-`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`.
+`rtdb-fold-persisted` may use Foundation, Storage and log, `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-fold-core`, `rtdb-row-deadlines` and `rtdb-tx-contract`.
 
 ## 6. Write path
 

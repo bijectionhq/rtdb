@@ -12,11 +12,10 @@ use crate::{
     schemas::{TX_BATCH_ID, TX_BATCH_NAME},
 };
 
-/// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
-/// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// The outcome contract and its ordered references to persisted objects.
+#[derive(Clone, Debug, PartialEq)]
 pub struct TxBatch {
-    pub payload: Vec<u8>,
+    pub record: rtdb_tx_contract::proto::TransactionRecord,
     pub objects: Vec<ObjectId>,
 }
 
@@ -26,13 +25,17 @@ impl Schema for TxBatch {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TxBatch {
-            record: Some(outcome::TransactionRecord(self.payload.clone())),
+            record: Some(self.record.clone()),
             objects: self.objects.iter().map(ToString::to_string).collect(),
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::TxBatch::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+        let batch = proto::TxBatch::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        if batch.encode_to_vec() != bytes {
+            return Err(invalid("A transaction batch must use the canonical record encoding"));
+        }
+        batch.try_into()
     }
 }
 
@@ -40,69 +43,10 @@ impl TryFrom<proto::TxBatch> for TxBatch {
     type Error = Anomaly;
 
     fn try_from(tx: proto::TxBatch) -> Result<Self> {
-        let (payload, names) = rows_step::batch_fields(tx.record.map(|record| record.0), tx.objects)
+        let (record, names) = rows_step::batch_fields(tx.record, tx.objects)
             .map_err(|rows_step::MissingRecord| invalid("A transaction batch section requires its record"))?;
         let objects = names.iter().map(|key| key.parse()).collect::<Result<_>>()?;
-        Ok(Self { payload, objects })
-    }
-}
-
-/// The `rtdb.tx` package as this crate sees it: rtdb-tx owns its messages, so a batch's record is the bytes its fields
-/// were written as.
-pub(crate) mod outcome {
-    use prost::{
-        DecodeError, Message,
-        bytes::{Buf, BufMut},
-        encoding::{self, DecodeContext, WireType},
-    };
-
-    use super::rows_step::{Framing, framing};
-
-    /// A transaction record's fields, as rtdb-tx encoded them, kept field for field: a batch re-encodes exactly the
-    /// fields it decoded, in their order, and refuses a field its wire type cannot frame.
-    #[derive(Clone, Debug, Default, PartialEq)]
-    pub struct TransactionRecord(pub Vec<u8>);
-
-    impl Message for TransactionRecord {
-        fn encode_raw(&self, buf: &mut impl BufMut) {
-            buf.put_slice(&self.0);
-        }
-
-        fn merge_field(&mut self, tag: u32, wire_type: WireType, buf: &mut impl Buf, ctx: DecodeContext) -> Result<(), DecodeError> {
-            match framing(wire_type as u8) {
-                Framing::Varint => {
-                    let mut value = 0u64;
-                    encoding::uint64::merge(wire_type, &mut value, buf, ctx)?;
-                    encoding::uint64::encode(tag, &value, &mut self.0);
-                }
-                Framing::Fixed64 => {
-                    let mut value = 0u64;
-                    encoding::fixed64::merge(wire_type, &mut value, buf, ctx)?;
-                    encoding::fixed64::encode(tag, &value, &mut self.0);
-                }
-                Framing::Fixed32 => {
-                    let mut value = 0u32;
-                    encoding::fixed32::merge(wire_type, &mut value, buf, ctx)?;
-                    encoding::fixed32::encode(tag, &value, &mut self.0);
-                }
-                Framing::Bytes => {
-                    let mut value = Vec::new();
-                    encoding::bytes::merge(wire_type, &mut value, buf, ctx)?;
-                    encoding::bytes::encode(tag, &value, &mut self.0);
-                }
-                // A transaction record holds no group, so a group's wire type is refused as the length it is not.
-                Framing::Refused => encoding::check_wire_type(WireType::LengthDelimited, wire_type)?,
-            }
-            Ok(())
-        }
-
-        fn encoded_len(&self) -> usize {
-            self.0.len()
-        }
-
-        fn clear(&mut self) {
-            self.0.clear();
-        }
+        Ok(Self { record, objects })
     }
 }
 
@@ -121,20 +65,20 @@ mod tests {
         let object = |seq| ObjectId {
             database: Uuid::from_u128(7), kind: ObjectKind::File, epoch: 1, seq, digest: [0xab; 32],
         };
-        let batch = TxBatch { payload: Vec::new(), objects: vec![object(8), object(2), object(8)] };
+        let batch = TxBatch { record: Default::default(), objects: vec![object(8), object(2), object(8)] };
         assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap(), batch);
         for tag in [0x0b, 0x0c] {
-            let grouped = TxBatch { payload: vec![tag], objects: vec![] };
-            assert!(TxBatch::try_decode(&grouped.encode().unwrap()).is_err());
+            assert!(TxBatch::try_decode(&[0x1a, 1, tag]).is_err());
         }
     }
 
     #[test]
     fn tx_batch_section_round_trips_and_refuses_absent_record_or_malformed_object() {
-        // An embedded record: field 1 (bytes) `[7]`, field 6 (varint) 30.
-        let record = vec![0x0a, 0x01, 0x07, 0x30, 0x1e];
+        let record = rtdb_tx_contract::proto::TransactionRecord {
+            fingerprint: Some(vec![7]), admitted_at: Some(15), ..Default::default()
+        };
         let batch = TxBatch {
-            payload: record.clone(),
+            record: record.clone(),
             objects: vec![ObjectId {
                 database: Uuid::from_u128(7),
                 kind: ObjectKind::File,
@@ -146,20 +90,15 @@ mod tests {
         assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap(), batch);
         assert!(TxBatch::try_decode(&proto::TxBatch { record: None, objects: vec![] }.encode_to_vec()).is_err());
         assert!(TxBatch::try_decode(&proto::TxBatch {
-            record: Some(outcome::TransactionRecord(record)),
+            record: Some(record),
             objects: vec!["not-an-object-id".into()],
         }.encode_to_vec()).is_err());
     }
 
     #[test]
-    fn a_batch_keeps_its_record_s_fields_as_written_and_refuses_one_that_does_not_frame() {
-        // Fields of every wire type the record's messages use: a varint, a fixed64, a fixed32 and a length-delimited one.
-        let record = vec![0x08, 0x96, 0x01, 0x11, 1, 2, 3, 4, 5, 6, 7, 8, 0x1d, 9, 9, 9, 9, 0x22, 0x02, 0xaa, 0xbb];
-        let batch = TxBatch { payload: record.clone(), objects: Vec::new() };
-        assert_eq!(TxBatch::try_decode(&batch.encode().unwrap()).unwrap().payload, record);
-        // A record whose field claims more bytes than it holds, or a group, is refused.
-        for malformed in [vec![0x22, 0x05, 0xaa], vec![0x0b]] {
-            assert!(TxBatch::try_decode(&TxBatch { payload: malformed, objects: Vec::new() }.encode().unwrap()).is_err());
+    fn rejects_a_truncated_field_an_unknown_field_and_duplicate_fingerprints() {
+        for bytes in [&[0x1a, 3, 0x0a, 5, 1][..], &[0x1a, 2, 0x40, 0], &[0x1a, 4, 0x0a, 0, 0x0a, 0]] {
+            assert!(TxBatch::try_decode(bytes).is_err());
         }
     }
 
@@ -167,7 +106,7 @@ mod tests {
     fn former_publication_batch_ids_are_refused_before_decoding() -> Result<()> {
         use rtdb_value::schema::Framed;
 
-        let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
+        let batch = TxBatch { record: Default::default(), objects: Vec::new() };
         let current = Framed::encode(&batch)?;
         assert_eq!(current.decode::<TxBatch>()?, batch);
         for id in [

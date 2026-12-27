@@ -3375,9 +3375,9 @@ rust/crates/fold-core/src/temporal/time_map/address.rs	receipt_visibility	verus	
 rust/crates/fold-core/src/temporal/time_map/batch_key.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
 rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
-rust/crates/fold-persisted/proto/outcome.proto	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/fold-persisted/proto/outcome.proto	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-rust/crates/fold-persisted/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/tx-contract/proto/outcome.proto	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/tx-contract/proto/outcome.proto	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/tx-contract/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/fold-persisted/src/catalog.rs	page_reach	verus	keep	r-w3-reclaim	Expose the shared catalog directory to reclamation callers	design	active
 rust/crates/fold-persisted/src/catalog/decision.rs	page_reach	verus	keep	r-w3-reclaim	Typed physical exhaustion at the catalog boundary	design	active
 rust/crates/fold-persisted/src/catalog/pages.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active

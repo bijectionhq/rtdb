@@ -39,9 +39,13 @@ pub mod typed_cell;
 pub mod typed_definition;
 pub mod unread_cell;
 
-/// The `rtdb.fold` messages: rtdb-tx's outcome family carries a declared schema's column types as
-/// [`proto::LogicalFields`] ([`history::logical_fields`]).
+/// Persisted sections and their shared transaction fields.
 pub mod proto {
+    use rtdb_tx_contract::fold::{
+        CounterAddress, CounterTenure, EmptyType, GroupWidth, InstantSeriesEdit, KeyBound, LogicalFields,
+        OwnerCounterAdd, OwnerCounterSettlement, ValidAt, fence_floors,
+    };
+
     include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
 }
 

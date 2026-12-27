@@ -244,10 +244,10 @@ fn a_counter_requires_the_whole_tenure_and_preserves_owner_zero() {
     let tenure = wire.tenure.take().unwrap();
     assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
     for bad in [
-        crate::proto::CounterTenure { owner: None, ..tenure.clone() },
-        crate::proto::CounterTenure { epoch: 0, ..tenure.clone() },
-        crate::proto::CounterTenure { database: vec![0xff; 15], ..tenure.clone() },
-        crate::proto::CounterTenure { database: vec![0xff; 17], ..tenure },
+        rtdb_tx_contract::fold::CounterTenure { owner: None, ..tenure.clone() },
+        rtdb_tx_contract::fold::CounterTenure { epoch: 0, ..tenure.clone() },
+        rtdb_tx_contract::fold::CounterTenure { database: vec![0xff; 15], ..tenure.clone() },
+        rtdb_tx_contract::fold::CounterTenure { database: vec![0xff; 17], ..tenure },
     ] {
         wire.tenure = Some(bad);
         assert!(OwnerCounterEdit::try_decode(&wire.encode_to_vec()).is_err());
@@ -256,7 +256,7 @@ fn a_counter_requires_the_whole_tenure_and_preserves_owner_zero() {
 
 #[test]
 fn settlements_keep_every_action_and_require_positive_retirement() {
-    use crate::proto::owner_counter_settlement::Outcome as Wire;
+    use rtdb_tx_contract::fold::owner_counter_settlement::Outcome as Wire;
 
     let address = Address { tenure: TENURE, actor: ACTOR, key: add(1, 3).key };
     for outcome in [

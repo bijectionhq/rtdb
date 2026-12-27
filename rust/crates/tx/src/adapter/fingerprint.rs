@@ -10,7 +10,8 @@ use rtdb_typed::submit::{Branch, Commitments, Part, PartBlinding, Refusal, Submi
 use {rtdb_value::{error::Result as Checked, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
-use crate::family::{proto, request::RecordedSubmission, typed};
+use rtdb_tx_contract::proto;
+use crate::family::{request::RecordedSubmission, typed};
 use crate::model::{AdapterSubmission, bind_client_admission_fingerprint, bind_custody_edep_fingerprint};
 use rtdb_tx_contract::premises::FencePremises;
 

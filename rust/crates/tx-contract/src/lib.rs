@@ -29,3 +29,13 @@ pub mod transaction_result;
 pub mod valid_time;
 pub mod values;
 pub mod write_intent;
+
+/// Transaction outcomes, canonical requests and retry receipts.
+pub mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
+}
+
+/// Record fields shared with the persisted sections that fold them.
+pub mod fold {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.fold.rs"));
+}

@@ -4,7 +4,7 @@ package rtdb.fold;
 
 import "outcome.proto";
 
-// One resolved transaction batch: its transaction record, rtdb-tx's tx outcome/retry family (`outcome.proto` of
+// One resolved transaction batch: its transaction record, rtdb-tx-contract's outcome/retry family (`outcome.proto` of
 // that crate), which this section's schema identity covers, and its referenced object keys.
 message TxBatch {
   reserved 1;

@@ -1355,15 +1355,15 @@ mod tests {
     }
 }
 
-fn encode_sample(row: &Sample) -> proto::instant_series_edit::Sample {
-    proto::instant_series_edit::Sample {
+fn encode_sample(row: &Sample) -> rtdb_tx_contract::fold::instant_series_edit::Sample {
+    rtdb_tx_contract::fold::instant_series_edit::Sample {
         at_micros: Some(row.at_micros), label: row.label.clone(), value: Some(row.value.clone()),
         units: row.units.iter().cloned().collect(), accepted_micros: row.accepted_micros,
         expires_micros: row.expires_micros, expires_after_micros: row.expires_after_micros,
     }
 }
 
-fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
+fn decode_sample(row: rtdb_tx_contract::fold::instant_series_edit::Sample) -> Result<Sample> {
     if !row.units.is_sorted_by(|left, right| left < right) {
         return Err(invalid("Noncanonical sample unit set"));
     }
@@ -1374,9 +1374,9 @@ fn decode_sample(row: proto::instant_series_edit::Sample) -> Result<Sample> {
     })
 }
 
-pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
-    use proto::instant_series_edit::Op as Wire;
-    proto::InstantSeriesEdit {
+pub fn encode_edit(edit: &Edit) -> rtdb_tx_contract::fold::InstantSeriesEdit {
+    use rtdb_tx_contract::fold::instant_series_edit::Op as Wire;
+    rtdb_tx_contract::fold::InstantSeriesEdit {
         schema: edit.table.schema.clone(), table: edit.table.name.clone(),
         place: edit.place.clone(), series_id: edit.series_id.clone(),
         key_payload: Some(edit.key_payload.clone()), label: edit.label.clone(),
@@ -1388,14 +1388,14 @@ pub fn encode_edit(edit: &Edit) -> proto::InstantSeriesEdit {
     }
 }
 
-pub fn decode_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
+pub fn decode_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Edit> {
     let edit = read_edit(wire)?;
     if !edit.valid() { return Err(invalid("Malformed instant series operation")); }
     Ok(edit)
 }
 
-fn read_edit(wire: proto::InstantSeriesEdit) -> Result<Edit> {
-    use proto::instant_series_edit::Op as Wire;
+fn read_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Edit> {
+    use rtdb_tx_contract::fold::instant_series_edit::Op as Wire;
     Ok(Edit {
         table: rtdb_typed::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
         place: wire.place, series_id: wire.series_id, key_payload: SNAPSHOT.required(wire.key_payload, "the key of a series edit")?, label: wire.label,
@@ -1483,7 +1483,7 @@ impl PersistedTimeSeriesBlock {
             Some(TimeSeriesValueRef::Bytes(bytes)) => Ok(bytes),
             _ => Err(invalid("Missing binary sample column")),
         };
-        let mut row = proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?;
+        let mut row = rtdb_tx_contract::fold::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?;
         row.value = Some(column("value")?.to_vec());
         row.label = column("label")?.to_vec();
         row.at_micros = Some(*block.timestamps().get(slot).ok_or_else(|| invalid("Invalid transaction slot"))?);

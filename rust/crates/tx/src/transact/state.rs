@@ -131,9 +131,9 @@ struct SplitSubmitFrame {
 }
 
 impl SplitSubmitFrame {
-    fn from_proto(mut frame: crate::family::proto::SubmitFrame) -> Self {
+    fn from_proto(mut frame: rtdb_tx_contract::proto::SubmitFrame) -> Self {
         use prost::Message as _;
-        let head = crate::family::proto::SubmitFrame {
+        let head = rtdb_tx_contract::proto::SubmitFrame {
             database_id: frame.database_id.take(),
             ..Default::default()
         };
@@ -146,8 +146,8 @@ impl SplitSubmitFrame {
     fn encode_rebound(&self, order: crate::model::FrameOrder) -> Vec<u8> {
         use prost::Message as _;
         let fields = order.fields();
-        let mut order_head = crate::family::proto::SubmitFrame::default();
-        let mut order_tail = crate::family::proto::SubmitFrame::default();
+        let mut order_head = rtdb_tx_contract::proto::SubmitFrame::default();
+        let mut order_tail = rtdb_tx_contract::proto::SubmitFrame::default();
         fields.write_head(&mut order_head);
         fields.write_tail(&mut order_tail);
         [self.field1.as_slice(), &order_head.encode_to_vec(), &self.middle, &order_tail.encode_to_vec()].concat()
@@ -479,7 +479,7 @@ fn decode_rebindable_adapter_frame(
     let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
     let Some(writes) = adapter_frame_outcome_writes(&frame) else { return Ok(None) };
     if !writes.iter().all(|fw| adapter_frame_write_rebindable(fw, referenced_tables)) { return Ok(None); }
-    let Ok(proto_frame) = crate::family::proto::SubmitFrame::decode(frame_bytes) else { return Ok(None) };
+    let Ok(proto_frame) = rtdb_tx_contract::proto::SubmitFrame::decode(frame_bytes) else { return Ok(None) };
     Ok(Some((SplitSubmitFrame::from_proto(proto_frame), writes.clone())))
 }
 

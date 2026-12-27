@@ -10,7 +10,7 @@ use crate::drop_statement::{one_statement, statement_form, statement_of, Coverag
 use crate::holds::{placed, Placement};
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
-use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
+use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
 use crate::edits_step;
 use crate::proto::scoped_hold_edit::Command;
 use crate::folded_fields;

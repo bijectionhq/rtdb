@@ -2531,6 +2531,9 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The database forwards the receipt itself, including its reservation guard, on status and adapter frame lookup.
 -- A different decision or ambiguous key is an anomaly, never an empty disclosure.
 -- A refusal, a validation answered without a record, and an entry beyond retention (below the log floor, trimmed, or inherited from a fork parent) disclose no evidence, which means the evidence is not retained there.
+-- The transaction contract owns the outcome descriptor and the record fields shared with persisted sections.
+-- TxBatch embeds exactly one typed TransactionRecord and binds its full descriptor closure in the section identity.
+-- Missing records and noncanonical encodings are refused before applying the batch.
 -- Disclosure adds no field to the receipt row, the receipt reply or the outcome protocol.
 -- When the selected request writes application events, the recorded client tag matches the original request's canonical tag commitment.
 -- A missing, additional or changed committed tag refuses the append or the replay before any event is published.

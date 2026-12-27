@@ -38,7 +38,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     let (unit, step) = admission::single_step(steps.next(), steps.next().is_some()).ok_or_else(invalid_record)?;
     let member = tx.receipt.basis.database_id();
     let recorded = request.payload()?.strip_prefix(ADMISSION_DOMAIN).ok_or_else(invalid_record)?;
-    let recorded = <crate::family::proto::HeldCopiesAdmission as prost::Message>::decode(recorded).map_err(|_| invalid_record())?;
+    let recorded = <rtdb_tx_contract::proto::HeldCopiesAdmission as prost::Message>::decode(recorded).map_err(|_| invalid_record())?;
     let part = recorded.part.ok_or_else(invalid_record)?;
     let removes = check_step(&tx.effects, unit, step, part)?;
     let (key, fingerprint) = retry_held_copies(member, unit, part, removes);

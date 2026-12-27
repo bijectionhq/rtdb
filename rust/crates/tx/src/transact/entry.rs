@@ -35,8 +35,9 @@ mod entry_step;
 use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
 use crate::record_effect::Effect;
 use crate::errors::invalid_record;
+use rtdb_tx_contract::proto;
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of,
-    kept_fields::{self, ReleaseFields, ReleaseRow, RetainFields, RetainRow, StepFields, StepRow}, proto, required, table_of, table_ref, timestamp_of};
+    kept_fields::{self, ReleaseFields, ReleaseRow, RetainFields, RetainRow, StepFields, StepRow}, required, table_of, table_ref, timestamp_of};
 
 /// What one transaction changes beyond its rows (Pass B §3.4): the definitions it sets, in its own order, then the
 /// scoped hold it takes or releases. The head folds it ahead of the transaction's rows, so a
@@ -721,7 +722,7 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     if let Some(binding) = tx.receipt.decision {
         entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
     }
-    let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
+    let batch = TxBatch { record: super::outcome::record_for_entry(tx)?, objects: Vec::new() };
     entry.push(Framed::encode(&batch)?);
     let entry = Entry::new(entry)?;
     // An opening takes the metadata from these sections. A plain batch carries none, and each lookup finds nothing.
@@ -763,7 +764,7 @@ impl EntryBatch {
     }
 
     fn open_application_batch(entry: &Entry, batch: &TxBatch) -> Result<ResolvedTransact> {
-        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload)?;
+        let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.record.encode_to_vec())?;
         if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
         }
@@ -810,13 +811,13 @@ impl EntryBatch {
 
 /// A trust-only batch has no request, receipt, application effects or referenced objects.
 pub fn trust_only_entry(edit: &TrustRevocations) -> Result<Entry> {
-    let payload = proto::TransactionRecord {
+    let record = proto::TransactionRecord {
         authority: Some(proto::TransactionAuthority {
             trust_revocations: Some(super::outcome::trust_message(edit)),
         }),
         ..Default::default()
-    }.encode_to_vec();
-    Entry::single(&TxBatch { payload, objects: Vec::new() })
+    };
+    Entry::single(&TxBatch { record, objects: Vec::new() })
 }
 
 /// Recognizes the trust payload framing so positioned replay can supply its predecessor before opening the owner payload.
@@ -833,14 +834,11 @@ pub fn is_trust_only_entry(entry: &Entry) -> Result<bool> {
 }
 
 fn has_trust_authority(batch: &TxBatch) -> bool {
-    // All application transactions begin with an admitted fingerprint (field 1).
-    // Only the trust-only carrier starts with its sole field, TransactionAuthority (field 12).
-    entry_step::is_trust_authority_tag(batch.payload.first().copied())
+    entry_step::trust_carrier(batch.record.authority.is_some(), batch.record.fingerprint.is_some())
 }
 
 fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> {
-    let wire: proto::TransactionRecord = family::decode(&batch.payload)?;
-    let rows = wire.authority.and_then(|authority| authority.trust_revocations).ok_or_else(invalid_record)?;
+    let rows = batch.record.authority.as_ref().and_then(|authority| authority.trust_revocations.clone()).ok_or_else(invalid_record)?;
     let edit = super::outcome::trust_of(rows)?;
     if &trust_only_entry(&edit)? != entry { return Err(invalid_record()); }
     Ok(edit)

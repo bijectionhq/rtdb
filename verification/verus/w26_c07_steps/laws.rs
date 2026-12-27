@@ -1,11 +1,11 @@
-//! Composition laws over the valid time of an edit and the framing of a record's fields.
+//! Composition laws over the valid time of an edit and the presence of a transaction record.
 
 use crate::{
     edit_time::always,
     filter::instants::meets,
     instant::{Instant, resolved},
     model::{ValidTime, valid_time::{holds, made}},
-    rows_step::{Framing, MissingRecord, batch_fields, framing, wire_of},
+    rows_step::{MissingRecord, batch_fields},
     timestamp::Timestamp,
 };
 use vstd::prelude::*;
@@ -29,16 +29,6 @@ fn batch_readback<T>(payload: Vec<u8>, objects: Vec<T>) -> (out: Result<(Vec<u8>
     batch_fields(Some(payload), objects)
 }
 
-/// Reopening a field under its emitted tag selects the very same codec.
-fn reopen_field(field: Framing, wire: u8) -> (out: Framing)
-    requires wire_of(field) == Some(wire),
-    ensures out == field,
-{
-    let reopened = framing(wire);
-    proof { a_kept_field_keeps_its_wire_type(field, reopened); }
-    reopened
-}
-
 /// A put that names no edge is taken from by every delete that commits at its time or later.
 proof fn a_later_delete_takes_from_an_open_put(put: i64, delete: i64)
     requires put <= delete < i64::MAX,
@@ -57,13 +47,6 @@ proof fn the_only_version_meets_every_edit(edit: ValidTime, at: i64)
 proof fn a_put_after_its_commit_does_not_hold_before_it(time: Timestamp, plus_micros: i64, to: Option<i64>, at: i64)
     requires plus_micros >= 0, at < time.0,
     ensures made(resolved(Instant::CommitTime { plus_micros }, time), to) matches Some(valid) ==> !holds(valid, at),
-{
-}
-
-/// A framing that is not refused has one wire type, so a field is written again under the wire type that it was read with.
-proof fn a_kept_field_keeps_its_wire_type(one: Framing, other: Framing)
-    requires wire_of(one) is Some, wire_of(one) == wire_of(other),
-    ensures one == other,
 {
 }
 

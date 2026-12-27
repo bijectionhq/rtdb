@@ -16,7 +16,7 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 ## Durable retry evidence
 
-`System.Multi.DurableOutcome.recover_record` follows the direct Submit projection of `fold-persisted/proto/outcome.proto` through `transact/outcome.rs` and `transact/receipts.rs`.
+`System.Multi.DurableOutcome.recover_record` follows the direct Submit projection of `tx-contract/proto/outcome.proto` through `transact/outcome.rs` and `transact/receipts.rs`.
 The frame supplies applied evidence or a refusal cause to the transaction decoder.
 Only applied evidence repeats the head, and the enclosing receipt supplies the recorded position for a refusal.
 The row embeds that evidence and takes its anchor from the selected identity.

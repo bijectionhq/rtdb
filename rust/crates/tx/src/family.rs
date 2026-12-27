@@ -1,4 +1,4 @@
-//! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `outcome.proto` of rtdb-fold-persisted generates,
+//! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `outcome.proto` of rtdb-tx-contract generates,
 //! and the codecs of the shared values they carry: a transaction's canonical request (`request`) and the typed-table
 //! vocabulary of an adapter submission (`typed`).
 //!
@@ -23,9 +23,7 @@ use rtdb_value::{
     value::Value,
 };
 
-pub(crate) mod proto {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
-}
+use rtdb_tx_contract::proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_step;

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package rtdb.fold;
 
+import "tx_fields.proto";
+
 // Durable MVCC manifest of native RTDBTS04 instant-series blocks and cut-stamped roaring retraction deltas.
 message InstantSeriesManifest {
   message TableName {
@@ -100,37 +102,4 @@ message InstantSeriesDelta {
   }
   // Required.
   Transaction transaction = 5;
-}
-
-message InstantSeriesEdit {
-  message Sample {
-    optional sint64 at_micros = 1;
-    optional bytes value = 2;
-    bytes label = 3;
-    repeated bytes units = 4;
-    optional sint64 expires_micros = 5;
-    optional sint64 accepted_micros = 6;
-    optional sint64 expires_after_micros = 7;
-  }
-  message Span {
-    message Unbounded {}
-    // Required, as the end is. A span that lost one of them never removes the whole series.
-    optional sint64 from_micros = 1;
-    oneof end {
-      sint64 to_micros = 2;
-      Unbounded unbounded = 3;
-    }
-  }
-  string schema = 1;
-  string table = 9;
-  bytes place = 2;
-  bytes series_id = 3;
-  oneof op {
-    Sample put = 4;
-    sint64 point_micros = 5;
-    Span span = 6;
-  }
-  // Empty where the caller gave no key, and where an erase took it.
-  optional bytes key_payload = 7;
-  bytes label = 8;
 }

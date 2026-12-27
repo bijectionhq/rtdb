@@ -2842,7 +2842,7 @@ mod schema_admission_tests {
         let trust = crate::transact::trust_only_entry(&TrustRevocations::new(vec![row])?.unwrap())?;
         assert!(decides_nothing(&Record::Beacon, &trust)?);
         assert!(decides_nothing(&Record::Beacon, &rtdb_history::Entry::single(&RootCovered { publication: 3, through: 2, root: [1; 32] })?)?);
-        let batch = rtdb_history::Entry::single(&TxBatch { payload: vec![0x0a, 0], objects: vec![] })?;
+        let batch = rtdb_history::Entry::single(&TxBatch { record: rtdb_tx_contract::proto::TransactionRecord { fingerprint: Some(Vec::new()), ..Default::default() }, objects: vec![] })?;
         assert!(!decides_nothing(&Record::Beacon, &batch)?, "a batch decides, whatever cut the fold stands at");
         Ok(())
     }
@@ -3024,7 +3024,7 @@ mod schema_admission_tests {
         let singleton = rtdb_history::Entry::single(&ordered)?;
         assert_eq!(singleton.sections(), std::slice::from_ref(&section));
 
-        let batch = Framed::encode(&TxBatch { payload: Vec::new(), objects: Vec::new() })?;
+        let batch = Framed::encode(&TxBatch { record: Default::default(), objects: Vec::new() })?;
         let paired = rtdb_history::Entry::new(vec![section, batch])?;
         let error = state.apply(Lsn(1), beacon(paired), 0).await.unwrap_err();
         assert_eq!(error.message.as_deref(), Some("A transaction cannot carry a separately timed Stage decision"));

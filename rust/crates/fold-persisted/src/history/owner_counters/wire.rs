@@ -6,8 +6,8 @@ use super::*;
 use super::step::Action;
 use crate::{history::snapshots::{malformed, SNAPSHOT}, proto, schemas::*};
 
-pub fn encode_owner_counter_add(add: &Add) -> proto::OwnerCounterAdd {
-    proto::OwnerCounterAdd {
+pub fn encode_owner_counter_add(add: &Add) -> rtdb_tx_contract::fold::OwnerCounterAdd {
+    rtdb_tx_contract::fold::OwnerCounterAdd {
         window_end_micros: add.key.window_end_micros,
         scope: add.key.scope.clone(),
         close_at_micros: add.close_at_micros,
@@ -15,7 +15,7 @@ pub fn encode_owner_counter_add(add: &Add) -> proto::OwnerCounterAdd {
     }
 }
 
-pub fn decode_owner_counter_add(wire: proto::OwnerCounterAdd) -> Result<Add> {
+pub fn decode_owner_counter_add(wire: rtdb_tx_contract::fold::OwnerCounterAdd) -> Result<Add> {
     let add = Add {
         key: Key {
             window_end_micros: wire.window_end_micros,
@@ -30,12 +30,12 @@ pub fn decode_owner_counter_add(wire: proto::OwnerCounterAdd) -> Result<Add> {
     Ok(add)
 }
 
-fn encode_tenure(tenure: Tenure) -> proto::CounterTenure {
+fn encode_tenure(tenure: Tenure) -> rtdb_tx_contract::fold::CounterTenure {
     let (database, owner, epoch) = step::write_tenure(tenure.database.0, tenure.owner, tenure.epoch);
-    proto::CounterTenure { database, owner, epoch }
+    rtdb_tx_contract::fold::CounterTenure { database, owner, epoch }
 }
 
-fn decode_tenure(wire: Option<proto::CounterTenure>) -> Result<Tenure> {
+fn decode_tenure(wire: Option<rtdb_tx_contract::fold::CounterTenure>) -> Result<Tenure> {
     let fields = wire.map(|wire| (wire.database, wire.owner, wire.epoch));
     let (database, owner, epoch) = step::read_tenure(fields).map_err(|fault| match fault {
         step::TenureFault::Missing => invalid("Missing owner counter tenure"),
@@ -48,8 +48,8 @@ fn decode_tenure(wire: Option<proto::CounterTenure>) -> Result<Tenure> {
     })
 }
 
-fn encode_address(address: &Address) -> proto::CounterAddress {
-    proto::CounterAddress {
+fn encode_address(address: &Address) -> rtdb_tx_contract::fold::CounterAddress {
+    rtdb_tx_contract::fold::CounterAddress {
         tenure: Some(encode_tenure(address.tenure)),
         window_end_micros: address.key.window_end_micros,
         scope: address.key.scope.clone(),
@@ -64,7 +64,7 @@ fn decode_actor(wire: Vec<u8>) -> Result<FenceActor> {
     Ok(FenceActor::new(digest))
 }
 
-fn decode_address(wire: Option<proto::CounterAddress>) -> Result<Address> {
+fn decode_address(wire: Option<rtdb_tx_contract::fold::CounterAddress>) -> Result<Address> {
     let wire = wire.ok_or_else(|| invalid("Missing owner counter address"))?;
     let key = Key {
         window_end_micros: wire.window_end_micros,
@@ -80,8 +80,8 @@ fn decode_address(wire: Option<proto::CounterAddress>) -> Result<Address> {
     })
 }
 
-pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerCounterSettlement {
-    use proto::owner_counter_settlement::{Outcome as Wire, Retry};
+pub fn encode_owner_counter_settlement(settlement: &Settlement) -> rtdb_tx_contract::fold::OwnerCounterSettlement {
+    use rtdb_tx_contract::fold::owner_counter_settlement::{Outcome as Wire, Retry};
     let action = match &settlement.outcome {
         Outcome::Retire => Action::Retire(()),
         Outcome::Retry { delay_micros, attempt } => Action::Retry { delay_micros: *delay_micros, attempt: *attempt },
@@ -92,7 +92,7 @@ pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerC
         Action::Retry { delay_micros, attempt } => Wire::Retry(Retry { delay_micros, attempt }),
         Action::Park(cause) => Wire::Park(cause),
     };
-    proto::OwnerCounterSettlement {
+    rtdb_tx_contract::fold::OwnerCounterSettlement {
         address: Some(encode_address(&settlement.address)),
         revision: settlement.revision.0,
         serving_owner: Some(settlement.serving_owner),
@@ -100,8 +100,8 @@ pub fn encode_owner_counter_settlement(settlement: &Settlement) -> proto::OwnerC
     }
 }
 
-pub fn decode_owner_counter_settlement(wire: proto::OwnerCounterSettlement) -> Result<Settlement> {
-    use proto::owner_counter_settlement::Outcome as Wire;
+pub fn decode_owner_counter_settlement(wire: rtdb_tx_contract::fold::OwnerCounterSettlement) -> Result<Settlement> {
+    use rtdb_tx_contract::fold::owner_counter_settlement::Outcome as Wire;
     let field = wire.outcome.map(|field| match field {
         Wire::Retire(mark) => Action::Retire(mark),
         Wire::Retry(retry) => Action::Retry { delay_micros: retry.delay_micros, attempt: retry.attempt },

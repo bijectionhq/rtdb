@@ -1,0 +1,217 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+enum TimeUnitKind {
+  TIME_UNIT_UNSPECIFIED = 0;
+  TIME_UNIT_SECOND = 1;
+  TIME_UNIT_MILLISECOND = 2;
+  TIME_UNIT_MICROSECOND = 3;
+  TIME_UNIT_NANOSECOND = 4;
+}
+
+enum IntervalUnitKind {
+  INTERVAL_UNIT_UNSPECIFIED = 0;
+  INTERVAL_UNIT_YEAR_MONTH = 1;
+  INTERVAL_UNIT_DAY_TIME = 2;
+  INTERVAL_UNIT_MONTH_DAY_NANO = 3;
+}
+
+enum RunEndWidthKind {
+  RUN_END_WIDTH_UNSPECIFIED = 0;
+  RUN_END_WIDTH_I16 = 1;
+  RUN_END_WIDTH_I32 = 2;
+  RUN_END_WIDTH_I64 = 3;
+}
+
+message EmptyType {}
+
+message DecimalType {
+  optional int32 precision = 1;
+  optional int32 scale = 2;
+  optional uint32 bit_width = 3;
+}
+
+message TimeType {
+  optional TimeUnitKind unit = 1;
+  optional uint32 bit_width = 2;
+}
+
+message TimestampType {
+  optional TimeUnitKind unit = 1;
+  optional string timezone = 2;
+}
+
+message ScalarTypeEntry {
+  oneof kind {
+    EmptyType bool = 1;
+    EmptyType i8 = 2;
+    EmptyType i16 = 3;
+    EmptyType i32 = 4;
+    EmptyType i64 = 5;
+    EmptyType u8 = 6;
+    EmptyType u16 = 7;
+    EmptyType u32 = 8;
+    EmptyType u64 = 9;
+    EmptyType f16 = 10;
+    EmptyType f32 = 11;
+    EmptyType f64 = 12;
+    EmptyType utf8 = 13;
+    EmptyType binary = 14;
+    int32 fixed_size_binary = 15;
+    DecimalType decimal = 16;
+    EmptyType date_day = 17;
+    EmptyType date_milli = 18;
+    TimeType time = 19;
+    TimestampType timestamp = 20;
+    TimeUnitKind duration = 21;
+    IntervalUnitKind interval = 22;
+    EmptyType interval_month_day_micro = 23;
+    EmptyType keyword = 24;
+    EmptyType uuid = 25;
+    EmptyType uri = 26;
+    EmptyType oid = 27;
+    EmptyType reg_class = 28;
+    EmptyType reg_proc = 29;
+  }
+}
+
+message ListKindEntry {
+  oneof kind {
+    EmptyType list = 1;
+    EmptyType set = 2;
+    bool map_sorted = 3;
+    int32 fixed_size_list = 4;
+    EmptyType timestamp_tz_range = 5;
+  }
+}
+
+message LogicalField {
+  optional string name = 1;
+  optional LogicalTypeEntry type = 2;
+}
+
+message LogicalFields {
+  repeated LogicalField fields = 1;
+}
+
+message ListType {
+  optional ListKindEntry kind = 1;
+  optional LogicalTypeEntry element = 2;
+}
+
+message UnionType {
+  repeated LogicalTypeEntry legs = 1;
+}
+
+message RunEndEncodedType {
+  optional RunEndWidthKind width = 1;
+  optional LogicalTypeEntry value = 2;
+}
+
+message LogicalTypeEntry {
+  oneof kind {
+    EmptyType nothing = 1;
+    EmptyType null = 2;
+    ScalarTypeEntry scalar = 3;
+    ListType list = 4;
+    LogicalFields struct = 5;
+    LogicalTypeEntry maybe = 6;
+    UnionType union = 7;
+    RunEndEncodedType run_end_encoded = 8;
+  }
+}
+
+// An end of a range of index keys. A record always writes it, and one that left it out is refused.
+message KeyBound {
+  oneof bound {
+    bytes key = 1;
+    // No bound on this side.
+    EmptyType unbounded = 2;
+  }
+}
+
+// The valid time that a guard or a constraint looks at. Always written, as a bound is.
+message ValidAt {
+  oneof at {
+    sint64 micros = 1;
+    EmptyType transaction_time = 2;
+  }
+}
+
+// How much of a value names its group. Always written, as a bound is.
+message GroupWidth {
+  oneof width {
+    uint32 prefix_bytes = 1;
+    EmptyType whole_value = 2;
+  }
+}
+
+message InstantSeriesEdit {
+  message Sample {
+    optional sint64 at_micros = 1;
+    optional bytes value = 2;
+    bytes label = 3;
+    repeated bytes units = 4;
+    optional sint64 expires_micros = 5;
+    optional sint64 accepted_micros = 6;
+    optional sint64 expires_after_micros = 7;
+  }
+  message Span {
+    message Unbounded {}
+    // Required, as the end is. A span that lost one of them never removes the whole series.
+    optional sint64 from_micros = 1;
+    oneof end {
+      sint64 to_micros = 2;
+      Unbounded unbounded = 3;
+    }
+  }
+  string schema = 1;
+  string table = 9;
+  bytes place = 2;
+  bytes series_id = 3;
+  oneof op {
+    Sample put = 4;
+    sint64 point_micros = 5;
+    Span span = 6;
+  }
+  // Empty where the caller gave no key, and where an erase took it.
+  optional bytes key_payload = 7;
+  bytes label = 8;
+}
+
+message OwnerCounterAdd {
+  sint64 window_end_micros = 1;
+  bytes scope = 2;
+  sint64 close_at_micros = 3;
+  uint64 amount = 4;
+}
+
+message CounterTenure {
+  bytes database = 1;
+  optional uint32 owner = 2;
+  uint64 epoch = 3;
+}
+
+message CounterAddress {
+  CounterTenure tenure = 1;
+  sint64 window_end_micros = 2;
+  bytes scope = 3;
+  // The digest of the authenticated, stable actor whose adds the counter holds.
+  bytes actor = 4;
+}
+
+message OwnerCounterSettlement {
+  message Retry {
+    uint64 delay_micros = 1;
+    uint32 attempt = 2;
+  }
+  CounterAddress address = 1;
+  uint64 revision = 2;
+  optional uint32 serving_owner = 6;
+  oneof outcome {
+    bool retire = 3;
+    Retry retry = 4;
+    string park = 5;
+  }
+}

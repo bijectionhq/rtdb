@@ -8,7 +8,7 @@ open RTDB.Core.Resolve
 
 variable {A : Type}
 
-/- Passive projections of fold-persisted/proto/outcome.proto after leaf decoding.
+/- Passive projections of tx-contract/proto/outcome.proto after leaf decoding.
    A denotes the recorded adapter payload without its redundant head.
    The scope of this path is direct Submit. It excludes validation, unrecorded answers and owner shares.
    Request is the symbolic opening of the canonical comparison input.

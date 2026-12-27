@@ -555,7 +555,7 @@ mod tests {
         let families: Vec<&str> = entry.sections().iter().map(|section| section.family()).collect();
         assert_eq!(families, [TableDefinitions::NAME, TxBatch::NAME]);
         let batch: TxBatch = entry.decode_section().unwrap().unwrap();
-        let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload).unwrap();
+        let TransactionRecord::Tx(bare) = TransactionRecord::decode(&prost::Message::encode_to_vec(&batch.record)).unwrap();
         assert!(bare.metadata().is_empty(), "the batch carries no metadata of its own");
         assert_eq!(bare.effects(), decided.effects());
         let Some(EntryBatch::Application(replayed)) = EntryBatch::read(&entry).unwrap() else {
@@ -565,7 +565,7 @@ mod tests {
         let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
         assert_eq!(unsectioned.code.name, "rtdb.tx/entry-metadata");
         let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
-            payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
+            record: crate::family::decode(&prepared.record().encode().unwrap()).unwrap(), objects: Vec::new(),
         }).unwrap()]).unwrap();
         assert_eq!(EntryBatch::read(&smuggled).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
             "a batch that carries metadata of its own is refused");

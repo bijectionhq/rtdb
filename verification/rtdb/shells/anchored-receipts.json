@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/proto/outcome.proto"
+        "rust/crates/tx-contract/proto/outcome.proto"
       ],
       "require": {
         "the request's key is its message's first field": "message\\s+GuardedWrite\\s+\\{\\s*optional\\s+bytes\\s+key\\s+=\\s+1;",

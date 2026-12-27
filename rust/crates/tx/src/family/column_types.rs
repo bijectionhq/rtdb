@@ -13,7 +13,7 @@ use rtdb_typed::model::MAX_DECIMAL_PRECISION;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-use crate::family::proto::{typed_column_type::{Decimal, Fields, Kind}, Empty, TypedColumnType, TypedFieldType};
+use rtdb_tx_contract::proto::{typed_column_type::{Decimal, Fields, Kind}, Empty, TypedColumnType, TypedFieldType};
 
 const NO_TYPE: &str = "A tx outcome record leaves out a column type";
 const NO_KIND: &str = "A tx outcome record leaves out a column type's kind";

@@ -13,7 +13,8 @@ use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
-use crate::family::{array, fences, proto, typed::{condition, condition_of, guard, guard_of, mutation, mutation_of}};
+use rtdb_tx_contract::proto;
+use crate::family::{array, fences, typed::{condition, condition_of, guard, guard_of, mutation, mutation_of}};
 
 /// Scope of a publication and its receipt key.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -202,7 +203,7 @@ impl Part {
     pub fn decode(bytes: &[u8]) -> Result<Self, PartError> {
         use prost::Message as _;
         if bytes.first() == Some(&0) { return Err(PartError::InvalidEncoding); }
-        let encoded = crate::family::proto::PublicationPart::decode(bytes).map_err(|_| PartError::InvalidEncoding)?;
+        let encoded = rtdb_tx_contract::proto::PublicationPart::decode(bytes).map_err(|_| PartError::InvalidEncoding)?;
         let part = publication_part_of(encoded)?;
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)

@@ -3,7 +3,7 @@
 // Left open: `typed.rs` refuses a column whose type is left out, and turns a lack into the refusal of a record.
 
 use crate::column_types::*;
-use crate::family::proto::{typed_column_type::Kind, TypedColumnType};
+use rtdb_tx_contract::proto::{typed_column_type::Kind, TypedColumnType};
 use rtdb_typed::model::ColumnType;
 use vstd::prelude::*;
 

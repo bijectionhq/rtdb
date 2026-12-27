@@ -7,7 +7,7 @@ use crate::row_deadline::Edit;
 use crate::stored_deadlines::{row_deadline, row_deadline_edit, row_deadline_edit_said, row_deadline_said, stands};
 use crate::submit::{HistoryWindow, RowDeadlineEdit, RowDeadlineEdited};
 use crate::words::*;
-use crate::family::proto::{self, history_window::Between};
+use rtdb_tx_contract::proto::{self, history_window::Between};
 use vstd::prelude::*;
 
 verus! {

@@ -12,7 +12,8 @@ use rtdb_value::{
 };
 
 use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
-use super::{array, fences, index, invalid, proto, required, typed};
+use rtdb_tx_contract::proto;
+use super::{array, fences, index, invalid, required, typed};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

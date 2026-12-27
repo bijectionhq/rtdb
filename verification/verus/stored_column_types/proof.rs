@@ -10,7 +10,8 @@ pub mod model {
     pub use crate::decimal_type::{decimal_digits, MAX_DECIMAL_PRECISION};
     pub use crate::messages::model::*;
 }
-pub mod family { pub use crate::messages::proto; }
+extern crate self as rtdb_tx_contract;
+pub use messages::proto;
 
 #[path = "../../../rust/crates/tx/src/family/column_types.rs"]
 mod column_types;

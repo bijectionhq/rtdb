@@ -7,12 +7,9 @@ use sha2::{Digest, Sha256};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    println!("cargo::metadata=proto={}/proto", std::env::var("CARGO_MANIFEST_DIR")?);
     println!("cargo:rerun-if-changed=proto");
-    // A transaction batch embeds rtdb-tx's transaction record (the tx outcome/retry family), so its schema identity is
-    // derived over that descriptor too; rtdb-tx compiles the record's Rust type, and this crate carries its
-    // bytes as they were written.
-    config.extern_path(".rtdb.tx", "crate::sections::rows::outcome");
+    let contract = imported("rtdb-tx-contract")?;
+    config.extern_path(".rtdb.tx", "::rtdb_tx_contract::proto");
     // A catalog publication embeds rtdb-format's trie schema (artefact records, trie metadata, run index, published
     // object identity); rtdb-format compiles its Rust types, and the family's identity is derived over its descriptor.
     config.extern_path(".rtdb.format.trie", "::rtdb_format::trie::proto");
@@ -76,8 +73,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("INSTANT_SERIES_DELTA", "instant_series.proto", "InstantSeriesDelta"),
     ];
     let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
-        .map(|file| PathBuf::from("proto").join(file));
-    let descriptors = config.load_fds(&paths, &["proto".into(), imported("rtdb-format")?, imported("rtdb-catalog")?])?;
+        .map(|file| match file {
+            "fence_floors.proto" | "fence_edits.proto" => contract.join(file),
+            _ => PathBuf::from("proto").join(file),
+        });
+    let mut descriptors = config.load_fds(&paths, &["proto".into(), contract, imported("rtdb-format")?, imported("rtdb-catalog")?])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
         let mut files = BTreeMap::new();
@@ -91,6 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
+    // Hash the full transitive descriptors above. Compile only the fold-owned messages below.
+    descriptors.file.retain(|file| !matches!(file.name(), "tx_fields.proto" | "fence_floors.proto" | "fence_edits.proto" | "outcome.proto"));
     config.compile_fds(descriptors)?;
     // The staging leaf is a storage descriptor. Its original wire package remains pinned.
     let mut staging = prost_build::Config::new();

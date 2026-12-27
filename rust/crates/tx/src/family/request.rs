@@ -31,8 +31,9 @@ use rtdb_domain::claim::evidence::Claim;
 use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
+use rtdb_tx_contract::proto;
 use super::{
-    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields, WindowEnds, WriteFields, WriteRow}, placement, placement_of, proto, required,
+    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields, WindowEnds, WriteFields, WriteRow}, placement, placement_of, required,
     table_of, table_ref, typed, value, value_of,
 };
 use crate::errors::invalid_record;

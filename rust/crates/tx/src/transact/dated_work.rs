@@ -12,7 +12,8 @@ use rtdb_value::{
 
 use super::{Outcome, Receipt, ResolvedTransact, record_shape};
 use crate::errors::invalid_record;
-use crate::family::{array, proto, timestamp_of};
+use rtdb_tx_contract::proto;
+use crate::family::{array, timestamp_of};
 
 pub(super) fn unit_message(admission: &DatedUnitAdmission) -> proto::DatedUnitAdmission {
     proto::DatedUnitAdmission {

@@ -7,8 +7,8 @@ use prost::Message as _;
 use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState}};
 use rtdb_value::coord::Version;
 
+use rtdb_tx_contract::proto;
 use crate::{
-    family::proto,
     typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, router_namespace, training_cells},
 };
 use rtdb_fold_persisted::router_rows::{

@@ -89,7 +89,7 @@ fn terminal_publication_intent_requires_recorded_adapter_evidence() -> Result<()
     let mut native = stored(&[4; 16]);
     native.receipt_namespace = None;
     let bytes = native.encode()?;
-    let mut message = crate::family::proto::StoredReceipt::decode(bytes.as_slice()).unwrap();
+    let mut message = rtdb_tx_contract::proto::StoredReceipt::decode(bytes.as_slice()).unwrap();
     for intent in [[0; 32], [7; 32]] {
         native.publication_intent = Some(intent);
         assert!(native.encode().is_err());
@@ -185,7 +185,7 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
         for intent in [None, Some([7; 32])] {
             original.receipt_namespace = namespace;
             original.publication_intent = intent;
-            let schema = crate::family::proto::StoredReceipt {
+            let schema = rtdb_tx_contract::proto::StoredReceipt {
                 receipt: Some(super::outcome::receipt(&original.receipt)?),
                 fingerprint: Some(original.fingerprint.to_vec()),
                 receipt_namespace: namespace.map(|value| value.to_vec()),
@@ -302,7 +302,7 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     ));
     assert_eq!(original.encode()?, frozen);
     assert_eq!(StoredReceipt::decode(&frozen, original.anchor)?.receipt, original.receipt);
-    let mut message = crate::family::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
+    let mut message = rtdb_tx_contract::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
     assert_eq!(message.receipt.as_ref().unwrap().key.as_deref(), Some(original.receipt.key.as_bytes()));
     assert_eq!(message.encode_to_vec(), frozen);
     for marker in [0, 1] {
@@ -544,7 +544,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
             opened: Default::default(), appended: None,
         };
         let record = TransactionRecord::Tx(tx);
-        let plain = Entry::single(&TxBatch { payload: record.encode()?.to_vec(), objects: Vec::new() })?;
+        let plain = Entry::single(&TxBatch { record: crate::family::decode(&record.encode()?)?, objects: Vec::new() })?;
         let entry = record.entry(&MetadataSections::default())?;
         assert_eq!(entry.encode()?, plain.encode()?);
         let [batch] = entry.sections() else { panic!("expected exactly one batch") };
@@ -608,7 +608,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
         opened: Default::default(), appended: None,
     };
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
-    let sections = Entry::single(&TxBatch { payload, objects: Vec::new() })?;
+    let sections = Entry::single(&TxBatch { record: crate::family::decode(&payload)?, objects: Vec::new() })?;
     let record = Record::Reservation(ReservationRecord { sequence: 12, event: ReservationEvent::Ended });
     {
         use rtdb_value::schema::Schema;
@@ -666,7 +666,7 @@ fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
     let message = crate::family::request::guarded_write(&request);
     assert_eq!(message.encode_to_vec()[0], 0x0a, "the key, field 1 as bytes, is encoded first");
     assert_eq!(ANCHOR_CANONICAL[0] & 7, 7, "the anchor tag's first byte names wire type 7, which no protobuf key takes");
-    assert!(crate::family::proto::RequestKey::decode(ANCHOR_CANONICAL).is_err());
+    assert!(rtdb_tx_contract::proto::RequestKey::decode(ANCHOR_CANONICAL).is_err());
 }
 
 fn request_value(key: Vec<u8>) -> GuardedWrite {
@@ -923,15 +923,15 @@ fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
     let unsorted = message.encode_to_vec();
     assert_eq!(GuardedWrite::decode_canonical_request(&unsorted).unwrap_err().code.name, "rtdb/transaction-encoding");
     let mut message = crate::family::request::guarded_write(&request);
-    message.then.as_mut().unwrap().rows[0].kind = Some(crate::family::proto::row_effect::Kind::Put(crate::family::proto::row_effect::Put {
+    message.then.as_mut().unwrap().rows[0].kind = Some(rtdb_tx_contract::proto::row_effect::Kind::Put(rtdb_tx_contract::proto::row_effect::Put {
         table: Some(crate::family::table_ref(&TableRef::new("public", "docs"))),
-        rows: vec![crate::family::proto::RequestRow {
+        rows: vec![rtdb_tx_contract::proto::RequestRow {
             id: Some(crate::family::entity_id(&EntityId::String("a".into()))),
-            valid: Some(crate::family::proto::ValidTime {
-                kind: Some(crate::family::proto::valid_time::Kind::FromCommit(crate::family::proto::Empty {})),
+            valid: Some(rtdb_tx_contract::proto::ValidTime {
+                kind: Some(rtdb_tx_contract::proto::valid_time::Kind::FromCommit(rtdb_tx_contract::proto::Empty {})),
             }),
-            cells: ["b", "a"].map(|name| crate::family::proto::RequestCell {
-                name: Some(name.into()), kind: Some(crate::family::proto::request_cell::Kind::TxBasis(crate::family::proto::Empty {})),
+            cells: ["b", "a"].map(|name| rtdb_tx_contract::proto::RequestCell {
+                name: Some(name.into()), kind: Some(rtdb_tx_contract::proto::request_cell::Kind::TxBasis(rtdb_tx_contract::proto::Empty {})),
             }).into(),
         }],
         if_absent: Some(false),
@@ -1880,7 +1880,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         })
     };
 
-    use crate::family::proto;
+    use rtdb_tx_contract::proto;
 
     let release = Metadata::of_message(proto::TransactionMetadata {
         hold: Some(proto::HoldStep {
@@ -2102,7 +2102,8 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
 
 #[test]
 fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay() -> Result<()> {
-    use crate::family::{proto, typed};
+    use rtdb_tx_contract::proto;
+    use crate::family::typed;
     use rtdb_typed::{model::TableName, submit::{Branch, DeleteValidTime, Mutation, Submit, Write}};
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
     use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
@@ -2740,7 +2741,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
     const UNIT: &[u8] = b"unit/subject-of-the-erase";
     fn holds(append: &PreparedAppend, content: &[u8]) -> bool {
         let batch = append.entry().unwrap().decode_section::<TxBatch>().unwrap().unwrap();
-        batch.payload.windows(content.len()).any(|window| window == content)
+        prost::Message::encode_to_vec(&batch.record).windows(content.len()).any(|window| window == content)
     }
     let unrestricted = DecisionScope::unrestricted;
     let mut seats = BoundedSeats::new().await?;
@@ -3252,7 +3253,8 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     use rtdb_domain::scope::ScopeTagColumn;
 
     fn recorded(tx: &ResolvedTransact, writes: &[Write], effects: Vec<Effect>) -> ResolvedTransact {
-        use crate::family::{proto, typed};
+        use rtdb_tx_contract::proto;
+        use crate::family::typed;
 
         let mut frame = proto::SubmitFrame::decode(tx.adapter_frame().unwrap()).unwrap();
         let Some(proto::submit_frame::Outcome::Writes(applied)) = &mut frame.outcome else { panic!("an applied batch") };

@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/proto/outcome.proto"
+        "rust/crates/tx-contract/proto/outcome.proto"
       ],
       "forbid": {
         "a record message that carries the receipt flag": "receipt_elsewhere"

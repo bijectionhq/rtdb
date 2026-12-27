@@ -6,8 +6,9 @@ use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
 use rtdb_typed::submit::{
     AddResult, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineCancelled, RowDeadlineEdited, WindowSide, Write,
 };
-use crate::family::{proto, typed};
-use crate::family::proto::submit_frame::writes::EmptyOrder;
+use rtdb_tx_contract::proto;
+use crate::family::typed;
+use rtdb_tx_contract::proto::submit_frame::writes::EmptyOrder;
 use crate::model::{FrameOrder, OrderFields};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

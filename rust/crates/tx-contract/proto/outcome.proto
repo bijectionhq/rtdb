@@ -2,19 +2,16 @@ syntax = "proto3";
 
 package rtdb.tx;
 
-import "owner_counters.proto";
-import "instant_series.proto";
-
-import "registers.proto";
+import "tx_fields.proto";
 import "fence_edits.proto";
 
-// The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx: a transaction's record as its entry's
+// The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx-contract: a transaction's record as its entry's
 // `rtdb.fold.TxBatch` section embeds it and a cross-shard share carries it, and its receipt as the receipts table
 // stores it.
 // The family has no version number: the TxBatch section's schema identity is derived over this file's descriptor, so a
 // change here is a new schema that a leader admits through `SchemaAdmitted` before it writes it.
 // The family also holds a transaction's canonical request (`GuardedWrite`), which a record carries as bytes, its logs
-// record and its retry fingerprint digests; a declared schema's column types are rtdb-fold-persisted's `LogicalFields`.
+// record and its retry fingerprint digests; a declared schema's column types are the contract's `LogicalFields`.
 
 message Empty {}
 

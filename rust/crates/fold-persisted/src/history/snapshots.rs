@@ -842,7 +842,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
         dropped: Some(table.dropped),
         visible_by: Some(match &table.visibility {
             Some(visibility) => proto::branch_table_entry::VisibleBy::VisibilityColumn(visibility.column.clone()),
-            None => proto::branch_table_entry::VisibleBy::NoneNamed(proto::EmptyType {}),
+            None => proto::branch_table_entry::VisibleBy::NoneNamed(rtdb_tx_contract::fold::EmptyType {}),
         }),
         constraints_count: Some(table.constraints.len() as u64),
         grouped_constraints_count: Some(table.grouped_constraints.len() as u64),
@@ -1021,25 +1021,25 @@ fn decode_table_schema(schema: proto::TableSchemaEntry) -> Result<TableSchema> {
 }
 
 /// `fields` as the `rtdb.fold.LogicalFields` message, which rtdb-tx's outcome family carries a declared schema as.
-pub fn logical_fields(fields: &StructFields<LogicalType>) -> proto::LogicalFields { encode_fields(fields) }
+pub fn logical_fields(fields: &StructFields<LogicalType>) -> rtdb_tx_contract::fold::LogicalFields { encode_fields(fields) }
 
 /// The fields `fields` carries, refusing a field named twice.
-pub fn logical_fields_of(fields: proto::LogicalFields) -> Result<StructFields<LogicalType>> { decode_fields(fields) }
+pub fn logical_fields_of(fields: rtdb_tx_contract::fold::LogicalFields) -> Result<StructFields<LogicalType>> { decode_fields(fields) }
 
-fn encode_fields(fields: &StructFields<LogicalType>) -> proto::LogicalFields {
-    proto::LogicalFields {
-        fields: fields.iter().map(|(name, ty)| proto::LogicalField {
+fn encode_fields(fields: &StructFields<LogicalType>) -> rtdb_tx_contract::fold::LogicalFields {
+    rtdb_tx_contract::fold::LogicalFields {
+        fields: fields.iter().map(|(name, ty)| rtdb_tx_contract::fold::LogicalField {
             name: Some(name.clone()),
             r#type: Some(encode_logical(ty).into()),
         }).collect(),
     }
 }
 
-fn decode_fields(fields: proto::LogicalFields) -> Result<StructFields<LogicalType>> {
+fn decode_fields(fields: rtdb_tx_contract::fold::LogicalFields) -> Result<StructFields<LogicalType>> {
     let mut decoded = StructFields::new();
     for field in fields.fields {
         let name = SNAPSHOT.required(field.name, "a field's name")?;
-        let ty = decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(field.r#type, "a field's type")?))?;
+        let ty = decode_logical(unboxed::<rtdb_tx_contract::fold::LogicalTypeEntry>(SNAPSHOT.required(field.r#type, "a field's type")?))?;
         if decoded.insert(name, ty).is_some() {
             return Err(invalid("A struct names a field twice"));
         }
@@ -1047,45 +1047,45 @@ fn decode_fields(fields: proto::LogicalFields) -> Result<StructFields<LogicalTyp
     Ok(decoded)
 }
 
-fn encode_logical(ty: &LogicalType) -> proto::LogicalTypeEntry {
-    use proto::logical_type_entry::Kind;
+fn encode_logical(ty: &LogicalType) -> rtdb_tx_contract::fold::LogicalTypeEntry {
+    use rtdb_tx_contract::fold::logical_type_entry::Kind;
     let kind = match ty {
-        LogicalType::Nothing => Kind::Nothing(proto::EmptyType {}),
-        LogicalType::Null => Kind::Null(proto::EmptyType {}),
+        LogicalType::Nothing => Kind::Nothing(rtdb_tx_contract::fold::EmptyType {}),
+        LogicalType::Null => Kind::Null(rtdb_tx_contract::fold::EmptyType {}),
         LogicalType::Scalar(scalar) => Kind::Scalar(encode_scalar(scalar)),
         other => encode_logical_compound(other),
     };
-    proto::LogicalTypeEntry { kind: Some(kind) }
+    rtdb_tx_contract::fold::LogicalTypeEntry { kind: Some(kind) }
 }
 
-fn encode_logical_compound(ty: &LogicalType) -> proto::logical_type_entry::Kind {
-    use proto::logical_type_entry::Kind;
+fn encode_logical_compound(ty: &LogicalType) -> rtdb_tx_contract::fold::logical_type_entry::Kind {
+    use rtdb_tx_contract::fold::logical_type_entry::Kind;
     match ty {
-        LogicalType::List { kind, element } => Kind::List(proto::ListType {
+        LogicalType::List { kind, element } => Kind::List(rtdb_tx_contract::fold::ListType {
             kind: Some(encode_list_kind(kind)),
             element: Some(encode_logical(element).into()),
         }.into()),
         LogicalType::Struct(fields) => Kind::Struct(encode_fields(fields).into()),
         LogicalType::Maybe(inner) => Kind::Maybe(encode_logical(inner).into()),
-        LogicalType::Union(legs) => Kind::Union(proto::UnionType { legs: legs.iter().map(encode_logical).collect() }.into()),
-        LogicalType::RunEndEncoded { width, value } => Kind::RunEndEncoded(proto::RunEndEncodedType {
+        LogicalType::Union(legs) => Kind::Union(rtdb_tx_contract::fold::UnionType { legs: legs.iter().map(encode_logical).collect() }.into()),
+        LogicalType::RunEndEncoded { width, value } => Kind::RunEndEncoded(rtdb_tx_contract::fold::RunEndEncodedType {
             width: Some(encode_run_end_width(*width)),
             value: Some(encode_logical(value).into()),
         }.into()),
-        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => Kind::Nothing(proto::EmptyType {}),
+        LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => Kind::Nothing(rtdb_tx_contract::fold::EmptyType {}),
     }
 }
 
 fn encode_run_end_width(width: RunEndWidth) -> i32 {
     (match width {
-        RunEndWidth::I16 => proto::RunEndWidthKind::RunEndWidthI16,
-        RunEndWidth::I32 => proto::RunEndWidthKind::RunEndWidthI32,
-        RunEndWidth::I64 => proto::RunEndWidthKind::RunEndWidthI64,
+        RunEndWidth::I16 => rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI16,
+        RunEndWidth::I32 => rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI32,
+        RunEndWidth::I64 => rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI64,
     }) as i32
 }
 
-fn decode_logical(ty: proto::LogicalTypeEntry) -> Result<LogicalType> {
-    use proto::logical_type_entry::Kind;
+fn decode_logical(ty: rtdb_tx_contract::fold::LogicalTypeEntry) -> Result<LogicalType> {
+    use rtdb_tx_contract::fold::logical_type_entry::Kind;
     match SNAPSHOT.required(ty.kind, "a logical type's kind")? {
         Kind::Nothing(_) => Ok(LogicalType::Nothing),
         Kind::Null(_) => Ok(LogicalType::Null),
@@ -1094,27 +1094,27 @@ fn decode_logical(ty: proto::LogicalTypeEntry) -> Result<LogicalType> {
     }
 }
 
-fn decode_logical_compound(kind: proto::logical_type_entry::Kind) -> Result<LogicalType> {
-    use proto::logical_type_entry::Kind;
+fn decode_logical_compound(kind: rtdb_tx_contract::fold::logical_type_entry::Kind) -> Result<LogicalType> {
+    use rtdb_tx_contract::fold::logical_type_entry::Kind;
     Ok(match kind {
         Kind::List(list) => {
-            let list = unboxed::<proto::ListType>(list);
+            let list = unboxed::<rtdb_tx_contract::fold::ListType>(list);
             LogicalType::List {
                 kind: decode_list_kind(SNAPSHOT.required(list.kind, "a list's kind")?)?,
-                element: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(list.element, "a list's element")?))?),
+                element: Box::new(decode_logical(unboxed::<rtdb_tx_contract::fold::LogicalTypeEntry>(SNAPSHOT.required(list.element, "a list's element")?))?),
             }
         }
-        Kind::Struct(fields) => LogicalType::Struct(decode_fields(unboxed::<proto::LogicalFields>(fields))?),
-        Kind::Maybe(inner) => LogicalType::Maybe(Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(inner))?)),
-        Kind::Union(union) => decode_logical_union(unboxed::<proto::UnionType>(union))?,
-        Kind::RunEndEncoded(run) => decode_logical_run_end(unboxed::<proto::RunEndEncodedType>(run))?,
+        Kind::Struct(fields) => LogicalType::Struct(decode_fields(unboxed::<rtdb_tx_contract::fold::LogicalFields>(fields))?),
+        Kind::Maybe(inner) => LogicalType::Maybe(Box::new(decode_logical(unboxed::<rtdb_tx_contract::fold::LogicalTypeEntry>(inner))?)),
+        Kind::Union(union) => decode_logical_union(unboxed::<rtdb_tx_contract::fold::UnionType>(union))?,
+        Kind::RunEndEncoded(run) => decode_logical_run_end(unboxed::<rtdb_tx_contract::fold::RunEndEncodedType>(run))?,
         Kind::Nothing(_) => LogicalType::Nothing,
         Kind::Null(_) => LogicalType::Null,
         Kind::Scalar(scalar) => LogicalType::Scalar(decode_scalar(scalar)?),
     })
 }
 
-fn decode_logical_union(union: proto::UnionType) -> Result<LogicalType> {
+fn decode_logical_union(union: rtdb_tx_contract::fold::UnionType) -> Result<LogicalType> {
     let mut legs = OrderedSet::new();
     for leg in union.legs {
         SNAPSHOT.once(legs.insert(decode_logical(leg)?), "a leg of a union")?;
@@ -1122,34 +1122,34 @@ fn decode_logical_union(union: proto::UnionType) -> Result<LogicalType> {
     Ok(LogicalType::Union(legs))
 }
 
-fn decode_logical_run_end(run: proto::RunEndEncodedType) -> Result<LogicalType> {
-    let width = match proto::RunEndWidthKind::try_from(SNAPSHOT.required(run.width, "a run-end width")?) {
-        Ok(proto::RunEndWidthKind::RunEndWidthI16) => RunEndWidth::I16,
-        Ok(proto::RunEndWidthKind::RunEndWidthI32) => RunEndWidth::I32,
-        Ok(proto::RunEndWidthKind::RunEndWidthI64) => RunEndWidth::I64,
+fn decode_logical_run_end(run: rtdb_tx_contract::fold::RunEndEncodedType) -> Result<LogicalType> {
+    let width = match rtdb_tx_contract::fold::RunEndWidthKind::try_from(SNAPSHOT.required(run.width, "a run-end width")?) {
+        Ok(rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI16) => RunEndWidth::I16,
+        Ok(rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI32) => RunEndWidth::I32,
+        Ok(rtdb_tx_contract::fold::RunEndWidthKind::RunEndWidthI64) => RunEndWidth::I64,
         _ => return Err(invalid("A run-end width is unknown")),
     };
     Ok(LogicalType::RunEndEncoded {
         width,
-        value: Box::new(decode_logical(unboxed::<proto::LogicalTypeEntry>(SNAPSHOT.required(run.value, "a run-end value")?))?),
+        value: Box::new(decode_logical(unboxed::<rtdb_tx_contract::fold::LogicalTypeEntry>(SNAPSHOT.required(run.value, "a run-end value")?))?),
     })
 }
 
-fn encode_list_kind(kind: &ListKind) -> proto::ListKindEntry {
-    use proto::list_kind_entry::Kind;
-    proto::ListKindEntry {
+fn encode_list_kind(kind: &ListKind) -> rtdb_tx_contract::fold::ListKindEntry {
+    use rtdb_tx_contract::fold::list_kind_entry::Kind;
+    rtdb_tx_contract::fold::ListKindEntry {
         kind: Some(match kind {
-            ListKind::List => Kind::List(proto::EmptyType {}),
-            ListKind::Set => Kind::Set(proto::EmptyType {}),
+            ListKind::List => Kind::List(rtdb_tx_contract::fold::EmptyType {}),
+            ListKind::Set => Kind::Set(rtdb_tx_contract::fold::EmptyType {}),
             ListKind::Map { sorted } => Kind::MapSorted(*sorted),
             ListKind::FixedSizeList(size) => Kind::FixedSizeList(*size),
-            ListKind::TimestampTzRange => Kind::TimestampTzRange(proto::EmptyType {}),
+            ListKind::TimestampTzRange => Kind::TimestampTzRange(rtdb_tx_contract::fold::EmptyType {}),
         }),
     }
 }
 
-fn decode_list_kind(kind: proto::ListKindEntry) -> Result<ListKind> {
-    use proto::list_kind_entry::Kind;
+fn decode_list_kind(kind: rtdb_tx_contract::fold::ListKindEntry) -> Result<ListKind> {
+    use rtdb_tx_contract::fold::list_kind_entry::Kind;
     Ok(match SNAPSHOT.required(kind.kind, "a list kind")? {
         Kind::List(_) => ListKind::List,
         Kind::Set(_) => ListKind::Set,
@@ -1159,18 +1159,18 @@ fn decode_list_kind(kind: proto::ListKindEntry) -> Result<ListKind> {
     })
 }
 
-fn encode_scalar(scalar: &ScalarType) -> proto::ScalarTypeEntry {
+fn encode_scalar(scalar: &ScalarType) -> rtdb_tx_contract::fold::ScalarTypeEntry {
     let kind = encode_scalar_signed(scalar)
         .or_else(|| encode_scalar_unsigned_or_float(scalar))
         .or_else(|| encode_scalar_bytes_or_decimal(scalar))
         .or_else(|| encode_scalar_temporal(scalar))
         .or_else(|| encode_scalar_ids(scalar));
-    proto::ScalarTypeEntry { kind }
+    rtdb_tx_contract::fold::ScalarTypeEntry { kind }
 }
 
-fn encode_scalar_signed(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
-    use proto::scalar_type_entry::Kind;
-    let empty = proto::EmptyType {};
+fn encode_scalar_signed(scalar: &ScalarType) -> Option<rtdb_tx_contract::fold::scalar_type_entry::Kind> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
+    let empty = rtdb_tx_contract::fold::EmptyType {};
     Some(match scalar {
         ScalarType::Bool => Kind::Bool(empty),
         ScalarType::I8 => Kind::I8(empty),
@@ -1181,9 +1181,9 @@ fn encode_scalar_signed(scalar: &ScalarType) -> Option<proto::scalar_type_entry:
     })
 }
 
-fn encode_scalar_unsigned_or_float(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
-    use proto::scalar_type_entry::Kind;
-    let empty = proto::EmptyType {};
+fn encode_scalar_unsigned_or_float(scalar: &ScalarType) -> Option<rtdb_tx_contract::fold::scalar_type_entry::Kind> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
+    let empty = rtdb_tx_contract::fold::EmptyType {};
     Some(match scalar {
         ScalarType::U8 => Kind::U8(empty),
         ScalarType::U16 => Kind::U16(empty),
@@ -1196,14 +1196,14 @@ fn encode_scalar_unsigned_or_float(scalar: &ScalarType) -> Option<proto::scalar_
     })
 }
 
-fn encode_scalar_bytes_or_decimal(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
-    use proto::scalar_type_entry::Kind;
-    let empty = proto::EmptyType {};
+fn encode_scalar_bytes_or_decimal(scalar: &ScalarType) -> Option<rtdb_tx_contract::fold::scalar_type_entry::Kind> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
+    let empty = rtdb_tx_contract::fold::EmptyType {};
     Some(match scalar {
         ScalarType::Utf8 => Kind::Utf8(empty),
         ScalarType::Binary => Kind::Binary(empty),
         ScalarType::FixedSizeBinary(size) => Kind::FixedSizeBinary(*size),
-        ScalarType::Decimal { precision, scale, bit_width } => Kind::Decimal(proto::DecimalType {
+        ScalarType::Decimal { precision, scale, bit_width } => Kind::Decimal(rtdb_tx_contract::fold::DecimalType {
             precision: Some(*precision),
             scale: Some(*scale),
             bit_width: Some(u32::from(*bit_width)),
@@ -1212,17 +1212,17 @@ fn encode_scalar_bytes_or_decimal(scalar: &ScalarType) -> Option<proto::scalar_t
     })
 }
 
-fn encode_scalar_temporal(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
-    use proto::scalar_type_entry::Kind;
-    let empty = proto::EmptyType {};
+fn encode_scalar_temporal(scalar: &ScalarType) -> Option<rtdb_tx_contract::fold::scalar_type_entry::Kind> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
+    let empty = rtdb_tx_contract::fold::EmptyType {};
     Some(match scalar {
         ScalarType::DateDay => Kind::DateDay(empty),
         ScalarType::DateMilli => Kind::DateMilli(empty),
-        ScalarType::Time { unit, bit_width } => Kind::Time(proto::TimeType {
+        ScalarType::Time { unit, bit_width } => Kind::Time(rtdb_tx_contract::fold::TimeType {
             unit: Some(encode_time_unit(*unit)),
             bit_width: Some(u32::from(*bit_width)),
         }),
-        ScalarType::Timestamp { unit, timezone } => Kind::Timestamp(proto::TimestampType {
+        ScalarType::Timestamp { unit, timezone } => Kind::Timestamp(rtdb_tx_contract::fold::TimestampType {
             unit: Some(encode_time_unit(*unit)),
             timezone: timezone.clone(),
         }),
@@ -1233,9 +1233,9 @@ fn encode_scalar_temporal(scalar: &ScalarType) -> Option<proto::scalar_type_entr
     })
 }
 
-fn encode_scalar_ids(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Kind> {
-    use proto::scalar_type_entry::Kind;
-    let empty = proto::EmptyType {};
+fn encode_scalar_ids(scalar: &ScalarType) -> Option<rtdb_tx_contract::fold::scalar_type_entry::Kind> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
+    let empty = rtdb_tx_contract::fold::EmptyType {};
     Some(match scalar {
         ScalarType::Keyword => Kind::Keyword(empty),
         ScalarType::Uuid => Kind::Uuid(empty),
@@ -1249,25 +1249,25 @@ fn encode_scalar_ids(scalar: &ScalarType) -> Option<proto::scalar_type_entry::Ki
 
 fn encode_interval_unit(unit: IntervalUnit) -> i32 {
     (match unit {
-        IntervalUnit::YearMonth => proto::IntervalUnitKind::IntervalUnitYearMonth,
-        IntervalUnit::DayTime => proto::IntervalUnitKind::IntervalUnitDayTime,
-        IntervalUnit::MonthDayNano => proto::IntervalUnitKind::IntervalUnitMonthDayNano,
+        IntervalUnit::YearMonth => rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitYearMonth,
+        IntervalUnit::DayTime => rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitDayTime,
+        IntervalUnit::MonthDayNano => rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitMonthDayNano,
     }) as i32
 }
 
-fn decode_scalar(scalar: proto::ScalarTypeEntry) -> Result<ScalarType> {
+fn decode_scalar(scalar: rtdb_tx_contract::fold::ScalarTypeEntry) -> Result<ScalarType> {
     let kind = SNAPSHOT.required(scalar.kind, "a scalar type's kind")?;
     if let Some(decoded) = decode_scalar_numeric(&kind) { return Ok(decoded); }
     if let Some(decoded) = decode_scalar_misc(&kind)? { return Ok(decoded); }
     decode_scalar_temporal_or_decimal(kind)
 }
 
-fn decode_scalar_numeric(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+fn decode_scalar_numeric(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
     decode_scalar_signed(kind).or_else(|| decode_scalar_unsigned_or_float(kind))
 }
 
-fn decode_scalar_signed(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_signed(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     Some(match kind {
         Kind::Bool(_) => ScalarType::Bool,
         Kind::I8(_) => ScalarType::I8,
@@ -1278,8 +1278,8 @@ fn decode_scalar_signed(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarT
     })
 }
 
-fn decode_scalar_unsigned_or_float(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_unsigned_or_float(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     Some(match kind {
         Kind::U8(_) => ScalarType::U8,
         Kind::U16(_) => ScalarType::U16,
@@ -1292,8 +1292,8 @@ fn decode_scalar_unsigned_or_float(kind: &proto::scalar_type_entry::Kind) -> Opt
     })
 }
 
-fn decode_scalar_misc(kind: &proto::scalar_type_entry::Kind) -> Result<Option<ScalarType>> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_misc(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Result<Option<ScalarType>> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     if let Some(decoded) = decode_scalar_bytes_or_ids(kind) { return Ok(Some(decoded)); }
     Ok(Some(match kind {
         Kind::DateDay(_) => ScalarType::DateDay,
@@ -1305,12 +1305,12 @@ fn decode_scalar_misc(kind: &proto::scalar_type_entry::Kind) -> Result<Option<Sc
     }))
 }
 
-fn decode_scalar_bytes_or_ids(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
+fn decode_scalar_bytes_or_ids(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
     decode_scalar_bytes(kind).or_else(|| decode_scalar_ids(kind))
 }
 
-fn decode_scalar_bytes(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_bytes(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     Some(match kind {
         Kind::Utf8(_) => ScalarType::Utf8,
         Kind::Binary(_) => ScalarType::Binary,
@@ -1319,8 +1319,8 @@ fn decode_scalar_bytes(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarTy
     })
 }
 
-fn decode_scalar_ids(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_ids(kind: &rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Option<ScalarType> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     Some(match kind {
         Kind::Keyword(_) => ScalarType::Keyword,
         Kind::Uuid(_) => ScalarType::Uuid,
@@ -1333,16 +1333,16 @@ fn decode_scalar_ids(kind: &proto::scalar_type_entry::Kind) -> Option<ScalarType
 }
 
 fn decode_interval_unit(unit: i32) -> Result<IntervalUnit> {
-    match proto::IntervalUnitKind::try_from(unit) {
-        Ok(proto::IntervalUnitKind::IntervalUnitYearMonth) => Ok(IntervalUnit::YearMonth),
-        Ok(proto::IntervalUnitKind::IntervalUnitDayTime) => Ok(IntervalUnit::DayTime),
-        Ok(proto::IntervalUnitKind::IntervalUnitMonthDayNano) => Ok(IntervalUnit::MonthDayNano),
+    match rtdb_tx_contract::fold::IntervalUnitKind::try_from(unit) {
+        Ok(rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitYearMonth) => Ok(IntervalUnit::YearMonth),
+        Ok(rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitDayTime) => Ok(IntervalUnit::DayTime),
+        Ok(rtdb_tx_contract::fold::IntervalUnitKind::IntervalUnitMonthDayNano) => Ok(IntervalUnit::MonthDayNano),
         _ => Err(invalid("An interval unit is unknown")),
     }
 }
 
-fn decode_scalar_temporal_or_decimal(kind: proto::scalar_type_entry::Kind) -> Result<ScalarType> {
-    use proto::scalar_type_entry::Kind;
+fn decode_scalar_temporal_or_decimal(kind: rtdb_tx_contract::fold::scalar_type_entry::Kind) -> Result<ScalarType> {
+    use rtdb_tx_contract::fold::scalar_type_entry::Kind;
     match kind {
         Kind::Decimal(decimal) => {
             let raw_width = SNAPSHOT.required(decimal.bit_width, "a decimal's width")?;
@@ -1373,19 +1373,19 @@ fn decode_scalar_temporal_or_decimal(kind: proto::scalar_type_entry::Kind) -> Re
 
 fn encode_time_unit(unit: TimeUnit) -> i32 {
     (match unit {
-        TimeUnit::Second => proto::TimeUnitKind::TimeUnitSecond,
-        TimeUnit::Millisecond => proto::TimeUnitKind::TimeUnitMillisecond,
-        TimeUnit::Microsecond => proto::TimeUnitKind::TimeUnitMicrosecond,
-        TimeUnit::Nanosecond => proto::TimeUnitKind::TimeUnitNanosecond,
+        TimeUnit::Second => rtdb_tx_contract::fold::TimeUnitKind::TimeUnitSecond,
+        TimeUnit::Millisecond => rtdb_tx_contract::fold::TimeUnitKind::TimeUnitMillisecond,
+        TimeUnit::Microsecond => rtdb_tx_contract::fold::TimeUnitKind::TimeUnitMicrosecond,
+        TimeUnit::Nanosecond => rtdb_tx_contract::fold::TimeUnitKind::TimeUnitNanosecond,
     }) as i32
 }
 
 fn decode_time_unit(unit: i32) -> Result<TimeUnit> {
-    match proto::TimeUnitKind::try_from(unit) {
-        Ok(proto::TimeUnitKind::TimeUnitSecond) => Ok(TimeUnit::Second),
-        Ok(proto::TimeUnitKind::TimeUnitMillisecond) => Ok(TimeUnit::Millisecond),
-        Ok(proto::TimeUnitKind::TimeUnitMicrosecond) => Ok(TimeUnit::Microsecond),
-        Ok(proto::TimeUnitKind::TimeUnitNanosecond) => Ok(TimeUnit::Nanosecond),
+    match rtdb_tx_contract::fold::TimeUnitKind::try_from(unit) {
+        Ok(rtdb_tx_contract::fold::TimeUnitKind::TimeUnitSecond) => Ok(TimeUnit::Second),
+        Ok(rtdb_tx_contract::fold::TimeUnitKind::TimeUnitMillisecond) => Ok(TimeUnit::Millisecond),
+        Ok(rtdb_tx_contract::fold::TimeUnitKind::TimeUnitMicrosecond) => Ok(TimeUnit::Microsecond),
+        Ok(rtdb_tx_contract::fold::TimeUnitKind::TimeUnitNanosecond) => Ok(TimeUnit::Nanosecond),
         _ => Err(invalid("A time unit is unknown")),
     }
 }
@@ -1694,8 +1694,8 @@ mod tests {
         assert!(Lineage::try_decode(&stored.encode_to_vec()).is_err());
 
         let leg = encode_logical(&LogicalType::Null);
-        let union = |legs| proto::LogicalTypeEntry {
-            kind: Some(proto::logical_type_entry::Kind::Union(proto::UnionType { legs }.into())),
+        let union = |legs| rtdb_tx_contract::fold::LogicalTypeEntry {
+            kind: Some(rtdb_tx_contract::fold::logical_type_entry::Kind::Union(rtdb_tx_contract::fold::UnionType { legs }.into())),
         };
         assert!(decode_logical(union(vec![leg.clone()])).is_ok());
         assert!(decode_logical(union(vec![leg.clone(), leg])).is_err());

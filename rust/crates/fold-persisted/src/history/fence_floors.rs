@@ -15,8 +15,8 @@ use rtdb_value::{
 };
 
 use super::{folded_fields::{issuer_numbers, IssuerNumbers}, snapshots::{invalid, listed, malformed, SNAPSHOT}};
+use rtdb_tx_contract::fold::fence_floors as wire;
 use crate::{
-    proto::{self, fence_floors as wire},
     schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
 };
 
@@ -93,7 +93,7 @@ impl FenceFloors {
     }
 
     #[allow(clippy::expect_used, reason = "The register keeps each entry, seal and confirmation in the group of its own ledger, and every group is listed first.")]
-    fn wire(&self) -> proto::FenceFloors {
+    fn wire(&self) -> rtdb_tx_contract::fold::FenceFloors {
         let mut ledgers = self.ledger_headers();
         self.write_floors(&mut ledgers);
         for confirmation in self.0.confirmations() {
@@ -114,7 +114,7 @@ impl FenceFloors {
                 ledger.entries.len(), ledger.seals.len(), ledger.confirmations.len(),
             );
         }
-        proto::FenceFloors {
+        rtdb_tx_contract::fold::FenceFloors {
             ledgers_count: fence_floors_step::list_count(ledgers.len()),
             ledgers: ledgers.into_values().collect(),
             authorities_count: fence_floors_step::list_count(self.0.authorities().count()),
@@ -148,7 +148,7 @@ impl Schema for FenceFloors {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let message = proto::FenceFloors::decode(bytes).map_err(malformed)?;
+        let message = rtdb_tx_contract::fold::FenceFloors::decode(bytes).map_err(malformed)?;
         let mut image = FenceRegister::default();
         for ledger in &message.ledgers {
             restore_ledger(&mut image, ledger)?;

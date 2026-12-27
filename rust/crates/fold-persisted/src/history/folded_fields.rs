@@ -10,11 +10,12 @@
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::contract as rtdb_tx_contract;
+use rtdb_tx_contract::fold::{fence_floors::Issuer, instant_series_edit::{span, Span}};
 use crate::proto::{
     erasure_snapshot::{HeldCopies, SettledEvent},
-    fence_floors::Issuer,
     grouped_expiry_carries::Admission,
-    instant_series_edit::{span, Span},
     BasisEntry, CountRangeEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
 use crate::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends, EndsTold};

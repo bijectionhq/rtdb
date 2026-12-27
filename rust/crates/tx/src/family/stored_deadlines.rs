@@ -19,7 +19,7 @@ use vstd::prelude::*;
 #[cfg(all(verus_keep_ghost, stored_words_model))]
 use super::words::minimum_arm_says;
 use super::words::{minimum_arm, minimum_arm_said, table_ref};
-use crate::family::proto::{self, deadline_edit::{Kind, Move, MoveAtCommit, SetMinimum}};
+use rtdb_tx_contract::proto::{self, deadline_edit::{Kind, Move, MoveAtCommit, SetMinimum}};
 
 const NO_ADDRESS: &str = "A tx outcome record leaves out a row deadline's address";
 const NO_TABLE: &str = "A tx outcome record leaves out a table";

@@ -87,7 +87,7 @@ impl FamilyResolution {
 
     /// Its canonical `rtdb.tx.ResolutionAdmission` message.
     pub(crate) fn admission(&self) -> Vec<u8> {
-        crate::family::proto::ResolutionAdmission {
+        rtdb_tx_contract::proto::ResolutionAdmission {
             issuer: Some(self.erase.issuer.to_vec()),
             position: Some(self.erase.position),
             units: self.erase.units.iter().map(|unit| unit.to_vec()).collect(),
@@ -139,7 +139,7 @@ pub(crate) fn retry_held_copies(member: [u8; 16], unit: [u8; 32], part: u64, rem
 /// The canonical `rtdb.tx.HeldCopiesAdmission` message of one record. The rows are in its effects, which its step counts.
 pub(crate) fn held_copies_admission(member: [u8; 16], unit: [u8; 32], part: u64, removes: bool) -> Vec<u8> {
     let (part, removes) = request_step::held_fields(part, removes);
-    crate::family::proto::HeldCopiesAdmission {
+    rtdb_tx_contract::proto::HeldCopiesAdmission {
         member: Some(member.to_vec()), unit: Some(unit.to_vec()), part, removes,
     }.encode_to_vec()
 }

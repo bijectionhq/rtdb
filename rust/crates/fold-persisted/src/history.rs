@@ -1694,7 +1694,7 @@ mod tests {
         assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
 
-        let tx = Entry::single(&TxBatch { payload: Vec::new(), objects: Vec::new() }).unwrap();
+        let tx = Entry::single(&TxBatch { record: Default::default(), objects: Vec::new() }).unwrap();
         assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
         assert!(restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).is_err());
         let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &Entry::default(), &inventory).unwrap();
