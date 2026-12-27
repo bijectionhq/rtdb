@@ -4,14 +4,14 @@ rtdb-cow-tree custody 1
 rtdb-database custody 99
 rtdb-database legal_hold 8
 rtdb-database reaction 19
-rtdb-fold-core custody 30
+rtdb-fold-core custody 31
 rtdb-fold-persisted custody 249
 rtdb-fold-persisted installation 2
 rtdb-fold-persisted legal_hold 4
 rtdb-fold-persisted reaction 101
 rtdb-format custody 1
-rtdb-history custody 45
-rtdb-history installation 6
+rtdb-history custody 51
+rtdb-history installation 5
 rtdb-history reaction 97
 rtdb-index custody 1
 rtdb-log custody 12
@@ -24,7 +24,7 @@ rtdb-tx custody 187
 rtdb-tx installation 18
 rtdb-tx legal_hold 66
 rtdb-tx reaction 227
-rtdb-typed custody 83
+rtdb-typed custody 84
 rtdb-typed installation 9
 rtdb-typed legal_hold 51
 rtdb-typed reaction 403
