@@ -37996,11 +37996,11 @@
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::begins_page": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::is_full": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::lacks_register": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+        "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_open": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::needs_level": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
         "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::prefix_mask": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -46218,12 +46218,12 @@
           "replace": "{ Some(true) } else { None }",
           "defect": "A chunk follows a short one."
         },
-        "w39_c01_catalog_begins_page": {
-          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::begins_page",
+        "w39_c01_catalog_exceeds_width": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::exceeds_width",
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-          "find": "Some(byte) => byte == 0 && items > 0,",
-          "replace": "Some(byte) => byte == 0,",
-          "defect": "A page of no items is written."
+          "find": "    bytes > width\n",
+          "replace": "    bytes >= width\n",
+          "defect": "A page exactly at the byte limit is refused."
         },
         "w39_c01_catalog_held_with": {
           "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::held_with",
@@ -46246,12 +46246,12 @@
           "replace": "    items != most\n",
           "defect": "A page ends at its first item."
         },
-        "w39_c01_catalog_lacks_register": {
-          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::lacks_register",
+        "w39_c01_catalog_may_append_record": {
+          "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_append_record",
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-          "find": "    rooted && chunks == 0\n",
-          "replace": "    chunks == 0\n",
-          "defect": "A catalog without a root is refused."
+          "find": "    bytes % chunk == 0\n",
+          "replace": "    bytes % chunk != 0\n",
+          "defect": "A short interior record chunk admits a successor."
         },
         "w39_c01_catalog_may_open": {
           "function": "rtdb_fold_persisted::catalog::pages::series_catalog::series_catalog_step::may_open",

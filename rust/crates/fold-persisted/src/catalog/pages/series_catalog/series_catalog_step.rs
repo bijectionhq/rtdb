@@ -24,14 +24,10 @@ pub(super) fn is_filled(count: usize, most: usize) -> bool {
     count >= 1 && count <= most
 }
 
-/// The mounted proof area also exercises the content boundary predicate.
-#[cfg(verus_keep_ghost)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first == Some(0u8) && items > 0))]
-pub(super) fn begins_page(first: Option<u8>, items: usize) -> bool {
-    match first {
-        Some(byte) => byte == 0 && items > 0,
-        None => false,
-    }
+/// A metadata page may occupy exactly its byte budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(bytes <= width)))]
+pub(super) fn exceeds_width(bytes: usize, width: usize) -> bool {
+    bytes > width
 }
 
 /// Whether a page takes no further item.
@@ -72,11 +68,13 @@ pub(super) fn after_chunk(full: bool, values: usize, length: usize, most: usize)
     if full && values == 0 { Some(length == most) } else { None }
 }
 
-/// Whether a catalog that has a root was read without its register.
-#[cfg(verus_keep_ghost)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> rooted && chunks == 0))]
-pub(super) fn lacks_register(rooted: bool, chunks: usize) -> bool {
-    rooted && chunks == 0
+/// A further record chunk can follow only a whole number of chunks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires chunk > 0,
+    ensures out <==> bytes % chunk == 0,
+))]
+pub(super) fn may_append_record(bytes: usize, chunk: usize) -> bool {
+    bytes % chunk == 0
 }
 
 /// The bits of byte `index` retained in a high-bit radix prefix.

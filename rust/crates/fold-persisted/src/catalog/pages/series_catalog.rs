@@ -103,7 +103,7 @@ impl Node {
     }
 
     fn open(page: PageRef, bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > WIDTH { return Err(corrupt("Oversized series metadata page")); }
+        if step::exceeds_width(bytes.len(), WIDTH) { return Err(corrupt("Oversized series metadata page")); }
         let node: Self = decode(bytes)?;
         if !node.valid_shape() || node.children().iter().any(|child| !rtdb_catalog::page_names::readback::nested(
             page.name.seq, child.name.space == page.name.space, child.name.seq,
@@ -156,7 +156,7 @@ impl SeriesCatalog {
 
     fn put(&mut self, root: &mut RootImage, path: Path, node: &Node) -> Result<Link> {
         let raw = encode(node)?;
-        if raw.len() > WIDTH { return Err(corrupt("Oversized series node")); }
+        if step::exceeds_width(raw.len(), WIDTH) { return Err(corrupt("Oversized series node")); }
         let digest = sha256(&raw);
         if let Some(&old) = self.paths.get(&path) {
             if old.digest == digest { return Ok((path, old)); }
@@ -380,7 +380,7 @@ impl SeriesCatalog {
 async fn fetch(store: &PageStore, page: PageRef) -> Result<(Option<rtdb_catalog::Admission>, Bytes)> {
     let scratch = store.memory.as_ref().map(|memory| memory.series_scratch(3 * WIDTH)).transpose()?;
     let raw = store.fetch(page).await?;
-    if raw.len() > WIDTH { return Err(corrupt("Oversized series metadata page")); }
+    if step::exceeds_width(raw.len(), WIDTH) { return Err(corrupt("Oversized series metadata page")); }
     Ok((scratch, raw))
 }
 
@@ -420,7 +420,7 @@ impl Reader<'_> {
         let mut full = true;
         for &page in rest {
             match (&mut node, self.open(page, BITS + 1).await?) {
-                (Node::Record(bytes), Node::Record(chunk)) if bytes.len() % CHUNK == 0 => {
+                (Node::Record(bytes), Node::Record(chunk)) if step::may_append_record(bytes.len(), CHUNK) => {
                     full = step::after_chunk(full, 0, chunk.len(), CHUNK)
                         .ok_or_else(|| corrupt("Short interior series chunk"))?;
                     bytes.extend(chunk);
@@ -439,6 +439,14 @@ impl Reader<'_> {
         }
         Ok(node)
     }
+}
+
+#[test]
+fn series_catalog_page_and_record_boundaries() {
+    assert!(!step::exceeds_width(WIDTH, WIDTH));
+    assert!(step::exceeds_width(WIDTH + 1, WIDTH));
+    assert!(step::may_append_record(2 * CHUNK, CHUNK));
+    assert!(!step::may_append_record(2 * CHUNK - 1, CHUNK));
 }
 
 #[test]
