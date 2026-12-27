@@ -25,7 +25,10 @@
     "proof::laws::publication_never_reopens_a_receipt": "verification/verus/w50_a11_steps/laws.rs",
     "proof::laws::authority_is_specific_to_the_order": "verification/verus/w50_a11_steps/laws.rs",
     "proof::laws::a_restored_writer_is_retired": "verification/verus/w50_a11_steps/laws.rs",
-    "proof::laws::matching_a_cut_does_not_lift_quarantine": "verification/verus/w50_a11_steps/laws.rs"
+    "proof::laws::matching_a_cut_does_not_lift_quarantine": "verification/verus/w50_a11_steps/laws.rs",
+    "proof::births_step::routed_here": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::births_step::answers_for": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+    "proof::receipt_reclamation_step::visit_claimed": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs"
   },
   "controls": {
     "w50-a11-may-bind": {
@@ -143,6 +146,57 @@
         {
           "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
           "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_route_binds_locally": {
+      "defect": "A route explicitly assigned elsewhere permits a local binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "matches!(here, Some(true))",
+          "replace": "matches!(here, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "function": "routed_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invalid_row_answers_for_owner": {
+      "defect": "A matching owner key lets an invalid receipt answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "find": "same_owner_key && valid\n}",
+          "replace": "same_owner_key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
+          "function": "answers_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "idle_policy_skips_pending_work": {
+      "defect": "A sweep that may skip idle claims also skips a claim with work left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "!skip_if_idle || has_work",
+          "replace": "!skip_if_idle"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "function": "visit_claimed",
           "category": "postcondition not satisfied"
         }
       ]

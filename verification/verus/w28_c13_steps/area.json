@@ -48,7 +48,10 @@
     "proof::page_step::admit_commits": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::charge_commits": "rust/crates/pool-feed/src/page_step.rs",
     "proof::page_step::keeper_open": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::caught_up": "rust/crates/pool-feed/src/page_step.rs"
+    "proof::page_step::caught_up": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::page_due": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::wait_page": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs"
   },
   "controls": {
     "w28_c13_page_page_budget": {
@@ -489,6 +492,57 @@
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "function": "caught_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_page_is_skipped": {
+      "defect": "A joined page is skipped unless it is also owed or missing from a complete result.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "owed || joined || (complete && missing)\n}",
+          "replace": "owed || (complete && missing)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "page_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_wait_reports_quiet": {
+      "defect": "A stale poll with no selected page reports quiet before catching up.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "if current { (Poll::Quiet, true) } else { (Poll::More, true) }",
+          "replace": "(Poll::Quiet, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "wait_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answered_poll_keeps_refusal": {
+      "defect": "An answered poll leaks the refusal from an earlier unanswered poll.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "Poll::Quiet | Poll::More | Poll::Due => None,",
+          "replace": "Poll::Quiet | Poll::More | Poll::Due => refusal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "poll_refusal",
           "category": "postcondition not satisfied"
         }
       ]

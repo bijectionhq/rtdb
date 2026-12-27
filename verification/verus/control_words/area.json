@@ -36,7 +36,9 @@
     "proof::laws::the_floor_waits_for_every_older_append": "verification/verus/control_words/laws.rs",
     "proof::laws::a_new_generation_is_distinct_from_its_replay": "verification/verus/control_words/laws.rs",
     "proof::laws::an_older_round_moves_no_floor": "verification/verus/control_words/laws.rs",
-    "proof::laws::the_first_order_and_the_first_word_stay": "verification/verus/control_words/laws.rs"
+    "proof::laws::the_first_order_and_the_first_word_stay": "verification/verus/control_words/laws.rs",
+    "proof::roster_step::retire_delta": "rust/crates/cell-registers/src/records/roster_step.rs",
+    "proof::roster_step::retire_checkpoint": "rust/crates/cell-registers/src/records/roster_step.rs"
   },
   "controls": {
     "any_settled_exit_wins": {
@@ -342,6 +344,40 @@
           "file": "verification/verus/control_words/laws.rs",
           "function": "the_floor_waits_for_every_older_append",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "delta_survives_its_floor": {
+      "defect": "A delta at the log floor escapes retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "Some(entry) => entry <= floor,\n    }",
+          "replace": "Some(entry) => entry < floor,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "function": "retire_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_lost_at_floor": {
+      "defect": "The checkpoint at the log floor is retired along with older views.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "Some(view) => view < floor,\n    }",
+          "replace": "Some(view) => view <= floor,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "function": "retire_checkpoint",
+          "category": "postcondition not satisfied"
         }
       ]
     }

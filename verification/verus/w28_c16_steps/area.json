@@ -26,7 +26,11 @@
     "proof::laws::no_place_stands_twice": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::a_selected_resume_is_not_passed_over": "verification/verus/w28_c16_steps/laws.rs",
     "proof::laws::a_verified_bound_never_goes_back": "verification/verus/w28_c16_steps/laws.rs",
-    "proof::laws::verified_bounds_ignore_their_order": "verification/verus/w28_c16_steps/laws.rs"
+    "proof::laws::verified_bounds_ignore_their_order": "verification/verus/w28_c16_steps/laws.rs",
+    "proof::next_step::dispatch": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::finish_suspend": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::first_mark": "rust/crates/cell-registers/src/standing/next_step.rs",
+    "proof::next_step::completion": "rust/crates/cell-registers/src/standing/next_step.rs"
   },
   "controls": {
     "w28_c16_matching_places": {
@@ -178,6 +182,74 @@
         {
           "file": "rust/crates/cell-custody/src/pool_kek/key_home_step.rs",
           "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_reverses_fence_presence": {
+      "defect": "An unfenced move takes the action reserved for a fenced move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "(retiring_act(fenced.is_some()), Change::RetireMove { id, fenced }),",
+          "replace": "(retiring_act(fenced.is_none()), Change::RetireMove { id, fenced }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_suspend_installs_fence": {
+      "defect": "A pending suspension installs a fence even when the identities differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "if !same { Fence::Refuse } else if pending { Fence::Install } else { Fence::Keep }",
+          "replace": "if !same && !pending { Fence::Refuse } else if pending { Fence::Install } else { Fence::Keep }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "finish_suspend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_replaces_first_mark": {
+      "defect": "A later report overwrites a quarantine mark already held.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "match existing { Some(held) => held, None => reported }\n}",
+          "replace": "reported\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "first_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_skips_revision_check": {
+      "defect": "The selected successor completes a resume even on an unrelated revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "find": "else if following {\n        Completion::Complete",
+          "replace": "else if successor == selected {\n        Completion::Complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/next_step.rs",
+          "function": "completion",
           "category": "postcondition not satisfied"
         }
       ]
