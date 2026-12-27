@@ -1172,7 +1172,7 @@ The table says what is registered. A run record says what passed.
 | [`fork_catalog`](../verus/fork_catalog/area.json) | 5 | 7 | `rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs` |
 | [`fork_genesis`](../verus/fork_genesis/area.json) | 9 | 10 | `rust/crates/history/src/lineage/fork_genesis.rs` |
 | [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | `rust/crates/reclaim/src/counted_roots.rs`, `rust/crates/unit-store/src/lineage/birth_edge.rs` |
-| [`fork_wire`](../verus/fork_wire/area.json) | 38 | 23 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
+| [`fork_wire`](../verus/fork_wire/area.json) | 33 | 23 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
 | [`format_col_engine_steps`](../verus/format_col_engine_steps/area.json) | 104 | 95 | `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/format/src/batch/batch_step.rs`, `rust/crates/format/src/ipc/file_step.rs`, `rust/crates/format/src/metadata/metadata_step.rs`, `rust/crates/ipc/src/read_step.rs` |
 | [`format_tag`](../verus/format_tag/area.json) | 5 | 4 | `rust/crates/value/src/format_tag.rs` |
 | [`forwarded_part`](../verus/forwarded_part/area.json) | 4 | 3 | `rust/crates/tx/src/transact/peer/part.rs` |

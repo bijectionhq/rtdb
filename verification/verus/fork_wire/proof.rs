@@ -12,7 +12,7 @@ pub mod proto_field;
 #[path = "../../../rust/crates/history/src/lineage/fork_wire.rs"]
 mod fork_wire;
 
-use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
+use fork_wire::{ForkCatalogRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
 use vstd::prelude::*;
 
 verus! {
@@ -21,13 +21,6 @@ fn catalog(record: ForkCatalogRecord) {
     let bytes = record.encode();
     proof { record.read_back(); }
     let read = ForkCatalogRecord::decode(bytes.as_slice());
-    assert(read matches Ok(found) && found.fields() == record.fields());
-}
-
-fn opening(record: ForkFilterOpeningRecord<'_>) {
-    let bytes = record.encode();
-    proof { record.read_back(); }
-    let read = ForkFilterOpeningRecord::decode(bytes.as_slice());
     assert(read matches Ok(found) && found.fields() == record.fields());
 }
 

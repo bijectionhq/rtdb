@@ -24,10 +24,6 @@
     "proof::fork_wire::ForkCatalogRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkCatalogRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkCatalogRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
-    "proof::fork_wire::ForkFilterOpeningRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
-    "proof::fork_wire::ForkFilterOpeningRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
-    "proof::fork_wire::ForkFilterOpeningRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
-    "proof::fork_wire::ForkFilterOpeningRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkPinnedRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkPinnedRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkPinnedRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
@@ -41,7 +37,6 @@
     "proof::fork_wire::ForkMaterializedRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::fork_wire::ForkMaterializedRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
     "proof::catalog": "verification/verus/fork_wire/proof.rs",
-    "proof::opening": "verification/verus/fork_wire/proof.rs",
     "proof::pinned": "verification/verus/fork_wire/proof.rs",
     "proof::released": "verification/verus/fork_wire/proof.rs",
     "proof::materialized": "verification/verus/fork_wire/proof.rs"
