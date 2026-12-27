@@ -1407,6 +1407,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "allow_batched_settlement": {
+      "defect": "Admits a counter settlement alongside other operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "find": "    settlement_valid && ops_len == 1\n}",
+          "replace": "    settlement_valid && ops_len >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/judge/decision_step.rs",
+          "function": "owner_counter_settle_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

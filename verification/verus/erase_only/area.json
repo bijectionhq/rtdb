@@ -50,6 +50,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "accept_non_erase": {
+      "defect": "Reports that every operation erases when the first non-erasure is found.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "find": "return false;",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
+          "function": "every",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

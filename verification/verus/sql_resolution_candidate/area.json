@@ -44,6 +44,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "exclude_minimum_predecessor": {
+      "defect": "Rejects a replay whose only possible predecessor is i64::MIN.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
+          "find": "i64::MIN as i128 <= before",
+          "replace": "(i64::MIN as i128) < before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
+          "function": "may_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "project_without_delta": {
+      "defect": "Checks the old counter against the bounds while ignoring the requested delta.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "find": "    atomic_add::checked(current, delta, minimum, maximum)\n}",
+          "replace": "    atomic_add::checked(current, 0, minimum, maximum)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "atomic_add_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
