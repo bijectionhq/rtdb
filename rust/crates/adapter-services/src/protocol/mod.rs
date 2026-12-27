@@ -20,7 +20,6 @@ pub mod lifecycle;
 pub mod pages;
 pub mod principal;
 mod native;
-pub use native::decode_client_admission_tag;
 pub(crate) use native::decode_generation_lease;
 mod ports;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

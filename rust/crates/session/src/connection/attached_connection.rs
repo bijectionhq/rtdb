@@ -355,14 +355,13 @@ impl Node {
             return Ok(original);
         }
         // The bind can wait, so the write's one Permit is minted after it.
-        let admission = self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
+        self.admit_write(database, needed, principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let visibility = principal.decision_visibility(database);
-        let admitted = crate::admission::write_provenance(principal, database, admission).map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
         let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
-        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, namespace, submitting, clocks, || self.now(), cancellation).await?;
+        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, namespace, submitting, clocks, || self.now(), cancellation).await?;
         tracing::debug!(target: "rtdb::session::commit",
             admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
             submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);

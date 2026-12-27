@@ -80,7 +80,7 @@ impl PoolReads {
     /// database is told where it went, or to ask again. Anybody else is told what an unknown name is told.
     pub async fn admit(
         &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
+        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
         let Some(db_id) = self.addressed(name, capability.is_some()).await? else {
             return Err(match self.left(name).await? {
@@ -101,7 +101,7 @@ impl PoolReads {
     }
 
     /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
-    fn covers(&self, capability: &rtdb_trust::trust_roots::AdmittedCapability, db_id: DatabaseId, birth_key: &[u8]) -> bool {
+    fn covers(&self, capability: &rtdb_trust::trust_roots::DatabaseSession, db_id: DatabaseId, birth_key: &[u8]) -> bool {
         step::opens(capability.pool().as_str() == self.pool.as_str(), reaches(capability.coverage(), db_id, birth_key))
     }
 
@@ -120,7 +120,7 @@ impl PoolReads {
     /// stays as long as its disposal waits.
     async fn unserved(
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
+        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>,
     ) -> Result<Anomaly> {
         let records = self.registers.control_records();
         let route = self.route_elsewhere(db).await?;
@@ -401,8 +401,8 @@ mod tests {
             cells: [("text".into(), TxCell::Value(Value::Utf8(table.into())))].into(),
         };
         GuardedWrite {
-            adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
-            write_admission: None, anchor: Default::default(), key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+            adapter: None, request_digest: None, request_memory: None, 
+            anchor: Default::default(), key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
             require: vec![], window: Window::default(), guards: vec![], otherwise: Effects::default(), requires: vec![],
             then: RowEffect::Put { table: TableRef::new("public", table), rows: vec![row], if_absent: false }.into(),
         }

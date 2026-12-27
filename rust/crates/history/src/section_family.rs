@@ -41,7 +41,6 @@ pub enum SectionFamily {
     RowAddresses,
     TextWriteUpdates,
     TextEraseCorrections,
-    EventAdmission,
     DecisionBinding,
     TableDefinitions,
     ScopedHoldEdit,
@@ -78,7 +77,6 @@ pub enum LogWork {
 pub enum BoundSection {
     StagingRootEdit,
     RowAddresses,
-    EventAdmission,
     DecisionBinding,
 }
 
@@ -127,7 +125,7 @@ pub open spec fn qualifies(family: SectionFamily) -> bool {
 }
 
 pub open spec fn beside(family: SectionFamily) -> bool {
-    family is CustodyEdep || family is EventAdmission || family is DecisionBinding
+    family is CustodyEdep || family is DecisionBinding
 }
 
 pub open spec fn stored(family: SectionFamily) -> bool {
@@ -148,7 +146,7 @@ pub open spec fn owed(family: SectionFamily) -> LogWork {
 }
 
 pub open spec fn typed_only(family: SectionFamily) -> bool {
-    family is TxBatch || family is EventAdmission || family is DecisionBinding || family is SetGlobals
+    family is TxBatch || family is DecisionBinding || family is SetGlobals
         || family is OwnerCounterEdit || family is FenceEdits || family is InstantSeriesDelta
 }
 
@@ -161,8 +159,6 @@ pub open spec fn bound_as(family: SectionFamily) -> Option<BoundSection> {
         Some(BoundSection::StagingRootEdit)
     } else if family is RowAddresses {
         Some(BoundSection::RowAddresses)
-    } else if family is EventAdmission {
-        Some(BoundSection::EventAdmission)
     } else if family is DecisionBinding {
         Some(BoundSection::DecisionBinding)
     } else {
@@ -175,8 +171,6 @@ pub open spec fn number(section: BoundSection) -> u8 {
         1
     } else if section is RowAddresses {
         2
-    } else if section is EventAdmission {
-        3
     } else {
         4
     }
@@ -197,7 +191,7 @@ impl SectionFamily {
             Self::SchemaAdmitted | Self::Restored | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses
-            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta
             | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
@@ -213,7 +207,7 @@ impl SectionFamily {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::CensusSnapshot | Self::TxBatch
-            | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
             | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask
@@ -231,7 +225,7 @@ impl SectionFamily {
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::CensusSnapshot
             | Self::CatalogPublish | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut
             | Self::SketchesDropped | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
-            | Self::TextEraseCorrections | Self::EventAdmission | Self::DecisionBinding
+            | Self::TextEraseCorrections | Self::DecisionBinding
             | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished
             | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled
             | Self::InstantSeriesDelta | Self::CustodyEdep | Self::EdepHeadRestore => false,
@@ -248,7 +242,7 @@ impl SectionFamily {
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
-            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
             | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
@@ -268,7 +262,7 @@ impl SectionFamily {
             | Self::FencesEnrolled => false,
             Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
-            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
             | Self::InstantSeriesDelta | Self::LineageMask | Self::CustodyEdep
             | Self::EdepHeadRestore => true,
@@ -288,7 +282,7 @@ impl SectionFamily {
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask
             | Self::CustodyEdep => true,
-            Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::EventAdmission
+            Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta
             | Self::EdepHeadRestore => false,
@@ -305,7 +299,7 @@ impl SectionFamily {
             | Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
-            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
             | Self::LineageMask => false,
@@ -316,7 +310,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beside(self)))]
     pub fn stands_beside_payload(self) -> bool {
         match self {
-            Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep => true,
+            Self::DecisionBinding | Self::CustodyEdep => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
@@ -339,7 +333,7 @@ impl SectionFamily {
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
-            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
             | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
@@ -357,7 +351,7 @@ impl SectionFamily {
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryFloorRaised
             | Self::Punctured | Self::CensusSnapshot | Self::TxBatch | Self::RowAddresses
-            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::EventAdmission
+            | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
             | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::CustodyEdep
@@ -369,7 +363,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == typed_only(self)))]
     pub fn needs_transaction(self) -> bool {
         match self {
-            Self::TxBatch | Self::EventAdmission | Self::DecisionBinding | Self::SetGlobals
+            Self::TxBatch | Self::DecisionBinding | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
@@ -392,7 +386,7 @@ impl SectionFamily {
             | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
             | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
-            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
             | Self::CustodyEdep | Self::EdepHeadRestore => false,
@@ -405,7 +399,6 @@ impl SectionFamily {
         match self {
             Self::StagingRootEdit => Some(BoundSection::StagingRootEdit),
             Self::RowAddresses => Some(BoundSection::RowAddresses),
-            Self::EventAdmission => Some(BoundSection::EventAdmission),
             Self::DecisionBinding => Some(BoundSection::DecisionBinding),
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
@@ -430,7 +423,6 @@ impl BoundSection {
         let own = match self {
             Self::StagingRootEdit => 1u8,
             Self::RowAddresses => 2u8,
-            Self::EventAdmission => 3u8,
             Self::DecisionBinding => 4u8,
         };
         if own > last { Some(own) } else { None }

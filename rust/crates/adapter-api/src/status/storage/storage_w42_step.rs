@@ -25,8 +25,8 @@ pub(super) enum Cause {
     Busy(Option<Class>),
     InvalidRequest(Option<Class>),
     AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
-    BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, ClientAdmissionTagInvalid,
-    ClientAdmissionTagTooLarge, ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
+    BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, 
+ ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
     CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired, EraseStagingHeld,
     Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed,
     FenceEnrolledCellMove, Fenced, Forbidden, ForkAttachSelected, ForkDiscardSelected, ForkIdSpent,
@@ -81,7 +81,7 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
         | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
-        | Cause::ClientAdmissionTagInvalid | Cause::ClientAdmissionTagTooLarge | Cause::FounderAuthorityIntegrity
+ | Cause::FounderAuthorityIntegrity
         | Cause::NotAFounder | Cause::SplitChildRejected | Cause::ZeroVector =>
             Outcome::Refused(Class::InvalidRequest),
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed
@@ -131,7 +131,7 @@ pub(super) fn classify(reason: Cause) -> Outcome {
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
         | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
-        | Cause::ClientAdmissionTagInvalid | Cause::ClientAdmissionTagTooLarge | Cause::FounderAuthorityIntegrity
+ | Cause::FounderAuthorityIntegrity
         | Cause::NotAFounder | Cause::SplitChildRejected | Cause::ZeroVector =>
             Outcome::Refused(Class::InvalidRequest),
         Cause::Conflict | Cause::Fenced | Cause::NotAfterPredecessor | Cause::LeadsTooFar | Cause::AssertFailed

@@ -74,7 +74,7 @@ use crate::protocol::{
         RefusalVerbExt as _, WriteRefused, WriteStatus, status_from_external, status_from_refusal, unavailable_status, unsupported_status, write_of,
     },
 };
-use rtdb_auth::chain::ChainAdmission;
+use rtdb_auth::bearer::BearerAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
@@ -147,9 +147,6 @@ struct Inner {
     wall: Arc<dyn WallClock>,
     routes: DataRoutes,
     member_probes: Option<MemberProbes>,
-    /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
-    /// listener admits no capability chain.
-    chains: Option<ChainAdmission>,
     /// Lane-isolated scan/read concurrency gate preserving interactive headroom under bulk/background saturation.
     scan_admission: Arc<LaneConcurrencyGate>,
     /// How long one read may take. It bounds a read whose caller states no deadline, or a later one.
@@ -235,13 +232,13 @@ impl LocalRead {
 }
 
 impl DataService {
-    /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
+    /// `bearers` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::bearers`]).
     pub fn new(
         catalog: Arc<dyn ServingCatalog>,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         routes: DataRoutes,
-        chains: Option<ChainAdmission>,
+        bearers: Option<BearerAdmission>,
         read_time: Duration,
     ) -> Self {
         Self::with_scan_admission(
@@ -249,7 +246,7 @@ impl DataService {
             monotonic,
             wall,
             routes,
-            chains,
+            bearers,
             LaneConcurrencyGate::with_total(DEFAULT_DATA_SCAN_CONCURRENCY),
             read_time,
         )
@@ -260,21 +257,21 @@ impl DataService {
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         routes: DataRoutes,
-        chains: Option<ChainAdmission>,
+        bearers: Option<BearerAdmission>,
         scan_admission: Arc<LaneConcurrencyGate>,
         read_time: Duration,
     ) -> Self {
-        let member_probes = match (&routes, &chains) {
-            (DataRoutes::Pool(pool), Some(chains)) => Some(MemberProbes {
+        let member_probes = match (&routes, &bearers) {
+            (DataRoutes::Pool(pool), Some(bearers)) => Some(MemberProbes {
                 ingress: Arc::clone(&pool.ingress),
-                chains: chains.clone(),
+                bearers: bearers.clone(),
                 catalog: Arc::clone(&catalog),
                 monotonic: Arc::clone(&monotonic),
                 wall: Arc::clone(&wall),
             }),
             _ => None,
         };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, member_probes, scan_admission, read_time }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, member_probes, scan_admission, read_time }))
     }
 
     pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
@@ -650,7 +647,7 @@ fn lacks_right_message(needed: Right) -> &'static str {
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
 fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     let mut request = Request::new(message);
-    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, TRAFFIC_LANE_HEADER] {
+    for header in ["authorization", TRAFFIC_LANE_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }
@@ -1277,7 +1274,8 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
-        if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
+        if !admitted.principal().requires_table_check(&request.get_ref().database)
+            && admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
             return Err(unsupported_status(rtdb_trust::principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
         let (request_metadata, _, mut body) = request.into_parts();
@@ -1295,6 +1293,16 @@ impl DataService {
         report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let (request, opening) = self.routed_request(&body, report, deadline)?;
+        let admitted = if admitted.principal().requires_table_check(&request.name) {
+            let refused = || Status::permission_denied("A table role requires an explicit typed read");
+            let queries = request.queries.as_ref().map_err(|_| refused())?;
+            if request.describes || request.versions.is_some() || !matches!(&request.join, Ok(None))
+                || queries.iter().any(|q| q.query.is_describe() || q.query.is_all_place_series())
+            {
+                return Err(refused());
+            }
+            admitted.bind_table_read(&request.name, queries.iter().flat_map(|q| q.query.predicates()).map(|p| &p.table))?
+        } else { admitted };
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let seat = read_seat(request.at.into(), request.writer_epoch.is_some(), request.describes || request.records_all_place_series());
         let eligible = seat == ReadSeat::Certified;
@@ -1546,7 +1554,7 @@ impl DataService {
                 scope: scope.clone(),
             };
             let port = run(&admitted, OwnerFeedPort::open(Arc::clone(&routes.heads), owner, authorized_pool,
-                Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
+                Arc::clone(admitted.principal())), RefusalEffect::NotApplied).await?
                 .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
             let replies = self.finish_owner_scoped_changes(admitted, open, port, commands, deadline)?;
             return Ok(Response::new(replies));
@@ -1583,12 +1591,11 @@ impl DataService {
         &self, admitted: Admitted, call: ReadCall, held: Held, open: DecodedChangesOpen,
         commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
-        let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
         let floors = match &self.0.routes {
             DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
             DataRoutes::Catalog => None,
         };
-        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
+        let port = FeedPort::new(call, floors);
         let bound = port.database_id();
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));

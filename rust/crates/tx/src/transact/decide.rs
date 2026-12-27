@@ -200,7 +200,7 @@ fn finish_plain<'v>(
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
-        adapter: None, reservation_guard: None, admission: None, decision: None, 
+        adapter: None, reservation_guard: None, decision: None, 
     };
     let Some(time) = assigned.filter(|_| !answer_only) else {
         return Ok(Decision::Answer(receipt));
@@ -223,7 +223,7 @@ fn append_plain<'v>(
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
-        adapter_frame: None, write_admission: None,
+        adapter_frame: None, 
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })

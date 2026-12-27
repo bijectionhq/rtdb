@@ -1,6 +1,3 @@
-//! The versions of the two registers that a pool admits chains under.
-//!
-//! The Verus area `capability_chain` checks this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -56,27 +53,5 @@ impl RootVersions {
         } else {
             Self { cell: version, signer: 0 }
         }
-    }
-}
-
-/// The version that a rotated root had before, and whether it had the same rule then.
-#[derive(Clone, Copy)]
-pub(super) struct Before {
-    pub(super) version: u64,
-    pub(super) same_rule: bool,
-}
-
-/// Whether a root installed at `version` may stand in a set at version `set`. Only a set that has reached that version holds
-/// it, and a rotation came from an earlier version under another rule.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (0 < version <= set && match rotated_from {
-        Some(prior) => 0 < prior.version < version && !prior.same_rule,
-        None => true,
-    }),
-))]
-pub(super) fn root_stands(version: u64, set: u64, rotated_from: Option<Before>) -> bool {
-    version > 0 && version <= set && match rotated_from {
-        Some(prior) => prior.version > 0 && prior.version < version && !prior.same_rule,
-        None => true,
     }
 }

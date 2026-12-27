@@ -219,8 +219,6 @@ impl Branch {
             adapter: None,
             request_digest: None,
             request_memory: None,
-            client_admission_tag: None,
-            write_admission: None,
             anchor: Default::default(),
         }));
         let pos = self.state.cut().basis.position() + 1;

@@ -424,55 +424,6 @@ async fn a_cursor_holds_a_declared_loss_without_its_certificate_and_refuses_a_he
     assert_eq!(held(WireHead::Ended(proto::PoolWatchEnded { opaque_root_digest: Bytes::from_static(&[6; 32]), ..lost })), incomplete);
 }
 
-#[tokio::test]
-async fn the_operator_root_set_carries_only_public_verification_material() {
-    use rtdb_cell_registers::grant_roots::GrantRoots;
-    use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
-    use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
-
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
-    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
-    let grants = GrantRoots::new(store, Cell::new("cell"));
-    grants.install_test_epoch().await.unwrap();
-    let watch = fixture.heads.pool_watch.as_ref().unwrap();
-    let signer = PoolSigner::new(1, &[1; 32]);
-    let assignment = AssignmentRoot::new(PoolSigner::new(1, &[9; 32]).slot().key().clone());
-    grants.activate_signer(&Pool::new("pool"), 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-    grants.genesis(&assignment).await.unwrap();
-    watch.roots.roots_rotated(RootVersions { cell: 1, signer: 1 });
-    watch.roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
-
-    let pool = Pool::new("pool");
-    let set = crate::admin::grant_roots::pool_set(&watch.roots.observed().unwrap()).unwrap();
-    assert_eq!(set.version, 1, "the cell root set version a chain under the assignment root names");
-    let ids: Vec<_> = set.roots.iter().map(|root| root.root_id.as_str()).collect();
-    assert_eq!(ids, ["pool-signer", ASSIGNMENT_ROOT]);
-    assert_eq!(set.roots[0].version, 1);
-    assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[0].rule).unwrap(), signer.slot().rule());
-    let signer_ceiling = RootCeiling {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::only(rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned()).unwrap()),
-        coverage: rtdb_trust::capability::Coverage::Cell,
-        rights: PoolSigner::RIGHTS,
-    };
-    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[0].maximum_scope).unwrap(), signer_ceiling);
-    assert_eq!(set.roots[1].version, 1);
-    assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[1].rule).unwrap(), RootRule::Single { key: assignment.key().clone() });
-    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[1].maximum_scope).unwrap(), AssignmentRoot::ceiling());
-
-    for root in &set.roots {
-        let rule: serde_json::Value = serde_json::from_slice(&root.rule).unwrap();
-        assert!(rule.as_object().unwrap().keys().all(|field| ["kind", "key", "k", "keys"].contains(&field.as_str())), "{rule}");
-        let scope: serde_json::Value = serde_json::from_slice(&root.maximum_scope).unwrap();
-        assert!(scope.as_object().unwrap().keys().all(|field| ["pool_ceiling", "coverage", "rights"].contains(&field.as_str())), "{scope}");
-    }
-    let encoded = set.encode_to_vec();
-    for seed in [[1u8; 32], [9u8; 32]] {
-        assert!(!encoded.windows(32).any(|window| window == seed), "no signing seed is answered");
-    }
-
-    watch.roots.roots_rotated(RootVersions { cell: 2, signer: 1 });
-    assert!(watch.roots.observed().is_err());
-}
 
 #[tokio::test]
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
@@ -817,12 +768,12 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
 /// A reader the pool's signer admits on `db` alone.
 async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db) -> Arc<Principal> {
-    database_reader_as(fixture, store, db, rtdb_auth::ChainBearer::KeyOnly).await
+    database_reader_as(fixture, store, db, rtdb_auth::TokenSubject::KeyOnly).await
 }
 
 /// [`database_reader`] with `bearer` behind its chain.
 async fn database_reader_as(
-    fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db, bearer: rtdb_auth::ChainBearer,
+    fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db, bearer: rtdb_auth::TokenSubject,
 ) -> Arc<Principal> {
     use rtdb_domain::names::{CellName, PoolName};
 
@@ -842,7 +793,7 @@ async fn database_reader_as(
     let auth = Authenticator::open(
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
-    auth.admit_capability_chain(
+    auth.admit_test_token(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
         bearer,
@@ -912,7 +863,7 @@ async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
         writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
         let age = Duration::from_secs(1);
         let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), age).await;
-        let bearer = rtdb_auth::ChainBearer::Account(account.proved_account().unwrap());
+        let bearer = rtdb_auth::TokenSubject::Account(account.proved_account().unwrap());
         let backend = Arc::clone(&fixture.heads).bind(database_reader_as(&fixture, store, db, bearer).await, None);
         let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
 
@@ -1013,7 +964,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, DatabaseClaims, RootCeiling, RootRef},
         rights::{Right, RightSet},
     };
     use rtdb_value::{key_range::KeyRange};
@@ -1027,22 +978,18 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
-        parent_digest: [0; 32],
+        issued_at: rtdb_value::timestamp::Timestamp(now.0),
         subject_key: KeyDigest::from([7; 32]),
         coverage,
         rights,
@@ -1050,14 +997,14 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         access: None,
     };
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
+    let chain = DatabaseToken::from_signed(signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
-    let principal = auth.admit_capability_chain(
+    let principal = auth.admit_test_token(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
+        rtdb_auth::TokenSubject::KeyOnly,
         &watch.roots,
         watch.wall.now(),
     ).unwrap();
@@ -1089,7 +1036,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, DatabaseClaims, RootCeiling, RootRef},
         rights::{Right, RightSet},
     };
     use rtdb_value::{key_range::KeyRange};
@@ -1211,22 +1158,18 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
-        parent_digest: [0; 32],
+        issued_at: rtdb_value::timestamp::Timestamp(now.0),
         subject_key: KeyDigest::from([7; 32]),
         coverage,
         rights,
@@ -1234,14 +1177,14 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         access: None,
     };
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
+    let chain = DatabaseToken::from_signed(signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
-    let principal = auth.admit_capability_chain(
+    let principal = auth.admit_test_token(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
+        rtdb_auth::TokenSubject::KeyOnly,
         &watch.roots,
         watch.wall.now(),
     ).unwrap();
@@ -2865,7 +2808,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, PoolCeiling, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, LabelCoverage, DatabaseClaims, PoolCeiling, RootCeiling, RootRef},
         rights::{Right, RightSet},
     };
     use rtdb_value::{key_range::KeyRange};
@@ -2935,13 +2878,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
-    let root_id = RootId::try_from("billing".to_owned()).unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
     let rights = RightSet::only(Right::ReadFootprint).with(Right::Read);
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = watch.wall.now();
@@ -2951,12 +2890,12 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
     let issue_within = |pool_ceiling: PoolCeiling, coverage: Coverage| {
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling,
             cell: cell_name.clone(),
             root: RootRef::Operator(root_id.clone()),
             root_version: 1,
-            parent_digest: [0; 32],
+            issued_at: rtdb_value::timestamp::Timestamp(now.0),
             subject_key: KeyDigest::from([7; 32]),
             coverage,
             rights,
@@ -2964,11 +2903,11 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
             access: None,
         };
         let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-        let chain = Chain::single_leaf(cell_name.clone(), leaf.root.clone(), 1, signed).unwrap();
-        auth.admit_capability_chain(
+        let chain = DatabaseToken::from_signed(signed).unwrap();
+        auth.admit_test_token(
             &chain.encode_cbor(),
             rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-            rtdb_auth::ChainBearer::KeyOnly,
+            rtdb_auth::TokenSubject::KeyOnly,
             &watch.roots,
             wall_now,
         ).unwrap()
@@ -3090,7 +3029,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
         let history = rtdb_unit_store::memory::writer_for(Uuid::from_u128(91));
         let fixture = Fixture::with_parts(DueStore::new(store.clone()), CellHeadsCollaborators {
             seal_history: Some(rtdb_cell::seal_history::StoredSealHistory::new(history, "domain".into())),
-            census_client_roots: assigned.then(|| RootId::try_from("routes".to_owned()).unwrap()).into_iter().collect(),
+            census_client_roots: assigned.then(|| RootId::try_from("assignment".to_owned()).unwrap()).into_iter().collect(),
             ..Default::default()
         });
         let own = fixture.bind_with_birth_access("own", 91, of(7)).await;
@@ -3234,7 +3173,7 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
     use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
-    use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
+    use rtdb_trust::capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, DatabaseClaims, RootCeiling, RootRef};
     use rtdb_value::{key_range::KeyRange};
     use rtdb_domain::{names::{CellName, RootId}};
 
@@ -3243,22 +3182,18 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let coverage = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(b"a".to_vec(), b"b".to_vec()).unwrap()] };
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let root_id = RootId::try_from("range-reader".to_owned()).unwrap();
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let now = rtdb_value::timestamp::Timestamp(watch.wall.now().as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
-        parent_digest: [0; 32],
+        issued_at: rtdb_value::timestamp::Timestamp(now.0),
         subject_key: KeyDigest::from([7; 32]),
         coverage,
         rights,
@@ -3266,14 +3201,14 @@ pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::Regis
         access: None,
     };
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
+    let chain = DatabaseToken::from_signed(signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
-    auth.admit_capability_chain(
+    auth.admit_test_token(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
+        rtdb_auth::TokenSubject::KeyOnly,
         &watch.roots,
         watch.wall.now(),
     ).unwrap()

@@ -216,7 +216,7 @@ pub fn admit_page(
         Ok((at, group.events.iter().map(move |event| {
             let action = row_action(event.event.as_ref().ok_or(InvalidPage::Group)?);
             action.admit_delivery(limits.is_some(), event.writer_receipt.is_some(),
-                event.writer_receipt.as_ref().is_some_and(|receipt| receipt.write_admission.is_some()),
+                false,
                 (&event.place, &event.id), event.before.len())?;
             if event.table.is_none() || (matches!(event.event, Some(proto::row_event::Event::Erased(_))) && event.id.is_empty()) {
                 return Err(InvalidPage::PartialEvidence);
@@ -794,7 +794,7 @@ mod tests {
             table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
             place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
             writer_receipt: Some(proto::ChangeWriterReceipt {
-                commit: Some(cut.clone()), event_key: Bytes::from_static(&[2; 32]), write_admission: None,
+                commit: Some(cut.clone()), event_key: Bytes::from_static(&[2; 32]), 
             }),
             ..Default::default()
         };
@@ -873,7 +873,7 @@ mod tests {
         let event: InterestChange = InterestChange {
             interest: 7, transition: None, replaced: Replaced::NotStated, writer_receipt: Some(proto::ChangeWriterReceipt {
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
-                event_key: Bytes::from(vec![1; 32]), write_admission: None,
+                event_key: Bytes::from(vec![1; 32]), 
             }),
             change: HostedChange::Row(RowChange {
                 table, place: vec![1], id: vec![2], before: Vec::new(), action: ChangeAction::InstantSeries(edit),
@@ -922,7 +922,6 @@ mod tests {
         let event = |before: Vec<Row>, after: Row| InterestChange {
             transition: None, replaced: Replaced::NotStated, interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
-                write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
                 event_key: Bytes::from(vec![after.id[0]; 32]),
             }),
@@ -981,7 +980,6 @@ mod tests {
         let event: InterestChange = InterestChange {
             transition: None, replaced: Replaced::NotStated, interest: 7, change,
             writer_receipt: Some(proto::ChangeWriterReceipt {
-                write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
                 event_key: Bytes::from_static(&[2; 32]),
             }),

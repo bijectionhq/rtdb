@@ -155,7 +155,7 @@ pub fn entry_section_gate(has_gen_floor: bool, has_anchor_attempts: bool) -> Ent
 #[cfg_attr(verus_keep_ghost, verus_spec(orphan =>
     ensures
         orphan == ((has_edep && !has_restored && !has_edep_restore)
-            || has_series || has_counter || has_admission || has_binding),
+            || has_series || has_counter || has_binding),
 ))]
 pub fn orphan_qualifier_without_batch(
     has_edep: bool,
@@ -163,13 +163,12 @@ pub fn orphan_qualifier_without_batch(
     has_edep_restore: bool,
     has_series: bool,
     has_counter: bool,
-    has_admission: bool,
     has_binding: bool,
 ) -> bool {
     (has_edep && !has_restored && !has_edep_restore)
         || has_series
         || has_counter
-        || has_admission
+       
         || has_binding
 }
 

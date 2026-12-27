@@ -73,7 +73,7 @@ pub struct Grpc {
     pub cell: Option<CellRoutes>,
     /// What `rtdb.admin.v1.Admin` administers databases through; absent, the service is not served.
     pub admin: Option<rtdb_adapter_services::admin::AdminRoutes>,
-    /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
+    /// The trusted issuer for database bearers.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
     /// A cell realm whose recorded configured policy this fixture serves.
     pub configured_realm: Option<rtdb_domain::names::CellName>,
@@ -240,7 +240,7 @@ impl Running {
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let mut ports = setup.ports.clone();
         if let Some(roots) = setup.grpc.as_ref().and_then(|grpc| grpc.trust_roots.clone()) {
-            ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
+            ports.bearers = Some(rtdb_auth::bearer::BearerAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
         let memory_network = setup.effects.as_ref().map(|_| Arc::new(rtdb_net::MemoryNetwork::new(node.monotonic())));
@@ -258,7 +258,7 @@ impl Running {
                 auth, grpc.trust_roots, node.memory(), node.monotonic(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
-            let data = grpc.data.map(|routes| DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned(), std::time::Duration::from_secs(300)));
+            let data = grpc.data.map(|routes| DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.bearers().cloned(), std::time::Duration::from_secs(300)));
             let family = data.as_ref().map(|data| admission.admit(data.family()));
             let admin = grpc.admin.or_else(|| data.as_ref().map(|_| Default::default())).map(|mut routes| {
                 routes.retention = data.clone();
@@ -266,7 +266,7 @@ impl Running {
             });
             let data = data.map(|data| admission.admit(data));
             let cell = grpc.cell.map(|routes| {
-                admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
+                admission.admit(CellService::new(routes))
             });
             let native = grpc.native.map(|native| {
                 let service = NativeService::new(sessions.clone(), page_token_ttl);

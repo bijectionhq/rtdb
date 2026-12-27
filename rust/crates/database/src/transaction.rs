@@ -30,7 +30,6 @@ pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
         outcome,
         replayed: receipt.replayed,
         unreadable_by: receipt.erasure,
-        admission: receipt.admission,
     }
 }
 
@@ -65,14 +64,6 @@ impl OrderedTransaction {
 
     pub fn uses_other_writes(&self) -> bool { self.request.effect_use().writes }
 
-    /// Records the admitting Permit's provenance with the request's client tag for the writer to commit with each
-    /// event. A tagged request needs that provenance; its caller refuses one without it before ordering.
-    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
-        self.request = self.request.with_permit_provenance(provenance)?;
-        Ok(self)
-    }
-
-    pub fn carries_client_tag(&self) -> bool { self.request.client_admission_tag.is_some() }
 
     /// Carries the admitted authority with the request through local ordered submission and retries.
     pub fn with_visibility(mut self, visibility: rtdb_domain::scope::DecisionScope) -> Self {
@@ -182,7 +173,7 @@ impl ResolvedEffects {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, client_admission_tag: None, write_admission: None, anchor: self.2,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);
@@ -200,7 +191,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     let memory = MemoryBudget::new(1 << 20);
     let request = |anchor| wire::ClientWrite {
         key: RetryIdentity::perpetual([1; 16]).unwrap(), require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![],
-        then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor, client_admission_tag: None,
+        then: wire::Branch::default(), otherwise: wire::Branch::default(), anchor, 
     };
     let keys = rtdb_keys::memory::lineage_keys();
     let anchor = wire::Anchor { group: String::new(), locality: EntityId::String("acme".into()) };

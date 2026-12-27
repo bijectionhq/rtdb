@@ -4,22 +4,22 @@ use logkeeper_effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{CapabilityProofClock, READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
+use super::{CredentialClock, READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
 use crate::capability::{RootRegisterRead, SignerCustody};
 use crate::root_watch::{Backstop, RefreshEvent, backstop};
 
-pub struct TrustRootFollower<R, C> {
+pub struct SignerWatch<R, C> {
     cached: Arc<TrustRootFreshness>,
     read: R,
     custody: C,
 }
 
-impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
+impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
     pub fn new(monotonic: Arc<dyn Monotonic>, read: R, custody: C) -> Self {
-        Self::with_proof_clock(Arc::new(CapabilityProofClock::new(monotonic)), read, custody)
+        Self::with_proof_clock(Arc::new(CredentialClock::new(monotonic)), read, custody)
     }
 
-    pub fn with_proof_clock(clock: Arc<CapabilityProofClock>, read: R, custody: C) -> Self {
+    pub fn with_proof_clock(clock: Arc<CredentialClock>, read: R, custody: C) -> Self {
         let cached = Arc::new(TrustRootFreshness::with_proof_clock(clock));
         Self { cached, read, custody }
     }
@@ -195,7 +195,7 @@ mod tests {
             delay: Duration::from_millis(750),
         });
         let expired = Arc::new(Semaphore::new(0));
-        let follower = TrustRootFollower::new(Arc::clone(&clock), Arc::clone(&registers), PendingCustody(Arc::clone(&expired)));
+        let follower = SignerWatch::new(Arc::clone(&clock), Arc::clone(&registers), PendingCustody(Arc::clone(&expired)));
         let monitor = follower.freshness();
         let cancellation = CancellationToken::new();
         let started = clock.now();
@@ -228,7 +228,7 @@ mod tests {
             clock: Arc::clone(&clock), current: Mutex::new(roots(1)), reads: AtomicUsize::new(0),
             delay: READ_TIMEOUT * 2,
         });
-        let follower = TrustRootFollower::new(clock, Arc::clone(&registers), PendingCustody(Arc::new(Semaphore::new(0))));
+        let follower = SignerWatch::new(clock, Arc::clone(&registers), PendingCustody(Arc::new(Semaphore::new(0))));
         let monitor = follower.freshness();
         let cancellation = CancellationToken::new();
         let task = tokio::spawn(follower.follow(cancellation.clone()));
@@ -255,7 +255,7 @@ mod tests {
             let (database, birth_key, subject_key, now) = ([2; 16], vec![0], [3; 32], WallTime::from_micros(1));
             let chain = signer.issue(&cell, &pool, database, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
             let custody = Custody { allow_open: Arc::clone(&allow_open), signer: Mutex::new(Some(signer)) };
-            let follower = TrustRootFollower::new(Arc::clone(&monotonic), Register(current), custody);
+            let follower = SignerWatch::new(Arc::clone(&monotonic), Register(current), custody);
             let monitor = follower.freshness();
             let cancellation = CancellationToken::new();
             let task = tokio::spawn(follower.follow(cancellation.clone()));
@@ -264,7 +264,7 @@ mod tests {
             let admitted = monitor.admit(&chain, subject_key, now).unwrap();
             let target = AccessTarget::Database { id: database, birth_key: &birth_key, labels: &LabelCoverage::All };
             assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));
-            assert!(monitor.issue_database_chain(&cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
+            assert!(monitor.issue_database_token(&cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
             allow_open.add_permits(1);
             let deadline = monotonic.now().saturating_add(READ_TIMEOUT);
             tokio::select! {
@@ -276,11 +276,11 @@ mod tests {
                 } => {}
                 _ = monotonic.sleep_until(deadline) => panic!("timed out waiting for signer"),
             }
-            assert_eq!(monitor.issue_database_chain(&cell, &pool, database, birth_key.clone(), subject_key, now).unwrap(), chain);
+            assert_eq!(monitor.issue_database_token(&cell, &pool, database, birth_key.clone(), subject_key, now).unwrap().encode_cbor(), chain.encode_cbor());
             let other_cell = CellName::try_from("elsewhere".to_owned()).unwrap();
             let other_pool = PoolName::try_from("elsewhere".to_owned()).unwrap();
-            assert!(monitor.issue_database_chain(&other_cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
-            assert!(monitor.issue_database_chain(&cell, &other_pool, database, birth_key, subject_key, now).is_err());
+            assert!(monitor.issue_database_token(&other_cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
+            assert!(monitor.issue_database_token(&cell, &other_pool, database, birth_key, subject_key, now).is_err());
 
             cancellation.cancel();
             task.await.unwrap();

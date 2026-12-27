@@ -22,16 +22,13 @@ pub(super) fn told(op: EventOp, every_row: bool) -> EventOp {
     }
 }
 
-/// When the public operation changes, both the stored operation and its admission must change together.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures
         *final(operation) == if op is Redacted && !every_row { delete } else { *old(operation) },
-        *final(admission) == if op is Redacted && !every_row { None } else { *old(admission) },
 ))]
-pub(super) fn disclose<T, A>(op: EventOp, every_row: bool, operation: &mut T, admission: &mut Option<A>, delete: T) {
+pub(super) fn disclose<T>(op: EventOp, every_row: bool, operation: &mut T, delete: T) {
     if let (EventOp::Redacted, EventOp::Delete) = (op, told(op, every_row)) {
         *operation = delete;
-        *admission = None;
     }
 }
 
@@ -90,12 +87,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_restricted_redaction_replaces_the_operation_and_strips_admission() {
+    fn only_a_restricted_redaction_replaces_the_operation() {
         for op in [EventOp::Put, EventOp::Delete, EventOp::Erase, EventOp::Redacted] {
             for all in [true, false] {
-                let mut held = (1, Some(2));
-                disclose(op, all, &mut held.0, &mut held.1, 3);
-                assert_eq!(held, if op == EventOp::Redacted && !all { (3, None) } else { (1, Some(2)) });
+                let mut held = 1;
+                disclose(op, all, &mut held, 3);
+                assert_eq!(held, if op == EventOp::Redacted && !all { 3 } else { 1 });
             }
         }
         assert!(attachment_closed(Err(())));

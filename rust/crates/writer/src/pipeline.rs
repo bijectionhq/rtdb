@@ -153,7 +153,6 @@ pub struct WriterOptions {
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
-    pub admission_roots: Option<Arc<dyn writer::admission_roots::AdmissionRoots>>,
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
     pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
     /// The operator's records of destroyed keeper stores. A segment that no keeper can return is dropped without its records.

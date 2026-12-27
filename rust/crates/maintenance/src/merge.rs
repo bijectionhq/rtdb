@@ -296,7 +296,7 @@ pub const FULL_MERGE_BYTES: usize = (rtdb_catalog::LEVEL_ZERO_FILES as usize + 1
 pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
     merge_step::row_size(
         event.document_bytes()?,
-        event.admission_bytes().map_or(0, <[u8]>::len),
+        0,
         event.delete_units().map_or(0, <[u8]>::len),
         std::mem::size_of::<PageEvent>() + 128,
     )
@@ -329,7 +329,6 @@ fn has_redacted_leg(inputs: &[InputSegment]) -> bool {
 
 /// The columns that the outputs need to hold every row of the inputs.
 fn merged_schema(job: &CompactionJob, inputs: &[InputSegment]) -> Result<OutputSchema> {
-    let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
     let include_units = any_has(inputs, rtdb_format::event::DELETE_UNITS_FIELD);
     let include_retry_horizons = merge_w33_step::keeps_retry_horizons(
         job.table == rtdb_fold_core::temporal::time_map::receipts_table(), any_has(inputs, rtdb_format::event::RETRY_HORIZON_FIELD),
@@ -347,7 +346,7 @@ fn merged_schema(job: &CompactionJob, inputs: &[InputSegment]) -> Result<OutputS
     let redacted_leg = has_redacted_leg(inputs);
     let put = merged_put_schema(inputs)?.map(Arc::new);
     Ok(OutputSchema {
-        put, iid_encoding: None, recency: false, include_origins, include_admissions, positions, redacted_leg, include_units,
+        put, iid_encoding: None, recency: false, include_origins, positions, redacted_leg, include_units,
         include_retry_horizons,
     })
 }

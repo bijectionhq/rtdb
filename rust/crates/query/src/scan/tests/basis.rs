@@ -72,7 +72,7 @@ fn replaced_row() -> (Snapshot, TableRef) {
         let key = TransactionKey { tx_id: TxId(tx), system_time: Timestamp(system_time) };
         let mut write = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 20)).unwrap();
         write.append(table.clone(), StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0x20; 16]),
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0x20; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(value))])),
         }).unwrap();

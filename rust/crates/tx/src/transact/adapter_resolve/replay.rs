@@ -1225,7 +1225,7 @@ fn check_typed_identity(tx: &ResolvedTransact, request: &Recorded, head: Cut) ->
     let submission = request.submission().ok_or_else(invalid_record)?;
     if super::receipt_admission::check_seat(head, &submission.principal, &submission.submit, &request.key).is_err()
         || !same_slot(request.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace)
-        || crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint
+        || crate::adapter::recorded_fingerprint(submission, request.custody_edep())? != tx.fingerprint
     {
         return Err(invalid_record());
     }

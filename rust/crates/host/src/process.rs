@@ -134,7 +134,6 @@ pub fn node_domain(
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
     runtime: &Installation,
-    admission_roots: Arc<dyn rtdb_writer::writer::admission_roots::AdmissionRoots>,
     equivocations: Arc<dyn rtdb_writer::EquivocationRecorder>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings, recovery_history, .. } = media;
@@ -167,7 +166,6 @@ pub fn node_domain(
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     // Every writer of a serving node judges a write's admission against the grant roots that the node observes at its decision.
-    ports.admission_roots = Some(admission_roots);
     // A serving node's writer records an equivocation before it answers the refused writes.
     ports.equivocations = Some(equivocations);
     let opener = DatabaseOpener::new(OpenerParts {
@@ -745,12 +743,14 @@ impl rtdb_auth::TrustRootLookup for CellTrustRoots {
         self.roots.for_version(versions).await
     }
 
-    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+    fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()> {
         if cell != self.cell {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
-        self.roots.observed()?.configured_position(digest)
+        self.roots.observed()?.require_policy(digest)
     }
+
+
 }
 
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
@@ -1003,11 +1003,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let parent_roots = root_resolver(&settings.logs)?;
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let grants = rtdb_cell_registers::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
-                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
+                let roots = rtdb_trust::trust_roots::signer_watch::SignerWatch::with_proof_clock(
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
-                let admission_roots = Arc::new(crate::admission_roots::CellAdmissionRoots::new(realm.clone(), roots.freshness()));
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
                 rtdb_cell::damaged_receipts::tell(incidents.as_ref(), &settings.damaged_receipts);
                 let NodeDomain { opener, collection, jobs, units, families, cold_tier_policy } = node_domain(
@@ -1021,7 +1020,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     Arc::clone(&incidents),
                     Arc::new(rtdb_writer::erasure_time::KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
-                    admission_roots,
                     Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
                         rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
                             cell.clone(), pool.clone(), own_log.clone(), Arc::clone(&settings.logs.pools), settings.registers.control_records(),
@@ -1686,7 +1684,7 @@ async fn stateless_analytical_node(
                 let grants = rtdb_cell_registers::grant_roots::GrantSource::new(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
-                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
+                let roots = rtdb_trust::trust_roots::signer_watch::SignerWatch::with_proof_clock(
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;

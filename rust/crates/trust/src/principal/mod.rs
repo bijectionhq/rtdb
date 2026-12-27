@@ -10,10 +10,10 @@ pub mod policy_step;
 mod principal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod principal_w41_step;
-pub mod receipt_owner;
 pub mod errors;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use rtdb_domain::typed_tables::TableName;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -25,7 +25,7 @@ use crate::{
     capability::{Coverage, LabelCoverage, RootVersions},
     receipt_namespace::ReceiptNamespace,
     rights::{Grant, Right, RightSet},
-    trust_roots::{AdmittedCapability, TrustRootFreshness},
+    trust_roots::{DatabaseSession, TrustRootFreshness},
 };
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, ScopeGrant}};
 use serde::{Deserialize, Serialize};
@@ -70,10 +70,7 @@ pub trait TrustRootLookup: std::fmt::Debug + Send + Sync {
     /// admits it under the cell's grant roots and its own pool signer.
     async fn roots_for(&self, cell: &str, versions: RootVersions) -> Result<Arc<TrustRootFreshness>>;
 
-    /// The grant-root stream position at which `cell` recorded `digest` as its latest configured access policy
-    /// revision, as this node observes it. A node whose policy differs is refused with the definite configuration-drift
-    /// refusal; a node that observes no revision is refused as the grant roots are unavailable.
-    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition>;
+    fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()>;
 }
 
 /// A cell node's configured access policy: the realm it serves, the digest of the configured policy this node
@@ -91,10 +88,7 @@ impl CellPolicy {
         Self { realm, digest, roots }
     }
 
-    /// The position of the node's configured policy in the cell's grant-root stream, or the drift refusal.
-    fn position(&self) -> Result<rtdb_domain::admission::AuthorityPosition> {
-        self.roots.configured_position(self.realm.as_str(), &self.digest)
-    }
+    fn check(&self) -> Result<()> { self.roots.require_policy(self.realm.as_str(), &self.digest) }
 }
 
 /// The method by which a login proves its account.
@@ -112,6 +106,7 @@ pub struct PolicyGrant {
     pub rights: RightSet,
     pub labels: LabelCoverage,
     control: DatabaseControl,
+    read_tables: BTreeSet<TableName>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,16 +117,39 @@ enum DatabaseControl {
 
 impl PolicyGrant {
     pub fn rights(rights: RightSet) -> Self {
-        Self { rights, labels: LabelCoverage::All, control: DatabaseControl::Denied }
+        Self { rights, labels: LabelCoverage::All, control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
     }
 
     pub fn scoped(rights: RightSet, labels: ScopeGrant) -> Self {
-        Self { rights, labels: LabelCoverage::Only(labels), control: DatabaseControl::Denied }
+        Self { rights, labels: LabelCoverage::Only(labels), control: DatabaseControl::Denied, read_tables: BTreeSet::new() }
+    }
+
+    /// A table role conveys no authority on a database-wide path.
+    pub fn table_reader(tables: BTreeSet<TableName>) -> Result<Self> {
+        if tables.is_empty() {
+            return Err(Anomaly::from_code(errors::DATABASE_NOT_GRANTED, "A table reader needs a named table"));
+        }
+        Ok(Self { read_tables: tables, ..Self::rights(RightSet::NONE) })
+    }
+
+    fn digest(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let grant = crate::actor::configured_grant(actor, database, self.rights, &self.labels, self.controls());
+        if self.read_tables.is_empty() { return grant; }
+        let mut hash = Sha256::new_with_prefix(b"rtdb/table-reader/v1\0");
+        hash.update(grant);
+        for table in &self.read_tables {
+            for part in [&table.schema, &table.name] {
+                hash.update((part.len() as u64).to_be_bytes());
+                hash.update(part.as_bytes());
+            }
+        }
+        hash.finalize().into()
     }
 
     /// Control authorizes whole-database operator actions.
     pub fn with_control(mut self) -> Result<Self> {
-        if self.labels != LabelCoverage::All {
+        if self.labels != LabelCoverage::All || !self.read_tables.is_empty() {
             return Err(Anomaly::from_code(self::errors::DATABASE_NOT_GRANTED, "Control requires all database labels"));
         }
         self.control = DatabaseControl::Granted;
@@ -146,7 +164,9 @@ impl PolicyGrant {
 
     fn memory_bytes(&self) -> usize {
         match &self.labels {
-            LabelCoverage::All => 0,
+            LabelCoverage::All => self.read_tables.iter().fold(0usize, |bytes, table| {
+                bytes.saturating_add(table.schema.capacity()).saturating_add(table.name.capacity()).saturating_add(96)
+            }),
             LabelCoverage::Only(scope) => scope
                 .read
                 .iter()
@@ -183,7 +203,7 @@ impl AccessPolicy {
     /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
     pub fn grant_ids(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Vec<[u8; 32]> {
         std::iter::once(("*", &self.default)).chain(self.overrides.iter().map(|(database, grant)| (database.as_str(), grant))).map(|(database, grant)| {
-            crate::actor::configured_grant(actor, database, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+            grant.digest(actor, database)
         }).collect()
     }
 
@@ -219,7 +239,7 @@ impl AccessPolicy {
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
     pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
         let (key, grant) = self.deciding(database);
-        crate::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+        grant.digest(actor, key)
     }
 
     pub fn labels_on(&self, database: &str) -> &LabelCoverage {
@@ -233,10 +253,6 @@ impl AccessPolicy {
     }
 }
 
-/// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
-pub fn unrecorded_write_admission() -> Anomaly {
-    crate::trust_roots::unavailable()
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub struct UserName(String);
@@ -347,7 +363,7 @@ impl ProvedAccount {
 }
 
 #[derive(Clone, Debug)]
-pub enum ChainBearer {
+pub enum TokenSubject {
     Account(ProvedAccount),
     KeyOnly,
 }
@@ -362,8 +378,8 @@ enum Authority {
         entry: Option<Entry>,
     },
     Capability {
-        bearer: ChainBearer,
-        capability: AdmittedCapability,
+        bearer: TokenSubject,
+        capability: DatabaseSession,
     },
 }
 
@@ -390,26 +406,18 @@ pub struct ConfiguredAuthority {
 }
 
 impl Authority {
-    /// The namespace this authority's keyed writes are decided under: its stable actor's (a local account's name and
-    /// incarnation, an issuer-qualified OIDC subject, a capability's stable member key in its cell; a configured account
-    /// named without proof is that account), or, for a capability that names no stable member, its root and subject
-    /// key. No right, label, grant, credential or database enters it.
     fn receipt_namespace(&self) -> ReceiptNamespace {
-        use receipt_owner::{Owner, owner_id};
-
-        let owner = match self {
+        use crate::receipt_namespace::OwnerId;
+        ReceiptNamespace::of(match self {
             Self::Configured { account, .. }
-            | Self::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => match account {
-                AccountIdentity::Local { name, incarnation } =>
-                    Owner::LocalAccount { name: name.as_str(), incarnation: incarnation.as_ref().map(AccountIncarnation::as_bytes) },
-                AccountIdentity::Oidc { issuer, sub } => Owner::Oidc { issuer: issuer.as_str(), subject: sub.as_str() },
+            | Self::Capability { bearer: TokenSubject::Account(ProvedAccount { identity: account, .. }), .. } => match account {
+                AccountIdentity::Local { name, incarnation: Some(id) } => OwnerId::account(name.as_str(), id.as_bytes()),
+                AccountIdentity::Local { name, incarnation: None } => OwnerId::named(name.as_str()),
+                AccountIdentity::Oidc { issuer, sub } => OwnerId::oidc(issuer, sub.as_str()),
             },
-            Self::Capability { bearer: ChainBearer::KeyOnly, capability } => match capability.tenant_member_key() {
-                Some(key_digest) => Owner::CapabilityKey { cell: capability.cell(), key_digest },
-                None => Owner::Credential { root: capability.root(), subject_key: capability.subject_key() },
-            },
-        };
-        ReceiptNamespace::of(owner_id(owner))
+            Self::Capability { bearer: TokenSubject::KeyOnly, capability } =>
+                OwnerId::member(capability.cell(), &capability.subject_key()),
+        })
     }
 }
 
@@ -430,7 +438,7 @@ pub enum Holdings<'a> {
         every_other: &'a PolicyGrant,
         named: &'a BTreeMap<String, PolicyGrant>,
     },
-    Capability(&'a AdmittedCapability),
+    Capability(&'a DatabaseSession),
 }
 
 pub struct Principal {
@@ -457,14 +465,14 @@ impl Principal {
 
     pub fn account_capability(
         account: ProvedAccount,
-        capability: AdmittedCapability,
+        capability: DatabaseSession,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        Self::admit(Authority::Capability { bearer: ChainBearer::Account(account), capability }, memory)
+        Self::admit(Authority::Capability { bearer: TokenSubject::Account(account), capability }, memory)
     }
 
-    pub fn keyed(capability: AdmittedCapability, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::admit(Authority::Capability { bearer: ChainBearer::KeyOnly, capability }, memory)
+    pub fn keyed(capability: DatabaseSession, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::admit(Authority::Capability { bearer: TokenSubject::KeyOnly, capability }, memory)
     }
 
     fn coverage_memory_bytes(coverage: &Coverage) -> usize {
@@ -497,17 +505,17 @@ impl Principal {
             ),
             Authority::Capability { bearer, capability } => {
                 let bearer_bytes = match bearer {
-                    ChainBearer::Account(account) => principal_step::configured_heap_bytes(
+                    TokenSubject::Account(account) => principal_step::configured_heap_bytes(
                         account.identity.memory_bytes(),
                         0,
                         account.entry.as_ref().map_or(0, Entry::memory_bytes),
                     ),
-                    ChainBearer::KeyOnly => 0,
+                    TokenSubject::KeyOnly => 0,
                 };
                 principal_step::capability_heap_bytes(
                     bearer_bytes,
                     Self::coverage_memory_bytes(capability.coverage()),
-                    capability.signed_chain().len(),
+                    capability.signed_token().len(),
                 )
             }
         }
@@ -526,10 +534,10 @@ impl Principal {
     pub fn identity(&self) -> Identity {
         match &self.authority {
             Authority::Configured { account, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => {
+            | Authority::Capability { bearer: TokenSubject::Account(ProvedAccount { identity: account, .. }), .. } => {
                 Identity::Account(account.clone())
             }
-            Authority::Capability { bearer: ChainBearer::KeyOnly, capability } => {
+            Authority::Capability { bearer: TokenSubject::KeyOnly, capability } => {
                 Identity::Key(capability.subject_key())
             }
         }
@@ -538,8 +546,8 @@ impl Principal {
     pub fn account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => Some(account),
-            Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
+            | Authority::Capability { bearer: TokenSubject::Account(ProvedAccount { identity: account, .. }), .. } => Some(account),
+            Authority::Capability { bearer: TokenSubject::KeyOnly, .. } => None,
         }
     }
 
@@ -554,9 +562,9 @@ impl Principal {
         match &self.authority {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
             Authority::Configured { account, proof: AccountProof::Proved | AccountProof::EmbeddedOwner, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } =>
+            | Authority::Capability { bearer: TokenSubject::Account(ProvedAccount { identity: account, .. }), .. } =>
                 account_member(account),
-            Authority::Capability { bearer: ChainBearer::KeyOnly, capability } =>
+            Authority::Capability { bearer: TokenSubject::KeyOnly, capability } =>
                 capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
                     cell: capability.cell(),
                     key_digest,
@@ -591,9 +599,9 @@ impl Principal {
         match &self.authority {
             Authority::Configured { account, proof: AccountProof::Proved, refresh, entry, .. } =>
                 Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone(), entry: entry.clone() }),
-            Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account.clone()),
+            Authority::Capability { bearer: TokenSubject::Account(account), .. } => Some(account.clone()),
             Authority::Configured { proof: AccountProof::Named | AccountProof::EmbeddedOwner, .. }
-            | Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
+            | Authority::Capability { bearer: TokenSubject::KeyOnly, .. } => None,
         }
     }
 
@@ -601,16 +609,37 @@ impl Principal {
     pub fn entry(&self) -> Option<&Entry> {
         match &self.authority {
             Authority::Configured { entry, .. } => entry.as_ref(),
-            Authority::Capability { bearer: ChainBearer::Account(account), .. } => account.entry.as_ref(),
-            Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
+            Authority::Capability { bearer: TokenSubject::Account(account), .. } => account.entry.as_ref(),
+            Authority::Capability { bearer: TokenSubject::KeyOnly, .. } => None,
         }
     }
 
     pub fn is_keyed_only(&self) -> bool {
-        matches!(self.authority, Authority::Capability { bearer: ChainBearer::KeyOnly, .. })
+        matches!(self.authority, Authority::Capability { bearer: TokenSubject::KeyOnly, .. })
     }
 
-    pub fn capability(&self) -> Option<&AdmittedCapability> {
+    pub fn requires_table_check(&self, database: &str) -> bool {
+        matches!(&self.authority, Authority::Configured { policy, .. } if !policy.grant_on(database).read_tables.is_empty())
+    }
+
+    /// Only the decoded typed read that supplied every predicate may use this call-local principal.
+    pub fn bind_table_read<'a>(
+        &self, database: &str, tables: impl Iterator<Item = &'a TableName>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Arc<Self>> {
+        let refused = || Anomaly::from_code(errors::DATABASE_NOT_GRANTED, "The read exceeds its table role");
+        let Authority::Configured { account, policy, proof, refresh, cell, entry } = &self.authority else { return Err(refused()); };
+        if let Some(cell) = cell { cell.check()?; }
+        let allowed = &policy.grant_on(database).read_tables;
+        let mut requested = tables.peekable();
+        if requested.peek().is_none() || !requested.all(|table| allowed.contains(table)) { return Err(refused()); }
+        let read = RightSet::only(Right::Read).with(Right::ReadProtected);
+        Self::configured(ConfiguredAuthority {
+            account: account.clone(), proof: *proof, cell: cell.clone(), refresh: refresh.clone(), entry: entry.clone(),
+            policy: AccessPolicy::new(RightSet::NONE, [(database.to_owned(), read)].into()),
+        }, memory)
+    }
+
+    pub fn capability(&self) -> Option<&DatabaseSession> {
         match &self.authority {
             Authority::Capability { capability, .. } => Some(capability),
             Authority::Configured { .. } => None,
@@ -662,7 +691,7 @@ impl Principal {
     /// Checks the actor and raw label entitlement. Capability callers still admit the exact target, whose birth decides
     /// a birth-gated Erase.
     pub fn require_erasure(&self, database: &str) -> Result<()> {
-        let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::held_rights);
+        let rights = self.capability().map_or_else(|| self.rights_on(database), DatabaseSession::held_rights);
         let all_labels = self.labels_on(database) == &LabelCoverage::All;
         if principal_step::over_whole_database(self.tenant_member().is_some(), rights.contains(Right::Erase), all_labels) {
             return Ok(());
@@ -671,7 +700,7 @@ impl Principal {
     }
 
     pub fn decision_visibility(&self, database: &str) -> rtdb_domain::scope::DecisionScope {
-        let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
+        let rights = self.capability().map_or_else(|| self.rights_on(database), DatabaseSession::rights);
         self.labels_on(database).decision_visibility(rights)
     }
 
@@ -682,7 +711,7 @@ impl Principal {
         match &self.authority {
             Authority::Configured { account, policy, cell, .. } => {
                 if let Some(cell) = cell {
-                    cell.position()?;
+                    cell.check()?;
                 }
                 let grant = policy.grant_on(database);
                 let user = account.subject();
@@ -710,7 +739,7 @@ impl Principal {
     pub fn reads_some_footprint(&self) -> Result<bool> {
         let Authority::Configured { policy, cell, .. } = &self.authority else { return Ok(false) };
         if let Some(cell) = cell {
-            cell.position()?;
+            cell.check()?;
         }
         Ok(policy.grants_some_footprint())
     }
@@ -721,7 +750,7 @@ impl Principal {
         match &self.authority {
             Authority::Configured { policy, cell, .. } => {
                 if let Some(cell) = cell {
-                    cell.position()?;
+                    cell.check()?;
                 }
                 Ok(Holdings::Account { every_other: &policy.default, named: &policy.overrides })
             }
@@ -732,7 +761,7 @@ impl Principal {
     pub fn authorize_control(&self, database: &str) -> Result<()> {
         if let Authority::Configured { policy, cell, .. } = &self.authority {
             if let Some(cell) = cell {
-                cell.position()?;
+                cell.check()?;
             }
             let grant = policy.grant_on(database);
             if principal_step::over_whole_database(true, grant.control == DatabaseControl::Granted, grant.labels == LabelCoverage::All) {
@@ -747,45 +776,11 @@ impl Principal {
         require_unrestricted_read(&self.authorize_scoped(database, right)?)
     }
 
-    /// The provenance a configured write Permit on `database` records: the opaque key of the proved account (a named
-    /// development account under its development origin) and the stable id of the configured entry deciding `database`, at the
-    /// grant-root position where the cell recorded the node's configured policy. A drifted node is refused typed. A
-    /// node outside any cell has no grant-root stream and records none; a capability authority records its own.
-    pub fn configured_provenance(&self, database: &str) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
-        use rtdb_domain::admission::{PermitOrigin, PermitProvenance};
-
-        let Authority::Configured { account, policy, proof, cell, .. } = &self.authority else {
-            return Err(Anomaly::from_code(self::errors::CAPABILITY_TARGET, "A capability records the provenance of its own Permit"));
-        };
-        let Some(cell) = cell else { return Ok(None) };
-        let position = cell.position()?;
-        let origin = match proof {
-            AccountProof::Proved | AccountProof::EmbeddedOwner => {
-                let actor = self.stable_actor(&cell.realm).ok_or_else(authentication_required)?;
-                let grant = policy.grant_id_on(&actor, database);
-                let actor = actor.actor_key(&cell.realm).ok_or_else(authentication_required)?;
-                PermitOrigin::Configured { actor, grant }
-            }
-            AccountProof::Named => {
-                let AccountIdentity::Local { name, incarnation: Some(incarnation) } = account else {
-                    return Err(authentication_required());
-                };
-                let named = rtdb_domain::tenant::TenantSelector::Local {
-                    realm: cell.realm.clone(), subject: name.as_str().to_owned(), incarnation: *incarnation,
-                };
-                let rule = policy.grant_id_on(&named, database);
-                let actor = named.actor_key(&cell.realm).ok_or_else(authentication_required)?;
-                PermitOrigin::Development { actor, rule }
-            }
-        };
-        PermitProvenance::recorded(&cell.realm, PermitProvenance::VERSION, position, origin).map(Some)
-    }
-
     pub async fn revalidate(&self, now: Timestamp) -> Result<()> {
         match &self.authority {
             Authority::Configured { account, refresh, cell, .. } => {
                 if let Some(cell) = cell {
-                    cell.position()?;
+                    cell.check()?;
                 }
                 if let Some(credentials) = refresh {
                     credentials.revalidate(account.subject()).await?;
@@ -794,7 +789,7 @@ impl Principal {
             }
             Authority::Capability { bearer, capability } => {
                 capability.check(WallTime::from_micros(now.0))?;
-                if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials), .. }) = bearer {
+                if let TokenSubject::Account(ProvedAccount { identity, refresh: Some(credentials), .. }) = bearer {
                     credentials.revalidate(identity.subject()).await?;
                     capability.check(WallTime::from_micros(now.0))?;
                 }

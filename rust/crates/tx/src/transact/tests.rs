@@ -31,7 +31,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, admission: None, decision: None, 
+        adapter: None, reservation_guard: None, decision: None, 
     }
 }
 
@@ -210,85 +210,6 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
     Ok(())
 }
 
-#[tokio::test]
-async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
-    use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
-    use rtdb_schema_vocab::event::EventAdmission;
-    use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::{Framed, Schema}};
-    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
-    use rtdb_domain::{
-        names::CellName, tenant::ActorKey,
-    };
-
-    let store = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
-    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
-    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([4; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
-    let mut state = TransactState::new(head, memory);
-    let table = TableRef::new("public", "docs");
-    let mut request = native_request(&[8; 16]);
-    request.then.rows = vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
-        id: EntityId::String("a".into()), valid: None,
-        cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8("value".into())))]),
-    }], if_absent: false }];
-    let tag = ClientAdmissionTag::from_versioned(1, &[0xff, 0, 0xfe])?;
-    let realm = CellName::try_from("cell".to_owned())?;
-    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
-        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
-        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
-    )?;
-    let encoded = |client_tag| EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
-        provenance: provenance.clone(), client_tag,
-    }));
-    let admission = encoded(Some(tag.clone()))?;
-    request = request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance.clone()))?;
-    assert_eq!(request.write_admission.as_ref(), Some(&admission));
-    let unattached = rtdb_history::Entry::single(&admission)?;
-    assert!(EntryBatch::read(&unattached).is_err());
-    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
-    let claims = rtdb_token_issuer::VerifiedClaims::default();
-    let predecessor = state.cut();
-    let mut reads = ReadSet::empty(predecessor);
-    let mut budget = read_admission(4 << 20)?;
-    let append = loop {
-        match state.resolve_scoped(&request, &reads, 1, Timestamp(20), &[], &claims, authority)? {
-            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
-            Resolved::Decided(append) => {
-                let event = append.write().tables()[&table].batch().unwrap().view().read_event(0)?;
-                assert_eq!(event.admission.as_ref(), Some(&admission));
-                let TransactionRecord::Tx(decided) = append.record();
-                assert_eq!(decided.receipt().admission.as_ref(), Some(&admission), "the writer releases what it committed");
-                break append;
-            }
-            _ => panic!("the ordered write must stage its event"),
-        }
-    };
-    let entry = append.entry()?;
-    let stripped = entry.sections().iter().filter(|section| section.family() != EventAdmission::NAME);
-    let missing = rtdb_history::Entry::new(stripped.clone().cloned().collect())?;
-    assert!(EntryBatch::read(&missing).is_err());
-    for substituted in [encoded(None)?, encoded(Some(ClientAdmissionTag::from_versioned(1, &[])?))?] {
-        let changed = rtdb_history::Entry::new(stripped.clone().cloned()
-            .chain(std::iter::once(Framed::encode(&substituted)?)).collect())?;
-        assert!(EntryBatch::read(&changed).is_err());
-    }
-    let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry)? else {
-        panic!("expected the committed application record");
-    };
-    let basis = record.receipt().basis;
-    assert!(record.dated_units().is_empty());
-    assert_eq!(crate::log_entry::tx_continuing_hints(&record, basis)?.time,
-        crate::log_entry::sections_facts(&entry, basis)?.0);
-    for other in [Basis::new([5; 16], basis.position()), Basis::new(basis.database_id(), basis.position() + 1)] {
-        assert!(crate::log_entry::tx_continuing_hints(&record, other).is_err());
-        assert!(crate::log_entry::sections_facts(&entry, other).is_err());
-    }
-    let staged = state.apply_staged(1, TransactionRecord::Tx(record))?.staged.unwrap();
-    assert_eq!(staged.tables()[&table].batch().unwrap().view().read_event(0)?.admission.as_ref(), Some(&admission));
-    assert!(staged.tables()[&receipts_table()].batch().unwrap().view().read_event(0)?.admission.is_none());
-    Ok(())
-}
 
 #[test]
 fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
@@ -461,7 +382,7 @@ fn the_receipt_body_and_lookup_id_share_one_namespace() -> Result<()> {
 
 #[test]
 fn an_unscoped_receipt_row_has_a_null_namespace() {
-    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), admission: None, decision: None };
+    let row = ReceiptRow { namespace: None, key: test_key(&[4; 16]), encoded: vec![1], anchor: rtdb_value::id::Place::Home, units: BTreeSet::new(), decision: None };
     assert_eq!(row.cells().get(RECEIPT_NAMESPACE), Some(&Value::Null));
 }
 
@@ -496,7 +417,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     }
 
     let key = test_key(b"attempt");
-    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), admission: None, decision: None };
+    let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new(), decision: None };
     let home = row(Place::Home);
     let anchored = row(anchor);
     assert_eq!(home.id(), receipt_id(Some([1; 32]), key.as_bytes()));
@@ -516,7 +437,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 fn native_request(key: &[u8]) -> GuardedWrite {
     GuardedWrite {
         key: test_key(key), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, 
         anchor: Place::Home,
     }
 }
@@ -541,7 +462,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-            request: Some(request(b"key")), adapter_frame: None, write_admission: None,
+            request: Some(request(b"key")), adapter_frame: None, 
             opened: Default::default(), appended: None,
         };
         let record = TransactionRecord::Tx(tx);
@@ -605,7 +526,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-        request: Some(request(b"key")), adapter_frame: None, write_admission: None,
+        request: Some(request(b"key")), adapter_frame: None, 
         opened: Default::default(), appended: None,
     };
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
@@ -639,7 +560,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     use rtdb_value::id::Place;
     let home = GuardedWrite {
         key: test_key(&[4; 16]), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
-        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Place::Home,
+        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home).encode_to_vec().as_slice(),
@@ -708,7 +629,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
-            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
+            fences: FencePremises::default(), fence_gate: None, fence_fence_read_count: None, fence_actor: None,
             work: None,
             append: Default::default(),
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -720,7 +641,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
             within: None,
         } }),
-        request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Place::Home,
+        request_digest: None, request_memory: None, anchor: Place::Home,
     }
 }
 
@@ -736,25 +657,6 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
     assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
 }
 
-#[test]
-fn client_admission_bytes_bind_native_and_adapter_retry_fingerprints() -> Result<()> {
-    let mut request = request_value(vec![4; 16]);
-    let mut native = BTreeSet::new();
-    let mut adapter = BTreeSet::new();
-    let payload = b"opaque identity \xff\x00";
-    for tag in [None, Some(b"".as_slice()), Some(payload.as_slice()), Some(b"different".as_slice())] {
-        request.client_admission_tag = tag.map(|tag| ClientAdmissionTag::from_versioned(1, tag).unwrap()).map(ClientAdmission::Payload);
-        let canonical = request.canonical_request()?;
-        let reopened = canonical.decode()?;
-        assert_eq!(reopened.canonical_request()?, canonical);
-        assert_eq!(reopened.client_admission_tag, request.client_admission_digest().map(ClientAdmission::Commitment));
-        assert!(!canonical.as_bytes().windows(payload.len()).any(|window| window == payload));
-        assert!(native.insert(request.retry_fingerprint(&canonical)));
-        let submission = reopened.adapter.as_ref().unwrap();
-        assert!(adapter.insert(crate::adapter::ordered_fingerprint(submission, &submission.submit, reopened.client_admission_digest()).unwrap()));
-    }
-    Ok(())
-}
 
 #[test]
 fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_scopes_the_fingerprint() -> Result<()> {
@@ -841,8 +743,8 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     let ordinary = request.adapter.as_ref().unwrap();
     let stamped_submission = decoded.adapter.as_ref().unwrap();
     assert_ne!(
-        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit, None).unwrap(),
-        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit, None).unwrap(),
+        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit).unwrap(),
+        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit).unwrap(),
     );
 
     let mut tx = ResolvedTransact {
@@ -850,7 +752,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
         fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
-        adapter_frame: Some(Vec::new()), write_admission: None, opened: Default::default(), appended: None,
+        adapter_frame: Some(Vec::new()), opened: Default::default(), appended: None,
     };
     assert!(tx.check_custody_edep_binding().is_err());
     tx.metadata.set_custody_edep(Some(wrong), &tx.effects);
@@ -910,7 +812,7 @@ fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
     assert_eq!(canonical, unrestricted.canonical_request().unwrap());
     let fingerprint = |request: &GuardedWrite| {
         let adapter = request.adapter.as_ref().unwrap();
-        crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()).unwrap()
+        crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap()
     };
     assert_eq!(fingerprint(&scoped), fingerprint(&unrestricted));
     let reopened = canonical.decode().unwrap();
@@ -1395,7 +1297,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
+        census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, opened: Default::default(), appended: None,
     });
     let typed = TableRef::new("app", "parts");
     let least = |table: &TableRef| super::db_writer::least_read(table, Timestamp(30));
@@ -1686,7 +1588,7 @@ fn ordered_erase_replay(
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
         admitted_at: erase.system_time, census_moment: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
-        write_admission: None, opened: Default::default(), appended: None,
+        opened: Default::default(), appended: None,
     };
     struct Recorded(ResolvedTransact);
     impl super::state::Decide for Recorded {
@@ -1788,7 +1690,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let record = TransactionRecord::Tx(ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None,
+        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, 
         opened: Default::default(), appended: None,
     });
     let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?)? else {
@@ -1819,7 +1721,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         let tx = ResolvedTransact {
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
-            census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
+            census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, opened: Default::default(), appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
@@ -2037,7 +1939,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         within: None,
     }).with_custody_edep(Some(next.clone()))?;
     let submission = request.adapter.as_ref().unwrap();
-    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit, None).unwrap();
+    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
     let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All, units: Default::default() };
     let frame = proto::SubmitFrame {
         database_id: Some(log.bytes().to_vec()), predecessor_position: Some(2), predecessor_time: Some(20),
@@ -2056,7 +1958,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied)?),
-        adapter_frame: Some(frame), write_admission: None, opened: Default::default(), appended: None,
+        adapter_frame: Some(frame), opened: Default::default(), appended: None,
     });
     let payload = tx.carried_payload()?;
     assert_eq!(TransactionRecord::from_carried(payload.as_ref())?.carried_payload()?, payload);
@@ -2978,31 +2880,14 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
 
 #[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
-    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_typed_model::{bound::{self, ledger::Mode}, submit::Write};
-    use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::Schema};
-    use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
-    use rtdb_domain::{
-        names::CellName, tenant::ActorKey,
-    };
 
     let mut seats = BoundedSeats::new().await?;
     let initial = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], DecisionScope::unrestricted());
     assert_eq!(seats.adopt_and_replay(&initial, 2).await?.outcome, Outcome::Then);
 
-    let tag = ClientAdmissionTag::from_versioned(1, &[7])?;
-    let realm = CellName::try_from("cell".to_owned())?;
-    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
-        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
-        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
-    )?;
-    let admission = EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
-        provenance: provenance.clone(), client_tag: Some(tag.clone()),
-    }))?;
     let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
-    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionScope::unrestricted())
-        .with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance))?;
-    assert_eq!(denied.write_admission.as_ref(), Some(&admission));
+    let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionScope::unrestricted());
     let append = prepare_typed(&seats.author, &seats.buffers, &denied, 3, Some(authority)).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
@@ -3022,7 +2907,6 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(widened)).unwrap_err().code, invalid_record().code);
 
     let entry = append.entry()?;
-    assert!(entry.section(EventAdmission::NAME).is_none());
     let adopted = seats.author.adopt_prepared(&append)?;
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry)?
         else { panic!("a capacity refusal is an application receipt") };
@@ -3459,7 +3343,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 erasure: None,
                 adapter: Some(CLOCK_REFUSED),
                 reservation_guard: None,
-                admission: None, decision: None,
+                decision: None,
             },
             fingerprint,
             receipt_namespace: None,
@@ -3673,20 +3557,18 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
 }
 
 #[test]
-fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
+fn ordered_comparison_uses_current_submit_and_session_digest() -> Result<()> {
     let mut write = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionScope::unrestricted());
     let adapter = write.adapter.as_mut().unwrap();
-    let before = crate::adapter::ordered_fingerprint(adapter, &adapter.submit, None).unwrap();
+    let before = crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap();
     adapter.submit.ops = vec![BoundedSeats::put(1, None, 2)];
-    let after = crate::adapter::ordered_fingerprint(adapter, &adapter.submit, None).unwrap();
+    let after = crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap();
     assert_ne!(before, after);
-    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences, None, None).unwrap());
+    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences, None).unwrap());
 
     let mut session = native_request(&[5; 16]);
     session.request_digest = Some([7; 32]);
     assert_eq!(session.retry_fingerprint(&session.canonical_request()?), [7; 32]);
-    let tagged = session.with_client_admission_tag(Some(ClientAdmissionTag::from_versioned(1, b"intent").unwrap()));
-    assert_ne!(tagged.retry_fingerprint(&tagged.canonical_request()?), [7; 32]);
     Ok(())
 }
 

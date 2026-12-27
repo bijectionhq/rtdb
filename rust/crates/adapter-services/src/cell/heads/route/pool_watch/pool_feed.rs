@@ -233,7 +233,7 @@ async fn a_refusal_ends_the_feed_even_with_a_buffered_page() {
 struct HeadSweep {
     node: Arc<NodeHeads>,
     principal: Arc<Principal>,
-    capability: Arc<AdmittedCapability>,
+    capability: Arc<DatabaseSession>,
     verifier: Arc<PoolFeedVerifier>,
     ranges: Vec<FeedInterval>,
     target_ranges: Vec<KeyRange>,
@@ -506,7 +506,7 @@ struct Delivery<'a> {
     watch: &'a PoolWatch,
     node: &'a NodeHeads,
     principal: &'a Principal,
-    capability: &'a AdmittedCapability,
+    capability: &'a DatabaseSession,
     pool: &'a str,
     intervals: &'a [proto::FeedKeyInterval],
     target_ranges: &'a [KeyRange],

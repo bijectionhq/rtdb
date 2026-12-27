@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
-import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
@@ -260,7 +259,6 @@ message SubmitRequest {
   optional uint64 custody_edep = 27;
   reserved 30, 31;
   reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
-  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 32;
   // Ordered generation admission evidence. Empty means absent.
   bytes generation_lease = 33;
   reserved 34, 35;
@@ -335,11 +333,6 @@ message Applied {
   reserved "escrow";
   reserved 14;
   reserved "extension", "xact_opening";
-  // The write admission RTDB committed with this decision's events: the
-  // provenance of the Permit that admitted the write and the request's
-  // client_admission_tag, verbatim. It is never derived from a retrying
-  // credential. A validation and an event-free decision carry none.
-  rtdb.admission.v1.WriteAdmission write_admission = 15;
   // One 16-byte erasure id per erase, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.

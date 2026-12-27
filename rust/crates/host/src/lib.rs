@@ -53,6 +53,5 @@ mod runtime;
 mod local_listener;
 mod reactors;
 mod resources;
-mod admission_roots;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
 pub use resources::{KeyHomeMedia, LogKeyMedia, NodeKeyHome};

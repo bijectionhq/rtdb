@@ -6,10 +6,9 @@ async fn family_conformance() -> Result<()> {
     with_family_ingress(async |family| {
         let target = |name: &str, id| Target { name: name.into(), id, writer_epoch: None };
         let mut metadata = Metadata {
-            authorization: Some(family.authorization.parse()?),
-            capability_chain: Some(family.writer.encode_base64url().parse()?),
+            authorization: Some(format!("Bearer {}", family.writer.encode_base64url()).parse()? ),
         };
-        for value in [&mut metadata.authorization, &mut metadata.capability_chain].into_iter().flatten() {
+        for value in [&mut metadata.authorization].into_iter().flatten() {
             value.set_sensitive(true);
         }
         let mut adapter = Adapter::family(

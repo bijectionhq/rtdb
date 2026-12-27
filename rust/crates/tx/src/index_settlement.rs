@@ -420,7 +420,6 @@ mod tests {
         let write = buffer.stage()?;
 
         let definition = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             entity_key: None,

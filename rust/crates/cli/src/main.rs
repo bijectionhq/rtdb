@@ -14,7 +14,6 @@ mod errors;
 mod arguments;
 mod provenance;
 mod failover_region;
-mod grant_root;
 mod store_admission;
 mod members;
 
@@ -113,7 +112,6 @@ async fn run_special(command: &str, arguments: &[String]) -> Option<Result<()>> 
         "--build-info" => Some(print_build_info()),
         "iam-policy" => Some(run_iam_policy(arguments)),
         "failover-region" => Some(run_failover_region_subcommand(arguments).await),
-        "grant-root" => Some(run_grant_root_subcommand(arguments).await),
         "store-admission" => Some(run_store_admission_subcommand(arguments).await),
         _ => None,
     }
@@ -153,13 +151,6 @@ async fn run_failover_region_subcommand(arguments: &[String]) -> Result<()> {
     failover_region::failover_region(action, &parsed, &rtdb_effects::system::effects()).await
 }
 
-async fn run_grant_root_subcommand(arguments: &[String]) -> Result<()> {
-    let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| grant_root::ACTIONS.contains(&action.as_str())) else {
-        return Err(usage(format!("grant-root takes one of {}", grant_root::ACTIONS.join(", "))));
-    };
-    let parsed = Arguments::parse(&format!("grant-root {action}"), arguments)?;
-    grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await
-}
 
 async fn run_store_admission_subcommand(arguments: &[String]) -> Result<()> {
     let Some((action, arguments)) = arguments.split_first().filter(|(action, _)| store_admission::ACTIONS.contains(&action.as_str())) else {

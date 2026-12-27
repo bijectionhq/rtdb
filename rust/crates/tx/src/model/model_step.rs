@@ -79,16 +79,6 @@ pub fn write_reads_for_decision(
     has_guards || has_requires || adapter_reads || has_if_absent_put
 }
 
-/// Byte count charged for an optional client admission tag (only `Payload` carries bytes).
-#[cfg_attr(verus_keep_ghost, verus_spec(bytes =>
-    ensures
-        is_payload ==> bytes == payload_len,
-        !is_payload ==> bytes == 0usize,
-))]
-pub fn client_admission_payload_len(is_payload: bool, payload_len: usize) -> usize {
-    if is_payload { payload_len } else { 0 }
-}
-
 /// Whether a `Grant` refusal was `Ungranted::Uncovered` rather than a time-refusal reason.
 #[cfg_attr(verus_keep_ghost, verus_spec(uncovered =>
     ensures

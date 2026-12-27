@@ -15,7 +15,7 @@ Control serves `rtdb.operator.v1.Operator` on `process.control.operator` with a 
 Send a configured Password or Client Credentials login in authorization metadata.
 The node requires Control and tenant access for that attachment and gives absent and forbidden databases the same refusal.
 The password-authenticated single-root account has Control.
-For a UserList or OpenIdConnect account, set `control: true` together with `labels: {all: true}` on its database grant.
+For a UserList or OpenIdConnect account, set `control: true` on its database grant.
 Control is independent of the grant's data `access` and defaults to denied.
 With an `access` that reads, a Control grant also reads footprints: the retained and restorable floors and the place census.
 It gives no other right. An account orders erasures only with `erase: true`. `access: READ_AND_HANDOFF_WRITER` reads, and also describes a table without naming a writer epoch.
@@ -68,13 +68,15 @@ Client listeners require explicit `authn` configuration.
 The single-root account is `rtdb`.
 For passwordless development, set `authn: !SingleRootUser {insecureLocal: true}` and bind all client and relay listeners to loopback IP literals.
 The server logs a warning when the opt-in is active and only accepts a passwordless root login from a known loopback peer.
-For capability-only service, configure `authn: !UserList {users: {}, rules: [], grants: {}}` and register the roots that may issue capabilities.
+For mutual TLS, configure a local account named `mtls-` followed by the lowercase hexadecimal SHA-256 digest of the client public key.
+For bearer authentication over TLS, present the short-lived database token from the cell issuer in the standard Authorization header.
+A READ role with a nonempty list of qualified tables admits only typed reads of those tables.
 Provision tenant access separately from the account's database rights or capability rights.
 A database without a tenant grant stays closed.
 State each genesis database's birth in `process.control.genesisDatabases[].statement`, 64 lowercase hexadecimal digits, not all zero, and each operator `admin create` in its `statement`.
 The signed birth carries the bytes for the database's life, and RTDB never interprets them.
-Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants` or through operator `admin create`. Cell Create and Attach take capability keys alone, in `CapabilityAudience.keys`.
-Extend Erase or Export to one stable assigned key of that audience with `explicitCeilings` entries of `{identity, rights}` (rights spelled `erase` and `export`) in `process.control.genesisDatabases[]` or `explicit_ceilings` in operator `admin create`, and with `erase` and `export` of its `AdmittedKey` in Cell Create and Attach.
+Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants` or through operator `admin create`. Cell Create and Attach take database members in `DatabaseRoles.members`.
+Extend Erase or Export to one stable assigned key of that audience with `explicitCeilings` entries of `{identity, rights}` (rights spelled `erase` and `export`) in `process.control.genesisDatabases[]` or `explicit_ceilings` in operator `admin create`, and with `erase` and `export` of its `DatabaseMember` in Cell Create and Attach.
 No aggregate grants either right; local and OIDC accounts take them from their configured grants.
 In a cell, state the nodes' `authn` grants to the control process as `process.control.configuredAccess`, in the same shape.
 The control process records the policy's digest in the cell's grant-root stream, and a node whose own grants differ refuses every configured-grant read and write with `rtdb.multi/grant-roots`.
@@ -85,8 +87,7 @@ The new holder then reaches none of the previous holder's tenant databases, fenc
 Tenant grants and database administrators name a local account as `{kind: local, realm: <cell>, subject: <name>, incarnation: <uuid>}`; a selector without the incarnation is refused.
 On a cell node a grant to a name that `users` does not list is refused.
 Cell Attach records the admitted audience when it publishes a prepared fork.
-A capability-key selector names the cell and the SHA-256 digest of the first delegated key's canonical SPKI.
-For a direct operator-root leaf, the selector uses the TLS-proved leaf key.
+A bearer member selector names the cell and the signed subject key digest.
 Ordinary pgwire and gRPC listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, explicit authentication rules and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.
@@ -208,8 +209,8 @@ authn: !UserList
   users:
     alice: {incarnation: <uuid>, password: !Argon2id <encoded-hash>}
   roles:
-    editor: {shop: {access: READ_WRITE, labels: {all: true}}}
-    reader: {shop: {access: READ, labels: {read: [public]}}}
+    editor: {shop: {access: READ_WRITE}}
+    reader: {shop: {access: READ, tables: [app.orders]}}
   memberships: |
     GRANT editor TO alice;
     REVOKE editor FROM alice;

@@ -420,7 +420,7 @@ fn assigned(
     use rtdb_domain::names::{PoolName, RootId};
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, AssignmentRoot},
-        capability::{Chain, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootRef, RootRule, RootSet, RootTransition},
+        capability::{DatabaseToken, DatabaseClaims, PoolCeiling, PoolRoots, PoolSigner, RootRef, RootSet},
         trust_roots::TrustRootFreshness,
     };
 
@@ -428,19 +428,17 @@ fn assigned(
     let pool = PoolName::try_from(api.pool.as_str().to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[19; 32]);
     let root = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
-    let roots = RootSet::genesis().apply(RootTransition::Register {
-        id: root.clone(), ceiling: AssignmentRoot::ceiling(), rule: RootRule::Single { key: signer.slot().key().clone() },
-    }).unwrap();
+    let roots = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(signer.slot().key().clone())).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     fresh.install(PoolRoots::new(realm.clone(), pool.clone(), roots, None), rtdb_effects::HeldSince::now(&monotonic));
     let now = api.wall.now();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: PoolCeiling::only(pool), cell: realm.clone(), root: RootRef::Operator(root), root_version: 1,
-        parent_digest: [0; 32], subject_key: [seed; 32], rights, access: Some(access), coverage,
+        issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()), subject_key: [seed; 32], rights, access: Some(access), coverage,
         expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 10_000_000),
     };
-    let chain = Chain::single_leaf(realm.clone(), leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap();
+    let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &signer).unwrap()).unwrap();
     let capability = fresh.admit(&chain, leaf.subject_key, now).unwrap();
     let member = capability.tenant_member_key().unwrap();
     let creator = TenantSelector::CapabilityKey { cell: realm, key_digest: member };

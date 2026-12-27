@@ -160,10 +160,10 @@ pub(crate) fn header_bytes(bytes: usize, name: usize, value: usize) -> usize {
 
 /// Whether one actor has every place, as no other can log in.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!chains && one_account),
+    ensures out <==> (!bearers && one_account),
 ))]
-pub(crate) fn one_actor(chains: bool, one_account: bool) -> bool {
-    !chains && one_account
+pub(crate) fn one_actor(bearers: bool, one_account: bool) -> bool {
+    !bearers && one_account
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

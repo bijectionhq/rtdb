@@ -805,13 +805,6 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
-    if !verbs_step::authority_chain_within_limit(credential.capability_chain.len(), rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES) {
-        return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
-            kind: proto::refusal::LimitKind::CapabilityChainBytes.into(),
-            limit: Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
-            feed_item: None,
-        }));
-    }
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + credential.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
     let admission = port.admit_authority(credential).await?;
     let lapses_at = admission.lapses_at.map(WallTime::as_micros);
@@ -1646,13 +1639,6 @@ where
                     };
                     let reply = if let Some(request) = request {
                         high = id;
-                        if request.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
-                            Err(limit_exceeded_status(
-                                proto::refusal::LimitKind::CapabilityChainBytes,
-                                Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
-                                "Watch-session credentials exceed their byte limit",
-                            ))?;
-                        }
                         match memory.try_reserve(4096 + 4 * frame_bytes) {
                             Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
                                 Ok(subscription) => {

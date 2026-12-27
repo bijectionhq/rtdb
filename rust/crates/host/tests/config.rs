@@ -32,20 +32,20 @@ fn engine_refuses_probe_and_retired_healthz_even_when_null() {
 }
 
 #[test]
-fn configured_control_is_independent_of_data_rights_and_requires_all_labels() {
-    let yaml = |labels: &str| format!(r#"
+fn configured_control_is_independent_of_data_rights_and_excludes_tables() {
+    let yaml = |restriction: &str| format!(r#"
 authn: !UserList
   users: {{operator: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}}}
   rules: []
   grants:
     operator:
-      orders: {{access: DENY, control: true, labels: {labels}}}
+      orders: {{access: DENY, control: true{restriction}}}
 "#);
-    let AuthConfig::UserList { grants, .. } = decode(&yaml("{all: true}")).unwrap().auth else {
+    let AuthConfig::UserList { grants, .. } = decode(&yaml("")).unwrap().auth else {
         panic!("expected configured account grants");
     };
     assert_eq!(grants["operator"]["orders"], rtdb_auth::PolicyGrant::rights(RightSet::NONE).with_control().unwrap());
-    assert!(decode(&yaml("{read: [public]}")).is_err());
+    assert!(decode(&yaml(", tables: [app.orders]")).is_err());
 }
 
 #[test]
@@ -220,20 +220,17 @@ fn a_cache_states_its_size_once() {
 
 #[test]
 fn a_user_list_grants_databases_per_user() {
-    let config = decode("authn: !UserList\n  users:\n    alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}\n  grants:\n    alice:\n      '*': {access: READ_WRITE, labels: {all: true}}\n      control: {access: DENY, labels: {}}\n      blog: {access: READ, labels: {read: [editor]}}").unwrap();
+    let config = decode("authn: !UserList\n  users:\n    alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}\n  grants:\n    alice:\n      '*': {access: READ_WRITE}\n      control: {access: DENY}\n      blog: {access: READ, tables: [app.posts]}").unwrap();
     let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
     assert_eq!(grants["alice"]["*"], rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
-    assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::scoped(RightSet::NONE, Default::default()));
-    assert_eq!(grants["alice"]["blog"], rtdb_auth::PolicyGrant::scoped(
-        RightSet::only(Right::Read).with(Right::ReadProtected),
-        rtdb_domain::scope::ScopeGrant { read: [b"editor".to_vec()].into(), write: Default::default() },
-    ));
+    assert_eq!(grants["alice"]["control"], rtdb_auth::PolicyGrant::rights(RightSet::NONE));
+    assert_eq!(grants["alice"]["blog"], rtdb_auth::PolicyGrant::table_reader([rtdb_domain::typed_tables::TableName::new("app", "posts").unwrap()].into()).unwrap());
     assert!(decode("authn: !UserList\n  users: {}\n  grants:\n    alice:\n      shop: {access: READ}").is_err());
 }
 
 #[test]
 fn the_retired_reader_scope_grant_field_is_refused() {
-    let config = decode("authn: !UserList\n  users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}\n  grants: {alice: {store: {access: READ_WRITE, labels: {all: true}, assertReaderScope: true}}}");
+    let config = decode("authn: !UserList\n  users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}\n  grants: {alice: {store: {access: READ_WRITE, assertReaderScope: true}}}");
     assert!(config.is_err());
 }
 
@@ -376,7 +373,7 @@ fn oidc_requires_a_nonempty_audience_and_refuses_workload_grants() {
 fn an_oidc_subject_erases_only_by_a_stated_grant_and_is_never_trusted_without_a_proof() {
     let oidc = format!("{}{}  audience: cell", oidc_config("https://issuer.example/realm"), issuer_bundle());
     let config = decode(&format!(
-        "{oidc}\n  grants: {{operator: {{plain: {{access: READ_WRITE, labels: {{all: true}}, control: true}}, erasing: {{access: READ_WRITE, labels: {{all: true}}, erase: true}}}}}}"
+        "{oidc}\n  grants: {{operator: {{plain: {{access: READ_WRITE, control: true}}, erasing: {{access: READ_WRITE, erase: true}}}}}}"
     )).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
     let labelled = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
@@ -514,13 +511,6 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         node: &rtdb_store::register::NodeId::new("node"),
         cell: rtdb_store::register::Cell::new("cell"),
     };
-    struct NoAdmissionRoots;
-    impl rtdb_writer::writer::admission_roots::AdmissionRoots for NoAdmissionRoots {
-        fn require_current(&self, _: &rtdb_schema_vocab::event::EventAdmission) -> rtdb_value::error::Result<()> {
-            Err(rtdb_trust::trust_roots::unavailable())
-        }
-    }
-
     struct NoEquivocations;
     #[async_trait::async_trait]
     impl rtdb_writer::EquivocationRecorder for NoEquivocations {
@@ -533,7 +523,6 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoErasureTime),
         &rtdb_host::database_runtime::install(),
-        Arc::new(NoAdmissionRoots),
         Arc::new(NoEquivocations),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
@@ -544,8 +533,8 @@ fn configured_roles_compile_only_final_disjoint_memberships() {
     let source = "authn: !UserList
   users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}, Bob: {incarnation: 00000000-0000-0000-0000-000000000002, password: !BCrypt encoded}}
   roles:
-    editor: {db: {access: READ_WRITE, labels: {all: true}}}
-    reader: {db: {access: READ, labels: {read: [public]}}}
+    editor: {db: {access: READ_WRITE}}
+    reader: {db: {access: READ, tables: [app.posts]}}
   memberships: |
     GRANT editor TO alice;
     REVOKE editor FROM alice;
@@ -553,10 +542,7 @@ fn configured_roles_compile_only_final_disjoint_memberships() {
     GRANT editor TO \"Bob\";
 ";
     let AuthConfig::UserList { grants, .. } = decode(source).unwrap().auth else { panic!() };
-    assert_eq!(grants["alice"]["db"], rtdb_auth::PolicyGrant::scoped(
-        RightSet::only(Right::Read).with(Right::ReadProtected),
-        rtdb_domain::scope::ScopeGrant { read: [b"public".to_vec()].into(), write: Default::default() },
-    ));
+    assert_eq!(grants["alice"]["db"], rtdb_auth::PolicyGrant::table_reader([rtdb_domain::typed_tables::TableName::new("app", "posts").unwrap()].into()).unwrap());
     assert_eq!(grants["Bob"]["db"], rtdb_auth::PolicyGrant::rights(
         RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected)));
     for suffix in ["GRANT editor TO alice", "GRANT editor TO bob", "GRANT ghost TO alice",

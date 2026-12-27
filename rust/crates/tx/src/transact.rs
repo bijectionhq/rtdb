@@ -1,4 +1,4 @@
-use rtdb_domain::admission::client_tag::ClientAdmissionTag;
+
 use rtdb_typed_model::summary_witness::SummaryWitness;
 use rtdb_typed_model::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -16,7 +16,7 @@ use {
 };
 use rtdb_schema_vocab::SystemColumn;
 
-pub use crate::model::{AnswerFloor, AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
+pub use crate::model::{AnswerFloor, AdapterSubmission, BindingRetirement, CatalogEffect, Cell, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window, recorded_admission};
 use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
@@ -220,7 +220,7 @@ impl GuardedWrite {
     /// tag. `None` for a request that publishes nothing.
     pub(crate) fn retained_publication_intent(&self) -> Option<[u8; 32]> {
         let adapter = self.adapter.as_ref()?;
-        Some(crate::publication::retained_intent(adapter.publication_intent?, adapter.custody_edep, self.client_admission_digest()))
+        Some(crate::publication::retained_intent(adapter.publication_intent?, adapter.custody_edep))
     }
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
@@ -306,7 +306,7 @@ impl GuardedWrite {
                 turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None,
             }),
             request_digest: None,
-            request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+            request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -383,8 +383,6 @@ pub struct ResolvedTransact {
     /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]), each by its digest under the lineage
     /// secret. Its record carries them, since an erase leaves no row that a replay could read them from.
     ended_labels: BTreeSet<Vec<u8>>,
-    /// The Control-signed authority used at the original issuer decision.
-    write_admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
@@ -546,7 +544,6 @@ impl ResolvedTransact {
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
     /// The write admission committed with this record's application events, if it carries any.
-    pub fn write_admission(&self) -> Option<&rtdb_schema_vocab::event::EventAdmission> { self.write_admission.as_ref() }
 
     pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
         self.appended.as_ref()?.text_erase.as_ref()

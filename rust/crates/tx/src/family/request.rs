@@ -38,7 +38,7 @@ use super::{
 };
 use crate::errors::invalid_record;
 use crate::model::{
-    AdapterSubmission, CatalogEffect, Cell, ClientAdmission, Declaration, Effects, Guard, GuardedWrite, PlacedEntity,
+    AdapterSubmission, CatalogEffect, Cell, Declaration, Effects, Guard, GuardedWrite, PlacedEntity,
     Row, RowEffect, SideIndexDeclaration, Version, When, Window,
 };
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
@@ -110,7 +110,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
             })
         }).transpose()?,
         request_digest: None,
-        request_memory: None, client_admission_tag: None, write_admission: None,
+        request_memory: None, 
         anchor: Default::default(),
     })
 }
@@ -527,26 +527,11 @@ fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
     request_step::custody_payload(CUSTODY_EDEP_CANONICAL, dependency.map(u64::to_be_bytes), payload)
 }
 
-// The optional v1 prefix precedes the protobuf body and follows any anchor and custody prefixes.
-const CLIENT_ADMISSION_CANONICAL: &[u8] = b"\xffrtdb.client-admission.v1\0";
-
-fn bind_client_admission(payload: Vec<u8>, tag: Option<[u8; 32]>) -> Vec<u8> {
-    match tag {
-        Some(tag) => [CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat(),
-        None => payload,
-    }
-}
-
 fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
     match anchor {
         Place::Home => payload,
         Place::At(place) => placed::bind(ANCHOR_CANONICAL, place, &payload),
     }
-}
-
-fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])> {
-    let (tag, payload) = request_step::read_stamp(bytes, CLIENT_ADMISSION_CANONICAL, 32).map_err(|()| invalid_record())?;
-    Ok((tag.map(<&[u8; 32]>::try_from).transpose().map_err(|_| invalid_record())?, payload))
 }
 
 // The optional v2 prefix names the authenticated stable actor of a submit that writes a fence or adds to an owner counter,
@@ -588,7 +573,7 @@ impl GuardedWrite {
 
     pub(crate) fn retry_fingerprint(&self, canonical: &CanonicalRequest) -> [u8; 32] {
         match self.request_digest {
-            Some(intent) => crate::model::bind_client_admission_fingerprint(intent, self.client_admission_digest()),
+            Some(intent) => intent,
             None => Sha256::digest(canonical.as_bytes()).into(),
         }
     }
@@ -612,7 +597,6 @@ impl GuardedWrite {
             Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),
             None => payload,
         };
-        let payload = bind_client_admission(payload, self.client_admission_digest());
         let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
         Ok(CanonicalRequest(bind_place(payload, anchor)))
     }
@@ -635,7 +619,6 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (cover, payload) = split_custody_edep(payload)?;
-        let (tag, payload) = split_client_admission_tag(payload)?;
         let (fence_lineage, payload) = split_fence_lineage(payload)?;
         let mut request = Self::decode_write_payload(payload)?;
         request.anchor = anchor;
@@ -649,7 +632,6 @@ impl GuardedWrite {
         } else if fence_lineage.is_some() {
             return Err(invalid_record());
         }
-        request.client_admission_tag = tag.map(|tag| ClientAdmission::Commitment(*tag));
         if cover.is_some() {
             request = request.with_custody_edep(cover)?;
         }
@@ -673,7 +655,7 @@ impl GuardedWrite {
         if let Some((_, submit)) = self.adapter_submit() {
             submit.validate_unit_ids()?;
         }
-        Ok(request_step::admission_bytes(self.canonical_request()?.as_bytes().len(), self.client_admission_payload_bytes()))
+        Ok(request_step::admission_bytes(self.canonical_request()?.as_bytes().len(), 0))
     }
 }
 
@@ -681,7 +663,7 @@ impl GuardedWrite {
 mod tests {
     use super::*;
     use rtdb_tx_contract::{receipt::Receipt, transaction_api::settlement::Outcome};
-    use {rtdb_domain::{admission::client_tag::ClientAdmissionTag, retry_identity::RetryIdentity}, rtdb_value::{coord::Cut, id::{EntityId, TableRef}, value::Value}};
+    use {rtdb_domain::{retry_identity::RetryIdentity}, rtdb_value::{coord::Cut, id::{EntityId, TableRef}, value::Value}};
 
     #[test]
     fn a_request_holds_exactly_the_nesting_its_decoder_reads() {
@@ -694,7 +676,7 @@ mod tests {
                     rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: StructFields::from([("a".into(), Cell::Value(value))]) }],
                 }]),
                 otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
-                client_admission_tag: None, write_admission: None, anchor: Place::Home,
+                anchor: Place::Home,
             }
         };
         assert!(nested(47).canonical_request().unwrap().decode().is_ok());
@@ -724,7 +706,6 @@ mod tests {
                 ("a".into(), Cell::Value(Value::Utf8("ok".into()))),
             ]),
         };
-        let tag = ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, b"client-tag").unwrap();
         let request = GuardedWrite {
             key: key.clone(),
             require: vec!["b".into(), "a".into(), "b".into()],
@@ -736,21 +717,17 @@ mod tests {
             adapter: None,
             request_digest: None,
             request_memory: None,
-            client_admission_tag: Some(ClientAdmission::Payload(tag.clone())),
-            write_admission: None,
             anchor: Place::At([1, 2, 3, 4]),
         };
 
         let canonical = request.canonical_request()?;
         let recorded = RecordedRequest::refused(&request)?;
         assert_eq!(recorded.anchor(), Place::At([1, 2, 3, 4]));
-        assert_eq!(recorded.client_admission_digest()?, Some(tag.commitment()));
         let decoded = canonical.decode()?;
         assert_eq!(decoded.anchor, Place::At([1, 2, 3, 4]));
         assert_eq!(decoded.require, vec!["a".to_owned(), "b".to_owned()]);
-        assert_eq!(decoded.client_admission_tag, Some(ClientAdmission::Commitment(tag.commitment())));
         assert_eq!(decoded.canonical_request()?, canonical);
-        assert!(request.admission_bytes()? > canonical.as_bytes().len() as u64);
+        assert!(request.admission_bytes()? == canonical.as_bytes().len() as u64);
 
         let mut non_canonical = guarded_write(&request);
         non_canonical.require = vec!["z".into(), "a".into()];
@@ -768,7 +745,7 @@ mod tests {
             erasure: None,
             adapter: None,
             reservation_guard: None,
-            admission: None, decision: None,
+            decision: None,
         };
         Ok(())
     }

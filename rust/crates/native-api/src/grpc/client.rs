@@ -2,7 +2,7 @@
 //! not have, one method per RPC, over
 //! any `GrpcService` (a `tonic` channel, or an in-process service in tests).
 //!
-//! `authorization` and the capability chain (`x-rtdb-capability-chain`) stay request metadata; the database is the
+//! `authorization` stays request metadata; the database is the
 //! typed `database` field of each request. An answer that ends without its gRPC status is an error, never a whole one.
 
 use rtdb_wire::whole_stream::WholeAnswers;

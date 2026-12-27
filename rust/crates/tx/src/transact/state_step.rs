@@ -87,7 +87,7 @@ pub fn plain_adapter_guards(
 /// Whether two rebindable write requests agree on key, require, window, anchor, and admission digests.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq && client_digest_eq),
+        out == (key_eq && require_eq && window_eq && anchor_eq && digest_eq),
 ))]
 pub fn rebindable_header_matches(
     key_eq: bool,
@@ -95,10 +95,8 @@ pub fn rebindable_header_matches(
     window_eq: bool,
     anchor_eq: bool,
     digest_eq: bool,
-    admission_eq: bool,
-    client_digest_eq: bool,
 ) -> bool {
-    key_eq && require_eq && window_eq && anchor_eq && digest_eq && admission_eq && client_digest_eq
+    key_eq && require_eq && window_eq && anchor_eq && digest_eq
 }
 
 /// Whether two rebindable write requests both lack otherwise/catalog arms and have identical guards.

@@ -32,7 +32,7 @@ use super::row_step::RowStep;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
-use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
@@ -219,7 +219,7 @@ pub(super) fn versions(events: &[StoredEvent]) -> Vec<Version> {
 #[test]
 fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
     let event = |from, to, operation| StoredEvent {
-        admission: None, position: None, origin: None, entity_key: None, iid: Iid([1; 16]),
+        position: None, origin: None, entity_key: None, iid: Iid([1; 16]),
         system_from: Timestamp(10), commit_position: 8, valid_time: Interval::from_micros(from, to).unwrap(),
         operation, recency: None,
     };
@@ -528,10 +528,10 @@ impl<'a> Reads<'a> {
 
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
-    /// The receipt row at `(anchor, namespace, key)`: its body, and the write admission and decision binding it holds beside it.
+    /// The receipt row at `(anchor, namespace, key)`: its body, and the decision binding it holds beside it.
     pub(crate) fn receipt_at(
         &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
-    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>, Option<rtdb_typed_model::submit::decision::Binding>), u64, Timestamp)>>> {
+    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<rtdb_typed_model::submit::decision::Binding>), u64, Timestamp)>>> {
         let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
         let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
         super::receipts::from_read(row, |cells| {
@@ -539,7 +539,7 @@ impl<'a> Reads<'a> {
             if !super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
             }
-            Ok((body, ReceiptRow::admission(cells)?, ReceiptRow::decision(cells)?))
+            Ok((body, ReceiptRow::decision(cells)?))
         })
     }
 
@@ -661,7 +661,6 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
-    pub(crate) write_admission: Option<&'a rtdb_schema_vocab::event::EventAdmission>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -772,7 +771,7 @@ fn stage_over(
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
     mut due: DueRoom,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles } = record;
+    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -852,8 +851,7 @@ fn stage_over(
                 // ([`super::decide::author::ClearedArm`]).
                 if let Some(key) = typed_key {
                     let document = crate::typed::cells::document(cells, memory)?;
-                    let admission = write_admission.filter(|_| application_event_table(effect).is_some());
-                    buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;
+                    buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid)?;
                 } else if matches!(cells.get("_id"), Some(Value::Binary(_))) {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
@@ -942,9 +940,6 @@ fn stage_over(
         }
         rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(&buffer, effect))
             .ok_or_else(crate::errors::invalid_record)?;
-        if typed_key.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
-            buffer.record_last_write_admission(table, admission)?;
-        }
         if matches!(ended_source, RecordEndedLabels::Author) && let Some((table, iid, taken)) = taken_rows(&buffer, effect)? {
             super::ended_labels::ended_labels(base, &meta, histories, table, iid, taken, &mut ended)?;
         }
@@ -1304,8 +1299,6 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 /// Its `_units` attachment names the erasure units its receipt depends on: a family erase closing any of them redacts
 /// the row's body, never its occupancy (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers). The attachment is not
 /// an application row's: it registers no unit, owes no erase ledger entry and is never checked against closed units.
-/// Its `admission` column holds the write admission its decision committed with its application events: a receipt
-/// answer, the admission it discloses included, is a function of the row alone, and a redaction removes both.
 /// Its `decision` column holds what the commitment in the decision's frame binds besides the outcome, and a redaction removes it too.
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
@@ -1314,7 +1307,6 @@ pub(crate) struct ReceiptRow {
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
-    pub(crate) admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
 }
 
@@ -1347,14 +1339,6 @@ impl ReceiptRow {
         Ok((anchor, namespace, key, binary(RECEIPT_BODY)?))
     }
 
-    /// The row's write admission column: absent or null for a decision that committed none.
-    pub(super) fn admission(cells: &StructFields<Value>) -> Result<Option<&[u8]>> {
-        match cells.get(RECEIPT_ADMISSION) {
-            Some(Value::Binary(bytes)) if writer_step::receipt_admission_present(true, bytes.len()) => Ok(Some(bytes.as_slice())),
-            Some(Value::Null) | None => Ok(None),
-            Some(_) => Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt row's write admission is not one encoded admission")),
-        }
-    }
 
     /// The row's decision column: absent or null for a decision that signed no commitment.
     pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
@@ -1374,7 +1358,6 @@ impl ReceiptRow {
             (RECEIPT_KEY.into(), Value::Binary(self.key.into_bytes())),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
             (RECEIPT_UNITS.into(), Value::list(self.units.into_iter().map(Value::Binary).collect())),
-            (RECEIPT_ADMISSION.into(), self.admission.map_or(Value::Null, |admission| Value::Binary(admission.encoded().to_vec()))),
             (RECEIPT_DECISION.into(), self.decision.map_or(Value::Null, |binding| Value::FixedSizeBinary(binding.to_bytes().to_vec()))),
         ])
     }
@@ -1386,7 +1369,6 @@ impl ReceiptRow {
         buffer.append(
             table.clone(),
             StoredEvent {
-                admission: None,
                 position: None,
                 origin: None,
                 entity_key: None,

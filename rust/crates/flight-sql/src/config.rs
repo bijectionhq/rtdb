@@ -161,7 +161,7 @@ impl FlightTransport {
 pub struct FlightPorts {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     /// Admits a capability chain opening a session; absent (no trust roots), a chain is refused.
-    pub chains: Option<rtdb_auth::chain::ChainAdmission>,
+    pub bearers: Option<rtdb_auth::bearer::BearerAdmission>,
     /// Dynamic live analytical endpoint router queried on every `GetFlightInfo`.
     /// Absent, static endpoints from `FlightTransport::analytical` are used.
     pub analytical_router: Option<Arc<dyn AnalyticalEndpointRouter>>,
@@ -171,7 +171,7 @@ impl std::fmt::Debug for FlightPorts {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("FlightPorts")
             .field("forwarded_peer", &self.forwarded_peer)
-            .field("chains", &self.chains.is_some())
+            .field("bearers", &self.bearers.is_some())
             .field("analytical_router", &self.analytical_router)
             .finish()
     }

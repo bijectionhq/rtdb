@@ -253,7 +253,6 @@ mod tests {
 
             })),
             reservation_guard: None,
-            admission: None,
             decision: None,
         }
     }

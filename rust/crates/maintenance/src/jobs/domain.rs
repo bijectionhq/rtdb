@@ -1571,7 +1571,6 @@ mod tests {
         let fields = StructFields::from([(UNITS.into(), units.logical_type())]);
         let valid_time = Interval::new(Timestamp(20), Timestamp::MAX)?;
         let row = |iid| StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([(UNITS.into(), units.clone())])),
@@ -1724,7 +1723,7 @@ mod tests {
         let fields = StructFields::from([(UNITS.into(), probe.logical_type())]);
         let valid_time = Interval::new(Timestamp(20), Timestamp::MAX)?;
         let row = |iid: u8, units: &[&[u8]]| StoredEvent {
-            admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
+            position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([(UNITS.into(),
                 Value::list(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect()))])),
@@ -1952,7 +1951,7 @@ mod tests {
             (UNITS.into(), units(1).logical_type()),
         ]);
         let row = |id: u8, unit| StoredEvent {
-            admission: None, position: None, origin: None, entity_key: None,
+            position: None, origin: None, entity_key: None,
             iid: Iid([id; 16]), system_from: Timestamp(50), commit_position: 0,
             valid_time: Interval::ALL, recency: Some(old_recency),
             operation: StoredOperation::Put(StructFields::from([

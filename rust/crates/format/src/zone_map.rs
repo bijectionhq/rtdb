@@ -653,7 +653,6 @@ mod tests {
             );
         }
         StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -1058,7 +1057,6 @@ mod tests {
         place_cells.insert("_id".into(), Value::Binary(rtdb_value::place::row_key(b"place-a", b"k1")));
         place_cells.insert("_place".into(), Value::Binary(b"place-a".to_vec()));
         let place_event = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -1112,7 +1110,6 @@ mod tests {
 
         // Erase event widens valid-time bounds to all valid time so narrow windows never skip it.
         let erase_event = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,

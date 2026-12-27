@@ -9,8 +9,7 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,
     admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootStream, RootTransition, SignerCustody},
-    rotation::Rotation,
+    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootStream, SignerCustody},
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -119,7 +118,7 @@ impl<'a> GrantRootRegisters<'a> {
 
 /// A nonzero version carries a valid set; version zero is only the empty predecessor.
 fn valid_snapshot(incarnation: Uuid, roots: &RootSet) -> bool {
-    roots_step::admits_snapshot(incarnation.as_u128(), roots.valid(), roots.version(), roots.roots().len())
+    roots_step::admits_snapshot(incarnation.as_u128(), roots.valid(), roots.version(), usize::from(roots.issuer().is_some()))
 }
 
 fn epoch_closed() -> Anomaly {
@@ -180,10 +179,6 @@ impl GrantRoots {
         TrustRootAdmin::new(CellRegister { grants: self }).genesis(root).await
     }
 
-    /// One operator edit of the cell's grant root set, as its version `version`.
-    pub async fn apply(&self, version: u64, transition: RootTransition) -> Result<()> {
-        TrustRootAdmin::new(CellRegister { grants: self }).apply(version, transition).await
-    }
 
     /// Records `digest` as the cell's configured access policy at the next stream version, unless it is the latest
     /// revision already.
@@ -197,11 +192,6 @@ impl GrantRoots {
         TrustRootAdmin::new(CellRegister { grants: self }).record_revocations(accepted).await
     }
 
-    /// An in-band rotation of one cell root, signed under its current rule.
-    pub async fn rotate(&self, rotation: Rotation) -> Result<u64> {
-        let cell = CellName::try_from(self.cell.as_str().to_owned())?;
-        TrustRootAdmin::new(CellRegister { grants: self }).rotate(&cell, rotation).await
-    }
 
     /// [`TrustRootAdmin::activate_signer`] over the signer register of `pool`.
     pub async fn activate_signer(
@@ -303,12 +293,11 @@ impl RootRegisterRead for GrantSource {
 mod tests {
     use super::*;
     use rtdb_trust::{
-        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolSigner, RootCeiling, RootRef, RootRule, RootTransition, RootVersions},
+        capability::{DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolSigner, RootCeiling, RootRef, RootVersions},
         rights::{Right, RightSet},
     };
     use rtdb_crypto::signed::Signed;
     use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
-    use rtdb_domain::{names::RootId};
 
     struct SeedCustody(u8);
 
@@ -326,89 +315,7 @@ mod tests {
         GrantSource::new(grants.registers.clone(), grants.cell.clone(), Pool::new(pool))
     }
 
-    #[tokio::test]
-    async fn operator_edits_publish_only_registration_widening_and_removal() {
-        let grants = GrantRoots::in_memory().await;
-        let pool = Pool::new("pool");
-        let database_id = [8; 16];
-        let custodian = RootId::try_from("custodian".to_owned()).unwrap();
 
-        let slot = PoolSigner::new(1, &[1; 32]).slot();
-        grants.activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-        let rule = PoolSigner::new(2, &[2; 32]).slot().rule();
-        let narrow = RootCeiling {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            coverage: Coverage::Database { id: database_id, birth_key: vec![3], labels: LabelCoverage::All },
-            rights: RightSet::only(Right::Read),
-        };
-        let register = || RootTransition::Register {
-            id: custodian.clone(),
-            ceiling: narrow.clone(),
-            rule: rule.clone(),
-        };
-        let widen = |ceiling| RootTransition::Widen { id: custodian.clone(), ceiling };
-        let remove = || RootTransition::Remove { id: custodian.clone() };
-
-        grants.apply(1, register()).await.unwrap();
-        assert!(grants.apply(2, register()).await.is_err());
-        let outside = RootCeiling {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            coverage: Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![4], vec![9]).unwrap()] },
-            rights: RightSet::only(Right::Read),
-        };
-        assert!(grants.apply(2, widen(outside)).await.is_err());
-        let wide = RootCeiling {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            coverage: Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![2], vec![4]).unwrap()] },
-            rights: RightSet::only(Right::Read).with(Right::ReadFootprint),
-        };
-        grants.apply(2, widen(wide.clone())).await.unwrap();
-        let held = grants.current().await.unwrap().unwrap();
-        assert_eq!(held.root(&custodian).unwrap().version(), 2);
-        assert_eq!(held.root(&custodian).unwrap().rule(), &rule);
-        assert_eq!(held.root(&custodian).unwrap().ceiling(), &wide);
-        assert!(grants.apply(3, widen(narrow)).await.is_err());
-        grants.apply(3, remove()).await.unwrap();
-        let held = grants.current().await.unwrap().unwrap();
-        assert_eq!(held.version(), 3);
-        assert!(held.roots().is_empty());
-        assert_eq!(grants.signer(&pool).await.unwrap(), Some(slot));
-        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 3, signer: 1 });
-    }
-
-    #[tokio::test]
-    async fn a_root_registered_once_for_the_cell_admits_its_chain_in_every_pool() {
-        let grants = GrantRoots::in_memory().await;
-        let issuer = PoolSigner::new(1, &[4; 32]);
-        let id = RootId::try_from("assignment".to_owned()).unwrap();
-        grants
-            .apply(1, RootTransition::Register {
-                id: id.clone(),
-                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
-                rule: RootRule::Single { key: issuer.slot().key().clone() },
-            })
-            .await
-            .unwrap();
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(),
-            root: RootRef::Operator(id),
-            root_version: 1,
-            parent_digest: [0; 32],
-            subject_key: [6; 32],
-            coverage: Coverage::Database { id: [7; 16], birth_key: vec![1], labels: LabelCoverage::All },
-            rights: RightSet::only(Right::Read),
-            expires_at: Timestamp(60_000_000),
-            access: Some(rtdb_trust::access::Access::READ),
-        };
-        let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, Signed::sign(&leaf, &issuer).unwrap()).unwrap();
-        for pool in ["pool-a", "pool-b"] {
-            let roots = source(&grants, pool).current().await.unwrap();
-            assert_eq!(roots.pool().as_str(), pool);
-            assert_eq!(chain.verify(&roots, [6; 32], Timestamp(1)).unwrap(), leaf);
-        }
-    }
 
     #[tokio::test]
     async fn genesis_publishes_the_assignment_root_as_the_cells_first_set_and_every_pool_admits_under_it() {
@@ -420,8 +327,7 @@ mod tests {
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
         let held = grants.current().await.unwrap().unwrap();
         assert_eq!(held.version(), 1);
-        let id = RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
-        assert_eq!(held.root(&id).unwrap().ceiling(), &AssignmentRoot::ceiling());
+        assert_eq!(held.issuer(), Some(root.key()));
         for pool in ["pool-a", "pool-b"] {
             assert_eq!(source(&grants, pool).current().await.unwrap().roots(), &held);
         }
@@ -430,40 +336,7 @@ mod tests {
         assert_eq!(grants.current().await.unwrap().unwrap(), held);
     }
 
-    #[tokio::test]
-    async fn genesis_after_an_operator_edit_is_past() {
-        let grants = GrantRoots::in_memory().await;
-        grants
-            .apply(1, RootTransition::Register {
-                id: RootId::try_from("gateway".to_owned()).unwrap(),
-                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
-                rule: RootRule::Single { key: PoolSigner::new(1, &[7; 32]).slot().key().clone() },
-            })
-            .await
-            .unwrap();
-        let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
-        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
-        let id = RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
-        assert!(grants.current().await.unwrap().unwrap().root(&id).is_none());
-    }
 
-    #[tokio::test]
-    async fn concurrent_admin_updates_publish_only_the_winning_version() {
-        let grants = GrantRoots::in_memory().await;
-        let register = |name: &str| RootTransition::Register {
-            id: RootId::try_from(name.to_owned()).unwrap(),
-            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
-            rule: RootRule::Single { key: PoolSigner::new(1, &[1; 32]).slot().key().clone() },
-        };
-        let (one, other) = tokio::join!(grants.apply(1, register("root")), grants.apply(1, register("root")));
-        assert_ne!(one.is_ok(), other.is_ok());
-        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 1, signer: 0 });
-        assert_eq!(grants.current().await.unwrap().unwrap().version(), 1);
-        assert!(grants.apply(3, register("other")).await.is_err());
-        grants.apply(2, RootTransition::Remove { id: RootId::try_from("root".to_owned()).unwrap() }).await.unwrap();
-        assert_eq!(source(&grants, "pool").current().await.unwrap().versions(), RootVersions { cell: 2, signer: 0 });
-        assert!(grants.current().await.unwrap().unwrap().roots().is_empty());
-    }
 
     #[tokio::test]
     async fn pool_signer_rotation_refuses_old_chains_in_its_pool_and_leaves_other_pools_alone() {
@@ -520,23 +393,23 @@ mod tests {
         let grants = GrantRoots::in_memory().await;
         let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
         let observed = source(&grants, "pool").current().await.unwrap();
-        assert_eq!(observed.configured_position(&[1; 32]).unwrap_err().code, rtdb_trust::errors::GRANT_ROOTS,
+        assert_eq!(observed.require_policy(&[1; 32]).unwrap_err().code, rtdb_trust::errors::GRANT_ROOTS,
             "no revision is recorded before Control records one");
 
         grants.record_policy([1; 32]).await.unwrap();
         grants.record_policy([1; 32]).await.unwrap();
         let first = source(&grants, "pool").current().await.unwrap();
         assert_eq!(first.versions().cell, 1, "recording the current revision again records nothing");
-        assert_eq!(first.configured_position(&[1; 32]).unwrap(), stream.position(1).unwrap());
-        assert_eq!(first.configured_position(&[2; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
+        assert_eq!(first.require_policy(&[1; 32]).unwrap(), ());
+        assert_eq!(first.require_policy(&[2; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
             "a drifted node records no position and is refused definitely");
 
         let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
         grants.record_policy([2; 32]).await.unwrap();
         let second = source(&grants, "pool").current().await.unwrap();
-        assert_eq!(second.configured_position(&[2; 32]).unwrap(), stream.position(2).unwrap());
-        assert_eq!(second.configured_position(&[1; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
+        assert_eq!(second.require_policy(&[2; 32]).unwrap(), ());
+        assert_eq!(second.require_policy(&[1; 32]).unwrap_err().code, rtdb_trust::errors::CONFIGURATION_DRIFT,
             "a superseded revision admits nothing");
         assert!(grants.record_policy([0; 32]).await.is_err());
     }
@@ -588,7 +461,7 @@ mod tests {
         let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
         assert!(closed.genesis(&root).await.is_err());
         let observed = source(&closed, "pool").current().await.unwrap();
-        assert!(observed.stream().is_none() && observed.position().is_none());
+        assert!(observed.stream().is_none());
 
         let grants = GrantRoots::in_memory().await;
         let registers = GrantRootRegisters::new(&grants.registers);
@@ -597,12 +470,10 @@ mod tests {
         assert!(grants.current().await.unwrap().is_none());
         let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
         let empty = source(&grants, "pool").current().await.unwrap();
-        assert_eq!(empty.position().unwrap().unwrap(), stream.position(0).unwrap());
 
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Registered);
         let held = registers.current(&grants.cell).await.unwrap().unwrap().value;
         assert_eq!((held.incarnation, held.roots.version()), (Uuid::from_u128(7), 1));
-        assert_eq!(source(&grants, "pool").current().await.unwrap().position().unwrap().unwrap(), stream.position(1).unwrap());
         assert!(GrantRootRegisters::encode(Uuid::nil(), &held.roots).is_err());
         assert!(GrantRootRegisters::encode(Uuid::from_u128(7), &RootSet::genesis()).is_ok());
     }

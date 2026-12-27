@@ -1074,13 +1074,6 @@ impl LifecycleDesk {
         AccountRecords::new(self.cell.clone(), self.records.store().clone())
     }
 
-    /// The rotation's own signatures authorize this control-only register transition.
-    pub(crate) async fn rotate_grant_root(
-        &self, rotation: rtdb_trust::rotation::Rotation,
-    ) -> Result<u64> {
-        rtdb_cell_registers::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
-            .rotate(rotation).await
-    }
 }
 
 mod admission;

@@ -9,15 +9,6 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum PrincipalSource {
-    Deny,
-    Opener,
-    Chain,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum HeldFailure {
     Bytes,
     Forward,
@@ -34,11 +25,6 @@ pub(crate) enum SealPlan<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn source(length: usize, capability: bool) -> PrincipalSource {
-    if length > 0 { PrincipalSource::Chain }
-    else if capability { PrincipalSource::Deny }
-    else { PrincipalSource::Opener }
-}
 pub(crate) open spec fn accepts_pool(same: Option<bool>) -> bool { same != Some(false) }
 pub(crate) open spec fn plan<T>(evidence: bool, through: Option<T>) -> SealPlan<T> {
     if evidence {
@@ -49,15 +35,6 @@ pub(crate) open spec fn plan<T>(evidence: bool, through: Option<T>) -> SealPlan<
     } else { SealPlan::Skip }
 }
 pub(crate) open spec fn opens(position: u64) -> bool { position != 0 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == source(length, capability),
-))]
-pub(crate) fn principal_source(length: usize, capability: bool) -> PrincipalSource {
-    if length != 0 { PrincipalSource::Chain }
-    else if capability { PrincipalSource::Deny }
-    else { PrincipalSource::Opener }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

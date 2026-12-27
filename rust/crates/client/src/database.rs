@@ -126,14 +126,14 @@ impl HostedDatabase {
     }
 
     fn route<T>(&self, request: &mut Request<T>) {
-        if let Some(login) = &self.login { login.admit(request); }
+        if !request.metadata().contains_key("authorization") && let Some(login) = &self.login { login.admit(request); }
         target_database(request, self.session.target(), self.config.binding.pool.as_ref());
     }
 
     pub(crate) async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
-        let chain = self.config.credentials.chain().await?;
+        let token = self.config.credentials.bearer().await?;
         let mut request = Request::new(message);
-        credentials::admit(&mut request, chain.as_ref());
+        credentials::admit(&mut request, token.as_ref());
         self.address(&mut request);
         Ok(request)
     }
@@ -168,9 +168,9 @@ impl HostedDatabase {
 
     async fn offered(&self) -> Result<proto::Capabilities, Anomaly> {
         self.repeated(|| self.in_time(async {
-            let chain = self.config.credentials.chain().await?;
+            let token = self.config.credentials.bearer().await?;
             let mut request = Request::new(proto::Empty {});
-            credentials::admit(&mut request, chain.as_ref());
+            credentials::admit(&mut request, token.as_ref());
             // It requires nothing, or a cell that lacks a feature could not say so.
             self.route(&mut request);
             let mut client = self.connections.call(self.connections.turn());
@@ -348,10 +348,10 @@ impl HostedDatabase {
     /// Opens a feed that is registered at the cursor of `follow`, or says what ended it before that.
     async fn open_feed(&self, follow: &Follow) -> Result<LiveFeed, Result<Feed, Ended>> {
         let opened = self.in_time(async {
-            let chain = self.config.credentials.chain().await?;
+            let token = self.config.credentials.bearer().await?;
             let client = self.connections.feed();
             let mut feed = LiveFeed::open(
-                client, self.config.id, follow, chain, self.config.binding.writer_epoch, |request| self.address(request), &self.config.name,
+                client, self.config.id, follow, token, self.config.binding.writer_epoch, |request| self.address(request), &self.config.name,
             ).await?;
             loop {
                 match feed.hear().await {
@@ -422,9 +422,9 @@ impl InterestSource for HostedInterests {
         Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
             async move {
                 let HostedConfig { credentials, name, binding, .. } = &database.config;
-                let chain = credentials.chain().await?;
+                let token = credentials.bearer().await?;
                 let opening = Opening { id, database: name, writer_epoch: binding.writer_epoch, after, limit_commits: 0 };
-                opening.send(database.connections.feed(), chain, |request| database.address(request), rest).await
+                opening.send(database.connections.feed(), token, |request| database.address(request), rest).await
             }.boxed()
         }))
     }

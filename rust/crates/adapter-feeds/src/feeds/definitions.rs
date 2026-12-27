@@ -80,7 +80,7 @@ pub(super) async fn add_schema_touches(
         if !registered.has_schema_touch(head, name, at) { continue; }
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
-            at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema, admission: None,
+            at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema,
             before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
         });
     }

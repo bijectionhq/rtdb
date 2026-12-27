@@ -1655,8 +1655,6 @@ fn read_valid_from_keeps_complete_history_unless_the_decision_bounds_it() {
         adapter: None,
         request_digest: None,
         request_memory: None,
-        client_admission_tag: None,
-        write_admission: None,
         anchor: Default::default(),
     };
     let put = |valid, if_absent| Effects::rows(vec![RowEffect::Put {

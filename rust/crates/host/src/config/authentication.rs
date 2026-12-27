@@ -11,7 +11,7 @@ use rtdb_auth::{AccountIncarnation, AddressBlock, AuthConfig, Grants, LocalAccou
 use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::Result;
-use rtdb_domain::scope::ScopeGrant;
+use rtdb_domain::typed_tables::TableName;
 use super::{invalid, stated_grant::{self, Access, Stated}};
 
 pub(super) fn decode(value: Yaml) -> Result<AuthConfig> {
@@ -221,24 +221,32 @@ fn decode_grants(value: Option<Yaml>) -> Result<Grants> {
 fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
     let access = grant_access(&grant.required_string("access")?)?;
-    let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
-    let all_labels = step::enabled(labels.boolean("all")?);
+    let tables = grant.sequence("tables")?;
     let control = step::enabled(grant.boolean("control")?);
     let erase = step::enabled(grant.boolean("erase")?);
     if grant.take("export").is_some() {
         return Err(invalid("A database grant has no 'export': copy grants require a capability"));
     }
     grant.finish()?;
-    let scope = grant_scope(labels, all_labels)?;
+    if let Some(tables) = tables {
+        if !matches!(access, Access::Read) || control || erase {
+            return Err(invalid("Named tables require READ without control or erase"));
+        }
+        let tables = tables.into_iter().map(|value| match value {
+            Yaml::String(name) => TableName::try_from(name).map_err(invalid),
+            _ => Err(invalid("A table must be a qualified schema.name")),
+        }).collect::<Result<_>>()?;
+        return PolicyGrant::table_reader(tables);
+    }
     let given = stated_grant::give(Stated {
-        access, all_labels, read_labels: !scope.read.is_empty(), write_labels: !scope.write.is_empty(), control, erase,
+        access, all_labels: true, read_labels: false, write_labels: false, control, erase,
     }).map_err(|why| invalid(why.reason()))?;
     let rights: RightSet = [
         (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
         (given.footprint, Right::ReadFootprint), (given.protected, Right::ReadProtected),
         (given.erase, Right::Erase),
     ].into_iter().filter_map(|(held, right)| step::held_right(held, right)).collect();
-    let policy = if all_labels { PolicyGrant::rights(rights) } else { PolicyGrant::scoped(rights, scope) };
+    let policy = PolicyGrant::rights(rights);
     if control { policy.with_control() } else { Ok(policy) }
 }
 
@@ -252,20 +260,6 @@ fn grant_access(name: &str) -> Result<Access> {
     }
 }
 
-fn grant_scope(mut labels: YamlFields, all_labels: bool) -> Result<ScopeGrant> {
-    // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
-    let scope = if all_labels { ScopeGrant::default() } else {
-        let mut decode_labels = |key| -> Result<_> {
-            labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
-                Yaml::String(label) if step::valid_label(label.len()) => Ok(label.into_bytes()),
-                _ => Err(invalid("A grant label must be a nonempty string")),
-            }).collect()
-        };
-        ScopeGrant { read: decode_labels("read")?, write: decode_labels("write")? }
-    };
-    labels.finish()?;
-    Ok(scope)
-}
 
 fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
     values.unwrap_or_default().into_iter().map(login_rule).collect()

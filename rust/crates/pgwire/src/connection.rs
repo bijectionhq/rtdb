@@ -277,9 +277,6 @@ async fn startup(
                 let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
                 let listener = ListenerAuth::from_tls(encrypted);
                 let matched_method = listener.select(auth, user, remote.as_deref())?;
-                if parsed.capability_chain.is_some() {
-                    rtdb_auth::require_chain_key(proof)?;
-                }
                 let mut device_auth_completed = false;
                 let outcome = match matched_method {
                     None => MethodOutcome::NoRule,
@@ -318,7 +315,11 @@ async fn startup(
                         outcome
                     }
                 };
-                let principal = auth.admit_login(outcome, parsed.capability_chain.as_ref().map(|chain| chain.as_slice()), proof, roots, host.node().now()).await?;
+                let principal = if matches!(outcome, MethodOutcome::NoRule) && proof.is_keyed() {
+                    auth.admit_certificate(proof)?
+                } else {
+                    auth.admit_configured(outcome)?
+                };
                 let place = rtdb_net::timeout(host.monotonic().as_ref(), config.session_wait, Arc::clone(sessions).acquire_owned())
                     .await
                     .and_then(|place| place.ok())

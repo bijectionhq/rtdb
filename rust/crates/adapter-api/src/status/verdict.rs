@@ -34,7 +34,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::ZeroVector(_)
             | Reason::Unindexed(_) | Reason::IndexBuilding(_)
             | Reason::UnitIdTooShort(_) | Reason::Unsupported(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_)
-            | Reason::ConstraintAboveWriter(_) | Reason::ClientAdmissionTagInvalid(_) | Reason::ClientAdmissionTagTooLarge(_)
+            | Reason::ConstraintAboveWriter(_)
             // The state of the database.
             | Reason::NotSeat(_) | Reason::Withdrawn(_) | Reason::Suspended(_) | Reason::Terminal(_) | Reason::Overloaded(_)
             | Reason::Busy(_) | Reason::SpanBusy(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)

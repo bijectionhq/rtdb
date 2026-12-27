@@ -8,10 +8,10 @@ use bytes::Bytes;
 use rtdb_adapter_api::evidence::member_read;
 use rtdb_database::{serving::{MemberRead, ServingCatalog}};
 use rtdb_grpc::{admission::Admitted, origin::RequestOrigin};
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};
 
-use rtdb_auth::{Right, chain::ChainAdmission};
+use rtdb_auth::{Right, bearer::BearerAdmission};
 use rtdb_domain::relay::relay_witness::RelayWitness;
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use tonic::{Status, metadata::MetadataMap};
@@ -42,7 +42,7 @@ fn seat(target: &FamilyMemberTarget) -> Seat {
 
 /// What the delegation of a pool of this cell proves of the caller that it reads for.
 struct MemberAuthority {
-    capability: AdmittedCapability,
+    capability: DatabaseSession,
     delegation: member_read::VerifiedDelegation,
 }
 
@@ -58,8 +58,8 @@ impl MemberAuthority {
 /// The opaque key of the account that this node authenticated, for a delegation. None is the holder of the chain itself: the
 /// receiver knows that key from the chain.
 fn delegating_account(
-    admitted: &Admitted, capability: &AdmittedCapability,
-) -> rtdb_value::error::Result<Option<rtdb_wire::admission::v1::CapabilityKey>> {
+    admitted: &Admitted, capability: &DatabaseSession,
+) -> rtdb_value::error::Result<Option<rtdb_adapter_api::data::v1::MemberAccount>> {
     if admitted.origin().proof.key() != Some(capability.subject_key()) {
         return Err(ProtectedRowUnreadable.into());
     }
@@ -157,7 +157,7 @@ fn time_left(monotonic: &dyn Monotonic, deadline: Option<Tick>) -> Duration {
 #[derive(Clone)]
 pub(super) struct MemberProbes {
     pub(super) ingress: Arc<dyn AdapterIngress>,
-    pub(super) chains: ChainAdmission,
+    pub(super) bearers: BearerAdmission,
     pub(super) catalog: Arc<dyn ServingCatalog>,
     pub(super) monotonic: Arc<dyn Monotonic>,
     pub(super) wall: Arc<dyn WallClock>,
@@ -175,9 +175,9 @@ impl MemberProbes {
         member: DatabaseId,
         needed: Right,
     ) -> Result<MemberAuthority, Status> {
-        let chains = &self.chains;
-        let (chain, roots) = chains
-            .member_grant_roots(&delegation.grant_chain)
+        let bearers = &self.bearers;
+        let (chain, roots) = bearers
+            .member_grant_roots(&delegation.database_token)
             .await
             .map_err(member_error)?;
         let pool = self.ingress.pool();
@@ -196,7 +196,7 @@ impl MemberProbes {
         )
         .map_err(member_error)?;
         // The current pool signature covers the full grant chain and the actor whose connection proved this leaf.
-        let key = chain.unverified_leaf().map_err(member_error)?.subject_key;
+        let key = chain.subject();
         let capability = roots.admit(&chain, key, now).map_err(member_error)?;
         let actor = match (delegation.account(), capability.tenant_member_key()) {
             (Some(_), _) => DelegateActor::Account,

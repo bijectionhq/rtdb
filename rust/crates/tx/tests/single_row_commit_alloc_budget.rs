@@ -92,8 +92,6 @@ fn put_doc(seq: u64, id: i64) -> GuardedWrite {
         adapter: None,
         request_digest: None,
         request_memory: None,
-        client_admission_tag: None,
-        write_admission: None,
         anchor: Default::default(),
     }
 }

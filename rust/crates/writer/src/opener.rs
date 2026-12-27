@@ -111,7 +111,6 @@ pub struct PoolPorts {
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
-    pub admission_roots: Option<Arc<dyn crate::writer::admission_roots::AdmissionRoots>>,
     /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
     pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,
     /// The operator's records of keeper stores that no longer exist.
@@ -128,7 +127,6 @@ impl PoolPorts {
             reservation_policy: ReservationPolicy::Fixed(None),
             fence_registers: None,
             principal_revocations: None,
-            admission_roots: None,
             equivocations: None,
             destroyed_stores: Arc::new(rtdb_log::unread::NoneDestroyed),
         }
@@ -404,7 +402,6 @@ impl DatabaseOpener {
             census_fence_reader: self.ports.census_fence_reader.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
-            admission_roots: self.ports.admission_roots.clone(),
             equivocations: self.ports.equivocations.clone(),
             destroyed_stores: Arc::clone(&self.ports.destroyed_stores),
             incidents: Arc::clone(&self.incidents),

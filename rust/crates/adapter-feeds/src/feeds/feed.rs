@@ -289,7 +289,6 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);
     let event = |valid: Interval, system_from: i64, title: &str| StoredEvent {
-        admission: None,
         position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
         commit_position: 0, valid_time: valid, recency: None,
         operation: StoredOperation::Put(StructFields::from([("title".into(), Value::Utf8(title.into()))])),
@@ -318,7 +317,6 @@ fn a_change_row_shows_no_image_of_a_row_expired_at_its_batch() {
         ("_expires".into(), Value::instant(expires, rtdb_value::logical::TimeUnit::Microsecond, "UTC")),
     ]));
     let event = |system_from: i64, operation| StoredEvent {
-        admission: None,
         position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
         commit_position: 0, valid_time: Interval::from_micros(0, 10).unwrap(), recency: None, operation,
     };
@@ -342,7 +340,6 @@ fn a_batch_reports_each_instant_once_by_the_last_write_covering_it() {
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);
     let event = |from: i64, to: i64, system_from: i64, commit_position: u32, title: &str| StoredEvent {
-        admission: None,
         position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
         commit_position, valid_time: Interval::from_micros(from, to).unwrap(), recency: None,
         operation: StoredOperation::Put(StructFields::from([("title".into(), Value::Utf8(title.into()))])),

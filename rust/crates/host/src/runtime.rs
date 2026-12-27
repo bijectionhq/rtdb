@@ -394,7 +394,6 @@ impl ServerDriver {
                 let mut configuration = rtdb_pgwire::ServerConfig { scratch_parent: config.scratch_parent.clone(), maximum_connections: settings.connections,
                     pending_connections: settings.connections, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
-                // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
@@ -430,14 +429,12 @@ impl ServerDriver {
             let data = rtdb_adapter_services::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
                 Some(pool) => rtdb_adapter_services::data::service::DataRoutes::Pool(pool),
                 None => rtdb_adapter_services::data::service::DataRoutes::Catalog,
-            }, admission.chains().cloned(), settings.typed_read_time);
+            }, admission.bearers().cloned(), settings.typed_read_time);
             let cell = rtdb_adapter_services::cell::service::CellService::new(
                 rtdb_adapter_services::cell::service::CellRoutes {
                     lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
                     recovery_coverage,
                 },
-                admission.chains().cloned(),
-                Arc::clone(effects.wall()),
             );
             #[cfg(feature = "native-api")]
             {
@@ -491,8 +488,8 @@ impl ServerDriver {
                 let ports = rtdb_flight_sql::FlightPorts {
                     forwarded_peer: flight_peer,
                     // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
-                    chains: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
-                        .map(|roots| rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots)),
+                    bearers: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
+                        .map(|roots| rtdb_auth::bearer::BearerAdmission::new(auth.clone(), roots)),
                     analytical_router: live_router,
                 };
                 let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(transport, ports, sessions.clone(), auth.clone())?;

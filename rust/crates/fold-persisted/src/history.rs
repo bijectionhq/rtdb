@@ -10,7 +10,6 @@ mod cold_summary_fields;
 mod compared;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::DecisionBinding;
-use rtdb_schema_vocab::event::EventAdmission;
 use named_cut::Place;
 pub(crate) use named_cut::goes_on;
 mod addresses;
@@ -217,7 +216,6 @@ enum IndexFamily {
     Removed(Removed),
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
-    WriteAdmission,
     DecisionBinding,
     RowAddresses(RowAddresses),
     TableDefinitions(TableDefinitions),
@@ -266,7 +264,6 @@ impl IndexFamily {
             SectionFamily::Removed => Ok(Some(Self::Removed(section.decode()?))),
             SectionFamily::FlushCut => Ok(Some(Self::FlushCut(section.decode()?))),
             SectionFamily::SketchesDropped => Ok(Some(Self::SketchesDropped(section.decode()?))),
-            SectionFamily::EventAdmission => { section.decode::<EventAdmission>()?; Ok(Some(Self::WriteAdmission)) }
             SectionFamily::DecisionBinding => { section.decode::<DecisionBinding>()?; Ok(Some(Self::DecisionBinding)) }
             SectionFamily::RowAddresses => Ok(Some(Self::RowAddresses(section.decode()?))),
             _ => Ok(None),
@@ -339,7 +336,6 @@ impl IndexHead {
         FlushCut::NAME,
         SketchesDropped::NAME,
         TxBatch::NAME,
-        EventAdmission::NAME,
         DecisionBinding::NAME,
         RowAddresses::NAME,
         TableDefinitions::NAME,
@@ -776,7 +772,7 @@ impl IndexHead {
     fn fold_definitions_and_staging(&mut self, record: IndexFamily) -> Result<Option<IndexFamily>> {
         match record {
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::WriteAdmission | IndexFamily::DecisionBinding | IndexFamily::RootCovered => {}
+            | IndexFamily::DecisionBinding | IndexFamily::RootCovered => {}
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
                 self.fold_table_definitions(defines, floor)?;

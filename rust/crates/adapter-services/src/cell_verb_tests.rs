@@ -41,7 +41,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, LabelCoverage, Leaf, RootCeiling, RootRef, RootRule, RootTransition},
+        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, LabelCoverage, DatabaseClaims, RootCeiling, RootRef},
         rights::{Right, RightSet},
     };
     use rtdb_domain::names::{CellName, RootId};
@@ -58,25 +58,21 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key, labels: LabelCoverage::All };
     let rights = RightSet::only(Right::ReadFootprint);
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
-    let root_id = RootId::try_from("billing".to_owned()).unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: rights.with(Right::Read) },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let (roots, wall) = fixture.watch_authority();
     roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: cell.clone(),
         root: RootRef::Operator(root_id),
         root_version: 1,
-        parent_digest: [0; 32],
+        issued_at: rtdb_value::timestamp::Timestamp(now.0),
         subject_key: KeyDigest::from([7; 32]),
         coverage: coverage.clone(),
         rights,
@@ -84,14 +80,14 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         access: None,
     };
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
+    let chain = DatabaseToken::from_signed(signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
     ).await.unwrap();
     let raw = chain.encode_cbor();
-    assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::ChainBearer::KeyOnly, roots, wall_now).is_err());
-    assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([8; 32]), rtdb_auth::ChainBearer::KeyOnly, roots, wall_now).is_err());
-    let principal = auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, roots, wall_now).unwrap();
+    assert!(auth.admit_test_token(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::TokenSubject::KeyOnly, roots, wall_now).is_err());
+    assert!(auth.admit_test_token(&raw, rtdb_crypto::ConnectionProof::Keyed([8; 32]), rtdb_auth::TokenSubject::KeyOnly, roots, wall_now).is_err());
+    let principal = auth.admit_test_token(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::TokenSubject::KeyOnly, roots, wall_now).unwrap();
     assert!(principal.authorize_whole("orders", Right::Read).is_err());
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
@@ -150,13 +146,13 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(entries[0].outcome.as_ref(), Some(TotalsOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: Some(0), time_micros: None })));
-    let read_only = Leaf { rights: RightSet::only(Right::Read), ..leaf };
+    let read_only = DatabaseClaims { rights: RightSet::only(Right::Read), ..leaf };
     let signed = Signed::sign(&read_only, key.signer().as_ref()).unwrap();
-    let raw = Chain::single_leaf(read_only.cell.clone(), read_only.root.clone(), 1, signed).unwrap().encode_cbor();
+    let raw = DatabaseToken::from_signed(signed).unwrap().encode_cbor();
     let configured = footprint_reader(&["orders"]).await;
-    let beside = auth.admit_capability_chain(
+    let beside = auth.admit_test_token(
         &raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::Account(configured.proved_account().unwrap()), roots, wall_now,
+        rtdb_auth::TokenSubject::Account(configured.proved_account().unwrap()), roots, wall_now,
     ).unwrap();
     let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read), rtdb_domain::scope::ScopeGrant::default(),

@@ -105,8 +105,6 @@ pub const MEMBER_IPV4: Detail = Detail(167);
 pub const FUSION_IMAGE_CONFLICT: Detail = Detail(168);
 pub const RESERVED_COLUMN: Detail = Detail(173);
 pub const PUBLICATION_WRONG_DATABASE: Detail = Detail(174);
-pub const CLIENT_ADMISSION_TAG_INVALID: Detail = Detail(179);
-pub const CLIENT_ADMISSION_TAG_TOO_LARGE: Detail = Detail(180);
 pub const RETRY_BIRTH_REBOUND: Detail = Detail(181);
 pub const STALE_WORK_BOUND_LOWERED: Detail = Detail(183);
 pub const FOUNDER_UNDECLARED: Detail = Detail(184);
@@ -255,8 +253,6 @@ const fn declaration(number: u8) -> Option<(&'static str, Family)> {
         FUSION_IMAGE_CONFLICT => ("rtdb.error/conflict-fusion-image", Family::Conflict),
         RESERVED_COLUMN => ("rtdb.error/reserved-column", Family::Incorrect),
         PUBLICATION_WRONG_DATABASE => ("rtdb.error/incorrect-publication-wrong-database", Family::Incorrect),
-        CLIENT_ADMISSION_TAG_INVALID => ("rtdb.error/incorrect-client-admission-tag-invalid", Family::Incorrect),
-        CLIENT_ADMISSION_TAG_TOO_LARGE => ("rtdb.error/incorrect-client-admission-tag-too-large", Family::Incorrect),
         RETRY_BIRTH_REBOUND => ("rtdb.error/conflict-retry-birth-rebound", Family::Conflict),
         STALE_WORK_BOUND_LOWERED => ("rtdb.error/incorrect-stale-work-bound-lowered", Family::Incorrect),
         FOUNDER_UNDECLARED => ("rtdb.error/not-found-founder-undeclared", Family::NotFound),

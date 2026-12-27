@@ -13,7 +13,7 @@ use rtdb_typed_model::{
 use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
-use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
+use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, BearerToken}, retry::may_repeat};
 
 mod feed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -53,16 +53,15 @@ pub(crate) struct Opening<'a> {
 impl Opening<'_> {
     /// Opens a feed under one authority, which has the first number, and sends `rest` after that.
     pub(crate) async fn send(
-        &self, mut client: rtdb_adapter_api::DataClient<Channel>, chain: Option<Chain>, address: impl Fn(&mut Request<Commands>), rest: Commands,
+        &self, mut client: rtdb_adapter_api::DataClient<Channel>, token: Option<BearerToken>, address: impl Fn(&mut Request<Commands>), rest: Commands,
     ) -> Result<Streaming<proto::ChangesReply>, Anomaly> {
         let open = proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(proto::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
             limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
         })) };
-        let capability_chain = chain.as_ref().map(Chain::bytes).unwrap_or_default();
-        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { capability_chain, writer_epoch: self.writer_epoch });
+        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { writer_epoch: self.writer_epoch });
         let mut request = Request::new(stream::iter([open, authority]).chain(rest).boxed());
-        credentials::admit(&mut request, chain.as_ref());
+        credentials::admit(&mut request, token.as_ref());
         address(&mut request);
         Ok(client.changes(request).await.map_err(answers::failed)?.into_inner())
     }
@@ -89,13 +88,13 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     pub(crate) async fn open(
-        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, chain: Option<Chain>, writer_epoch: Option<u64>,
+        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>, writer_epoch: Option<u64>,
         address: impl Fn(&mut Request<Commands>), database: &str,
     ) -> Result<Self, Anomaly> {
         let opening = Opening { id, database, writer_epoch, after: follow.after, limit_commits: follow.limit_commits };
         // The feed lives for as long as its commands do not end.
         let rest = stream::iter([registration(ONLY, &follow.selection)]).chain(stream::pending()).boxed();
-        let replies = opening.send(client, chain, address, rest).await?;
+        let replies = opening.send(client, token, address, rest).await?;
         Ok(Self { cursor: Cursor { id, follow: follow.clone(), window: FeedWindow::new(follow.after.0, std::num::NonZeroUsize::MIN) }, replies })
     }
 

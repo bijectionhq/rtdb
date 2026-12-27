@@ -3,14 +3,13 @@ package rtdb.v1;
 
 import "google/protobuf/empty.proto";
 import "rtdb.error.v1.proto";
-import "rtdb.admission.v1.proto";
 import "rtdb.session.v1.proto";
 
 // rtdb.v1: native SQL reads, transactions, receipts and the change feed (Pass N §3.3).
 //
 // A tonic gRPC service on the pool's one HTTP/2 listener, routed by path beside Flight SQL, rtdb.data.v1.Data and
-// rtdb.cell.v1.Cell, behind the listener's shared admission. Authentication is request metadata: `authorization`, or a
-// capability chain in `x-rtdb-capability-chain` bound to the connection's TLS client key. Each request names its
+// rtdb.cell.v1.Cell, behind the listener's shared admission. Authentication uses mTLS or an Authorization bearer.
+// Each request names its
 // database in its typed `database` field.
 //
 // | path                       | shape         | request -> reply                          |
@@ -205,7 +204,6 @@ message TransactRequest {
   Anchor anchor = 10;
   // The database the transaction writes.
   string database = 12;
-  rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 13;
   // Typed retry identity. Every retry sends the same RetryKey.
   // A refusal with NOT_APPLIED speaks of the send that it answers and of every send that the log held at that moment. An
   // earlier send under the key that was never answered can still apply. Example: call 1 times out and call 2 under the same
@@ -448,11 +446,6 @@ message Receipt {
   Erasure erasure = 8;
   reserved 9, 10;
   reserved "decision_clock", "funded_appointment";
-  // The write admission RTDB committed with this transaction's events: the
-  // provenance of the Permit that admitted the write and the request's
-  // client_admission_tag, verbatim. It is never derived from a retrying
-  // credential. A validation and an event-free transaction carry none.
-  rtdb.admission.v1.WriteAdmission write_admission = 12;
 }
 enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
 enum Images {

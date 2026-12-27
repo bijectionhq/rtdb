@@ -1049,7 +1049,7 @@ mod tests {
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
-            request_memory: None, client_admission_tag: None, write_admission: None,
+            request_memory: None, 
             anchor: Default::default(),
         }
     }

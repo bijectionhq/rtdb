@@ -3,7 +3,6 @@
 const PROTOS: &[&str] = &["rtdb.data.v1.proto", "rtdb.cell.v1.proto", "rtdb.peer.v1.proto", "rtdb.admin.v1.proto", "rtdb.operator.v1.proto", "rtdb.maintenance.v1.proto"];
 
 const WIRE_PACKAGES: &[(&str, &str)] = &[
-    ("rtdb.admission.v1", "::rtdb_wire::admission::v1"),
     ("rtdb.disposal.v1", "::rtdb_wire::disposal::v1"),
     ("rtdb.session.v1", "::rtdb_wire::session::v1"),
     ("rtdb.peer.v1", "::rtdb_wire::idle_owner::v1"),

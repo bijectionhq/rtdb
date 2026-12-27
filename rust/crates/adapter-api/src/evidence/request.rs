@@ -58,7 +58,6 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         incarnation: request.incarnation.clone(),
         conditions: request.conditions,
         custody_edep: request.custody_edep,
-        client_admission_tag: request.client_admission_tag.clone(),
         blinding: request.blinding.clone(),
         retry_identity: request.retry_identity.clone(),
         database: Default::default(),
@@ -107,7 +106,6 @@ mod tests {
             |request| request.rows.push(Default::default()),
             |request| request.incarnation = Some(proto::submit_request::Incarnation::of(Some(Bytes::from_static(&[5; 16])))),
             |request| request.custody_edep = None,
-            |request| request.client_admission_tag = Some(Default::default()),
             |request| request.blinding = Some(Bytes::from_static(&[6; 32])),
             |request| request.retry_identity = Some(Default::default()),
         ];

@@ -78,7 +78,6 @@ use route_step::Preparation;
 use super::fences::{EnrollmentObservation, FenceEnrollmentPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
-pub mod admission_roots;
 
 use rtdb_tx_contract::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
@@ -972,7 +971,7 @@ impl WriterHandle {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
             Default::default(), None, AdapterSubmitOptions::default(),
-            Default::default(), None, None, None,
+            Default::default(), None, None,
         ).await
     }
 
@@ -984,7 +983,7 @@ impl WriterHandle {
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
-            Default::default(), None, None, None).await
+            Default::default(), None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
@@ -992,7 +991,6 @@ impl WriterHandle {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
@@ -1008,8 +1006,6 @@ impl WriterHandle {
             .with_span(options.span)
             .with_fence_premises(fences).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_custody_edep(custody_edep).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
-            .with_client_admission_tag(write_admission.as_ref().and_then(|admission| admission.client_tag.clone()))
-            .with_permit_provenance(write_admission.map(|admission| admission.provenance)).map_err(Anomaly::with_prior_use_unknown)?
             .with_generation_lease(options.generation_lease.take())
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())

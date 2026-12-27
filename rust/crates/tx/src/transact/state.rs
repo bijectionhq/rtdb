@@ -276,8 +276,6 @@ fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
     let header_ok = state_step::rebindable_header_matches(
         left.key == right.key, left.require == right.require, left.window == right.window,
         left.anchor == right.anchor, left.request_digest == right.request_digest,
-        left.write_admission == right.write_admission,
-        left.client_admission_digest() == right.client_admission_digest(),
     );
     let arms_ok = state_step::rebindable_arms_shape_matches(
         left.otherwise.is_empty() && right.otherwise.is_empty(),
@@ -867,7 +865,7 @@ fn plain_rebind_request_matches(
     tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
     request_matched: bool, now: Timestamp, meta: &DbHead,
 ) -> Result<bool> {
-    let basic = request.adapter.is_none() && request.write_admission == tx.write_admission
+    let basic = request.adapter.is_none()
         && request.key == tx.receipt.key && request.anchor == tx.anchor() && request.admit_key(now, meta).is_ok();
     if !basic { return Ok(false); }
     if request_matched || same_rebindable_request(request, original_request) { return Ok(true); }
@@ -1124,7 +1122,7 @@ impl RebindableAppend {
     /// Exact admission bytes when `request` matches the pre-resolved request, avoiding a duplicate protobuf encode.
     pub fn admission_bytes(&self, request: &GuardedWrite) -> Option<u64> {
         self.matches_request(request).then(|| {
-            let bytes = self.canonical_len.saturating_add(request.client_admission_payload_bytes());
+            let bytes = self.canonical_len;
             u64::try_from(bytes).unwrap_or(u64::MAX)
         })
     }
@@ -1244,8 +1242,7 @@ impl RebindableAppend {
         tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
         request_matched: bool, now: Timestamp, check_meta: &DbHead,
     ) -> bool {
-        request.write_admission == tx.write_admission
-            && request.key == tx.receipt.key
+        request.key == tx.receipt.key
             && request.anchor == tx.anchor()
             && request.admit_key(now, check_meta).is_ok()
             && (request_matched || same_rebindable_request(request, original_request))
@@ -2425,23 +2422,18 @@ struct WriteDecision<'a> {
 impl Decide for WriteDecision<'_> {
     fn decide<'v>(self, view: &View<'v>) -> Result<super::decide::Decision<'v>> {
         let mut decision = super::decide::decide_request(view, self.input, self.adapter_receipt_retention)?;
-        record_admission(&mut decision, self.input.request)?;
+        bind_decision(&mut decision, self.input.request)?;
         Ok(decision)
     }
 }
 
-/// Commits the request's admission evidence with each application event a decision appends, and releases it with that
-/// decision's receipt. A refused or event-free decision commits none. Every recorded typed decision, a refusal included,
-/// takes the binding its commitment is signed with.
-pub(crate) fn record_admission(decision: &mut super::decide::Decision<'_>, request: &GuardedWrite) -> Result<()> {
+/// The signed decision covers a typed refusal as well as an applied write.
+pub(crate) fn bind_decision(decision: &mut super::decide::Decision<'_>, request: &GuardedWrite) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
-    if tx.carries_application_events() {
-        tx.write_admission = request.write_admission.clone();
-        tx.receipt.admission = request.write_admission.clone();
-    }
     tx.receipt.decision = request.adapter.as_ref().and_then(|adapter| adapter.decision);
     tx.check_owner_sections()
 }
+
 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet, decide: impl Decide,
@@ -2536,7 +2528,7 @@ pub(super) fn stage_record(
     };
     let row = stored.row(tx.receipt_units())?;
     let record = RecordBody {
-        metadata: &tx.metadata, effects: &tx.effects, write_admission: tx.write_admission.as_ref(),
+        metadata: &tx.metadata, effects: &tx.effects,
         text_erase, text_writes, row_addresses, ended_labels, erase_by: tx.receipt.erasure, sweep: tx.is_expiry_sweep()?,
         settles: &tx.receipt,
     };

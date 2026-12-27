@@ -256,8 +256,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ProtectedRowUnreadable(Empty {}),
         Reason::InvalidReadWitness(Default::default()),
         Reason::ErasedAggregateField(Empty {}),
-        Reason::ClientAdmissionTagInvalid(Empty {}),
-        Reason::ClientAdmissionTagTooLarge(Empty {}),
         Reason::RetryBirthRebound(Empty {}),
         Reason::RetryHistoryLost(Empty {}),
         Reason::RetryAnotherPlace(Empty {}),
@@ -486,7 +484,7 @@ fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
 fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_write() {
     let refused = Anomaly::from_code(Kind::Route(rtdb_value::error::RouteRefusal::NoWriter).code(), "the writer left");
     let open = refused.clone().with_prior_use_unknown();
-    for verb in [Verb::AdvanceRetentionFloor, Verb::RotateGrantRoot] {
+    for verb in [Verb::AdvanceRetentionFloor] {
         for (error, effect) in [(&refused, Effect::NotApplied), (&open, Effect::MayHaveApplied)] {
             let reason = reason_for_anomaly(error);
             let refusal = Refusal::for_write(verb, WriteRefused::of(reason.clone(), error));

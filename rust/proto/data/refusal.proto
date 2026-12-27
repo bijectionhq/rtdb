@@ -656,10 +656,6 @@ message Refusal {
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;
-    // Maximum byte length of the x-rtdb-capability-chain credential, as the header carries it. A longer chain is refused
-    // before it is read, with INVALID_ARGUMENT, and another login does not help. A chain that is limited to pools names them
-    // in each of its parts: 32 names of 63 bytes do not fit. Use fewer or shorter names.
-    LIMIT_KIND_CAPABILITY_CHAIN_BYTES = 7;
     // Maximum number of databases in a batched directory read.
     LIMIT_KIND_BATCH_SIZE = 8;
     // Maximum requested page size on a paged read.
@@ -906,8 +902,6 @@ message Refusal {
     Empty member_ipv4 = 137;
     Empty fusion_image_conflict = 138;
     Empty publication_wrong_database = 144;
-    Empty client_admission_tag_invalid = 148;
-    Empty client_admission_tag_too_large = 149;
     // The original owner proved absence and the admitting name now binds another birth.
     Empty retry_birth_rebound = 150;
     Empty founder_undeclared = 152;

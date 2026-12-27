@@ -161,7 +161,7 @@ mod tests {
 
     fn put(iid: Iid, at: i64, name: String) -> StoredEvent {
         StoredEvent {
-            admission: None, position: None, origin: None, entity_key: None, commit_position: 0, iid, system_from: Timestamp(at),
+            position: None, origin: None, entity_key: None, commit_position: 0, iid, system_from: Timestamp(at),
             valid_time: Interval::ALL, recency: Some(Timestamp(at + 1)),
             operation: StoredOperation::Put(StructFields::from([("name".into(), Value::Utf8(name))])),
         }

@@ -384,7 +384,6 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate:
 fn history_range_reuses_authenticated_arrow_buffers() {
     let iid = Iid([3; 16]);
     let event = crate::event::StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid, system_from: Timestamp(4), valid_time: Interval::ALL,
         operation: crate::event::StoredOperation::DELETE,
@@ -415,7 +414,6 @@ fn history_range_reuses_authenticated_arrow_buffers() {
 #[test]
 fn a_history_page_gives_every_row_of_each_wanted_id_and_only_with_its_own_fences() {
     let event = |id| crate::event::StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid: Iid([id; 16]), system_from: Timestamp(4), valid_time: Interval::ALL,
         operation: crate::event::StoredOperation::DELETE,
@@ -464,7 +462,7 @@ fn a_partially_written_history_range_cannot_be_finalized() {
 #[test]
 fn a_history_that_leaves_out_a_page_is_not_written() {
     let event = crate::event::StoredEvent {
-        admission: None, position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
+        position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
         iid: Iid([3; 16]), system_from: Timestamp(4), valid_time: Interval::ALL,
         operation: crate::event::StoredOperation::DELETE,
     };
@@ -479,7 +477,6 @@ fn a_history_that_leaves_out_a_page_is_not_written() {
 fn history_writer_append_charges_funded_columns_and_releases_on_drop() {
     let iid = Iid([5; 16]);
     let events = vec![crate::event::StoredEvent {
-        admission: None,
         position: None,
         origin: Some(EventOrigin([9; EventOrigin::WIDTH as usize])),
         commit_position: 2,

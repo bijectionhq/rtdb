@@ -168,7 +168,7 @@ impl HiddenRows<'_> {
             let weighed = weighed(&event, counted.last)?;
             match returned(weighed, counted.generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
                 Returned::Out => return Ok(()),
-                Returned::Removal => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
+                Returned::Removal => event = StoredEvent { operation: StoredOperation::DELETE, ..event },
                 Returned::Whole => {}
             }
             held = step::grown(held, event_bytes(&event)?);
@@ -715,7 +715,7 @@ mod tests {
 
     fn event(row: u8, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None, position: None, origin: None, entity_key: None, iid: Iid([row; 16]), system_from: Timestamp(at),
+            position: None, origin: None, entity_key: None, iid: Iid([row; 16]), system_from: Timestamp(at),
             commit_position: 0, valid_time: Interval::new(Timestamp(at), Timestamp(i64::MAX)).unwrap(), operation, recency: None,
         }
     }

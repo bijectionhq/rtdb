@@ -707,7 +707,7 @@ mod tests {
         let west = point(Coords::Point([-180.0, 12.5]));
         let empty = point(Coords::Empty);
         let put = |id: u8, zone: &str, level, geom| StoredEvent {
-            admission: None, position: Some(EventPosition { transaction: TxId(1), ordinal: id.into() }),
+            position: Some(EventPosition { transaction: TxId(1), ordinal: id.into() }),
             origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([

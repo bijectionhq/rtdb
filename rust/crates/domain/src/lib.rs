@@ -8,7 +8,6 @@
 pub mod retry_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod stale_work;
-pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audience_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

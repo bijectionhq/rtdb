@@ -9,8 +9,7 @@ use rtdb_domain::{
 
 use crate::{
     access::AssignmentRoot,
-    capability::{root_change::{self, Activation}, PoolSignerSlot, RootSet, RootTransition, RotationDecision, SignerActivation, SignerCustody},
-    rotation::Rotation,
+    capability::{policy::{self, Activation}, PoolSignerSlot, RootSet, SignerActivation, SignerCustody},
 };
 
 /// A register's value as read, with the tag its conditional publish names.
@@ -66,7 +65,7 @@ pub enum Genesis {
     Past,
 }
 
-/// Every edit, rotation and signer activation: read, apply the pure transition, publish conditionally.
+/// Publishes issuer configuration, policy revisions and pool signer activations conditionally.
 pub struct TrustRootAdmin<R> {
     register: R,
 }
@@ -78,26 +77,16 @@ impl<R> TrustRootAdmin<R> {
 }
 
 impl<R: RootRegisterWrite> TrustRootAdmin<R> {
-    /// Applies an operator edit of the cell's grant root set as its version `expected_version`.
-    pub async fn apply(&self, expected_version: u64, transition: RootTransition) -> Result<()> {
-        let held = self.register.current().await?;
-        if !root_change::follows(held.value.version(), expected_version) {
-            return Err(invalid_transition());
-        }
-        let next = held.value.apply(transition);
-        self.register.publish(held.successor(next)?).await
-    }
 
     /// Registers the deployment's assignment root as the cell's first root, once: when the set has never been
     /// published, its first version holds exactly that root. Once any version is published genesis is past, and the
-    /// set changes only by in-band rotation or an operator edit, so a later start, a changed deployment key or a
-    /// concurrent control process leaves the set as it is.
+    /// issuer remains fixed across restarts and concurrent starts.
     pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
         let held = self.register.current().await?;
-        if !root_change::genesis_needed(held.value.version()) {
+        if !policy::genesis_needed(held.value.version()) {
             return Ok(Genesis::Past);
         }
-        let next = held.value.apply(root.registration()?);
+        let next = held.value.with_issuer(root);
         match self.register.publish(held.successor(next)?).await {
             Ok(()) => Ok(Genesis::Registered),
             Err(error) if self.register.current().await?.value.version() == 0 => Err(error),
@@ -150,25 +139,6 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         }
     }
 
-    /// Applies an in-band rotation of one cell root, signed under its current rule.
-    pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<u64> {
-        let held = self.register.current().await?;
-        let next = match held.value.rotate(cell, &rotation)? {
-            RotationDecision::Replay(version) => return Ok(version),
-            RotationDecision::Publish(next) => next,
-        };
-        let version = next.version();
-        match self.register.publish(held.successor(Ok(next))?).await {
-            Ok(()) => Ok(version),
-            Err(error) => {
-                let observed = self.register.current().await?;
-                match observed.value.rotate(cell, &rotation) {
-                    Ok(RotationDecision::Replay(version)) => Ok(version),
-                    Ok(RotationDecision::Publish(_)) | Err(_) => Err(error),
-                }
-            }
-        }
-    }
 }
 
 impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
@@ -179,14 +149,14 @@ impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
         &self, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
     ) -> Result<()> {
         let held = self.register.current().await?;
-        match root_change::activation(held.value.as_ref().map(PoolSignerSlot::version), version) {
+        match policy::activation(held.value.as_ref().map(PoolSignerSlot::version), version) {
             Activation::Installed => return Ok(()),
             Activation::Refused => return Err(invalid_transition()),
             Activation::Next => {}
         }
         let staged = custody.stage(version).await?.slot();
         let opened = custody.open(version).await?.slot();
-        if !root_change::signer_custody_matches(staged == opened, opened.version(), version) {
+        if !policy::signer_custody_matches(staged == opened, opened.version(), version) {
             return Err(Anomaly::from_code(crate::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
         still_home.await?;
@@ -277,22 +247,17 @@ mod tests {
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Registered);
         let first = admin.register.current().await.unwrap().value;
         assert_eq!(first.version(), 1);
-        let id = rtdb_domain::names::RootId::try_from(crate::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
-        assert_eq!(first.root(&id).unwrap().rule(), &crate::capability::RootRule::Single { key: assignment(1).key().clone() });
-        assert_eq!(first.root(&id).unwrap().ceiling(), &AssignmentRoot::ceiling());
+        assert_eq!(first.issuer(), Some(assignment(1).key()));
 
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
-        assert_eq!(admin.genesis(&assignment(2)).await.unwrap(), Genesis::Past, "a changed deployment key rotates in-band");
+        assert_eq!(admin.genesis(&assignment(2)).await.unwrap(), Genesis::Past, "a restart cannot replace the issuer");
         assert_eq!(admin.register.current().await.unwrap().value, first);
 
-        admin.apply(2, RootTransition::Remove { id }).await.unwrap();
-        assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past, "a removed root stays removed");
-        assert!(admin.register.current().await.unwrap().value.roots().is_empty());
     }
 
     #[tokio::test]
     async fn genesis_that_loses_a_race_to_another_publication_is_past() {
-        let racing = RootSet::genesis().apply(assignment(3).registration().unwrap()).unwrap();
+        let racing = RootSet::genesis().with_issuer(&assignment(3)).unwrap();
         let admin = TrustRootAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
         assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
         assert_eq!(admin.register.current().await.unwrap().value, racing);

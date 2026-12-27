@@ -20,9 +20,6 @@ mod maintenance_step;
 
 #[cfg(feature = "servers")]
 async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&str>) -> Option<Arc<Principal>> {
-    if !maintenance_step::without_chain(login::capability_chain(headers)) {
-        return None;
-    }
     let credentials = maintenance_step::proved(Credentials::parse(headers))?;
     let outcome = match &credentials {
         Credentials::Basic { user, secret, .. } if auth.method_for(Some(user), peer) == Some(AuthMethod::Password) => {

@@ -24,7 +24,6 @@ pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<Store
         crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
     ))?;
     Ok(StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(position), ordinal: 0 }),
         origin: None,
         entity_key: None,

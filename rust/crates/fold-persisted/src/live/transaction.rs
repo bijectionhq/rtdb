@@ -105,24 +105,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         }
     }
 
-    /// Protects the event just staged by an application effect with its exact committed admission bytes.
-    pub fn record_last_write_admission(&mut self, table: &TableRef, admission: &rtdb_schema_vocab::event::EventAdmission) -> Result<()> {
-        let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Write admission requires its buffered event"))?;
-        if pending.last_batch().is_some() {
-            return Err(invalid("An Arrow put carries write admission when it is staged"));
-        }
-        let event = pending.events.last_mut().ok_or_else(|| invalid("Write admission requires its buffered event"))?;
-        if !transaction_step::event_accepts_admission(
-            event.admission.is_some(),
-            matches!(event.operation, StoredOperation::Redacted),
-        ) {
-            return Err(invalid("The buffered event cannot accept write admission"));
-        }
-        let reservation = self.budget.reserve(admission.encoded().len())?;
-        pending.reservations.push(reservation);
-        event.admission = Some(admission.clone());
-        Ok(())
-    }
 
     /// Attaches the erasure units the delete just staged depends on.
     pub fn record_last_delete_units(&mut self, table: &TableRef, units: rtdb_format::event::DeleteUnits) -> Result<()> {
@@ -297,11 +279,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     fn put_with_id(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval, id: EntityId) -> Result<()> {
         let iid = self.row_iid(&table, &id, Some(&document))?;
-        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
+        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
-        self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None })
+        self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None })
     }
     /// The address that a record states for the row `id` of `table`, which is placed by a column other than `_id`
     /// (SHARD-v1 §7). Refuses an address of any other row, and one at another place where `locality` is known.
@@ -317,7 +299,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         &mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, stated: Iid, valid_time: Interval,
     ) -> Result<()> {
         let iid = self.stated_iid(table, id, locality, stated)?;
-        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None }).map(drop)
+        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None }).map(drop)
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
@@ -329,7 +311,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.erase_iid(table, iid)
     }
     fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
-        self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
+        self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
     }
 
     /// The events staged so far. Each takes the next ordinal.
@@ -390,7 +372,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// The row lies at the address of `id`, as [`Self::put`] keys it. `cells` hold its locality value.
     pub fn append_funded_put_document(
         &mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>, document: rtdb_columnar::FundedColumn,
-        valid_time: Interval, admission: Option<&rtdb_schema_vocab::event::EventAdmission>,
+        valid_time: Interval,
     ) -> Result<()> {
         let header = EventHeader {
             iid: self.row_iid(table, id, cells)?, system_from: self.tx_key.system_time, valid_time, op: EventOp::Put,
@@ -398,10 +380,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         };
         self.append_written_puts(table, vec![header], Some(&StructFields::new()), |headers, budget| {
             let batch = rtdb_format::batch::funded_put_batch(Arc::clone(document.array()), headers, budget)?;
-            match admission {
-                Some(admission) => rtdb_format::batch::append_put_admission(&batch, admission, budget),
-                None => Ok(batch),
-            }
+            Ok(batch)
         })
     }
 
@@ -597,8 +576,7 @@ fn event_charge_bytes(table: &TableRef, event: &StoredEvent) -> Result<usize> {
         StoredOperation::Delete(units) => units.encoded().map_or(0, <[u8]>::len),
         StoredOperation::Erase | StoredOperation::Redacted => 0,
     };
-    let admission_bytes = event.admission.as_ref().map_or(0, |admission| admission.encoded().len());
-    transaction_step::event_admission_bytes(document_bytes, admission_bytes, table.schema.len(), table.table.len())
+    transaction_step::event_admission_bytes(document_bytes, 0, table.schema.len(), table.table.len())
         .ok_or_else(|| invalid("Transaction event size overflow"))
 }
 

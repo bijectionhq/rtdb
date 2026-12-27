@@ -7,9 +7,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{ServingScope, serving::WritePort};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod admission_step;
-
 pub enum TransactionWriter<'a> {
     Unscoped { writer: WritePort<'a>, namespace: [u8; 32] },
     Scoped { writer: WritePort<'a>, scope: ServingScope },
@@ -29,13 +26,6 @@ impl NativeWrite {
 
     pub(crate) fn uses_other_writes(&self) -> bool { self.0.uses_other_writes() }
 
-    /// The request with the provenance of the Permit that admitted its writes. A client tag without that provenance
-    /// is refused before ordering.
-    pub(crate) fn admitted_by(self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
-        let provenance = admission_step::admitted(provenance, self.0.carries_client_tag())
-            .map_err(|()| rtdb_trust::principal::unrecorded_write_admission())?;
-        Ok(Self(self.0.with_permit_provenance(provenance)?))
-    }
 }
 
 impl TransactionWriter<'_> {

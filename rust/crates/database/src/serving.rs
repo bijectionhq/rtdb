@@ -1194,7 +1194,7 @@ impl HostedDatabase {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, None, cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, cancellation).await
     }
 
     /// Runs a write of the adapter. The writer may have applied it when the call is cancelled, and nothing compared the
@@ -1208,12 +1208,11 @@ impl HostedDatabase {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         work: Option<rtdb_typed_engine::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
-        write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
-            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, write_admission, descendant_reader,
+            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, descendant_reader,
         )).await
     }
 

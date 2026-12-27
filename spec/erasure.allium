@@ -1327,8 +1327,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 -- A missing keyring, punctured key, rejected judge request, expired lease and lost compare each retain their own refusal.
 -- A multipart failure retains doubt from either the upload or its cancellation.
 
--- The write admission evidence and opaque client tag occupy the same protected event custody as the write.
--- A physically redacted event keeps its original coordinate and carries no admitting actor, authority or client tag.
+-- Physically redacted events keep their original coordinates and lose their application data.
 
 rule PunctureReachesEveryRegion {
     -- No keyring is stored or read whose cover nodes overlap or derive a page it records as punctured (ggm::Cover::excludes, RTDB.Erase.PunctureCover).

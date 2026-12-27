@@ -1077,7 +1077,7 @@ mod tests {
             ]);
             batch.put_byte_key(table.clone(), cells(3), Interval::ALL).unwrap();
             prior.push(StoredEvent {
-                admission: None, position: Some(EventPosition { transaction: TxId(1), ordinal: ordinal as u64 }),
+                position: Some(EventPosition { transaction: TxId(1), ordinal: ordinal as u64 }),
                 origin: None, commit_position: 0, entity_key: None, iid: batch.last_buffered_event(&table).unwrap().iid,
                 system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(Timestamp(200)),
                 operation: StoredOperation::Put(cells(1)),
@@ -1296,7 +1296,7 @@ mod tests {
         let iid = live.iids(&table).of(&EntityId::Binary(vec![b'a']));
         // Transaction 1 writes the row from 50 on. Transaction 2 then writes it over [0, 100).
         let version = |transaction: i64, valid: Interval, recency: Timestamp| StoredEvent {
-            admission: None, position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
+            position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(100 * transaction), valid_time: valid, recency: Some(recency),
             operation: StoredOperation::Put(cells(b'a')),

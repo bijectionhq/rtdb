@@ -70,8 +70,6 @@ impl OperatorActor {
 pub enum OperatorTarget {
     Accounts { account: Option<String> },
     Recovery { source: String },
-    GrantRoots { root: Option<String> },
-    Revocation { principal: [u8; 32] },
     RetirePool { pool: String },
     /// The member advertisements of one pool, or the Cell's list of pools.
     Members { pool: Option<String> },
@@ -136,7 +134,7 @@ pub fn authorize(
 fn operator_grant(operation: &OperatorOperation) -> bool {
     match &operation.target {
         OperatorTarget::Accounts { .. } | OperatorTarget::Recovery { .. }
-        | OperatorTarget::GrantRoots { .. } | OperatorTarget::Revocation { .. } | OperatorTarget::RetirePool { .. }
+        | OperatorTarget::RetirePool { .. }
         | OperatorTarget::Members { .. }
         | OperatorTarget::Node { .. } | OperatorTarget::ReservationLimits { .. } | OperatorTarget::StoreAdmission
         | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. }

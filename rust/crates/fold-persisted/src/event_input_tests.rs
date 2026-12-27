@@ -26,7 +26,6 @@ fn sample_batch() -> arrow_array::RecordBatch {
     ]);
     let events = vec![
         StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -41,7 +40,6 @@ fn sample_batch() -> arrow_array::RecordBatch {
             ])),
         },
         StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,

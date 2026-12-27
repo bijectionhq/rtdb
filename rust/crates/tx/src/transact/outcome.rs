@@ -25,9 +25,6 @@ impl TransactionRecord {
     /// receipt carries no adapter evidence: the submit frame the record carries restores it.
     pub fn encode(&self) -> Result<Bytes> {
         let Self::Tx(tx) = self;
-        if tx.write_admission.is_some() {
-            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A committed admission requires its authenticated owner section"));
-        }
         encode_tx(tx).map(Bytes::from)
     }
 
@@ -65,7 +62,6 @@ impl TransactionRecord {
             receipt_units,
             ended_labels,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
-            write_admission: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
@@ -320,7 +316,7 @@ pub(super) fn receipt_of(bytes: &[u8]) -> Result<Receipt> {
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
-        admission: None, decision: None,
+        decision: None,
     };
     check_adapter_receipt(&decoded)?;
     Ok(decoded)
@@ -1001,7 +997,7 @@ mod tests {
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
             key: test_key(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, 
             anchor: Place::Home,
         };
         let request = RecordedRequest::refused(&request).unwrap();
@@ -1010,10 +1006,10 @@ mod tests {
             receipt: Receipt {
                 key: test_key(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, admission: None, decision: None,
+                reservation_guard: None, decision: None,
             },
             metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
+            request: Some(request), adapter_frame: None, opened: Default::default(), appended: None,
         }
     }
 

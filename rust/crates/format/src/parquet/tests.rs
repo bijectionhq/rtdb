@@ -1,4 +1,3 @@
-use rtdb_schema_vocab::event::EventAdmission;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -43,7 +42,6 @@ fn put_event(
     recency: Option<i64>,
 ) -> StoredEvent {
     StoredEvent {
-        admission: None,
         position: Some(EventPosition {
             transaction: TxId(system_from),
             ordinal: iid as u64,
@@ -81,7 +79,6 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
     let unit_b: &[u8] = b"unit-beta";
     let events = vec![
         StoredEvent {
-            admission: Some(EventAdmission::from_encoded(b"admit-1").unwrap()),
             position: Some(EventPosition { transaction: TxId(10), ordinal: 0 }),
             origin: Some(EventOrigin([0x11; 32])),
             entity_key: Some(Arc::from(b"entity-1".as_slice())),
@@ -96,7 +93,6 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
             recency: Some(Timestamp(900)),
         },
         StoredEvent {
-            admission: Some(EventAdmission::from_encoded(b"admit-2").unwrap()),
             position: Some(EventPosition { transaction: TxId(11), ordinal: 1 }),
             origin: Some(EventOrigin([0x22; 32])),
             entity_key: Some(Arc::from(b"entity-2".as_slice())),
@@ -108,7 +104,6 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
             recency: Some(Timestamp(910)),
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(12), ordinal: 2 }),
             origin: None,
             entity_key: Some(Arc::from(b"entity-3".as_slice())),
@@ -120,7 +115,6 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
             recency: Some(Timestamp(920)),
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(13), ordinal: 3 }),
             origin: Some(EventOrigin([0x44; 32])),
             entity_key: Some(Arc::from(b"entity-4".as_slice())),
@@ -196,7 +190,6 @@ fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
     // Delete + Erase + Redacted batch with no `put` leg at all (`redacted` uses union tag 2).
     let tombstones = vec![
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -208,7 +201,6 @@ fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
             recency: None,
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
             origin: None,
             entity_key: None,
@@ -220,7 +212,6 @@ fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
             recency: None,
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(3), ordinal: 2 }),
             origin: Some(EventOrigin([7; 32])),
             entity_key: None,
@@ -271,7 +262,6 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
 
     let events = vec![
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -294,7 +284,6 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
             ])),
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
             origin: None,
             entity_key: None,
@@ -317,7 +306,6 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
             ])),
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(3), ordinal: 2 }),
             origin: None,
             entity_key: None,
@@ -340,7 +328,6 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
             ])),
         },
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(4), ordinal: 3 }),
             origin: None,
             entity_key: None,
@@ -621,7 +608,6 @@ fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
     ]);
     let payload: Vec<u8> = (0..65_536u32).map(|i| (i.wrapping_mul(31) % 251) as u8).collect();
     let events = vec![StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
         origin: None,
         entity_key: None,

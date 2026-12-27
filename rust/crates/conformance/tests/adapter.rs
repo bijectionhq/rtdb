@@ -88,7 +88,6 @@ async fn adapter_server() -> Result<()> {
     authorization.set_sensitive(true);
     let metadata = Metadata {
         authorization: Some(authorization),
-        capability_chain: None,
     };
     let target = Target {
         name: fixture.database_name,

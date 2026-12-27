@@ -55,8 +55,6 @@ use crate::protocol::principal::{submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_domain::admission::client_tag::ClientAdmissionTag;
-use rtdb_domain::admission::WriteAdmission;
 use logkeeper_effects::{WallClock, WallTime};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
@@ -70,7 +68,6 @@ use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
 use rtdb_grpc::origin::RequestOrigin;
-use rtdb_auth::chain::ChainAdmission;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod authority_step;
@@ -1182,7 +1179,8 @@ impl WriteCall {
         let expected_versions = order.versions;
         let admit = || -> Outcome<_> {
             let mut transaction = order.transaction.map_err(DataSubmitError::reason)?;
-            let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
+            self.authorize_submit(transaction.required_rights())?;
+            let visibility = self.principal.decision_visibility(self.database.name());
             let fences = std::mem::take(&mut transaction.fences);
             let mut submit = transaction.bind(writer.db_log);
             submit.resolve_literal_unions();
@@ -1192,10 +1190,10 @@ impl WriteCall {
             }
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
             let span = self.span_for_guard(every)?;
-            Ok((visibility, write_admission, fences, submit, span))
+            Ok((visibility, fences, submit, span))
         };
         // The writer has not compared the key's receipt, so these refusals settle neither the key nor its armed pins.
-        let (visibility, write_admission, fences, submit, span) = match admit() {
+        let (visibility, fences, submit, span) = match admit() {
             Ok(admitted) => admitted,
             Err(reason) => return Ok(indeterminate_submit(reason)),
         };
@@ -1224,7 +1222,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, grant,
-                visibility, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
+                visibility, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         self.finish_submit(writer, principal, retry_key, order.commit_requirement, expected_versions, result).await
     }
@@ -1539,29 +1537,6 @@ impl WriteCall {
         self.authorize(rights)
     }
 
-    /// The decision's row scope and the evidence the writer commits with its events. A capability Permit records
-    /// its chain member, and a configured grant its grant id at the cell's recorded configured-policy revision, each
-    /// with the client's tag. Only a node outside any cell records none, and it refuses a tag before any effect rather
-    /// than commit the tag alone.
-    fn submit_admission(
-        &self, rights: RightSet, client_tag: Option<ClientAdmissionTag>,
-    ) -> Outcome<(rtdb_domain::scope::DecisionScope, Option<WriteAdmission>)> {
-        let (visibility, provenance) = match self.authorize_submit(rights)? {
-            Some(permit) => {
-                let actor = self.principal.capability_actor().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-                let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;
-                (visibility, Some(provenance))
-            }
-            None => {
-                let provenance = self.principal.configured_provenance(self.database.name()).map_err(|error| refusal_of(&error))?;
-                (self.principal.decision_visibility(self.database.name()), provenance)
-            }
-        };
-        match attributed(provenance, client_tag) {
-            Ok(held) => Ok((visibility, held.map(|(provenance, client_tag)| WriteAdmission { provenance, client_tag }))),
-            Err(TagWithoutGrant) => Err(Reason::Unavailable(proto::Empty {})),
-        }
-    }
 
 }
 
@@ -2627,7 +2602,7 @@ mod tests {
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
         async fn feed(writer: &Arc<HostedDatabase>) -> FeedPort {
             let opened = protected_reading(writer, None).await;
-            FeedPort::new(opened, None, RequestOrigin::default(), None, None)
+            FeedPort::new(opened, None)
         }
 
         /// The one interest a lapsed page names, and the refusal it met.
@@ -2874,7 +2849,7 @@ mod tests {
             let opened = call(None).paused_after_capture(Arc::clone(pause));
             let opened = opened.bind_read(writer_reading(writer)).unwrap();
             let interest = call(Some(epoch)).bind_read(writer_reading(writer)).unwrap();
-            let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
+            let port = FeedPort::new(opened, None);
             let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
                 assert!(interests.register_authority(1, Admission { authority: interest, scope: ScopeFilter::Unrestricted, lapses_at: None }, None));
@@ -2971,15 +2946,6 @@ mod tests {
             assert!(matches!(port.admit_authority(&stale).await.err(), Some(Reason::WriterEpochStale(_))));
         }
 
-        #[tokio::test]
-        async fn a_chain_an_interest_presents_on_a_listener_admitting_no_chain_is_unauthorized() {
-            let registers = DueStore::in_memory();
-            let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, _, _) = writer(&cell, &registers).await;
-            define(&writer).await;
-            let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
-            assert!(matches!(feed(&writer).await.admit_authority(&chained).await.err(), Some(Reason::Unauthorized(_))));
-        }
 
         /// A swap seals the ledger before it, so a writer of some labels is refused by the typed reason for a missing right.
         #[tokio::test]
@@ -3114,7 +3080,7 @@ mod tests {
                         Some(proto::table_def::VisibleBy::Visibility(label)) if label.column == "_place"));
                 }
                 let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
-                let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
+                let port = FeedPort::new(bound, None);
                 let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
                 if count == 0 {
                     assert_eq!(admission.err(), Some(Reason::Unsupported(proto::refusal::Unsupported {
@@ -3129,7 +3095,7 @@ mod tests {
                 interests.register(id, selection.clone(), id, None).unwrap();
             }
             let bound = make_call(read.with(Right::ReadProtected)).await.bind_read(replica(writer, &request)).unwrap();
-            let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
+            let port = FeedPort::new(bound, None);
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
             }).await.unwrap();

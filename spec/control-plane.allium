@@ -126,11 +126,9 @@
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
 -- Control's internal receipt birth directory opens only the authenticated actor's own full retry key.
--- A node that asks for the holder of a capability chain sends the chain. Control verifies it under the current roots and takes the actor from it, so the node cannot name another one.
--- Control binds the key of such a holder only to a database that the chain covers.
+-- Control checks a signed database credential and its exact database coverage before binding a holder key.
 -- An account proves itself to the node alone, so its name is the word of the node. For an account Control answers a binding only where the bound database is served by the node's pool, or ended in it.
 -- A binding of another pool answers such a node like one that cannot be established, with prior use unknown, and never as an unused key.
--- A node that has served the holder of a chain can use the chain for these two calls until its leaf expires.
 -- Directory lookup and binding require the exact actor to be current under Control's complete accepted terminal observation.
 -- Control claims a prepared directory answer, including absence, under that observation lock before returning it.
 -- Revocation or an incomplete observation leaves prior use unknown and preserves an existing binding.
@@ -1376,12 +1374,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A head without an End is never told as ended.
 -- An event told as continued, dropped, split or lost carries no detail.
 -- PoolWatch and per-database WatchSession subscriptions report head changes.
--- Operator.GrantRoots and Operator.RotateGrantRoot require operator admission on Control.
+-- Operator retirement requires a live mTLS operator permit naming the pool.
 -- The ingress rejects PoolWatch, FeedPosition, Route, RouteChanges, RouteSnapshot and PoolEnvelope on the client listener.
 -- Only the authenticated ingress connection can carry those PeerPort calls to a pool.
 -- Within that connection any capability of the cell admits PoolEnvelope.
 -- The capability's Read right admits the other directory reads and WatchSession.
--- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
+-- Placed lifecycle actions require an authenticated assignment with the corresponding operation.
 -- Only the receiving node's authenticated peer handler may issue a host read authority for a lifecycle request.
 -- It binds one terminal seal from Control or a live member of the same pool.
 -- A certificate of the control pool alone gives no order. A node takes an act, a read, a partner recovery and a pool key request of Control only under a live entry of the Control roster for that process.
@@ -2564,7 +2562,7 @@ rule RouteSnapshotThenFeedEqualsTheRegister {
 }
 
 rule RouteFeedReadsOnTheCell {
-    -- The feed and listing for every pool are read under Read on the cell: a capability chain of this cell whose coverage is the whole cell (`AccessTarget::Cell`) with Right::Read.
+    -- A pool listing or feed requires cell read access.
     -- A capability covering key ranges or one database, a configured principal, or a chain of another cell is refused Unauthorized; each poll is authorised on its own, so no renewal exists.
     when: RouteFeedPolled(caller_covers_cell, caller_reads)
     requires: caller_covers_cell and caller_reads

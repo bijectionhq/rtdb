@@ -193,7 +193,7 @@ fn error_view(error: &error_wire::Error) -> ErrorView {
                     | Kind::ConflictPublicationMoved | Kind::IncorrectPublicationWrongDatabase | Kind::ConflictPublicationAbandoned
                     | Kind::ConflictStagedErased | Kind::ConflictStagedRestored
                     | Kind::UnsupportedBehindSchema | Kind::IncorrectMemberIpv4
-                    | Kind::IncorrectClientAdmissionTagInvalid | Kind::IncorrectClientAdmissionTagTooLarge
+
                     | Kind::ConflictRetryBirthRebound
                     | Kind::ForbiddenNoStableActor | Kind::ForbiddenConfigurationDrift | Kind::ForbiddenIdTaken
                     | Kind::BusyFenceCensusUnsettled | Kind::NotFoundFenceRebuildUnknown | Kind::ConflictFenceRebuildConflict

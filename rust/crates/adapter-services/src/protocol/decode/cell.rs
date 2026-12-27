@@ -447,15 +447,15 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
 
 /// The keys that a create or an attach names, with the Erase and Export that the birth adds to each. The rights are
 /// structurally checked: Control checks that each also names a member of the final audience.
-fn capability_audience(
-    audience: Option<&proto::CapabilityAudience>,
+fn database_roles(
+    audience: Option<&proto::DatabaseRoles>,
 ) -> rtdb_value::error::Result<(Option<rtdb_domain::tenant::TenantSelectors>, rtdb_domain::tenant::ExplicitCeilings)> {
     use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, TenantSelectors};
 
     let Some(audience) = audience else { return Ok((None, ExplicitCeilings::NONE)) };
     let mut identities = BTreeSet::new();
     let mut ceilings = Vec::new();
-    for admitted in &audience.keys {
+    for admitted in &audience.members {
         let identity = capability_key(admitted.key.as_ref().ok_or_else(invalid_key)?)?;
         let rights = ExtendedRights { erase: admitted.erase, export: admitted.export };
         if !rights.is_empty() {
@@ -518,7 +518,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
-        let (audience, ceilings) = capability_audience(request.audience.as_ref()).map_err(invalid)?;
+        let (audience, ceilings) = database_roles(request.roles.as_ref()).map_err(invalid)?;
         let placement = PlacedCreate {
             custody: if request.standalone { rtdb_history::disposal::Custody::Standalone } else { rtdb_history::disposal::Custody::Managed },
             custody_edep: request.custody_edep,
@@ -539,9 +539,9 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 }
 
 #[cfg(test)]
-fn test_audience(keys: &[u8]) -> proto::CapabilityAudience {
-    proto::CapabilityAudience {
-        keys: keys.iter().map(|key| proto::AdmittedKey {
+fn test_audience(keys: &[u8]) -> proto::DatabaseRoles {
+    proto::DatabaseRoles {
+        members: keys.iter().map(|key| proto::DatabaseMember {
             key: Some(proto::CapabilityKey { cell: "cell".to_owned(), key_digest: vec![*key; 32].into() }), erase: false, export: false,
         }).collect(),
     }
@@ -671,7 +671,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
-        let (audience, ceilings) = capability_audience(request.audience.as_ref()).map_err(|error| Invalid { database: child, error })?;
+        let (audience, ceilings) = database_roles(request.roles.as_ref()).map_err(|error| Invalid { database: child, error })?;
         Ok(Self { child, source, feed_key, fork_retry_key, name, audience, ceilings })
     }
 }
@@ -1001,22 +1001,22 @@ mod tests {
     fn an_audience_names_each_capability_key_once_and_adds_only_the_rights_it_states() {
         use rtdb_domain::{names::CellName, tenant::{AccountIncarnation, ExplicitCeilings, TenantMember}};
 
-        assert_eq!(capability_audience(None).unwrap(), (None, ExplicitCeilings::NONE));
-        assert!(capability_audience(Some(&test_audience(&[]))).is_err());
-        assert!(capability_audience(Some(&test_audience(&[7, 7]))).is_err(), "a key named twice");
-        assert!(capability_audience(Some(&proto::CapabilityAudience { keys: vec![proto::AdmittedKey::default()] })).is_err());
+        assert_eq!(database_roles(None).unwrap(), (None, ExplicitCeilings::NONE));
+        assert!(database_roles(Some(&test_audience(&[]))).is_err());
+        assert!(database_roles(Some(&test_audience(&[7, 7]))).is_err(), "a key named twice");
+        assert!(database_roles(Some(&proto::DatabaseRoles { members: vec![proto::DatabaseMember::default()] })).is_err());
         let mut short = test_audience(&[7]);
-        short.keys[0].key.as_mut().unwrap().key_digest = vec![7; 31].into();
-        assert!(capability_audience(Some(&short)).is_err());
+        short.members[0].key.as_mut().unwrap().key_digest = vec![7; 31].into();
+        assert!(database_roles(Some(&short)).is_err());
 
         let mut named = test_audience(&[7, 8]);
-        named.keys[1].erase = true;
-        let (audience, ceilings) = capability_audience(Some(&named)).unwrap();
+        named.members[1].erase = true;
+        let (audience, ceilings) = database_roles(Some(&named)).unwrap();
         let (audience, cell) = (audience.unwrap(), CellName::try_from("cell".to_owned()).unwrap());
         assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
         assert!(!audience.admits(&cell, TenantMember::Local { subject: "cell", incarnation: AccountIncarnation::from_bytes([1; 16]) }));
         let [ceiling] = ceilings.entries() else { panic!("only the key that states a right has an extension") };
-        assert_eq!(ceiling.identity, capability_key(named.keys[1].key.as_ref().unwrap()).unwrap());
+        assert_eq!(ceiling.identity, capability_key(named.members[1].key.as_ref().unwrap()).unwrap());
         assert!(ceiling.rights.erase && !ceiling.rights.export);
         ceilings.require_within(&audience).unwrap();
     }
@@ -1033,7 +1033,7 @@ mod tests {
             lineage_policy: proto::LineagePolicy::Immutable.into(),
             window_micros: Some(23),
             stale_work_bound_micros: Some(2_592_000_000_000),
-            audience: Some(test_audience(&[1, 2])),
+            roles: Some(test_audience(&[1, 2])),
             feed_key: Bytes::from_static(b"orders-and-returns"),
             statement: Bytes::from_static(&[0x5a; 32]),
             ..Default::default()
@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(standalone.placement.custody, rtdb_history::disposal::Custody::Standalone);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
         assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
-        assert_eq!(decoded.placement.audience, capability_audience(Some(&test_audience(&[2, 1]))).unwrap().0);
+        assert_eq!(decoded.placement.audience, database_roles(Some(&test_audience(&[2, 1]))).unwrap().0);
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
 
         assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
@@ -1078,7 +1078,7 @@ mod tests {
             feed_key: Bytes::new(),
             fork_retry_key: fork_retry_key.clone(),
             name: None,
-            audience: Some(test_audience(&[1])),
+            roles: Some(test_audience(&[1])),
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
@@ -1099,7 +1099,7 @@ mod tests {
         assert!(malformed(proto::AttachRequest { feed_key: vec![0; rtdb_log::feed_key::MAX_FEED_KEY + 1].into(), ..request.clone() }));
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
-        assert_eq!(unnamed.audience, capability_audience(Some(&test_audience(&[1]))).unwrap().0);
+        assert_eq!(unnamed.audience, database_roles(Some(&test_audience(&[1]))).unwrap().0);
 
         request.name = Some("orders".into());
         let named = DecodedAttach::try_from(request.clone()).unwrap();

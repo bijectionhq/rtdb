@@ -20,10 +20,6 @@ pub open spec fn width(present: bool) -> usize {
     if !present { 1 } else { 33 }
 }
 
-// lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.backsPayload
-pub open spec fn backed(tag: bool, admission: bool) -> bool {
-    tag ==> admission
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -87,19 +83,4 @@ pub(super) fn put_digest(bytes: Vec<u8>, digest: Option<[u8; 32]>) -> Vec<u8> {
         framed.extend_from_slice(value.as_slice());
     }
     framed
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == backed(tag, admission),
-))]
-pub(super) fn evidence_present(tag: bool, admission: bool) -> bool {
-    !tag || admission
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (recorded == supplied && (!recorded || equal)),
-))]
-// lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.sameAdmission
-pub(super) fn recorded_matches(recorded: bool, supplied: bool, equal: bool) -> bool {
-    if recorded { supplied && equal } else { !supplied }
 }

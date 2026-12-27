@@ -30,7 +30,7 @@ use super::{buffer_of, canonical_step, child_of, column_shape::ColumnShape, inva
 const VERSION: i16 = rtdb_arrow_ipc::MetadataVersion::V5.0;
 /// The columns that a stored page can lose values of after it was written. Their validity bitmaps are written even where no
 /// value is null, so that a patched page keeps the layout of the one that it replaces.
-pub const PATCHED_COLUMNS: [&str; 2] = ["_write_admission", "_delete_units"];
+pub const PATCHED_COLUMNS: [&str; 1] = ["_delete_units"];
 pub const FILE_MAGIC: &[u8; 6] = b"ARROW1";
 pub use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
 use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer, message_place::refilled_metadata};

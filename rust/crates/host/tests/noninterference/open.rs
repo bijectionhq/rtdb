@@ -122,8 +122,7 @@ async fn database_read_permit_checks_full_capability_target() {
     use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
     use rtdb_trust::{
         capability::{
-            Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet,
-            RootTransition,
+            DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet,
         },
         trust_roots::TrustRootFreshness,
     };
@@ -141,7 +140,7 @@ async fn database_read_permit_checks_full_capability_target() {
     let database = node.catalog().database(MAIN).unwrap();
     let (pool, birth) = database.serving().placed().capability_scope().unwrap();
     let issuer = PoolSigner::new(1, &[7; 32]);
-    let root = RootId::try_from("fixture-root".to_owned()).unwrap();
+    let root = RootId::try_from("assignment".to_owned()).unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let right = RightSet::only(Right::Read);
     let subject_key = [9; 32];
@@ -157,11 +156,7 @@ async fn database_read_permit_checks_full_capability_target() {
         installation: uuid::Uuid::from_u128(22), instance: uuid::Uuid::from_u128(23),
     };
     let roots = RootSet::genesis()
-        .apply(RootTransition::Register {
-            id: root.clone(),
-            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: right },
-            rule: RootRule::Single { key: issuer.slot().key().clone() },
-        })
+        .with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone()))
         .unwrap();
     let cancel = CancellationToken::new();
     for (verifying_pool, birth_key, expected) in
@@ -172,12 +167,12 @@ async fn database_read_permit_checks_full_capability_target() {
             PoolRoots::new(cell.clone(), PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()),
             rtdb_effects::HeldSince::now(&node.monotonic()),
         );
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(),
             root: RootRef::Operator(root.clone()),
             root_version: 1,
-            parent_digest: [0; 32],
+            issued_at: rtdb_value::timestamp::Timestamp(node.now().0),
             subject_key,
             coverage: Coverage::Database { id: database.database_id(), birth_key, labels: LabelCoverage::All },
             rights: right,
@@ -185,7 +180,7 @@ async fn database_read_permit_checks_full_capability_target() {
             access: None,
         };
         let signed = Signed::sign(&leaf, &issuer).unwrap();
-        let chain = Chain::single_leaf(cell.clone(), leaf.root.clone(), leaf.root_version, signed).unwrap();
+        let chain = DatabaseToken::from_signed(signed).unwrap();
         let proof = current.admit(&chain, leaf.subject_key, WallTime::from_micros(node.now().0)).unwrap();
         let caller = Caller {
             owner: CallerOwner::Anonymous,

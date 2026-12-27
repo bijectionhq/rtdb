@@ -451,7 +451,7 @@ pub(super) mod tests {
                 if_absent: false,
             }]),
             otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
-            client_admission_tag: None, write_admission: None, anchor: Default::default(),
+            anchor: Default::default(),
         }.into()).await.unwrap();
     }
 

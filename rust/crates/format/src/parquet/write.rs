@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 
 use crate::event::{
     COMMIT_POSITION_FIELD, DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD,
-    EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD,
+    EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
 };
 
 use super::{
@@ -109,7 +109,7 @@ fn column_encodings(mut builder: WriterPropertiesBuilder, plan: &EventParquetSch
     for (columns, encoding) in [
         (&["_system_from", "_valid_from", "_valid_to", "_recency",
             COMMIT_POSITION_FIELD, RETRY_HORIZON_FIELD][..], Encoding::DELTA_BINARY_PACKED),
-        (&[ENTITY_KEY_FIELD, WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD][..], Encoding::DELTA_LENGTH_BYTE_ARRAY),
+        (&[ENTITY_KEY_FIELD, DELETE_UNITS_FIELD][..], Encoding::DELTA_LENGTH_BYTE_ARRAY),
         (&[EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD][..], Encoding::PLAIN),
     ] {
         for &column in columns {

@@ -464,7 +464,6 @@ mod tests {
         };
         let targets = rtdb_fold_persisted::index::sql::targets(&declaration, 0).unwrap();
         let put = |at, text: &str| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -539,7 +538,7 @@ mod tests {
             ("_id".into(), Value::I64(1)), ("body".into(), Value::Utf8(body.into())),
         ]));
         let event = |at, operation, valid_time| StoredEvent {
-            admission: None, position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10 * at),
             commit_position: 0, valid_time, operation, recency: None,
         };

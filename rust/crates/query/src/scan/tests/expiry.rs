@@ -32,7 +32,7 @@ fn lifetimes() -> (Snapshot, TableRef) {
             let mut cells = StructFields::from([("_id".into(), Value::I64(row)), ("v".into(), Value::I64(row))]);
             if let Some(expires) = expires { cells.insert("_expires".into(), instant(expires)); }
             write.append(table.clone(), StoredEvent {
-                admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: iid(row),
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: iid(row),
                 system_from: key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(cells), recency: None,
             }).unwrap();
         }

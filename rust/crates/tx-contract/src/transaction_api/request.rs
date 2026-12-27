@@ -23,7 +23,6 @@ pub struct ClientWrite {
     pub otherwise: Branch,
     /// The locality value the request anchors its receipt at (SHARD-v1 §3, §11 F8); `None` anchors it at `Home`.
     pub anchor: Option<Anchor>,
-    pub client_admission_tag: Option<rtdb_domain::admission::client_tag::ClientAdmissionTag>,
 }
 
 /// A request's anchor as a client names it: a locality value, under the locality group that places it, or the empty

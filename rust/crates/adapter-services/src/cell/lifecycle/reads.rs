@@ -12,7 +12,7 @@ use rtdb_cell_registers::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::physical::Replication;
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::hosted::{render_fork, render_growth, render_standing_read, told_end, wire};
@@ -30,7 +30,7 @@ mod fork_page_step;
 pub struct BoundLifecycleReads {
     pub(super) reads: Arc<LifecycleReads>,
     pub(super) caller: CallerScope,
-    pub(super) capability: Option<AdmittedCapability>,
+    pub(super) capability: Option<DatabaseSession>,
     pub(super) creator: TenantSelector,
     pub(super) wall: Arc<dyn WallClock>,
     pub(super) frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
@@ -56,7 +56,7 @@ fn attached(binding: &DatabaseBinding) -> bool { !matches!(binding.access, rtdb_
 /// Whether the caller reaches `database` for what it `wants`, by the `binding` of its birth. Its `actor` is compared with the
 /// audience, and its grant with the id and the birth key, never with a name.
 pub(super) fn reaches_born(
-    capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+    capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db,
     binding: Option<&DatabaseBinding>, wants: Wants,
 ) -> bool {
     let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
@@ -104,7 +104,7 @@ impl LifecycleReads {
     /// refusal is the same for another tenant's database, one outside the grant, an unattached one, an unknown one and one
     /// whose disposal deleted its birth record. The configured operator presents no capability and belongs to no audience.
     pub(super) async fn require_reach(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db,
     ) -> Reply<()> {
         if capability.is_none() { return Ok(()); }
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
@@ -128,7 +128,7 @@ impl LifecycleReads {
     /// One page of the forks of the database in `scope`. A fork that nobody was given yet is named, because it holds data of
     /// this database. One in an audience that the caller is not in is only counted, also where its birth record is gone.
     pub(super) async fn list_forks(
-        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>,
+        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>,
         scope: ScopeRef, mut after: Option<Db>,
     ) -> Reply<proto::ForksPage> {
         self.require_reach(capability, actor, scope.database_id).await?;
@@ -165,7 +165,7 @@ impl LifecycleReads {
 
     /// Names in `page` those of `forks` that the caller may see named, and counts the others.
     async fn name_forks(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, forks: &[ForkEntry],
+        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, forks: &[ForkEntry],
         page: &mut proto::ForksPage, Passed { mut named_over, mut trailing }: Passed,
     ) -> Reply<Passed> {
         for fork in forks {
@@ -180,7 +180,7 @@ impl LifecycleReads {
     }
 
     async fn read_suspension(
-        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, scope: ScopeRef,
+        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, scope: ScopeRef,
     ) -> Reply<SuspensionRead> {
         self.require_reach(capability, actor, scope.database_id).await?;
         let head = self.desk.suspension(caller, &self.pool, scope.database_id).await.map_err(|error| refusal(&error))?;

@@ -3,7 +3,7 @@ use rtdb_value::error::public;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_store::register::{Cell, Db};
-use rtdb_trust::capability::Chain;
+use rtdb_trust::capability::DatabaseToken;
 
 use super::{MEMORY_CELL, MemoryMedia};
 use crate::assemble::assemble;
@@ -53,25 +53,25 @@ pub(super) fn assignment_chain(
     signer: &rtdb_trust::capability::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
     coverage: rtdb_trust::capability::Coverage, rights: rtdb_trust::rights::RightSet,
     access: rtdb_trust::access::Access, now: logkeeper_effects::WallTime,
-) -> rtdb_trust::capability::Chain {
+) -> rtdb_trust::capability::DatabaseToken {
     use rtdb_trust::{
         access::ASSIGNMENT_ROOT,
-        capability::{Chain, Leaf, RootRef},
+        capability::{DatabaseToken, DatabaseClaims, RootRef},
     };
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
         cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
         root: RootRef::Operator(rtdb_domain::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-        root_version: 1, parent_digest: [0; 32], subject_key, coverage, rights,
+        root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()), subject_key, coverage, rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 120_000_000),
         access: Some(access),
     };
-    Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, rtdb_crypto::signed::Signed::sign(&leaf, signer).unwrap()).unwrap()
+    DatabaseToken::from_signed(rtdb_crypto::signed::Signed::sign(&leaf, signer).unwrap()).unwrap()
 }
 
-pub(super) fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Request<T> {
+pub(super) fn with_chain<T>(body: T, chain: &rtdb_trust::capability::DatabaseToken) -> tonic::Request<T> {
     let mut request = tonic::Request::new(body);
-    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+    request.metadata_mut().insert("authorization", format!("Bearer {}", chain.encode_base64url()).parse().unwrap());
     request
 }
 
@@ -83,11 +83,11 @@ pub struct FamilyIngress {
     pub channel: tonic::transport::Channel,
     pub root_id: Db,
     pub local_id: Db,
-    pub writer: Chain,
+    pub writer: DatabaseToken,
     /// The binding table is declared PLACE BY _place in both members of this fixture.
     pub binding_cell: std::sync::Arc<dyn Fn(&[u8], &[u8]) -> u64 + Send + Sync>,
     /// A chain for the holder of the channel that covers all rows of one database.
-    pub grant: Box<dyn Fn(Db, rtdb_trust::rights::RightSet, rtdb_trust::access::Access) -> Chain>,
+    pub grant: Box<dyn Fn(Db, rtdb_trust::rights::RightSet, rtdb_trust::access::Access) -> DatabaseToken>,
 }
 
 /// Run the caller while the family members and the ingress are live, then drain the hosts.

@@ -2,7 +2,6 @@
 
 use rtdb_value::{hash::Digest as ActorDigest};
 
-use rtdb_domain::admission::{PermitOrigin};
 use rtdb_domain::{names::CellName, tenant::{ActorKey, TenantSelector}};
 use sha2::{Digest, Sha256};
 
@@ -63,13 +62,8 @@ pub fn configured_grant(
     })
 }
 
-/// A terminal Control key for the credential or grant committed with an event.
-pub fn authority_revocation(cell: &CellName, origin: &PermitOrigin) -> ActorDigest {
-    layout::of_authority(TERMINAL_AUTHORITY, cell.as_str().as_bytes(), match origin {
-        PermitOrigin::Configured { grant, .. } => Authority::Configured(grant),
-        PermitOrigin::Capability { member, .. } => Authority::Capability(member),
-        PermitOrigin::Development { rule, .. } => Authority::Development(rule),
-    })
+pub fn credential_digest(cell: &CellName, member: &[u8; 32]) -> ActorDigest {
+    layout::of_authority(TERMINAL_AUTHORITY, cell.as_str().as_bytes(), Authority::Capability(member))
 }
 
 /// A lifecycle reservation belongs to the stable assigned member and its authenticated actor.
@@ -126,8 +120,6 @@ mod tests {
         assert_eq!(configured_grant(&local, "*", rights, &LabelCoverage::All, false), hashed(&[
             b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(), &[0], &[0],
         ]));
-        assert_eq!(authority_revocation(&realm, &PermitOrigin::Capability { actor: key.actor_key(&realm).unwrap(), member: [9; 32] }),
-            hashed(&[b"rtdb.authz/terminal-authority/v1\0", &[1], &count(2), b"c1", &[9; 32]]));
     }
 
     #[test]

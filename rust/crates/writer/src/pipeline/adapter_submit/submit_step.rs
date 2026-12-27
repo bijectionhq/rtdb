@@ -85,12 +85,6 @@ pub(super) fn reached(batch: Option<(u64, u64)>, predecessor_end: u64) -> u64 {
     }
 }
 
-/// Whether a receipt claims an admission that the durable row does not record.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (claims ==> !differs)))]
-pub(super) fn claims_other_admission(claims: bool, differs: bool) -> bool {
-    claims && differs
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (decided || applied),
 ))]

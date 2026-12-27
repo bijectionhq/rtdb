@@ -18,7 +18,7 @@ use rtdb_grpc_flight::{arrow_error as arrow, unsupported};
 use rtdb_grpc::status::{cancelled};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc_flight::arrow as wire;
-use rtdb_auth::chain::ChainAdmission;
+use rtdb_auth::bearer::BearerAdmission;
 use rtdb_grpc::admission::{ActorShare, ActorShares, actor_shares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
@@ -47,7 +47,7 @@ pub(crate) struct Inner {
     pub transport: FlightTransport,
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     /// Capability-chain admission; absent when the listener has no trust roots, and a chain is refused.
-    chains: Option<ChainAdmission>,
+    bearers: Option<BearerAdmission>,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
     pub transactions: Registry<Bytes, Transaction>,
@@ -214,15 +214,15 @@ impl Service {
         let authentication = Authentication::new(Arc::clone(&auth), Arc::clone(sessions.keyring()), Arc::clone(sessions.entropy()))?;
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
-        let FlightPorts { forwarded_peer, chains, analytical_router } = ports;
+        let FlightPorts { forwarded_peer, bearers, analytical_router } = ports;
         let analytical_router = analytical_router.unwrap_or_else(|| {
             Arc::new(StaticAnalyticalRouter::new(transport.analytical.endpoints().to_vec()))
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
-        let limits = rtdb_grpc::admission::CallLimits::new(transport.maximum_concurrent_calls, &auth, chains.is_some());
-        let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
+        let limits = rtdb_grpc::admission::CallLimits::new(transport.maximum_concurrent_calls, &auth, bearers.is_some());
+        let lease_shares = actor_shares(transport.maximum_leases, &auth, bearers.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: authentication, limits, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
+            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: authentication, limits, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, bearers, cancellation, calls: Calls::new(status) })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -343,12 +343,10 @@ impl Service {
         let requested_database = request.metadata().get(rtdb_wire::grpc::DATABASE_HEADER).map(|value| value.to_str().map_err(arrow)).transpose()?;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
-        let cookie = auth::cookie(request); let bearer = credentials.bearer();
-        // A capability chain opens its own session on a direct connection, admitted against the key that connection
-        // proved (Pass N §2 `Admission`, Pass M §2); the session's later calls present its bearer on the same key.
-        let chain = login::capability_chain(request.metadata().as_ref())?;
-        if service_step::admit_chain_conflicts(chain.is_some(), cookie.is_some(), bearer.is_some(), forwarded_peer.is_some()) {
-            return Err(login::unauthenticated("A capability chain opens its own Flight SQL session"));
+        let cookie = auth::cookie(request);
+        let bearer = credentials.bearer().filter(|id| id.starts_with("session-"));
+        if credentials.bearer().is_some() && bearer.is_none() && (cookie.is_some() || forwarded_peer.is_some()) {
+            return Err(login::unauthenticated("Ambiguous session credentials"));
         }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !same_secret(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
         let (session, minted, lease, place) = if let Some(id) = bearer.or(cookie) {
@@ -365,14 +363,15 @@ impl Service {
                 Lookup::Unknown => return Err(session_error(bearer.is_some(), "unknown session")),
             };
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
+            if let Some(key) = session.certificate
+                && transport.and_then(|origin| origin.proof.key()) != Some(key)
+            {
+                return Err(login::unauthenticated("Session requires its original client certificate"));
+            }
             if service_step::existing_session_closed_refused(session.closed(), route.session_close) {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if let Some(capability) = session.caller.principal.capability()
-                && transport.and_then(|transport| transport.proof.key()) != Some(capability.subject_key())
-            {
-                return Err(Status::permission_denied("The capability does not match the connection key"));
-            }
+
             // The rules can name addresses, so whoever takes the session up is judged from where it stands. The forwarder of a proved
             // address proves it once, so the address of a later call through it is not known.
             let peer = if session.is_forwarded() { None } else {
@@ -405,9 +404,19 @@ impl Service {
                 (transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
             };
             let logging_in = async {
-                match chain {
-                    Some(raw) => self.admit_chain(raw, &credentials, transport, peer.as_deref()).await,
-                    None => self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()).await,
+                match &credentials {
+                    login::Credentials::Bearer(token) => {
+                        transport.map(|origin| origin.listener).unwrap_or_default().require_secret_transport().map_err(login::auth_error)?;
+                        let verifier = self.0.bearers.as_ref().ok_or_else(|| login::unauthenticated("No database issuer configured"))?;
+                        let principal = verifier.admit(token.as_bytes(), self.0.node.clock().now()).await.map_err(login::auth_error)?;
+                        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
+                    }
+                    login::Credentials::None if transport.is_some_and(|origin| origin.proof.is_keyed()) => {
+                        let origin = transport.ok_or_else(|| login::unauthenticated("Missing client certificate"))?;
+                        let principal = self.0.auth.authenticator.admit_certificate(origin.proof).map_err(login::auth_error)?;
+                        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
+                    }
+                    _ => self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()).await,
                 }
             };
             let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
@@ -452,8 +461,11 @@ impl Service {
             };
             let capacity = service_step::session_memory_capacity(placement.name().len())
                 .ok_or_else(|| Status::resource_exhausted("Flight session memory capacity overflow"))?;
-            let session_id = self.0.auth.unguessable()?.to_string();
-            let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
+            let session_id = format!("session-{}", self.0.auth.unguessable()?);
+            let certificate = if matches!(credentials, login::Credentials::None) {
+                transport.and_then(|origin| origin.proof.key())
+            } else { None };
+            let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller), certificate,
                 placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
                 memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
@@ -492,28 +504,6 @@ impl Service {
             routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
         };
         self.publish(); Ok(call)
-    }
-    /// The caller a capability chain makes on `transport`: admitted against the key the connection proved, with an
-    /// account only when the chain's login method proves one.
-    async fn admit_chain(
-        &self,
-        raw: &[u8],
-        credentials: &login::Credentials<'_>,
-        transport: Option<&rtdb_grpc::origin::RequestOrigin>,
-        peer: Option<&str>,
-    ) -> Result<Arc<Caller<rtdb_auth::Principal>>, Status> {
-        let chains = self.0.chains.as_ref()
-            .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
-        let origin = transport.ok_or_else(|| login::unauthenticated("A capability chain requires a direct connection"))?;
-        let principal = login::admit_chain(
-            &self.0.auth.authenticator, origin.listener, credentials, peer, "Flight SQL",
-            chains, raw, origin.proof, self.0.node.clock().now(),
-        ).await?;
-        Ok(Arc::new(Caller {
-            owner: CallerOwner::Authenticated(self.0.auth.unguessable()?),
-            principal,
-            mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
-        }))
     }
     fn metadata_flight_info(&self, command: Command) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         let schema = self.metadata_schema(&command)?;

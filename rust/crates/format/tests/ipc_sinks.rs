@@ -219,7 +219,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
-        .map(|(index, value)| StoredEvent { admission: None, position: None,
+        .map(|(index, value)| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -539,7 +539,6 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
 
     let events = [
         StoredEvent {
-            admission: None,
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([42; 16]),
             system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
@@ -548,7 +547,6 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
             ])),
         },
         StoredEvent {
-            admission: None,
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([42; 16]),
             system_from: Timestamp(9), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::DELETE,

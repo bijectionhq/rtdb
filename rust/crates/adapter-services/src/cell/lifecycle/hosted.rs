@@ -30,7 +30,7 @@ use rtdb_history::lineage::{AdmittedDigest, BirthStatement};
 use rtdb_log::physical::Replication;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
 use rtdb_log::terminal_register::TerminalSource;
-use rtdb_trust::{capability::Coverage, trust_roots::AdmittedCapability};
+use rtdb_trust::{capability::Coverage, trust_roots::DatabaseSession};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
@@ -76,7 +76,7 @@ pub(super) enum Acts {
 
 impl Acts {
     /// Only the configured operator presents no capability. A step of [`LifecycleApi::account_acts`] is the one exception.
-    fn of(capability: Option<&AdmittedCapability>) -> Self {
+    fn of(capability: Option<&DatabaseSession>) -> Self {
         match capability {
             Some(_) => Self::Custodian,
             None => Self::Operator,
@@ -93,13 +93,13 @@ fn sender(caller: &CallerScope, acts: Acts) -> SuspensionParty {
 }
 
 /// What Control verifies the caller by. An account proved itself to this node alone, so it can order no birth and no attach.
-fn caller_proof(capability: Option<&AdmittedCapability>, creator: Option<&TenantSelector>) -> Ordered<CallerProof> {
+fn caller_proof(capability: Option<&DatabaseSession>, creator: Option<&TenantSelector>) -> Ordered<CallerProof> {
     // An account has a principal of its own, under which no birth and no attach was ever recorded.
     let capability = capability.ok_or_else(|| Refused::settled(Reason::LifecycleCapabilityRequired(Empty {})))?;
     Ok(CallerProof {
         actor: creator.cloned().ok_or_else(|| Refused::before_order(Reason::Forbidden(Empty {})))?,
         subject_key: capability.subject_key(),
-        signed_chain: capability.signed_chain().to_vec(),
+        signed_token: capability.signed_token().to_vec(),
     })
 }
 
@@ -337,7 +337,7 @@ impl LifecycleApi {
     /// Whether a grant that only copies may copy `parent`. False when disposal has deleted what says so: the birth record or the
     /// route.
     pub(super) async fn authorize_copy_parent(
-        &self, capability: &AdmittedCapability, actor: &TenantSelector, parent: Db,
+        &self, capability: &DatabaseSession, actor: &TenantSelector, parent: Db,
     ) -> Reply<bool> {
         let denied = || Reason::Forbidden(Empty {});
         let (cell, records) = (self.desk.cell(), self.desk.records());
@@ -358,7 +358,7 @@ impl LifecycleApi {
     /// Refuses a fork, and the discard of one, to a grant that only copies and may not copy `parent`. Once disposal has deleted
     /// the records of `parent`, only a repeat of the caller's own order passes, as in [`Self::require_reach_or_own_order`].
     async fn require_copy_parent(
-        &self, verb: Verb, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, parent: Db,
+        &self, verb: Verb, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, parent: Db,
         key: &ReceiptKey, order: OwnOrder<'_>,
     ) -> Reply<()> {
         let Gate::AtParent = super::admit(verb, capability, self.wall.as_ref())? else { return Ok(()) };
@@ -375,7 +375,7 @@ impl LifecycleApi {
     /// principal. That refusal, and the one of [`super::BoundLifecycle::admit`], tell of the grant alone and say nothing about
     /// an earlier attempt.
     async fn require_reach_or_own_order(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db,
         key: &ReceiptKey, order: OwnOrder<'_>,
     ) -> Reply<()> {
         if capability.is_some_and(|capability| !capability.may_cover_database(database.0.into_bytes())) {
@@ -399,7 +399,7 @@ impl LifecycleApi {
     /// Refuses the birth of a database that the grant does not cover. A grant over one database names the id and the birth key
     /// of the one that may be born, so its holder chooses neither. This tells of the grant alone and says nothing about an
     /// earlier attempt.
-    fn require_own_birth(capability: Option<&AdmittedCapability>, database: Db, feed_key: &[u8]) -> Reply<()> {
+    fn require_own_birth(capability: Option<&DatabaseSession>, database: Db, feed_key: &[u8]) -> Reply<()> {
         let birth_key = rtdb_log::feed_key::at_birth(feed_key, database.0);
         match capability {
             Some(capability) if !capability.covers_database(database.0.into_bytes(), &birth_key) => Err(Reason::Forbidden(Empty {})),
@@ -410,7 +410,7 @@ impl LifecycleApi {
     /// The refusal of a birth under `database`. That another birth holds the id, or that a database ended under it, is told
     /// only to a caller that reaches that database. Any other hosted caller gets the same `Forbidden` as for a grant that lets it create nothing.
     async fn refused_birth(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, refused: &OrderRefused,
+        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, database: Db, refused: &OrderRefused,
     ) -> Refused {
         let holder = if hosted_step::refused_birth_needs_reach(refused.has_detail(public::ID_TAKEN)) {
             Some(self.reads.require_reach(capability, actor, database).await)
@@ -429,7 +429,7 @@ impl LifecycleApi {
     /// the children would tell it of that database. The source is `split`'s own database or an ancestor of it, which the grant
     /// over the split database need not cover. The caller's own order is answered from its receipt after the source is gone.
     async fn require_split_source(
-        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, split: Db,
+        &self, capability: Option<&DatabaseSession>, actor: Option<&TenantSelector>, split: Db,
         source: Option<TerminalSource>, key: &ReceiptKey, order: OwnOrder<'_>,
     ) -> Reply<()> {
         if hosted_step::split_source_unrestricted(capability.is_some()) { return Ok(()); }
@@ -446,7 +446,7 @@ impl LifecycleApi {
 
     /// Refuses a new name that the grant does not let its caller bind. This tells of the grant alone and says nothing about an
     /// earlier attempt.
-    fn require_own_name(capability: Option<&AdmittedCapability>, name: Option<&DatabaseName>) -> Reply<()> {
+    fn require_own_name(capability: Option<&DatabaseSession>, name: Option<&DatabaseName>) -> Reply<()> {
         match (capability, name) {
             (Some(capability), Some(name)) if !capability.binds_name(name.as_str()) => Err(Reason::Forbidden(Empty {})),
             _ => Ok(()),
@@ -496,7 +496,7 @@ impl LifecycleApi {
     /// What a discard answers for a fork that ended without it: how the fork ended where the kept evidence shows that it is the
     /// one that `target` names, and otherwise only that its id is spent.
     async fn discard_of_ended(
-        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, child: Db, target: &ForkDiscardTarget,
+        &self, caller: &CallerScope, capability: Option<&DatabaseSession>, child: Db, target: &ForkDiscardTarget,
     ) -> Result<Reason> {
         let Some((end, birth, unread)) = self.read_ended_fork(caller, child).await? else {
             return Ok(unavailable());
@@ -552,7 +552,7 @@ impl LifecycleApi {
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
     /// so it learns nothing of a child that is not the fork it asks about.
     async fn recorded_source(
-        &self, capability: Option<&AdmittedCapability>, child: Db, parent: Db, cut: TerminalCut, feed_key: &[u8],
+        &self, capability: Option<&DatabaseSession>, child: Db, parent: Db, cut: TerminalCut, feed_key: &[u8],
     ) -> Reply<Option<ForkSource>> {
         let record = self.desk.records().named(self.desk.cell(), child).await.map_err(|error| refusal(&error))?;
         let Some(record) = record else { return Ok(None) };
@@ -573,13 +573,13 @@ impl LifecycleApi {
 
     pub(super) async fn dispatch(
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
-        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
+        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>, request: Request,
     ) -> Ordered<Done> {
         self.dispatch_as(caller, creator, capability, Acts::of(capability), request).await
     }
 
     pub(super) async fn dispatch_as(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>, acts: Acts, request: Request,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>, acts: Acts, request: Request,
     ) -> Ordered<Done> {
         match request {
             Request::Publish(req) => self.dispatch_publish(caller, creator, capability, req).await,
@@ -594,7 +594,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_publish(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: Publication,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -636,7 +636,7 @@ impl LifecycleApi {
     }
 
     async fn require_attach_parent(
-        &self, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: &super::DecodedAttach, reservation: &ReceiptKey,
     ) -> Ordered<()> {
         let before = Refused::before_order;
@@ -660,7 +660,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_drop(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: super::DecodedDrop,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -677,7 +677,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_fork(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: super::DecodedFork,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -716,7 +716,7 @@ impl LifecycleApi {
     }
 
     async fn replay_fork_order(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         mode: proto::ForkMode, now: i64, cell_req: LifecycleRequest, replay: ForkReplay,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -735,7 +735,7 @@ impl LifecycleApi {
     }
 
     async fn render_fork_replay(
-        &self, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         replay: ForkReplay, answer: Result<LifecycleReadAnswer>,
     ) -> Ordered<Done> {
         match answer {
@@ -755,7 +755,7 @@ impl LifecycleApi {
     }
 
     async fn replay_fork_birth(
-        &self, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>, replay: ForkReplay, bytes: &[u8],
+        &self, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>, replay: ForkReplay, bytes: &[u8],
     ) -> Ordered<Done> {
         let before = Refused::before_order;
         let ForkReplay { parent_db, child, recorded, statement, audience, .. } = replay;
@@ -796,7 +796,7 @@ impl LifecycleApi {
     }
 
     async fn replay_fork_end(
-        &self, capability: Option<&AdmittedCapability>, replay: ForkReplay,
+        &self, capability: Option<&DatabaseSession>, replay: ForkReplay,
         end: DatabaseEnd, birth: Option<Vec<u8>>, unread: bool,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -815,7 +815,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_discard(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: super::DecodedFork,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -857,7 +857,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_restore(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         acts: Acts, req: super::DecodedRestore,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -890,7 +890,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_terminal(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         req: super::DecodedSealTerminal,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -935,7 +935,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_suspend(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         acts: Acts, req: super::DecodedSuspend,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
@@ -956,7 +956,7 @@ impl LifecycleApi {
     }
 
     async fn dispatch_resume(
-        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&AdmittedCapability>,
+        &self, caller: &CallerScope, creator: Option<&TenantSelector>, capability: Option<&DatabaseSession>,
         acts: Acts, req: super::DecodedResume,
     ) -> Ordered<Done> {
         let before = Refused::before_order;

@@ -37,7 +37,6 @@ carried_by! {
     RowAddresses => crate::sections::RowAddresses,
     TextWriteUpdates => crate::sections::TextWriteUpdates,
     TextEraseCorrections => crate::sections::TextEraseCorrections,
-    EventAdmission => rtdb_schema_vocab::event::EventAdmission,
     DecisionBinding => rtdb_format::event::DecisionBinding,
     TableDefinitions => crate::history::TableDefinitions,
     ScopedHoldEdit => crate::history::ScopedHoldEdit,

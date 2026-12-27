@@ -1764,7 +1764,7 @@ impl Node {
         let request = GuardedWrite {
             adapter: None,
             request_digest: None,
-            request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+            request_memory: None, anchor: Default::default(),
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
             require,
             window: Window::default(),

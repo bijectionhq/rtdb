@@ -40,7 +40,7 @@ fn write(key: u8, title: &str, before: Option<Timestamp>) -> GuardedWrite {
     GuardedWrite {
         adapter: None,
         request_digest: None,
-        request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        request_memory: None, anchor: Default::default(),
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: vec![],
         window: Window {
@@ -5739,7 +5739,7 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         for touch in &ending {
             assert_eq!((touch.at, &touch.change), (replaced, &AdapterChange::Delete));
             assert!(matches!(touch.before.as_slice(), [(_, cells)] if cells.get("text") == Some(&Value::Utf8("first".into()))));
-            assert!(touch.admission.is_none() && touch.transition_cut.is_none() && !touch.origin.masked());
+            assert!(touch.transition_cut.is_none() && !touch.origin.masked());
         }
 
         // The floor passes the replacement, and the merge drops the version that it ended.

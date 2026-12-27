@@ -19,7 +19,6 @@ pub const fn sqlstate(code: &Code) -> SqlState {
     let state = match code.detail {
         Some(public::FOUNDER_AUTHORITY_INTEGRITY) => "XX001",
         Some(public::NOT_A_FOUNDER | public::FUSION_IMAGE_CONFLICT) => "22023",
-        Some(public::CLIENT_ADMISSION_TAG_TOO_LARGE) => "54000",
         Some(public::TRANSACTION_CHARACTERISTICS_FIXED) => "25001",
         Some(public::UNINDEXED_TX) => "0B000",
         Some(public::INVALID_ARG_TEXT) => "22P02",

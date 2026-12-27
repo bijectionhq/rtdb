@@ -47,13 +47,6 @@ pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) ->
     current == issued && expires_at > now
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (writes && exact_actor && recorded == observed),
-))]
-pub(crate) fn write_admission(writes: bool, exact_actor: bool, recorded: u64, observed: u64) -> bool {
-    writes && exact_actor && recorded == observed
-}
-
 /// Whether `bytes` contains at least one nonzero byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == nonzero(bytes@)))]
 pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {

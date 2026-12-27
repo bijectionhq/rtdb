@@ -1805,14 +1805,8 @@ invariant AlignedBirth {
 -- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.
 -- Mask covers follow the admitted lineage and remain outside the restored register.
 
--- Write admission is stored in the protected section of its exact event, outside the application document.
--- Its receipt row holds the same admission bytes, so a status or exact retry discloses it from the durable summary; an erase covering the event redacts that row's body and admission together.
--- Ordered replay accepts a write admission section only with the application transaction batch that owns it.
--- The original event fingerprint commits the same bytes the event supplies to authorized release.
--- Copying or compacting a retained event preserves those bytes unmodified.
--- Replacing an erased event with a synthetic mask removes its write admission from the rewritten history.
--- Typed feed projection places original admission evidence only on the writer receipt of a readable event.
--- A redacted writer receipt and a repair event carry no admission evidence, even where an address or surviving image remains readable.
+-- History, receipt rows and feed events carry no client credentials or authorization evidence.
+-- The stored outcome and request remain bound to the exact actor namespace and retry key.
 -- Unstamped births and restores omit the optional cover.
 -- A root with no named generations emits no GlobalGenerations section.
 -- A checkpoint with a named global generation above its cut is refused.

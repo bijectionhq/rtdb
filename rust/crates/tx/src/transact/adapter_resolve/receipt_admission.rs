@@ -24,7 +24,7 @@ pub(in crate::transact) fn retry_adapter(
         Retained::Body(stored) => retained(stored)?,
     };
     let compared = check_slot(cut, adapter, &request.key).and_then(|()| {
-        SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
+        SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit))
     });
     match compared {
         Ok(Some(original)) => Ok(original.into_replay()),

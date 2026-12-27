@@ -436,7 +436,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
         false,
     ).await;
     let outcome = auth.resolve_password("login", "secret", None).await.unwrap();
-    let configured = auth.admit_login(outcome, None, ConnectionProof::Anonymous, None, Timestamp(1)).await.unwrap();
+    let configured = auth.admit_configured(outcome).unwrap();
 
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
@@ -445,9 +445,9 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(clock.as_ref()));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
-    let capability = auth.admit_capability_chain(
+    let capability = auth.admit_test_token(
         &chain.encode_cbor(), ConnectionProof::Keyed(key),
-        ChainBearer::Account(configured.proved_account().unwrap()), &roots, WallTime::from_micros(1),
+        TokenSubject::Account(configured.proved_account().unwrap()), &roots, WallTime::from_micros(1),
     ).unwrap();
     assert_eq!(capability.account(), configured.account());
     clock.set(1_000_000);
@@ -522,55 +522,6 @@ async fn a_valid_signed_access_token_still_requires_active_status() {
     }
 }
 
-#[tokio::test]
-async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
-    use rtdb_crypto::ConnectionProof;
-    use logkeeper_effects::WallTime;
-    use rtdb_trust::{
-        capability::{PoolRoots, PoolSigner, RootSet, RootVersions},
-        trust_roots::TrustRootFreshness,
-    };
-    use rtdb_domain::names::{CellName, PoolName};
-
-    struct Lookup {
-        clock: Arc<TestClock>,
-        roots: Arc<TrustRootFreshness>,
-    }
-
-    impl std::fmt::Debug for Lookup {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Lookup") }
-    }
-
-    #[async_trait]
-    impl TrustRootLookup for Lookup {
-        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
-            self.clock.set(1_000_000);
-            Ok(Arc::clone(&self.roots))
-        }
-
-        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-            self.roots.observed()?.configured_position(digest)
-        }
-    }
-
-    let (auth, _, clock) = setup(vec![
-        (200, json!({"access_token":"access", "expires_in":1})),
-        (200, json!({"sub":"subject", "aud":"rtdb"})),
-    ], false).await;
-    let principal = auth.verify_password("login", "secret").await.unwrap();
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let pool = PoolName::try_from("pool".to_owned()).unwrap();
-    let signer = PoolSigner::new(1, &[7; 32]);
-    let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&clock));
-    let key = [8; 32];
-    let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
-    let error = auth.admit_capability_chain_with_lookup(
-        &chain.encode_cbor(), ConnectionProof::Keyed(key),
-        ChainBearer::Account(principal.proved_account().unwrap()), &Lookup { clock, roots }, WallTime::from_micros(1),
-    ).await.err().unwrap();
-    assert_eq!(error.code, errors::REFRESH_FAILED);
-}
 
 #[tokio::test]
 async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {

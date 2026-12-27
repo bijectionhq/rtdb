@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 use crate::{
     access_step,
-    capability::{Coverage, RootCeiling, RootRule, RootTransition},
+    capability::{Coverage, RootCeiling},
     rights::{Right, RightSet},
 };
 
@@ -46,18 +46,10 @@ impl AssignmentRoot {
     /// The default assignment authority for the cell, narrowed by each link's access.
     pub fn ceiling() -> RootCeiling {
         let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::HandoffWriter)
-            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::RetirePool);
+            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Span).with(Right::Erase).with(Right::Export);
         RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights }
     }
 
-    /// The registration of this key as the cell's assignment root.
-    pub fn registration(&self) -> Result<RootTransition> {
-        Ok(RootTransition::Register {
-            id: RootId::try_from(ASSIGNMENT_ROOT.to_owned())?,
-            ceiling: Self::ceiling(),
-            rule: RootRule::Single { key: self.key.clone() },
-        })
-    }
 }
 
 impl TryFrom<String> for AssignmentRoot {
@@ -84,21 +76,6 @@ const _: () = assert!(access_step::RETIRE_POOL == RightSet::only(Right::RetirePo
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_assignment_root_is_base64_spki_registered_as_the_cell_wide_single_key_root() {
-        let key = crate::capability::PoolSigner::new(1, &[9; 32]).slot().key().clone();
-        let root = AssignmentRoot::try_from(STANDARD.encode(key.spki())).unwrap();
-        assert_eq!(root.key(), &key);
-        let RootTransition::Register { id, ceiling, rule } = root.registration().unwrap() else {
-            panic!("the assignment root is registered");
-        };
-        assert_eq!(id.as_str(), ASSIGNMENT_ROOT);
-        assert_eq!(ceiling, RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL });
-        assert_eq!(rule, RootRule::Single { key });
-        for refused in ["", "not base64", &STANDARD.encode([4; 65])] {
-            assert!(AssignmentRoot::try_from(refused.to_owned()).is_err(), "{refused}");
-        }
-    }
 
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {

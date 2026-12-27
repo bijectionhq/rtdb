@@ -103,7 +103,7 @@ impl DataService {
                 let scope = page.owner_scope.take()
                     .ok_or_else(|| invalid_request_status("The routed request names no owner scope"))?;
                 let answer = OwnerFeedPort::sealed(Arc::clone(&routes.heads), page, scope, authorized_pool.as_str(),
-                    Arc::clone(admitted.principal()), origin.clone()).await;
+                    Arc::clone(admitted.principal())).await;
                 verbs::sealed_feed_step(range, &report, answer)
             }
             (Some(_), DataRoutes::Catalog) => Err(forbidden_status("An owner-scoped archive requires a data pool")),

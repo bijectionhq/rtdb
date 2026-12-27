@@ -82,7 +82,10 @@ pub fn seal(
 
 /// The account that the issuer read for. None is the holder of the grant chain itself.
 fn account(delegation: &MemberReadDelegation, realm: &CellName) -> Result<Option<ActorKey>> {
-    delegation.account.as_ref().map(|account| rtdb_wire::admission::open_account(account, realm)).transpose()
+    delegation.account.as_ref().map(|account| {
+        if account.cell != realm.as_str() { return Err(invalid()); }
+        Ok(ActorKey { cell: realm.clone(), digest: account.key_digest[..].try_into().map_err(|_| invalid())? })
+    }).transpose()
 }
 
 fn invalid() -> Anomaly {
@@ -156,7 +159,7 @@ mod tests {
         let named = |cell: &str, byte| ActorKey { cell: CellName::try_from(cell.to_owned()).unwrap(), digest: [byte; 32] };
         let mut delegation = MemberReadDelegation {
             account: Some((&named("cell", 4)).into()),
-            grant_chain: vec![2; 32].into(),
+            database_token: vec![2; 32].into(),
             request_digest: descendant_probe_digest(&request).to_vec().into(),
             member: member.to_vec().into(),
             not_after: 100,
@@ -182,7 +185,7 @@ mod tests {
             .is_err()
         );
         let mut changed_chain = delegation.clone();
-        changed_chain.grant_chain = vec![3; 32].into();
+        changed_chain.database_token = vec![3; 32].into();
         assert!(verify(&changed_chain, descendant_probe_digest(&request), member, "cell", "pool", &slot).is_err());
         for substituted in [Some((&named("cell", 5)).into()), None] {
             let changed = MemberReadDelegation { account: substituted, ..delegation.clone() };
@@ -198,5 +201,11 @@ mod tests {
         let statement = Statement { cell: "cell".into(), pool: "pool".into(), activation: signer.version(), digest: digest(&delegation) };
         delegation.signature = Signed::sign(&statement, &signer).unwrap().into_bytes().into();
         assert!(verify(&delegation, descendant_probe_digest(&request), member, "cell", "pool", &slot).is_err());
+    }
+}
+
+impl From<&ActorKey> for crate::data::v1::MemberAccount {
+    fn from(actor: &ActorKey) -> Self {
+        Self { cell: actor.cell.to_string(), key_digest: actor.digest.to_vec().into() }
     }
 }

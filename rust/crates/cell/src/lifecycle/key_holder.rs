@@ -2,14 +2,14 @@
 
 use rtdb_cell_registers::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
 use rtdb_domain::{names::CellName, tenant::{TenantMember, TenantSelector}};
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use {rtdb_value::error::Result, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 
 use super::{
     desk::LifecycleDesk,
     key_answer::{BindingRead, Inquiry, KeyAnswer, KeyAsker, inquiry, key_answer, may_bind},
-    placed_caller::ChainJudge,
+    placed_caller::TokenVerifier,
 };
 
 /// The caller whose key a node asks about. The chain is no signature over the question: a node that has served a caller can
@@ -18,17 +18,17 @@ use super::{
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum KeyCaller {
     /// The holder of a capability chain. Control takes the actor from the chain that it verifies.
-    Member { subject_key: [u8; 32], signed_chain: Vec<u8> },
+    Member { subject_key: [u8; 32], signed_token: Vec<u8> },
     /// An account that proved itself to the node. No signature of it reaches Control, so it is the word of the node.
     Account(TenantSelector),
 }
 
 impl KeyCaller {
     /// `None` where `member` is no stable actor of `realm`, or a key that shows no chain.
-    pub fn of(realm: &CellName, member: TenantMember<'_>, capability: Option<&AdmittedCapability>) -> Option<Self> {
+    pub fn of(realm: &CellName, member: TenantMember<'_>, capability: Option<&DatabaseSession>) -> Option<Self> {
         match TenantSelector::from_member(realm, member)? {
             TenantSelector::CapabilityKey { .. } => capability.map(|grant| Self::Member {
-                subject_key: grant.subject_key(), signed_chain: grant.signed_chain().to_vec(),
+                subject_key: grant.subject_key(), signed_token: grant.signed_token().to_vec(),
             }),
             account @ (TenantSelector::Local { .. } | TenantSelector::Oidc { .. }) => Some(Self::Account(account)),
         }
@@ -39,7 +39,7 @@ impl KeyCaller {
 pub(crate) struct KeyHolder {
     owner: ReceiptBirthOwner,
     /// `None` for an account, which is the word of the node.
-    grant: Option<AdmittedCapability>,
+    grant: Option<DatabaseSession>,
 }
 
 impl KeyHolder {
@@ -55,10 +55,10 @@ impl KeyHolder {
 
 impl LifecycleDesk {
     /// The owner of `key`, for the caller that a node names. A refusal says nothing of the key.
-    pub(crate) async fn key_holder(&self, caller: KeyCaller, key: BoundedIdentity, judge: ChainJudge<'_>) -> Result<KeyHolder> {
+    pub(crate) async fn key_holder(&self, caller: KeyCaller, key: BoundedIdentity, judge: TokenVerifier<'_>) -> Result<KeyHolder> {
         match caller {
-            KeyCaller::Member { subject_key, signed_chain } => {
-                let grant = judge.admit(&signed_chain, subject_key).await?;
+            KeyCaller::Member { subject_key, signed_token } => {
+                let grant = judge.admit(&signed_token, subject_key).await?;
                 let member = grant.tenant_member_key().ok_or_else(birth_not_admitted)?;
                 let actor = TenantSelector::CapabilityKey { cell: CellName::try_from(self.cell().as_str().to_owned())?, key_digest: member };
                 self.require_unrevoked(&grant, &actor, member, judge.wall).await?;
@@ -106,7 +106,7 @@ mod tests {
 
     fn member(fixture: &Fixture, holder: [u8; 32], coverage: Coverage, lives_micros: i64) -> KeyCaller {
         let proof = fixture.proof(holder, coverage, Access::READ, lives_micros);
-        KeyCaller::Member { subject_key: proof.subject_key, signed_chain: proof.signed_chain }
+        KeyCaller::Member { subject_key: proof.subject_key, signed_token: proof.signed_token }
     }
 
     fn account(fixture: &Fixture) -> TenantSelector {
@@ -159,11 +159,11 @@ mod tests {
         assert_eq!(ask(&fixture, &Pool::new("p2"), live()).await.unwrap(), Some(birth));
         assert_eq!(ask(&fixture, &pool, member(&fixture, OTHER, Coverage::Cell, 60_000_000)).await.unwrap(), None);
 
-        let KeyCaller::Member { signed_chain, .. } = live() else { unreachable!() };
+        let KeyCaller::Member { signed_token, .. } = live() else { unreachable!() };
         for refused in [
             member(&fixture, HOLDER, Coverage::Cell, -1),
-            KeyCaller::Member { subject_key: OTHER, signed_chain },
-            KeyCaller::Member { subject_key: HOLDER, signed_chain: Vec::new() },
+            KeyCaller::Member { subject_key: OTHER, signed_token },
+            KeyCaller::Member { subject_key: HOLDER, signed_token: Vec::new() },
             KeyCaller::Account(fixture.actor(HOLDER)),
         ] {
             assert!(ask(&fixture, &pool, refused).await.is_err());

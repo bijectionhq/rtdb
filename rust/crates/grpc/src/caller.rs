@@ -2,7 +2,7 @@
 //!
 //! The Data and the native service answer the same message, so that a host can compare it with its needs before it serves.
 
-use rtdb_auth::{AccessVerb, AdmittedCapability, Coverage, Holdings, PolicyGrant, Principal, RightSet};
+use rtdb_auth::{AccessVerb, DatabaseSession, Coverage, Holdings, PolicyGrant, Principal, RightSet};
 use {rtdb_value::error::Result, rtdb_domain::scope::ScopeFilter};
 use rtdb_wire::session::v1::{self as wire, effective_capabilities::Reach};
 
@@ -39,7 +39,7 @@ fn of_account(grant: &PolicyGrant) -> wire::DatabaseGrant {
     }
 }
 
-fn of_capability(capability: &AdmittedCapability) -> wire::DatabaseGrant {
+fn of_capability(capability: &DatabaseSession) -> wire::DatabaseGrant {
     let everywhere = capability.rights();
     wire::DatabaseGrant {
         rights: rights(everywhere),

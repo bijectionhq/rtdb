@@ -225,8 +225,8 @@ fn put(key: u8) -> GuardedWrite {
             }],
             if_absent: false,
         }]),
-        otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
-        write_admission: None, anchor: Default::default(),
+        otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, 
+        anchor: Default::default(),
     }
 }
 

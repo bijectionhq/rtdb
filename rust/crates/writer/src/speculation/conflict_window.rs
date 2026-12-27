@@ -310,7 +310,6 @@ mod tests {
 
     fn put_event(table: &TableRef, pos: u64, row_id: i64) -> StoredEvent {
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(pos as i64), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -325,7 +324,6 @@ mod tests {
 
     fn receipt_event(pos: u64, iid: Iid, marker: u8) -> StoredEvent {
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(pos as i64), ordinal: 1 }),
             origin: None,
             entity_key: None,

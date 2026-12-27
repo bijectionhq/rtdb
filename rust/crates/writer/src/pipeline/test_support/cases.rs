@@ -103,7 +103,7 @@ macro_rules! writer_case_helpers {
             GuardedWrite {
                 adapter: None,
                 request_digest: None,
-                request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+                request_memory: None, anchor: Default::default(),
                 // A retry identity is never all zeros; a zero key would alias another test key.
                 key: rtdb_domain::retry_identity::RetryIdentity::perpetual([std::num::NonZeroU8::new(key).expect("test keys start at 1").get(); 16]).unwrap(),
                 require: vec![],

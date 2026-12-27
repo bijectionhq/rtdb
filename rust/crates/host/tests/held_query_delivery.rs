@@ -109,7 +109,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     const PASSWORD_HASH: &str = "$2y$04$yKv7X0d3H3/pNL7DB8mRGunFRdW9xgMm.k6cAkRL0eqZ0fA5afGiu";
     let notes = || TableRef::new("public", "notes");
     let write = |key: u8, then: Effects| GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
+        adapter: None, request_digest: None, request_memory: None, 
         anchor: Default::default(), key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         require: vec![], window: Window::default(), guards: vec![], requires: vec![], then, otherwise: Effects::default(),
     };

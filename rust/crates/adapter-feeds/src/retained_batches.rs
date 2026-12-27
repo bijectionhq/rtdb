@@ -314,7 +314,7 @@ fn a_binary_identity_survives_an_invalid_put_and_a_delete() {
 
     let put = |value| StoredOperation::Put(StructFields::from([("_id".into(), value)]));
     let mut event = StoredEvent {
-        admission: None, position: None, origin: None, entity_key: None,
+        position: None, origin: None, entity_key: None,
         iid: Iid::default(), system_from: Timestamp(20), commit_position: 0,
         valid_time: rtdb_value::time::Interval::ALL, recency: None,
         operation: put(Value::Binary(vec![1, 2])),
@@ -365,7 +365,7 @@ fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
         at: 4, position: 3, system_time: Timestamp(30), valid_time: Some(Timestamp(5)),
     }));
     let delete = StoredEvent {
-        admission: None, position: None, origin: None, entity_key: None,
+        position: None, origin: None, entity_key: None,
         iid: Iid::default(), system_from: Timestamp(20), commit_position: 0,
         valid_time: Interval::from_micros(1, 10).unwrap(), recency: None, operation: StoredOperation::DELETE,
     };

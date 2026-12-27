@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::kept_arm::{self, Answered, SubmissionKind};
 use super::{
-    CanonicalRequest, bind_client_admission, bind_custody_edep, bind_place, split_anchor, split_client_admission_tag, split_custody_edep,
+    CanonicalRequest, bind_custody_edep, bind_place, split_anchor, split_custody_edep,
 };
 use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
@@ -50,7 +50,6 @@ pub struct Recorded {
     pub(crate) key: RetryIdentity,
     anchor: Place,
     custody_edep: Option<u64>,
-    client_admission: Option<Digest>,
     body: Body,
 }
 
@@ -231,12 +230,11 @@ impl Recorded {
 
     pub(crate) fn custody_edep(&self) -> Option<u64> { self.custody_edep }
 
-    pub(crate) fn client_admission_digest(&self) -> Option<Digest> { self.client_admission }
 
     pub(crate) fn anchor(&self) -> Place { self.anchor }
 
     pub(crate) fn retained_publication_intent(&self) -> Option<Digest> {
-        Some(crate::publication::retained_intent(self.submission()?.publication_intent?, self.custody_edep, self.client_admission))
+        Some(crate::publication::retained_intent(self.submission()?.publication_intent?, self.custody_edep ))
     }
 
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
@@ -245,7 +243,7 @@ impl Recorded {
         Ok(Self {
             key: request.key.clone(), anchor: request.anchor,
             custody_edep: request.adapter.as_ref().and_then(|adapter| adapter.custody_edep),
-            client_admission: request.client_admission_digest(), body: Self::body_of(request, canonical, answered)?,
+            body: Self::body_of(request, canonical, answered)?,
         })
     }
 
@@ -290,7 +288,7 @@ impl Recorded {
                 Body::Typed(submission) => Wire::Submission(submission.message()),
             }),
         }.encode_to_vec();
-        let payload = bind_custody_edep(bind_client_admission(payload, self.client_admission), self.custody_edep);
+        let payload = bind_custody_edep(payload, self.custody_edep);
         RecordedRequest(bind_place(payload, self.anchor))
     }
 
@@ -298,13 +296,11 @@ impl Recorded {
         use proto::recorded_request::Body as Wire;
         let (anchor, payload) = split_anchor(bytes);
         let (custody_edep, payload) = split_custody_edep(payload)?;
-        let (client_admission, payload) = split_client_admission_tag(payload)?;
         let message = proto::RecordedRequest::decode(payload).map_err(|_| invalid_record())?;
         let recorded = Self {
             key: RetryIdentity::decode_ledger_bytes(&required(message.key, "a request's key")?).map_err(|_| invalid_record())?,
             anchor,
             custody_edep,
-            client_admission: client_admission.copied(),
             body: match required(message.body, "a request's body")? {
                 Wire::Native(commitment) => Body::Native(array(commitment, "request commitment")?),
                 Wire::Submission(submission) => Body::Typed(Box::new(RecordedSubmission::of_message(submission)?)),
@@ -352,18 +348,13 @@ impl RecordedRequest {
 
     pub(crate) fn payload(&self) -> Result<&[u8]> {
         let payload = split_custody_edep(split_anchor(&self.0).1)?.1;
-        Ok(split_client_admission_tag(payload)?.1)
+        Ok(payload)
     }
 
     pub(crate) fn custody_edep(&self) -> Result<Option<u64>> {
         Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
     }
 
-    pub(crate) fn client_admission_digest(&self) -> Result<Option<Digest>> {
-        let (_, payload) = split_anchor(&self.0);
-        let (_, payload) = split_custody_edep(payload)?;
-        Ok(split_client_admission_tag(payload)?.0.copied())
-    }
 
     pub fn decode(&self) -> Result<Recorded> { Recorded::decode(&self.0) }
 }
@@ -398,7 +389,7 @@ mod tests {
     #[test]
     fn a_record_keeps_the_applied_arm_and_no_other_content() {
         let request = guarded_delete();
-        let whole = crate::adapter::ordered_fingerprint(request.adapter.as_ref().unwrap(), &request.adapter.as_ref().unwrap().submit, None).unwrap();
+        let whole = crate::adapter::ordered_fingerprint(request.adapter.as_ref().unwrap(), &request.adapter.as_ref().unwrap().submit).unwrap();
         for (answered, kept) in [
             (Answered::Applied, Some("primary-word")), (Answered::Full, Some("primary-word")),
             (Answered::Refused, None),
@@ -424,7 +415,7 @@ mod tests {
         let plain = crate::adapter::commitments(&request.adapter.as_ref().unwrap().submit);
         request.adapter.as_mut().unwrap().submit.blinding = Some(blinding);
         let submission = request.adapter.as_ref().unwrap();
-        let whole = crate::adapter::ordered_fingerprint(submission, &submission.submit, None).unwrap();
+        let whole = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
         let blinded = crate::adapter::commitments(&submission.submit);
         assert!(plain.premises != blinded.premises && plain.primary != blinded.primary);
         for (answered, kept) in [

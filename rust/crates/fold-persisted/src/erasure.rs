@@ -18,7 +18,7 @@ pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
 }
 
 pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
-    read_op::disclose(event.header().op, access == RowAccess::All, &mut event.operation, &mut event.admission, StoredOperation::DELETE);
+    read_op::disclose(event.header().op, access == RowAccess::All, &mut event.operation, StoredOperation::DELETE);
 }
 
 /// The additional put columns required to apply the captured family mask. A receipt's are always read: a withheld answer is
@@ -138,8 +138,8 @@ pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: Sto
     match stored_event_mask(masks, table, &event) {
         EventMask::Retain => Some(event),
         EventMask::Erase => None,
-        EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event }),
-        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),
+        EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event }),
+        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
     }
 }
 
@@ -170,7 +170,6 @@ mod tests {
         masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
-            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
@@ -182,7 +181,7 @@ mod tests {
         assert!(masks.table(&table).is_none());
         assert!(hides_stored_event(&masks, &table, &erased));
         let tombstone = masked_stored_event(&masks, &table, erased.clone()).unwrap();
-        assert_eq!(tombstone, StoredEvent { admission: None, operation: StoredOperation::Redacted, ..erased.clone() });
+        assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Redacted, ..erased.clone() });
         let kept = StoredEvent { system_from: Timestamp(9), ..make(&[b"kept"]) };
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
         assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()).as_ref(), Some(&tombstone));
@@ -204,8 +203,6 @@ mod tests {
             assert!(mask_page_for_compaction(&masks, &table, event, [1; 32], 0,
                 |event| rtdb_catalog::erasure_units_of(&table, event, &memory)).unwrap());
         }
-        assert_eq!(page[0].admission_bytes(), None);
-        assert_eq!(page[1].admission_bytes(), Some(b"opaque encoded evidence".as_slice()));
 
         let version = erased.header().version();
         let mark = rtdb_fold_core::erasure::EraseMark {
@@ -224,7 +221,6 @@ mod tests {
     fn a_masked_delete_stays_a_delete_over_its_original_slice() {
         let table = TableRef::new("app", "rows");
         let delete = StoredEvent {
-            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::DELETE,
@@ -234,14 +230,14 @@ mod tests {
         masks.erase_version(&table, delete.iid, rtdb_fold_core::erasure::EraseMark {
             time: delete.system_from, version: version.transaction_version().0, ordinal: version.ordinal(),
         }, (Timestamp(40), 5));
-        assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(StoredEvent { admission: None, ..delete.clone() }));
+        assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(StoredEvent { ..delete.clone() }));
         assert_eq!(masked_event_op(&masks, &table, delete.header(), || Ok(Vec::new())).unwrap(), Some(EventOp::Delete));
         assert_eq!(stored_event_slot(&masks, &table, &delete), Some(Slot::Tombstone));
 
         let delete = StoredEvent {
             operation: StoredOperation::Delete(rtdb_format::event::DeleteUnits::of([b"closed".as_slice(), b"open"]).unwrap()), ..delete
         };
-        let payload_free = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete.clone() };
+        let payload_free = StoredEvent { operation: StoredOperation::DELETE, ..delete.clone() };
         assert_eq!(masked_stored_event(&masks, &table, delete.clone()), Some(payload_free.clone()));
         let mut captured = LineageErasures::default();
         captured.close_units([KeyId::of(b"closed").0], Timestamp(40));
@@ -259,7 +255,7 @@ mod tests {
         let mut page = batch.page_events().unwrap();
         assert!(mask_page_for_compaction(&captured, &table, &mut page[0], [1; 32], 0,
             |event| rtdb_catalog::erasure_units_of(&table, event, &memory)).unwrap());
-        assert_eq!((page[0].op, page[0].delete_units(), page[0].admission_bytes()), (EventOp::Delete, None, None));
+        assert_eq!((page[0].op, page[0].delete_units()), (EventOp::Delete, None));
     }
 
 }

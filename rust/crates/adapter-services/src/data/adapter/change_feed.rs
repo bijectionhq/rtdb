@@ -9,20 +9,10 @@ use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_u
 use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_typed_engine::read::ReadReport;
 
-/// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
-/// service binds a feed only to the catalog attachment where the database's writer applies, so its head advances with
-/// each commit. The opener's own credentials opened the feed and authorise nothing after: each interest reads under its
-/// own call ([`FeedPort::admit`]), bound to the same database under the principal its own chain admits, against the
-/// stream's client key, and its own writer epoch.
+/// Each interest retains the authenticated opener and may name its own writer epoch.
 pub(crate) struct FeedPort {
     opened: ReadCall,
     family_basis: tokio::sync::OnceCell<Option<FeedFamilyBasis>>,
-    /// The listener's chain admission; absent, it admits no capability chain.
-    chains: Option<ChainAdmission>,
-    /// The stream's origin, whose proved client key each interest's chain is admitted against.
-    origin: RequestOrigin,
-    /// Through pool ingress, the pool an interest's capability must name.
-    pool: Option<String>,
     /// The directory the feed's restorable floors are read through, with the database id they name (wave 46 R6);
     /// absent on a listener serving no directory reads, whose feeds carry no floor advance.
     floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
@@ -30,10 +20,10 @@ pub(crate) struct FeedPort {
 
 impl FeedPort {
     pub(crate) fn new(
-        opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
+        opened: ReadCall,
         floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
-        Self { opened, family_basis: tokio::sync::OnceCell::new(), chains, origin, pool, floors }
+        Self { opened, family_basis: tokio::sync::OnceCell::new(), floors }
     }
 
     /// The database the feed is bound to.
@@ -76,25 +66,6 @@ impl FeedPort {
         Some((admitted, sealer))
     }
 
-    /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
-    /// bearer. An empty chain reads under the stream's own credentials only when those are not a chain: a stream opened
-    /// under a chain authorises only its open, so its interest without a chain of its own is refused `Unauthorized`.
-    async fn interest_principal(&self, chain: &[u8]) -> Outcome<Arc<Principal>> {
-        let opener = &self.opened.principal;
-        match change_feed_step::principal_source(chain.len(), opener.is_capability()) {
-            change_feed_step::PrincipalSource::Deny => return Err(Reason::Unauthorized(Default::default())),
-            change_feed_step::PrincipalSource::Opener => return Ok(Arc::clone(opener)),
-            change_feed_step::PrincipalSource::Chain => {}
-        }
-        let chains = self.chains.as_ref().ok_or(Reason::Unauthorized(Default::default()))?;
-        let principal = chains.subscription(chain, self.origin.proof, opener, self.opened.wall.now()).await
-            .map_err(|error| refusal_of(&error))?;
-        let capability = principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        if !change_feed_step::pool_permitted(self.pool.as_deref().map(|pool| capability.pool().as_str() == pool)) {
-            return Err(Reason::Forbidden(proto::Empty {}));
-        }
-        Ok(principal)
-    }
 
     /// One authorized snapshot of the feed: every interest's own scope is checked before the read and again after the
     /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
@@ -278,7 +249,7 @@ impl ReadCall {
 impl ChangeFeedPort for FeedPort {
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
-        let principal = self.interest_principal(&authority.capability_chain).await?;
+        let principal = Arc::clone(&self.opened.principal);
         require_every_row(&principal.reader_scope(opened.database.name()))?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
@@ -482,39 +453,6 @@ impl TypedChangeSource for AttachedChanges<'_> {
 #[cfg(test)]
 mod tenant_admission_tests {
     use super::*;
-    use rtdb_auth::{AuthConfig, Authenticator, ChainBearer, TrustRootLookup};
-    use rtdb_crypto::{ConnectionProof, signed::Signed};
-    use rtdb_database::DatabaseHandle;
-    use rtdb_history::attachment::{read_bound::ReadConsistency, tenant_access::TenantAccess, access::AttachmentAccess};
-    use rtdb_trust::{
-        capability::{Chain, Delegation, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
-        trust_roots::TrustRootFreshness,
-    };
-    use rtdb_domain::scope::ScopeGrant;
-    use rtdb_domain::{
-        names::{CellName, PoolName, RootId},
-        tenant::{TenantSelector, TenantSelectors},
-    };
-
-    struct Roots(Arc<TrustRootFreshness>);
-
-    impl std::fmt::Debug for Roots {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.debug_struct("Roots").finish_non_exhaustive()
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl TrustRootLookup for Roots {
-        async fn roots_for(&self, cell: &str, _: RootVersions) -> rtdb_value::error::Result<Arc<TrustRootFreshness>> {
-            assert_eq!(cell, "cell");
-            Ok(Arc::clone(&self.0))
-        }
-
-        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
-            self.0.observed()?.configured_position(digest)
-        }
-    }
 
     #[test]
     fn a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it() {
@@ -552,91 +490,4 @@ mod tenant_admission_tests {
         assert_eq!(last.wake_at(premise, None), WallTime::from_micros(i64::MAX));
     }
 
-    #[tokio::test]
-    async fn a_raw_tls_interest_requires_unrestricted_visibility_and_its_verified_tenant_member() {
-        let effects = rtdb_effects::system::effects();
-        let now = effects.wall().now();
-        let media = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
-        let db = uuid::Uuid::from_u128(77);
-        media.create(db).await;
-        let handle = Arc::new(DatabaseHandle::open(Arc::new(media.writer(db, 1).await)));
-        let birth_key = rtdb_log::feed_key::at_birth(&[], db);
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        let issuer = PoolSigner::new(1, &[1; 32]);
-        let member = PoolSigner::new(1, &[2; 32]);
-        let connection_key = [3; 32];
-        let root_id = RootId::try_from("operator".to_owned()).unwrap();
-        let root = RootRef::Operator(root_id.clone());
-        let rights = rtdb_auth::RightSet::only(Right::Read).with(Right::ReadProtected);
-        let scope = ScopeGrant { read: [b"orders".to_vec()].into(), write: Default::default() };
-        let expires_at = Timestamp(now.as_micros() + 10_000_000);
-        let first = Delegation {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
-            delegate: member.slot().key().clone(), coverage: Coverage::Cell, rights, expires_at, access: None,
-        };
-        let issued = |labels| {
-            let leaf = Leaf {
-                pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-                cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: Chain::link_digest(&first),
-                subject_key: connection_key, rights, expires_at, access: None,
-                coverage: Coverage::Database { id: *db.as_bytes(), birth_key: birth_key.clone(), labels },
-            };
-            Chain::delegated(cell.clone(), root.clone(), 1, Signed::sign(&first, &issuer).unwrap(), Vec::new(),
-                Signed::sign(&leaf, &member).unwrap()).unwrap().encode_cbor()
-        };
-        let chain = issued(LabelCoverage::All);
-        let scoped = issued(LabelCoverage::Only(scope.clone()));
-        let roots = RootSet::genesis().apply(RootTransition::Register {
-            id: root_id, ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
-            rule: RootRule::Single { key: issuer.slot().key().clone() },
-        }).unwrap();
-        let monotonic = Arc::clone(effects.monotonic());
-        let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        freshness.install(PoolRoots::new(cell.clone(), pool.clone(), roots, None), rtdb_effects::HeldSince::now(&monotonic));
-        let authenticator = Authenticator::open(AuthConfig::Disabled, Arc::clone(&media.memory), Arc::clone(effects.monotonic()), None).await.unwrap();
-        let chains = ChainAdmission::new(authenticator, Arc::new(Roots(freshness)));
-        let proof = ConnectionProof::Keyed(connection_key);
-        let principal = chains.admit(&chain, proof, ChainBearer::KeyOnly, now).await.unwrap();
-        assert!(principal.user_id().is_none());
-        let scoped_principal = chains.admit(&scoped, proof, ChainBearer::KeyOnly, now).await.unwrap();
-        assert_eq!(scoped_principal.reader_scope("orders"), ScopeFilter::scoped(scope));
-
-        let port = |access, proof, birth_key| {
-            let attachment = Arc::new(HostedDatabase::new(Arc::clone(&handle), Arc::clone(&media.memory))
-                .with_attachment_access(access).with_capability_scope(pool.to_string(), birth_key));
-            let ReadConsistency::Bounded(read) = ReadConsistency::of(None, None, Some(0)) else { unreachable!() };
-            let database = Reading::Replica { attachment, read, name: "orders".to_owned(), signed_cut: None };
-            let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(effects.wall()), Arc::clone(&principal),
-                CancellationToken::new(), None).bind_read(database)?;
-            Ok::<_, rtdb_value::error::Anomaly>(FeedPort::new(
-                call, Some(chains.clone()), RequestOrigin { proof, ..Default::default() }, Some(pool.to_string()), None,
-            ))
-        };
-        let restricted = |key_digest| AttachmentAccess::from_birth(cell.clone(), TenantAccess::Restricted {
-            identities: TenantSelectors::try_from(std::collections::BTreeSet::from([
-                TenantSelector::CapabilityKey { cell: cell.clone(), key_digest },
-            ])).unwrap(), ceilings: Default::default(),
-        });
-        let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
-        let granted = restricted(member.slot().key().digest());
-        let opened = port(granted.clone(), proof, birth_key.clone()).unwrap();
-        let admitted = opened.admit_authority(&interest).await.unwrap();
-        assert_eq!(admitted.scope, ScopeFilter::Unrestricted);
-        let scoped = proto::InterestAuthority { capability_chain: scoped.into(), writer_epoch: None };
-        assert!(matches!(opened.admit_authority(&scoped).await, Err(Reason::Unsupported(unsupported))
-            if unsupported.feature == rtdb_trust::principal::ROW_VISIBILITY));
-        for access in [
-            AttachmentAccess::default(),
-            AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),
-            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), Default::default())),
-            restricted(connection_key),
-        ] {
-            assert!(port(access, proof, birth_key.clone()).unwrap().admit_authority(&interest).await.is_err());
-        }
-        assert!(port(granted.clone(), ConnectionProof::Keyed([4; 32]), birth_key).unwrap().admit_authority(&interest).await.is_err());
-        let wrong_birth = port(granted, proof, vec![1]).err().unwrap();
-        assert_eq!(wrong_birth.code, rtdb_trust::errors::WORKLOAD_GRANT);
-    }
 }

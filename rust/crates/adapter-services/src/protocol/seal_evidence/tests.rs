@@ -394,11 +394,11 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         erasures: vec![[6; 16]], fences: vec![],
     };
     let signed = decision::commitment(
-        &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence, admission: None },
+        &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Applied { evidence: &evidence },
     ).unwrap();
     let receipt = tx::AdapterReceipt {
         basis: cut, system_time: Timestamp(2), adapter: Some(evidence),
-        reservation_guard: None, admission: None, decision: Some(binding), replayed: false,
+        reservation_guard: None, decision: Some(binding), replayed: false,
     };
     let Ok(crate::protocol::SubmitResult::Applied(mut honest)) = crate::protocol::receipt_submit(database, &receipt)
         else { panic!("an applied receipt") };
@@ -464,7 +464,6 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
         ("digest", |applied| applied.batch_digest = Bytes::from_static(&[8; 32])),
         ("add", |applied| applied.adds[0].effective_delta = 6),
         ("erasure", |applied| applied.erasures.clear()),
-        ("admission", |applied| applied.write_admission = Some(Default::default())),
         ("time", |applied| applied.cut.as_mut().unwrap().time_micros = Some(3)),
         ("salt", |applied| applied.decision.as_mut().unwrap().salt = Bytes::from_static(&[5; 32])),
         ("opening", |applied| applied.decision = None),

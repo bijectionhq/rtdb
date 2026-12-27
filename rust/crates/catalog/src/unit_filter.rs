@@ -283,7 +283,6 @@ mod tests {
         use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp};
 
         let event = |time, operation| StoredEvent {
-            admission: None,
             iid: Iid([1; 16]), system_from: Timestamp(time), operation, valid_time: Interval::ALL,
             position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
         };
@@ -322,7 +321,7 @@ mod tests {
         let page = |column: &str, cell: Value| {
             let fields = StructFields::from([(column.to_owned(), cell.logical_type())]);
             build_event_batch(&[StoredEvent {
-                admission: None, iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
+                iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
                 position: None, commit_position: 0, origin: None, recency: None, entity_key: None,
                 operation: StoredOperation::Put(StructFields::from([(column.to_owned(), cell)])),
             }], Some(fields), None).unwrap()

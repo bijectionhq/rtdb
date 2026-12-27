@@ -121,7 +121,7 @@ mod tests {
             key: scoped.key.clone(), basis: cut.basis, system_time: cut.system_time,
             outcome: crate::transaction_api::settlement::Outcome::Then, replayed: false,
             erasure: None, adapter: None, reservation_guard: None,
-            admission: None, decision: None, 
+            decision: None, 
         };
         assert!(scoped.matches_staged(cut, write, &fresh, scoped.namespace));
         assert!(!scoped.matches_staged(cut, write, &fresh, None));

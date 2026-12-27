@@ -44,7 +44,7 @@ pub(super) fn unmasked_generation<'e>(view: &View<'_>, table: &TableRef, generat
 /// system time and ordinal.
 fn tombstone(event: &StoredEvent) -> StoredEvent {
     StoredEvent {
-        admission: None, operation: StoredOperation::DELETE, iid: event.iid, valid_time: event.valid_time,
+        operation: StoredOperation::DELETE, iid: event.iid, valid_time: event.valid_time,
         system_from: event.system_from, position: event.position, commit_position: event.commit_position,
         origin: event.origin, recency: event.recency, entity_key: event.entity_key.clone(),
     }
@@ -464,7 +464,7 @@ fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
     use rtdb_value::{position::TxId, time::EventPosition};
     let basis = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(10) };
     let mut event = StoredEvent {
-        admission: None, position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
         system_from: basis.system_time, commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::DELETE, recency: None,
     };

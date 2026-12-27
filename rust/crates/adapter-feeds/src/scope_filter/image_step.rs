@@ -36,32 +36,30 @@ pub(super) open spec fn masks_change(ordinary: bool, visible: bool, predecessor:
 }
 }
 
-/// A denied before-image keeps its coordinates but loses both its contents and its admission.
+/// A denied before-image keeps its coordinates but loses its contents.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == readable_predecessor(seen, visible),
     *final(operation) == if visible { *old(operation) } else { deletion },
-    *final(admission) == if visible { *old(admission) } else { None },
 ))]
-pub(super) fn project_predecessor<O, A>(
-    seen: bool, visible: bool, operation: &mut O, admission: &mut Option<A>, deletion: O,
+pub(super) fn project_predecessor<O>(
+    seen: bool, visible: bool, operation: &mut O, deletion: O,
 ) -> bool {
     if visible { return true; }
     *operation = deletion;
-    *admission = None;
     seen
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn denied_history_clears_admission_without_forgetting_an_earlier_visible_row() {
+fn denied_history_clears_contents_without_forgetting_an_earlier_visible_row() {
     for seen in [false, true] {
-        let (mut op, mut admission) = (7, Some(3));
-        assert_eq!(project_predecessor(seen, false, &mut op, &mut admission, 0), seen);
-        assert_eq!((op, admission), (0, None));
+        let mut op = 7;
+        assert_eq!(project_predecessor(seen, false, &mut op, 0), seen);
+        assert_eq!(op, 0);
     }
-    let (mut op, mut admission) = (7, Some(3));
-    assert!(project_predecessor(false, true, &mut op, &mut admission, 0));
-    assert_eq!((op, admission), (7, Some(3)));
+    let mut op = 7;
+    assert!(project_predecessor(false, true, &mut op, 0));
+    assert_eq!(op, 7);
 }
 
 /// A follower starting empty can hold this table only through a visible write before the drop.

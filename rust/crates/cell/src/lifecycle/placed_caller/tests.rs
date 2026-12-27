@@ -8,7 +8,7 @@ use rtdb_history::lineage::BirthStatement;
 use rtdb_store::register::RegisterStore;
 use rtdb_trust::{
     access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-    capability::{Coverage, LabelCoverage, Leaf, PoolCeiling, PoolSigner, RootRef},
+    capability::{Coverage, LabelCoverage, DatabaseClaims, PoolCeiling, PoolSigner, RootRef},
     rights::{Right, RightSet},
 };
 use rtdb_value::{coord::TerminalCut, key_range::KeyRange, timestamp::Timestamp};
@@ -39,7 +39,7 @@ pub(in crate::lifecycle) struct Fixture {
     wall: Arc<dyn WallClock>,
     monotonic: Arc<dyn Monotonic>,
     grant_roots: GrantRoots,
-    proof_clock: Arc<CapabilityProofClock>,
+    proof_clock: Arc<CredentialClock>,
     signer: PoolSigner,
 }
 
@@ -60,7 +60,7 @@ impl Fixture {
                 &effects, Cell::new("c1"), ControlRecords::on(store), HistoryPolicy::default(), 60_000, Arc::new(Births),
                 Duration::from_secs(60),
             ),
-            pool: Pool::new("p1"), wall: effects.wall().clone(), proof_clock: Arc::new(CapabilityProofClock::new(monotonic.clone())),
+            pool: Pool::new("p1"), wall: effects.wall().clone(), proof_clock: Arc::new(CredentialClock::new(monotonic.clone())),
             monotonic, grant_roots, signer,
         }
     }
@@ -70,14 +70,14 @@ impl Fixture {
     pub(in crate::lifecycle) fn actor(&self, key_digest: [u8; 32]) -> TenantSelector { TenantSelector::CapabilityKey { cell: self.realm(), key_digest } }
 
     pub(in crate::lifecycle) fn proof(&self, holder: [u8; 32], coverage: Coverage, access: Access, lives_micros: i64) -> CallerProof {
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling: PoolCeiling::CellWide, cell: self.realm(),
             root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()), root_version: 1,
-            parent_digest: [0; 32], subject_key: holder, rights: RightSet::only(Right::Read), access: Some(access), coverage,
+            issued_at: rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()), subject_key: holder, rights: RightSet::only(Right::Read), access: Some(access), coverage,
             expires_at: Timestamp(self.wall.now().as_micros() + lives_micros),
         };
-        let chain = Chain::single_leaf(self.realm(), leaf.root.clone(), 1, Signed::sign(&leaf, &self.signer).unwrap()).unwrap();
-        CallerProof { actor: self.actor(holder), subject_key: holder, signed_chain: chain.encode_cbor() }
+        let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &self.signer).unwrap()).unwrap();
+        CallerProof { actor: self.actor(holder), subject_key: holder, signed_token: chain.encode_cbor() }
     }
 
     fn order(&self, holder: [u8; 32]) -> ReceiptKey {
@@ -91,8 +91,8 @@ impl Fixture {
         self.desk.require_placed_caller(order, key, audience, proof, self.judge_of(&self.pool)).await
     }
 
-    pub(in crate::lifecycle) fn judge_of<'a>(&'a self, pool: &'a Pool) -> ChainJudge<'a> {
-        ChainJudge {
+    pub(in crate::lifecycle) fn judge_of<'a>(&'a self, pool: &'a Pool) -> TokenVerifier<'a> {
+        TokenVerifier {
             pool, wall: self.wall.as_ref(), monotonic: &self.monotonic, grant_roots: &self.grant_roots,
             proof_clock: &self.proof_clock,
         }
@@ -127,7 +127,7 @@ async fn a_node_orders_a_birth_only_as_the_holder_of_a_live_chain_that_admits_it
         fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 2 * rtdb_trust::capability::MAX_LEAF_MICROS),
         fixture.proof(HOLDER, Coverage::Cell, Access::READ, 60_000_000),
         fixture.proof(HOLDER, over(Db(Uuid::from_u128(43)), &[7]), Access::RECOVER, 60_000_000),
-        CallerProof { signed_chain: Vec::new(), ..live.clone() },
+        CallerProof { signed_token: Vec::new(), ..live.clone() },
         CallerProof { subject_key: other, ..live },
     ];
     for proof in &refused {

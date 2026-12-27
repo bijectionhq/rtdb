@@ -72,7 +72,6 @@ pub fn submit_to_wire(
     Ok(proto::SubmitRequest {
         blinding: submit.blinding.map(|blinding| Bytes::copy_from_slice(blinding.expose())),
         custody_edep: None,
-        client_admission_tag: None,
         generation_lease: Bytes::new(),
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),

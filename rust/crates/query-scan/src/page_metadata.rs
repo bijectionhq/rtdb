@@ -1004,7 +1004,7 @@ mod tests {
         let seed = rtdb_keys::memory::stats_seed();
         let salt = derive_zone_map_salt(&[0x55; 32]);
         let make_event = |id: u8, place: &[u8], units: &[&[u8]]| StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([id; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 (COL_PLACE.into(), Value::Binary(place.to_vec())),

@@ -49,7 +49,7 @@ use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::key_holder::KeyCaller;
-use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, PlacedOrder, covers_only, covers_pool, uncovered};
+use crate::lifecycle::placed_caller::{CallerProof, TokenVerifier, PlacedOrder, covers_only, covers_pool, uncovered};
 use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
 use crate::lifecycle::placement::{DatabaseCreate, PlacedAttach, PlacedCreate};
 use crate::lifecycle::desk::{
@@ -382,7 +382,7 @@ pub struct ControlPlane {
     registers: DueStore,
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
     grant_roots: rtdb_cell_registers::grant_roots::GrantRoots,
-    proof_clock: Arc<rtdb_trust::trust_roots::CapabilityProofClock>,
+    proof_clock: Arc<rtdb_trust::trust_roots::CredentialClock>,
     wall: Arc<dyn WallClock>,
     edge: Arc<CellRouter>,
     dialer: Dialer,
@@ -610,8 +610,8 @@ impl ControlPlane {
     }
 
     /// Judges a chain that a node of `pool` relays.
-    fn chain_judge<'a>(&'a self, pool: &'a Pool) -> ChainJudge<'a> {
-        ChainJudge {
+    fn chain_judge<'a>(&'a self, pool: &'a Pool) -> TokenVerifier<'a> {
+        TokenVerifier {
             pool, wall: self.wall.as_ref(), monotonic: self.dialer.monotonic(), grant_roots: &self.grant_roots,
             proof_clock: &self.proof_clock,
         }
@@ -688,7 +688,7 @@ impl ControlPlane {
         let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_registers::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
-        let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
+        let proof_clock = Arc::new(rtdb_trust::trust_roots::CredentialClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
         let (route_appender, appender_driver) = RouteAppends::new(
             registers.control_records(), cell.clone(), instance, Arc::new(ControlAppendAuthority {
@@ -749,7 +749,7 @@ impl ControlPlane {
         let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_registers::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
-        let proof_clock = Arc::new(rtdb_trust::trust_roots::CapabilityProofClock::new(Arc::clone(dialer.monotonic())));
+        let proof_clock = Arc::new(rtdb_trust::trust_roots::CredentialClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
         let (route_appender, appender_driver) = RouteAppends::new(
             registers.control_records(), cell.clone(), instance, Arc::new(ControlAppendAuthority {
@@ -878,14 +878,6 @@ impl ControlPlane {
         }
     }
 
-    /// Records a terminal revocation at Control and returns its stable register identity. It ends no chain, read or watch: see
-    /// "What a revocation stops" in `dev/architecture/trust.md`.
-    pub async fn revoke_principal(&self, principal: [u8; 32]) -> Result<Uuid> {
-        let row = self.desk.records().revoke_principal(self.desk.cell(), principal).await?;
-        // The revocation stands from here on, whatever stops the carry.
-        self.carry_terminal_revocations().await.map_err(MayStand::behind)?;
-        Ok(row.revocation_id())
-    }
 
     /// Carries Control's accepted terminal revocation snapshot in the cell's grant-root stream, so that data hosts
     /// observe every accepted revocation in the snapshot they already read, and wakes the data pools' nodes when a
@@ -914,35 +906,8 @@ impl ControlPlane {
         Ok(())
     }
 
-    /// Read the same two registers as a pool's trust follower, directly at Control.
-    pub async fn pool_grant_roots(&self, pool: Pool) -> Result<rtdb_trust::capability::PoolRoots> {
-        use rtdb_trust::capability::RootRegisterRead;
-        self.grant_roots.for_pool(rtdb_cell_registers::pool_name::data_pool(pool.as_str())?).current().await
-    }
 
-    pub async fn rotate_grant_root(&self, rotation: rtdb_trust::rotation::Rotation) -> Result<u64> {
-        use control_step::RotationAsk;
-        let stated = rotation.statement(&self.dialer.identity().scope().cell).is_some();
-        match control_step::rotation_ask(stated, rotation.has_bounded_signatures()) {
-            RotationAsk::Unstated => {
-                return Err(Anomaly::from_code(rtdb_cell_registers::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
-            }
-            RotationAsk::Oversigned => return Err(Anomaly::from_code(
-                rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
-            )),
-            RotationAsk::Sends => {}
-        }
-        let version = self.desk.rotate_grant_root(rotation).await?;
-        self.push_grant_roots(version).await;
-        Ok(version)
-    }
 
-    /// One edit of the cell's grant root set, which every pool of the cell then admits under.
-    pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
-        self.grant_roots.apply(version, transition).await?;
-        self.push_grant_roots(version).await;
-        Ok(())
-    }
 
     async fn require_live_node(&self, peer: &Certified, pool: &Pool) -> Result<()> {
         if !Membership::admits_data_peer(self.desk.records(), self.desk.cell(), pool, self.wall.as_ref(), peer).await? {
@@ -984,55 +949,22 @@ impl ControlPlane {
     }
 
     pub async fn retire_pool(
-        &self, permit: &rtdb_trust::operator::Permit, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>,
+        &self, permit: &rtdb_trust::operator::Permit, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
-        use rtdb_trust::capability::Chain;
-        use rtdb_domain::names::PoolName;
 
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let pool = rtdb_cell_registers::pool_name::data_pool(pool.as_str())?;
-        let target_pool = PoolName::try_from(pool.as_str().to_owned())?;
         let target_ok = permit.operation().target == (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() });
-        if !control_step::retire_permit_admitted(target_ok, permit.writes())
-            || permit.operation().target != (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() }) || !permit.writes()
-        {
+        if !control_step::retire_permit_admitted(target_ok, permit.writes()) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "Expected a pool retirement permit").into());
         }
-        let proved_key = permit.actor().proved_key();
-        let chain = Chain::decode_base64url(&chain)?;
         let issued_at_millis = Self::parse_retire_pool_stamp(&retry_key)?;
         let principal = rtdb_trust::actor::retirement_principal(permit.actor().revocation_principal());
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        let (now, lists_databases) = self.admit_pool_retirement(&target_pool, &chain, proved_key).await?;
         self.advance_operator(permit).await?;
-        self.desk.retire_pool(pool, mode, &key, now.as_millis(), budget).await
-            .map_err(|refused| if lists_databases { refused } else { refused.without_pool_database() })
+        self.desk.retire_pool(pool, mode, &key, self.wall.now().as_millis(), budget).await
     }
 
-    /// Admits the chain, and says whether it may also list the databases of the cell. That takes the grant that reads the
-    /// route journal: every pool, the whole cell and Read.
-    async fn admit_pool_retirement(
-        &self, target_pool: &rtdb_domain::names::PoolName,
-        chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<(logkeeper_effects::WallTime, bool)> {
-        use rtdb_trust::{capability::{AccessTarget, PoolRoots}, rights::Right, trust_roots::TrustRootFreshness};
-        use rtdb_domain::names::CellName;
-
-        let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
-        let observed_at = rtdb_effects::HeldSince::now(self.dialer.monotonic());
-        let roots = PoolRoots::new(cell, target_pool.clone(), self.grant_root_set().await?, None);
-        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
-        current.install(roots, observed_at);
-        let now = self.wall.now();
-        let permit = current.admit(chain, proved_key, now)?;
-        if !permit.leaf().admits_pool_retirement(target_pool) {
-            return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
-        }
-        permit.check(self.wall.now())?;
-        let lists_databases = matches!(permit.leaf().pool_ceiling, PoolCeiling::CellWide)
-            && permit.rights_on(AccessTarget::Cell, now)?.contains(Right::Read);
-        Ok((now, lists_databases))
-    }
 
     pub async fn authorize_operator(
         &self, actor: rtdb_trust::operator::OperatorActor, operation: rtdb_trust::operator::OperatorOperation,

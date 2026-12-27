@@ -711,7 +711,6 @@ mod tests {
 
     fn put(id: u8, region: &str, body: &str, valid_time: Interval) -> StoredEvent {
         StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
             origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
             commit_position: 0, valid_time, recency: None,

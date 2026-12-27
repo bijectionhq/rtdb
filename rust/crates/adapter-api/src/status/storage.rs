@@ -56,8 +56,8 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
 
     let cause = cause!(reason,
         AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
-        BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, ClientAdmissionTagInvalid,
-        ClientAdmissionTagTooLarge, ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
+        BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, 
+ ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
         CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired,
         EraseStagingHeld, Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor,
         Expired, FeedPinLapsed, FenceEnrolledCellMove, Fenced, Forbidden, ForkAttachSelected, ForkDiscardSelected,

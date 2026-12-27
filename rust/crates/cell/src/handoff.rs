@@ -627,8 +627,6 @@ mod tests {
             adapter: None,
             request_digest: None,
             request_memory: None,
-            client_admission_tag: None,
-            write_admission: None,
             anchor: Default::default(),
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(id as u8).max(1); 16]).unwrap(),
             require: vec![],

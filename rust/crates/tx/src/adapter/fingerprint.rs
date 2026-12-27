@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
 use crate::family::{request::RecordedSubmission, typed};
-use crate::model::{AdapterSubmission, bind_client_admission_fingerprint, bind_custody_edep_fingerprint};
+use crate::model::{AdapterSubmission, bind_custody_edep_fingerprint};
 use rtdb_tx_contract::premises::FencePremises;
 
 pub(crate) fn commitments(submit: &Submit) -> Commitments {
@@ -69,11 +69,11 @@ fn bind_publication(submit: Digest, manifest: Option<Digest>, intent: Option<Dig
 }
 
 /// [`ordered_fingerprint`] of the submission a record was made of, from what the record keeps of it.
-pub(crate) fn recorded_fingerprint(submission: &RecordedSubmission, custody_edep: Option<u64>, tag: Option<Digest>) -> Checked<Digest> {
+pub(crate) fn recorded_fingerprint(submission: &RecordedSubmission, custody_edep: Option<u64>) -> Checked<Digest> {
     let submit = &submission.submit;
     let base = committed(submit, &submission.commitments()?);
     let base = bind_publication(base, submission.publication_manifest, submission.publication_intent);
-    Ok(bind_submit_premises(base, &submission.fences, custody_edep, tag))
+    Ok(bind_submit_premises(base, &submission.fences, custody_edep))
 }
 
 pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &FencePremises) -> Digest {
@@ -85,22 +85,22 @@ pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &FencePremises) -> Di
 }
 
 pub(crate) fn ordered_fingerprint(
-    submission: &AdapterSubmission, submit: &Submit, tag: Option<Digest>,
+    submission: &AdapterSubmission, submit: &Submit,
 ) -> Result<Digest, Refusal> {
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
-    Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag))
+    Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep))
 }
 
 /// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.
 pub fn submit_fingerprint(
-    submit: &Submit, fences: &FencePremises, custody_edep: Option<u64>, tag: Option<Digest>,
+    submit: &Submit, fences: &FencePremises, custody_edep: Option<u64>,
 ) -> Result<Digest, Refusal> {
-    Ok(bind_submit_premises(fingerprint(submit)?, fences, custody_edep, tag))
+    Ok(bind_submit_premises(fingerprint(submit)?, fences, custody_edep))
 }
 
 fn bind_submit_premises(
-    base: Digest, fences: &FencePremises, custody_edep: Option<u64>, tag: Option<Digest>,
+    base: Digest, fences: &FencePremises, custody_edep: Option<u64>,
 ) -> Digest {
     let base = bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep);
-    bind_client_admission_fingerprint(base, tag)
+    base
 }

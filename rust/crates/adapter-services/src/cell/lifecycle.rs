@@ -28,7 +28,7 @@ use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell_registers::records::Pool;
 use logkeeper_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 
 use crate::protocol::proto::refusal::Reason;
@@ -114,7 +114,7 @@ impl Request {
 
 /// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
 /// earlier attempt, nor about any database.
-fn admit(verb: Verb, capability: Option<&AdmittedCapability>, wall: &dyn WallClock) -> Reply<Gate> {
+fn admit(verb: Verb, capability: Option<&DatabaseSession>, wall: &dyn WallClock) -> Reply<Gate> {
     let Some(access) = needed(verb) else { return Err(Reason::Forbidden(Empty {})) };
     let Some(capability) = capability else { return Ok(Gate::Admitted) };
     let covers = capability.admits_lifecycle(access, wall.now()).map_err(|error| refusal(&error))?;
@@ -129,7 +129,7 @@ fn admit(verb: Verb, capability: Option<&AdmittedCapability>, wall: &dyn WallClo
 pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
-    capability: Option<AdmittedCapability>,
+    capability: Option<DatabaseSession>,
     creator: rtdb_domain::tenant::TenantSelector,
     wall: Arc<dyn WallClock>,
 }

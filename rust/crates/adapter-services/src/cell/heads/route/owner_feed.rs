@@ -2,12 +2,10 @@
 
 use std::{future::pending, time::Duration};
 
-use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
-use rtdb_grpc::origin::RequestOrigin;
+use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::DatabaseSession};
 use rtdb_auth::RightSet;
 use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
@@ -40,8 +38,6 @@ pub struct OwnerFeedPort {
     scope: DecodedOwnerScope,
     opening_seat: LiveOwner,
     local_pool: String,
-    chains: Option<ChainAdmission>,
-    origin: RequestOrigin,
     opener: Arc<Principal>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
@@ -99,7 +95,7 @@ impl OwnerAuthority {
         permit.check_page(capability, sampled, now).map_err(|error| refusal(&error))
     }
 
-    fn reader_permit(&self, capability: &AdmittedCapability, owner_pool: &str, now: WallTime) -> Reply<Authorized<DatabaseTarget>> {
+    fn reader_permit(&self, capability: &DatabaseSession, owner_pool: &str, now: WallTime) -> Reply<Authorized<DatabaseTarget>> {
         let home = rtdb_domain::names::PoolName::try_from(self.binding.pool.clone())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
         if !capability.leaf().pool_ceiling.admits(&home) {
@@ -180,15 +176,15 @@ fn as_unknown(refused: Reason) -> Reason {
 impl OwnerFeedPort {
     pub async fn open(
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
-        opener: Arc<Principal>, origin: RequestOrigin, chains: Option<ChainAdmission>,
+        opener: Arc<Principal>,
     ) -> Reply<Self> {
-        let (port, _) = Self::open_archive(heads, open, authorized_pool, opener, origin, chains).await?;
+        let (port, _) = Self::open_archive(heads, open, authorized_pool, opener).await?;
         Ok(port)
     }
 
     async fn open_archive(
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
-        opener: Arc<Principal>, origin: RequestOrigin, chains: Option<ChainAdmission>,
+        opener: Arc<Principal>,
     ) -> Reply<(Self, OwnerSnapshot)> {
         let watch = heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let local_pool = watch.pool.clone();
@@ -203,19 +199,19 @@ impl OwnerFeedPort {
         if !same_owner(scope.hint, snapshot.seat.ordinal, true) {
             return Err(authority.moved(&snapshot.seat));
         }
-        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, chains, origin, opener, monotonic, wall };
+        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, opener, monotonic, wall };
         let checked = port.check_snapshot(after, &port.opening_seat).await?;
         Ok((port, checked))
     }
 
     pub async fn sealed(
         heads: Arc<NodeHeads>, decoded: DecodedSealedChanges, scope: DecodedOwnerScope,
-        authorized_pool: &str, opener: Arc<Principal>, origin: RequestOrigin,
+        authorized_pool: &str, opener: Arc<Principal>,
     ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex)> {
         let request = decoded.range;
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
             database: request.database, name: None, after: request.after, scope,
-        }, authorized_pool, Arc::clone(&opener), origin, None).await?;
+        }, authorized_pool, Arc::clone(&opener)).await?;
         let labels = port.check_interest(&opener).await?;
         let (interests, _) = decoded.interests.admit(labels);
         let matches = {
@@ -334,19 +330,11 @@ enum OwnerPage {
 }
 
 async fn owner_interest_principal(
-    authority: &proto::InterestAuthority, opener: &Arc<Principal>, chains: Option<&ChainAdmission>,
-    origin: &RequestOrigin, now: WallTime,
+    authority: &proto::InterestAuthority, opener: &Arc<Principal>, now: WallTime,
 ) -> Reply<Arc<Principal>> {
-    let chain = authority.capability_chain.as_ref();
-    match owner_interest_auth_action(authority.writer_epoch.is_some(), chain.is_empty(), opener.is_capability()) {
-        OwnerInterestAuthAction::RejectWriterEpoch => Err(invalid_owner_feed()),
-        OwnerInterestAuthAction::RejectCapabilityWithoutChain => Err(Reason::Unauthorized(Default::default())),
-        OwnerInterestAuthAction::ReuseOpener => Ok(Arc::clone(opener)),
-        OwnerInterestAuthAction::VerifyChain => {
-            let chains = chains.ok_or(Reason::Unauthorized(Default::default()))?;
-            chains.subscription(chain, origin.proof, opener, now).await.map_err(|error| refusal(&error))
-        }
-    }
+    if authority.writer_epoch.is_some() { return Err(invalid_owner_feed()); }
+    opener.revalidate(rtdb_value::timestamp::Timestamp(now.as_micros())).await.map_err(|error| refusal(&error))?;
+    Ok(Arc::clone(opener))
 }
 
 fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Default::default()) }
@@ -356,7 +344,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     type Authority = Arc<Principal>;
 
     async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Reply<Admission<Self::Authority>> {
-        let principal = owner_interest_principal(credential, &self.opener, self.chains.as_ref(), &self.origin, self.wall.now()).await?;
+        let principal = owner_interest_principal(credential, &self.opener, self.wall.now()).await?;
         let scope = self.check_interest(&principal).await?;
         let lapses_at = principal.capability().map(|capability| capability.expires_at());
         Ok(Admission { authority: principal, scope, lapses_at })
@@ -447,11 +435,11 @@ impl ChangeFeedPort for OwnerFeedPort {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_auth::{AuthConfig, Authenticator, ChainBearer, Coverage};
+    use rtdb_auth::{AuthConfig, Authenticator, TokenSubject, Coverage};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_trust::{
-        capability::{Chain, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
+        capability::{DatabaseToken, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootVersions},
         trust_roots::TrustRootFreshness,
     };
     use rtdb_domain::names::{CellName, PoolName, RootId};
@@ -469,16 +457,16 @@ mod tests {
         }
     }
 
-    fn chain_for(coverage: Coverage, key: [u8; 32], expires_at: Timestamp) -> Chain {
+    fn chain_for(coverage: Coverage, key: [u8; 32], expires_at: Timestamp) -> DatabaseToken {
         let operator = PoolSigner::new(1, &[19; 32]);
         let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let root = RootRef::Operator(RootId::try_from("operator".to_owned()).unwrap());
-        let leaf = Leaf {
+        let root = RootRef::Operator(RootId::try_from("assignment".to_owned()).unwrap());
+        let leaf = DatabaseClaims {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key: key,
+            cell: cell.clone(), root: root.clone(), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(expires_at.0.saturating_sub(120_000_000)), subject_key: key,
             coverage, rights: RightSet::only(Right::Read).with(Right::ReadProtected), expires_at, access: None,
         };
-        Chain::single_leaf(cell, root, 1, Signed::sign(&leaf, &operator).unwrap()).unwrap()
+        DatabaseToken::from_signed(Signed::sign(&leaf, &operator).unwrap()).unwrap()
     }
 
     fn coverage(database: uuid::Uuid) -> Coverage {
@@ -488,11 +476,7 @@ mod tests {
     fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<TrustRootFreshness> {
         let operator = PoolSigner::new(1, &[19; 32]);
         let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let roots = RootSet::genesis().apply(RootTransition::Register {
-            id: RootId::try_from("operator".to_owned()).unwrap(),
-            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadProtected) },
-            rule: RootRule::Single { key: operator.slot().key().clone() },
-        }).unwrap();
+        let roots = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(operator.slot().key().clone())).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
         let started = rtdb_effects::HeldSince::now(&monotonic);
         let freshness = Arc::new(TrustRootFreshness::new(monotonic));
@@ -519,9 +503,11 @@ mod tests {
             Ok(Arc::clone(&self.0))
         }
 
-        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-            self.0.observed()?.configured_position(digest)
+        fn require_policy(&self, _: &str, digest: &[u8; 32]) -> Result<()> {
+            self.0.observed()?.require_policy(digest)
         }
+
+
     }
 
     #[tokio::test]
@@ -565,8 +551,8 @@ mod tests {
         let auth = authenticator().await;
         let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
         let now = WallTime::from_micros(1);
-        let admit = |coverage| auth.admit_capability_chain(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
-            ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now).unwrap();
+        let admit = |coverage| auth.admit_test_token(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
+            ConnectionProof::Keyed(KEY), TokenSubject::KeyOnly, &roots, now).unwrap();
         authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "owner", now).unwrap();
         assert!(authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "third", now).is_err());
         assert!(authority.admit_reader(&admit(coverage(owner_db)), "owner", now).is_err());
@@ -580,9 +566,9 @@ mod tests {
         let authority = home();
         let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
         let now = WallTime::from_micros(1);
-        let elsewhere = auth.admit_capability_chain(
+        let elsewhere = auth.admit_test_token(
             &chain_for(coverage(uuid::Uuid::from_u128(77)), KEY, Timestamp(20)).encode_cbor(),
-            ConnectionProof::Keyed(KEY), ChainBearer::KeyOnly, &roots, now,
+            ConnectionProof::Keyed(KEY), TokenSubject::KeyOnly, &roots, now,
         ).unwrap();
         let refused = authority.admit_reader(&elsewhere, "owner", now).err().unwrap();
         // `NodeHeads::owner_authority` answers this for an id that no database has.
@@ -601,58 +587,13 @@ mod tests {
         let proof = ConnectionProof::Keyed(KEY);
         let now = WallTime::from_micros(1);
         let raw = chain_for(coverage(authority.binding.database.uuid()), KEY, Timestamp(20)).encode_cbor();
-        let at_home = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &home_roots, now).unwrap();
-        let at_owner = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &owner_roots, now).unwrap();
+        let at_home = auth.admit_test_token(&raw, proof, TokenSubject::KeyOnly, &home_roots, now).unwrap();
+        let at_owner = auth.admit_test_token(&raw, proof, TokenSubject::KeyOnly, &owner_roots, now).unwrap();
         assert_eq!(at_home.receipt_namespace(), at_owner.receipt_namespace());
         let local = home_signer.issue(&CellName::try_from("cell".to_owned()).unwrap(), &pool("home"),
             authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database.uuid()), KEY, Timestamp(1)).unwrap().encode_cbor();
-        assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &home_roots, now).is_ok());
-        assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &owner_roots, now).is_err());
+        assert!(auth.admit_test_token(&local, proof, TokenSubject::KeyOnly, &home_roots, now).is_ok());
+        assert!(auth.admit_test_token(&local, proof, TokenSubject::KeyOnly, &owner_roots, now).is_err());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_owner_scoped_interest_is_admitted_against_the_routed_key_only() {
-        use proto::interest::Target;
-        use crate::protocol::interests::{admission_step::{FeedForm, registers}, interest_kind};
-
-        let form = FeedForm { of_owner: true, positioned: true };
-        let auth = authenticator().await;
-        let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
-        let origin = RequestOrigin {
-            proof: ConnectionProof::Keyed(KEY), authorized_pool: Some(pool("home")), ..Default::default()
-        };
-        let now = WallTime::from_micros(1);
-        let expires_at = Timestamp(20);
-        let wire = |key| proto::InterestAuthority {
-            capability_chain: chain_for(Coverage::Cell, key, expires_at).encode_cbor().into(),
-            writer_epoch: None,
-        };
-        let opener = auth.admit_capability_chain(&wire(KEY).capability_chain, origin.proof,
-            ChainBearer::KeyOnly, &owner_roots, now).unwrap();
-        let chains = ChainAdmission::new(auth, Arc::new(ChainRoots(owner_roots)));
-        let admitted = owner_interest_principal(&wire(KEY), &opener, Some(&chains), &origin, now).await.unwrap();
-        assert!(owner_interest_principal(&wire([8; 32]), &opener, Some(&chains), &origin, now).await.is_err());
-        let epoch = proto::InterestAuthority { writer_epoch: Some(4), ..wire(KEY) };
-        assert!(matches!(owner_interest_principal(&epoch, &opener, Some(&chains), &origin, now).await,
-            Err(Reason::InvalidRequest(_))));
-        for target in [
-            Target::Witnessed(Bytes::new()), Target::HeldAnswer(Bytes::new()),
-            Target::KeyedRows(Default::default()),
-        ] {
-            assert!(!registers(form, interest_kind(Some(&target)), false));
-        }
-        assert!(registers(form, interest_kind(Some(&Target::Selection(Default::default()))), false));
-        assert!(registers(form, interest_kind(Some(&Target::LatestRows(Default::default()))), false));
-
-        let mut interests = InterestIndex::default();
-        assert!(interests.register_authority(1, Admission {
-            scope: admitted.reader_scope("orders"), lapses_at: Some(WallTime::from_micros(expires_at.0)), authority: admitted,
-        }, None));
-        interests.register(1, Rows {
-            table: rtdb_typed_model::model::TableName::new("app", "rows").unwrap(), places: [b"orders".to_vec()].into(),
-            families: Default::default(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Ids,
-        }, 1, None).unwrap();
-        assert!(interests.lapsed(WallTime::from_micros(expires_at.0 - 1)).is_empty());
-        assert_eq!(interests.lapsed(WallTime::from_micros(expires_at.0)), [1]);
-    }
 }

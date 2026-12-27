@@ -48,7 +48,7 @@ fn receipt_reclamation_refuses_a_substituted_horizon_before_redaction() -> Resul
     use rtdb_domain::retry_identity::{INVALID_RETRY_IDENTITY, RetryIdentity};
 
     let receipt = |n, key| StoredEvent {
-        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([(RECEIPT_KEY.into(), Value::Binary(key))])),
     };
@@ -124,7 +124,6 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         rtdb_effects::system::monotonic(),
     )?;
     let rows = [(3, StoredOperation::DELETE), (2, StoredOperation::Erase), (1, StoredOperation::DELETE)].map(|(time, operation)| StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL, recency: None, operation,
     });
@@ -181,7 +180,7 @@ async fn a_merge_leaves_out_every_row_below_the_last_drop_and_an_erase_with_the_
     use rtdb_value::{position::TxId, time::EventPosition};
 
     let event = |iid: u8, transaction: i64, operation: StoredOperation| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }), origin: None,
+        position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }), origin: None,
         commit_position: 0, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(transaction * 10),
         valid_time: Interval::ALL, recency: None, operation,
     };
@@ -214,7 +213,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
 fn a_rewrite_finds_the_rows_that_lie_outside_the_bounds_of_their_leaf() -> Result<()> {
     let row = |iid: u8, system: i64, from: i64, to: i64| -> Result<StoredEvent> {
         Ok(StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
             system_from: Timestamp(system), valid_time: rtdb_value::time::Interval::new(Timestamp(from), Timestamp(to))?, recency: None,
             operation: StoredOperation::DELETE,
         })
@@ -282,7 +281,7 @@ async fn merged_recording(
 #[tokio::test]
 async fn a_rewrite_refuses_a_file_that_records_another_count_and_names_it_with_both_counts() {
     let row = StoredEvent {
-        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     };
     let error = merged_recording(std::slice::from_ref(&row), 2, None, |_| {}).await.unwrap_err();
@@ -299,7 +298,7 @@ async fn compaction_drops_only_the_receipts_whose_key_shows_a_horizon_the_witnes
     use rtdb_domain::retry_identity::RetryIdentity;
 
     let receipt = |n: u8, key: Option<Vec<u8>>| StoredEvent {
-        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([(RECEIPT_KEY.into(), key.map_or(Value::Null, Value::Binary))])),
     };
@@ -334,7 +333,6 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     )?;
     let units = Value::List(vec![Value::Binary(b"closed".to_vec())].into());
     let receipt = |n: u8, key: Vec<u8>| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
         origin: None, commit_position: 0, entity_key: None,
         iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
@@ -438,7 +436,6 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
     let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
     let row = |n: u8, units: &[&[u8]]| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
         origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
@@ -534,7 +531,6 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
         (UNITS_COLUMN.into(), units(b"kept").logical_type()), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
     let row = |n: u8, unit: &[u8], name: &str| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }),
         origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
@@ -599,7 +595,6 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
         ("value".into(), LogicalType::Scalar(ScalarType::I64)), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
     let row = |n: u8, value: i64, name: &str| StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(value)), ("name".into(), Value::Utf8(name.into()))])),
@@ -649,7 +644,6 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
 
 fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
     operations.iter().map(|(time, operation)| StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([0; 16]), system_from: Timestamp(*time), valid_time: Interval::ALL, recency: None, operation: operation.clone(),
     }).collect()
@@ -831,7 +825,6 @@ async fn published_input(bytes: Bytes) -> Result<(Arc<rtdb_unit_store::unit_stor
 async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_before_output() -> Result<()> {
     let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
     let event = StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
@@ -871,7 +864,6 @@ async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_bef
 #[tokio::test]
 async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -> Result<()> {
     let page = build_event_batch(&[StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None)?;
@@ -909,7 +901,6 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
 #[tokio::test]
 async fn an_input_that_is_downloaded_is_held_to_its_published_digest() -> Result<()> {
     let page = build_event_batch(&[StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None)?;
@@ -934,7 +925,6 @@ async fn an_input_that_is_downloaded_is_held_to_its_published_digest() -> Result
 #[tokio::test]
 async fn an_input_with_a_page_that_its_metadata_leaves_out_is_a_corrupt_object() -> Result<()> {
     let pages = [1, 2].map(|id| build_event_batch(&[StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([id; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None).unwrap());
@@ -1034,7 +1024,6 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
     let runtime = rtdb_effects::system::monotonic();
     let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::Utf8))]);
     let event = StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::Utf8("x".repeat(3 << 20)))])),
@@ -1111,7 +1100,6 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
     use rtdb_format::metadata::{LeafColumns, MetadataNode};
 
     let event = StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     };
@@ -1165,7 +1153,6 @@ fn page(events: &[StoredEvent]) -> Vec<PageEvent> { EventBatch::new(build_event_
 #[test]
 fn unique_ordered_l0_events_keep_their_original_intervals() {
     let event = |iid, lower, upper| StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([iid; 16]),
         system_from: Timestamp(100),
@@ -1278,7 +1265,6 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
             }
         }
         StoredEvent {
-            admission: None,
             iid: Iid([[0, 1, 16, 64, 65][row]; 16]), system_from: Timestamp(10 + row as i64),
             valid_time: Interval::from_micros(row as i64, 100).unwrap(),
             entity_key: None, commit_position: 0,
@@ -1343,7 +1329,6 @@ fn historical_replay_keeps_all_rows_across_sparse_recency_cells() -> Result<()> 
     let recencies = [0, SIX_HOURS, 3 * SIX_HOURS];
     for start in [0u8, 8, 16, 24] {
         let rows = (start..start + 8).map(|iid| StoredEvent {
-            admission: None,
             iid: Iid([iid; 16]), system_from: Timestamp(0), valid_time: Interval::ALL,
             entity_key: None, commit_position: 0, position: None, origin: None,
             operation: StoredOperation::DELETE,
@@ -1395,7 +1380,6 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
             let path = vec![1, task / 4, task % 4];
             let iid = Iid([64 + (task << 2); 16]);
             let rows = [2, 1].map(|time| StoredEvent {
-                admission: None,
                 iid, system_from: Timestamp(time), valid_time: Interval::ALL,
                 entity_key: None, commit_position: 0, position: None, origin: None,
                 operation: StoredOperation::DELETE,
@@ -1457,7 +1441,6 @@ fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() 
     for (count, bytes) in [(1, RETAINED_MERGE_BYTES + 1), (2, RETAINED_MERGE_BYTES / 2 + 1)] {
         let mut output = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema.clone());
         let events = (0..count).map(|index| StoredEvent {
-            admission: None,
             iid: Iid([64 * index as u8; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
             operation: StoredOperation::Put(StructFields::from([("blob".into(), Value::Binary(vec![index as u8; bytes]))])),
@@ -1489,7 +1472,6 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
         include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     };
     let events = [0, 64].map(|bucket| StoredEvent {
-        admission: None,
         iid: Iid([bucket; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
         entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
         operation: StoredOperation::DELETE,
@@ -1523,7 +1505,6 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
         include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     };
     let events = [StoredEvent {
-        admission: None,
         iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
         entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
         operation: StoredOperation::DELETE,
@@ -1571,7 +1552,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     let fields = Some(StructFields::from([("v".into(), LogicalType::List {
         kind: ListKind::FixedSizeList(3), element: Box::new(item),
     }.maybe())]));
-    let events = values.into_iter().map(|value| StoredEvent { admission: None, position: None,
+    let events = values.into_iter().map(|value| StoredEvent { position: None,
         iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
         origin: None, commit_position: 0, entity_key: None, recency: None,
         operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
@@ -1626,7 +1607,6 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         let mut iid = [0; 16];
         iid[0] = first;
         StoredEvent {
-            admission: None,
             position: None,
             iid: Iid(iid), system_from: Timestamp(10), valid_time: Interval::ALL,
             origin: None, commit_position: 0, entity_key: None, recency: None,
@@ -1707,7 +1687,6 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
     use rtdb_value::{time::EventPosition, logical::{LogicalType, ScalarType}, position::TxId, value::Value};
     let memory = MemoryBudget::new(1 << 20);
     let events = [12, 11].map(|transaction| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
         origin: None,
         commit_position: 0,
@@ -1727,7 +1706,7 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
 #[test]
 fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
     let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
-    let batch = build_event_batch(&[StoredEvent { admission: None, position: None,
+    let batch = build_event_batch(&[StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -1755,7 +1734,7 @@ fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
 #[test]
 fn compaction_reserves_encoding_scratch_before_writing_a_page() {
     let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
-    let input = build_event_batch(&[StoredEvent { admission: None, position: None,
+    let input = build_event_batch(&[StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -1881,7 +1860,7 @@ fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
         Iid([128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
     ];
     let events: Vec<_> = iids.into_iter().flat_map(|iid| {
-        [i64::MAX - 1, i64::MIN + 1].map(|system_from| StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        [i64::MAX - 1, i64::MIN + 1].map(|system_from| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
             iid,
             system_from: Timestamp(system_from),
             valid_time: Interval::from_micros(10, 20).unwrap(),
@@ -1950,7 +1929,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
                 let operation = if selected % 2 == 0 {
                     StoredOperation::Put(StructFields::from([("ordinal".into(), Value::I64(i64::from(ordinal)))]))
                 } else { StoredOperation::DELETE };
-                StoredEvent { admission: None, position: None,
+                StoredEvent { position: None,
                     origin: None,
                     commit_position: 0,
                     entity_key: None,
@@ -1989,7 +1968,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
 
 #[test]
 fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
-    let input = page(&[StoredEvent { admission: None, position: None,
+    let input = page(&[StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -2016,7 +1995,7 @@ fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
 
 #[test]
 fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() {
-    let event = |lower, upper| StoredEvent { admission: None, position: None,
+    let event = |lower, upper| StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
@@ -2053,7 +2032,6 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
         ("_units".into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
     ]);
     let make_row = |iid_prefix: u8, place: &[u8], label: &[u8], unit: &[u8], valid: (i64, i64)| StoredEvent {
-        admission: None,
         position: None,
         origin: None,
         commit_position: 0,
@@ -2183,7 +2161,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
 
     let parquet_rows = vec![
         StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(old_recency),
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(1)),
@@ -2191,7 +2169,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
             ])),
         },
         StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([3; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(old_recency),
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(3)),
@@ -2201,7 +2179,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     ];
     let arrow_rows = vec![
         StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([2; 16]), system_from: Timestamp(200), valid_time: Interval::ALL, recency: Some(old_recency),
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(2)),
@@ -2352,7 +2330,7 @@ fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refu
         include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
     }.with_recency_layout(Some(day));
     let event = StoredEvent {
-        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: Some(recency),
         operation: StoredOperation::Put(StructFields::from([("amount".into(), amount)])),
     };
@@ -2660,7 +2638,7 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: 1 }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: 1 }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(3))])),
     };
@@ -2711,7 +2689,7 @@ async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = |id: u8, version: i64| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(version))])),
     };
@@ -2766,7 +2744,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: 1 }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: 1 }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(3))])),
     };
@@ -2855,7 +2833,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = |id: u8, version: i64, closed: Option<i64>| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: closed.map(Timestamp),
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(version))])),
     };
@@ -2979,7 +2957,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = |n: u8, unit: &[u8], text: &str| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([n; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([
             (UNITS_COLUMN.into(), Value::list(vec![Value::Binary(unit.to_vec())])), ("text".into(), Value::Utf8(text.into())),
@@ -3067,7 +3045,7 @@ async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = |n: u8, units: Value| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([n; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), units)])),
     };
@@ -3146,7 +3124,7 @@ async fn a_cell_that_no_reader_decodes_is_carried_as_it_is_and_the_erase_beside_
     let memory = MemoryBudget::new(64 << 20);
     let table = TableRef::new("public", "rows");
     let row = |n: u8, unit: &[u8], uri: Value| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
+        position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
         entity_key: None, iid: Iid([n; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([
             (UNITS_COLUMN.into(), Value::list(vec![Value::Binary(unit.to_vec())])), ("uri".into(), uri),

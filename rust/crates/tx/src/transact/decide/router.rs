@@ -285,13 +285,13 @@ fn append_router<'v>(
     let canonical = proto::RequestKey { key: Some(key.key.as_bytes().to_vec()) }.encode_to_vec();
     let receipt = Receipt {
         key: key.key, basis: Basis::new(view.cut.basis.database_id(), frame.position.0), system_time: time.time(), outcome: Outcome::Then, replayed: false,
-        erasure, adapter: None, reservation_guard: None, admission: None, decision: None, 
+        erasure, adapter: None, reservation_guard: None, decision: None, 
     };
     let tx = ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
-        adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
+        adapter_frame: None, opened: Default::default(), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), time, vacant })
 }

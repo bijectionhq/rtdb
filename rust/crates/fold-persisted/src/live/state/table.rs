@@ -369,7 +369,7 @@ impl LiveTable {
     ) -> Result<(PageEvent, bool)> {
         Self::prepare_event_horizon(&mut event, is_receipts)?;
         let deletes = event.op == EventOp::Delete;
-        let carries = table_step::mask_carries_payload(deletes, event.admission_bytes().is_some(), event.delete_units().is_some());
+        let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
         let changed = match masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries) {
             MaskedRow::Kept => false,
             MaskedRow::Erased => {
@@ -555,7 +555,6 @@ impl LiveTable {
 
     fn block_page_evidence_fields(&self) -> Vec<Field> {
         [
-            rtdb_format::event::write_admission_field(),
             rtdb_format::event::delete_units_field(),
             rtdb_format::event::retry_horizon_field(),
         ].into_iter()
@@ -856,7 +855,7 @@ impl BlockPages<'_> {
 
     fn is_optional_evidence_field(name: &str) -> bool {
         [
-            rtdb_format::event::EVENT_ORIGIN_FIELD, rtdb_format::event::WRITE_ADMISSION_FIELD,
+            rtdb_format::event::EVENT_ORIGIN_FIELD,
             rtdb_format::event::DELETE_UNITS_FIELD, rtdb_format::event::RETRY_HORIZON_FIELD,
         ].contains(&name)
     }

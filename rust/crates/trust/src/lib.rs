@@ -21,6 +21,5 @@ pub mod receipt_namespace;
 pub mod rights;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_watch;
-pub mod rotation;
 pub mod trust_roots;
 pub mod errors;

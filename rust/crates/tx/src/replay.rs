@@ -466,13 +466,11 @@ fn hash_bound_prefix(hash: &mut Sha256, prefix: &[rtdb_value::schema::Framed]) -
 fn bound_section_schema(bound: rtdb_history::BoundSection) -> rtdb_value::schema::SchemaId {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::RowAddresses};
     use rtdb_format::event::DecisionBinding;
-    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_history::BoundSection;
     use rtdb_value::schema::Schema;
     match bound {
         BoundSection::StagingRootEdit => StagingRootEdit::ID,
         BoundSection::RowAddresses => RowAddresses::ID,
-        BoundSection::EventAdmission => EventAdmission::ID,
         BoundSection::DecisionBinding => DecisionBinding::ID,
     }
 }
@@ -2550,7 +2548,6 @@ impl Committed {
                 | SectionFamily::InstantSeriesDelta
                 | SectionFamily::SetGlobals
                 | SectionFamily::OwnerCounterEdit
-                | SectionFamily::EventAdmission
                 | SectionFamily::DecisionBinding
                 | SectionFamily::TextWriteUpdates
                 | SectionFamily::RowAddresses => {
@@ -2715,7 +2712,6 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_order() -> Result<()> {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
     use rtdb_format::event::DecisionBinding;
-    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_value::schema::{Framed, Schema, SchemaId};
 
     fn section<T: Schema>(bytes: &[u8]) -> Framed { Framed::from_parts(T::NAME.to_owned(), T::ID, bytes.to_vec()) }
@@ -2724,22 +2720,22 @@ fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_o
     };
     let batch = section::<TxBatch>(b"batch");
     let owners = [
-        section::<StagingRootEdit>(b"a"), section::<RowAddresses>(b"bc"), section::<EventAdmission>(b"def"),
+        section::<StagingRootEdit>(b"a"), section::<RowAddresses>(b"bc"),
         section::<DecisionBinding>(b"ghij"),
     ];
     let mut hash = Sha256::new();
-    hash.update(5u64.to_le_bytes());
-    for (number, bytes) in [(1u8, &b"a"[..]), (2, b"bc"), (3, b"def"), (4, b"ghij")] {
+    hash.update(4u64.to_le_bytes());
+    for (number, bytes) in [(1u8, &b"a"[..]), (2, b"bc"), (4, b"ghij")] {
         hash.update([number]);
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(bytes);
     }
     hash.update(5u64.to_le_bytes());
     hash.update(b"batch");
-    let [staging, rows, admission, decision] = owners;
-    assert_eq!(digest(&[staging.clone(), rows.clone(), admission.clone(), decision.clone(), batch.clone()])?, Some(hash.finalize().into()));
+    let [staging, rows, decision] = owners;
+    assert_eq!(digest(&[staging.clone(), rows.clone(), decision.clone(), batch.clone()])?, Some(hash.finalize().into()));
     assert!(digest(&[rows.clone(), decision.clone(), batch.clone()])?.is_some());
-    assert_eq!(digest(&[decision, admission, batch.clone()])?, None);
+    assert_eq!(digest(&[decision, rows.clone(), batch.clone()])?, None);
     assert_eq!(digest(&[batch.clone(), rows.clone()])?, None);
     let other = Framed::from_parts(RowAddresses::NAME.to_owned(), SchemaId([9; 32]), b"bc".to_vec());
     assert_eq!(digest(&[other, batch])?, None);

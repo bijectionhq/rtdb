@@ -10,7 +10,6 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod control_modes;
-pub mod event;
 pub mod copy_format;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod built_in_schema;

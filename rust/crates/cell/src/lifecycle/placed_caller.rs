@@ -1,4 +1,4 @@
-//! Control admits a birth or an attach that a data node brought for its caller by the caller's own capability chain.
+//! Control admits a birth or an attach that a data node brought for its caller by the caller's own signed database token.
 
 #[path = "placed_caller_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -11,48 +11,48 @@ use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
-use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
+use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use rtdb_trust::{
-    access::AccessVerb, actor, capability::{Chain, PoolCeiling, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
+    access::AccessVerb, actor, capability::{DatabaseToken, PoolCeiling, RootRegisterRead}, trust_roots::{DatabaseSession, CredentialClock, TrustRootFreshness},
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{desk::LifecycleDesk, placed_step::{Actor, PlacedStep, Shown, placed_step}};
 
-/// What a node relays of its caller. Control verifies the chain, and the caller of the order is who the chain says. The
+/// What a node relays of its caller. Control verifies the token, and the caller of the order is who the token says. The
 /// chain is no signature over the order: a node that has served a caller can bring other orders under the caller's chain
 /// until its leaf expires.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CallerProof {
     pub actor: TenantSelector,
-    /// The key that the caller proved to the node. The chain must name it.
+    /// The key that the caller proved to the node. The token must name it.
     pub subject_key: [u8; 32],
-    pub signed_chain: Vec<u8>,
+    pub signed_token: Vec<u8>,
 }
 
-/// What a relayed chain must admit.
+/// What a relayed token must admit.
 #[derive(Clone, Copy)]
 pub(crate) enum PlacedOrder<'a> {
     Create { database: Db, feed_key: &'a [u8], name: &'a DatabaseName },
     Attach { child: Db, name: Option<&'a DatabaseName> },
 }
 
-/// What Control judges a relayed chain by: its clocks and the grant roots of the pool whose node brought it.
-pub(crate) struct ChainJudge<'a> {
+/// What Control judges a relayed token by: its clocks and the grant roots of the pool whose node brought it.
+pub(crate) struct TokenVerifier<'a> {
     pub(crate) pool: &'a Pool,
     pub(crate) wall: &'a dyn WallClock,
     pub(crate) monotonic: &'a Arc<dyn Monotonic>,
     pub(crate) grant_roots: &'a GrantRoots,
-    pub(crate) proof_clock: &'a Arc<CapabilityProofClock>,
+    pub(crate) proof_clock: &'a Arc<CredentialClock>,
 }
 
-impl ChainJudge<'_> {
-    /// The grant of a relayed chain under the current roots. The chain must name `subject_key`, the key that the caller
+impl TokenVerifier<'_> {
+    /// The grant of a relayed token under the current roots. The token must name `subject_key`, the key that the caller
     /// proved to the node.
-    pub(crate) async fn admit(&self, signed_chain: &[u8], subject_key: [u8; 32]) -> Result<AdmittedCapability> {
-        let chain = Chain::decode_cbor(signed_chain).map_err(|_| not_admitted())?;
+    pub(crate) async fn admit(&self, signed_token: &[u8], subject_key: [u8; 32]) -> Result<DatabaseSession> {
+        let chain = DatabaseToken::decode_cbor(signed_token).map_err(|_| not_admitted())?;
         let observed_at = rtdb_effects::HeldSince::now(self.monotonic);
         let roots = self.grant_roots.for_pool(self.pool.clone()).current().await?;
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(self.proof_clock)));
@@ -64,24 +64,24 @@ impl ChainJudge<'_> {
 impl LifecycleDesk {
     /// Refuses a grant whose actor or authority was revoked for good, and one that no longer stands.
     pub(crate) async fn require_unrevoked(
-        &self, grant: &AdmittedCapability, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
+        &self, grant: &DatabaseSession, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
     ) -> Result<()> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
-        let origin = PermitOrigin::Capability { actor: actor.actor_key(&realm).ok_or_else(not_admitted)?, member };
-        let [actor, authority] = [actor::terminal_revocation(origin.actor()), actor::authority_revocation(&realm, &origin)];
+        let key = actor.actor_key(&realm).ok_or_else(not_admitted)?;
+        let [actor, authority] = [actor::terminal_revocation(&key), actor::credential_digest(&realm, &member)];
         self.records().claim_with_terminal_revocations(self.cell(), |revoked| {
             if step::revoked(revoked.get(&actor).is_some(), revoked.get(&authority).is_some()) { return Err(not_admitted()); }
             grant.check(wall.now())
         }).await
     }
 
-    /// Refuses an order that the relayed chain does not admit under the current roots: an expired chain, one of another
-    /// cell or pool, and one whose caller, database or name is not the order's. It answers the pools that the chain covers.
+    /// Refuses an order that the relayed chain does not admit under the current roots: an expired token, one of another
+    /// cell or pool, and one whose caller, database or name is not the order's. It answers the pools that the token covers.
     pub(crate) async fn require_placed_caller(
-        &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof, judge: ChainJudge<'_>,
+        &self, order: PlacedOrder<'_>, key: &ReceiptKey, audience: &TenantSelectors, proof: &CallerProof, judge: TokenVerifier<'_>,
     ) -> Result<PoolCeiling> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
-        let capability = judge.admit(&proof.signed_chain, proof.subject_key).await?;
+        let capability = judge.admit(&proof.signed_token, proof.subject_key).await?;
         let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
         let member = proof.actor.member_in(&realm);
         let (verb, database, name) = match order {
@@ -116,7 +116,7 @@ impl LifecycleDesk {
     /// refused as an unknown one is, whatever the grant covers. That answer depends on the key and on `asked`, the pool
     /// whose node brought the order, and on nothing of the child.
     async fn covers_fork_parent(
-        &self, capability: &AdmittedCapability, child: Db, reservation: &ReceiptKey, asked: &Pool,
+        &self, capability: &DatabaseSession, child: Db, reservation: &ReceiptKey, asked: &Pool,
     ) -> Result<bool> {
         let prepared = self.records().named(self.cell(), child).await?.map(|record| record.value);
         let reserved = match &prepared {

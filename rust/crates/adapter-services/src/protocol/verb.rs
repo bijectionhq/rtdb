@@ -37,8 +37,6 @@ verbs! {
     SealsAfter,
     RestoreChain,
     ForkFilterOpening,
-    GrantRoots,
-    RotateGrantRoot,
     FeedPosition,
     PoolWatch,
     ServingScope,
@@ -59,11 +57,6 @@ verbs! {
     RestoreDatabase,
     SuspendDatabase,
     ResumeDatabase,
-    ReadGrantRoots,
-    RegisterGrantRoot,
-    RemoveGrantRoot,
-    WidenGrantRoot,
-    RevokePrincipal,
 }
 
 impl Verb {

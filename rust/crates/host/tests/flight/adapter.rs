@@ -117,16 +117,18 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
     async fn roots_for(
         &self, _: &str, _: rtdb_trust::capability::RootVersions,
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
-        panic!("a capability chain on an anonymous connection must be refused before looking up trust roots")
+        panic!("a bearer token on an anonymous connection must be refused before looking up trust roots")
     }
 
-    fn configured_position(&self, _: &str, _: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+    fn require_policy(&self, _: &str, _: &[u8; 32]) -> rtdb_value::error::Result<()> {
         Err(rtdb_trust::trust_roots::unavailable())
     }
+
+
 }
 
 #[tokio::test]
-async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup() {
+async fn token_on_anonymous_connection_is_refused_before_root_lookup() {
     let running = Running::start_with_grpc(
         Some("secret"),
         FlightTransport::default(),
@@ -140,7 +142,7 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
     ).await;
     let mut client = Data::connect(&running.server, None).await;
     let mut request = client.request(read_request("tenant"));
-    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "not-a-chain".parse().unwrap());
+    request.metadata_mut().insert("authorization", format!("Bearer {}", "invalid-token").parse().unwrap());
     let err = client.client.read(request).await.unwrap_err();
     assert_eq!(err.code(), Code::Unauthenticated);
     running.stop().await;
@@ -174,214 +176,49 @@ impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
         Ok(Arc::clone(&self.0))
     }
 
-    fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+    fn require_policy(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<()> {
         self.refresh_recorded_policy();
-        self.0.observed()?.configured_position(digest)
+        self.0.observed()?.require_policy(digest)
     }
+
+
 }
 
-#[tokio::test]
-async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights() {
-    use std::time::Duration;
-    use proto::{changes_command::Command, changes_reply::Outcome, refusal::Reason};
-    use rtdb_crypto::{ConnectionProof, signed::Signed};
-    use rtdb_net::Network;
-    use rtdb_trust::{
-        capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
-        rights::{Right, RightSet},
-        trust_roots::TrustRootFreshness,
-    };
-    use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, PutRow, Submit}};
-    use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
-    use rtdb_domain::{names::{CellName, PoolName, RootId}};
-    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    async fn next(replies: &mut tonic::Streaming<proto::ChangesReply>) -> Outcome {
-        tokio::time::timeout(Duration::from_secs(5), replies.message()).await
-            .expect("a changes reply arrives").unwrap().unwrap().outcome.unwrap()
-    }
-
-    const HOST: &str = "changes.test";
-    let server = rcgen::generate_simple_self_signed(vec![HOST.to_owned()]).unwrap();
-    let holder = rcgen::generate_simple_self_signed(Vec::<String>::new()).unwrap();
-    let ConnectionProof::Keyed(subject_key) = ConnectionProof::from_x509_der(holder.cert.der()).unwrap()
-        else { panic!("the client certificate proves a key") };
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let server_tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions().unwrap()
-        .with_client_cert_verifier(rtdb_net::tls::validation::optional_client_possession(&provider))
-        .with_single_cert(
-            vec![server.cert.der().clone()],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(server.signing_key.serialize_der())),
-        ).unwrap();
-    let mut trusted = rustls::RootCertStore::empty();
-    trusted.add(server.cert.der().clone()).unwrap();
-    let mut client_tls = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted)
-        .with_client_auth_cert(
-            vec![holder.cert.der().clone()],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(holder.signing_key.serialize_der())),
-        ).unwrap();
-    client_tls.alpn_protocols = vec![b"h2".to_vec()];
-
-    let signer = PoolSigner::new(1, &[19; 32]);
-    let root_id = RootId::try_from("changes-reader".to_owned()).unwrap();
-    let read = RightSet::only(Right::Read);
-    let protected = read.with(Right::ReadProtected);
-    let root_set = RootSet::genesis().apply(RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected.with(Right::Write) },
-        rule: RootRule::Single { key: signer.slot().key().clone() },
-    }).unwrap();
-    let monotonic = rtdb_effects::system::monotonic();
-    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), root_set, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
-    let running = Running::start_with_grpc(
-        None, FlightTransport::default(), FlightPorts::default(),
-        Grpc { data: Some(DataRoutes::Catalog), trust_roots: Some(Arc::new(FixtureTrustRoots(roots, None))), tls: Some(server_tls), ..Grpc::default() },
-        &["tenant"],
-    ).await;
-    let network = rtdb_net::TcpNetwork::new(monotonic);
-    let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
-        .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
-    let channel = rtdb_grpc::client::channel(Channel::from_static("http://changes.test"), stream).await.unwrap();
-    let mut client = DataClient::new(channel);
-
-    let root = RootRef::Operator(root_id);
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let expires_at = Timestamp(running.node.now().0 + 60_000_000);
-    let chain = |rights| {
-        let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key,
-            coverage: Coverage::Cell, rights, expires_at, access: None,
-        };
-        let signed = Signed::sign(&leaf, &signer).unwrap();
-        Chain::single_leaf(cell.clone(), root.clone(), 1, signed).unwrap().encode_base64url()
-    };
-    let seat = running.seat("tenant");
-    let handle = seat.handle().as_ref();
-    let database = DatabaseId(running.database_id("tenant"));
-    let epoch = handle.adapter_writer().await.unwrap().epoch;
-    let submit = |key, ops| async move {
-        let request = Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], within: None,
-        };
-        let (receipt, _) = handle.adapter_submit(epoch, [7; 32], request, None, DecisionScope::unrestricted())
-            .await.unwrap();
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-        receipt.basis.position()
-    };
-    let table = TableName::new("app", "private_rows").unwrap();
-    let after = submit(1, vec![Mutation::DefineGoverned {
-        def: TableDef {
-            table: table.clone(), columns: vec![], indexes: vec![],
-            valid_mode: false.into(), expires: false, place_by: None,
-        },
-        visibility: ScopeTagColumn { column: "_place".into() },
-    }]).await;
-
-    let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: capability_chain.into_bytes().into(), writer_epoch: None };
-    let register = |id, handle| Command::RegisterInterest(proto::RegisterInterest {
-        interest: Some(proto::Interest { id: Some(id), target: Some(proto::interest::Target::Selection(proto::Selection {
-            table: Some(proto::Table { schema: "app".into(), name: "private_rows".into() }),
-            places: vec![Bytes::from_static(b"private")], ids_only: true, ..Default::default()
-        })) }),
-        authority_handle: Some(handle),
-    });
-    let (commands, received) = futures::channel::mpsc::unbounded();
-    let send = |command| commands.unbounded_send(proto::ChangesCommand { command: Some(command) }).unwrap();
-    send(Command::Open(proto::ChangesOpen {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
-    }));
-    for (handle, credential) in [(1, authority(chain(read.clone()))), (2, authority(chain(protected.clone()))), (3, authority(String::new()))] {
-        send(Command::RegisterAuthority(proto::RegisterAuthority { handle: Some(handle), credential: Some(credential) }));
-    }
-    send(register(2, 2));
-    let mut request = Request::new(received);
-    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(protected.clone()).parse().unwrap());
-    let mut replies = tokio::time::timeout(Duration::from_secs(5), client.changes(request)).await.unwrap().unwrap().into_inner();
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
-        if refused.handle == 1 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
-            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_trust::principal::ROW_VISIBILITY)));
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRegistered(registered)
-        if registered.handle == 2 && registered.lapses_at_micros == Some(expires_at.0)));
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
-        if refused.handle == 3 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Unauthorized(_)))));
-    assert!(matches!(next(&mut replies).await, Outcome::Registered(registration)
-        if registration.id == 2 && registration.after == after && registration.lapses_at_micros == Some(expires_at.0)));
-    let put = |id: u8| Mutation::Put {
-        table: table.clone(),
-        row: PutRow {
-            id: vec![id], place: b"private".to_vec(), units: Default::default(),
-            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-        },
-    };
-    let first = submit(2, vec![put(1)]).await;
-    let Outcome::Page(page) = next(&mut replies).await else { panic!("the first write produces a page") };
-    assert_eq!(page.after, after);
-    assert_eq!(page.through.unwrap().position.unwrap(), first);
-    let events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
-        .map(|event| (event.interest.unwrap(), event.id.as_ref())).collect();
-    assert_eq!(events, [(2, &[1u8][..])]);
-
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(protected))) }));
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRenewed(renewed) if renewed.handle == 2));
-    send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(read))) }));
-    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
-        if refused.handle == 2 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
-            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_trust::principal::ROW_VISIBILITY)));
-    let second = submit(3, vec![put(2)]).await;
-    let Outcome::Page(page) = next(&mut replies).await else { panic!("the write after renewal produces a page") };
-    assert_eq!(page.after, first);
-    assert_eq!(page.through.unwrap().position.unwrap(), second);
-    let mut events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
-        .map(|event| (event.interest.unwrap(), event.id.as_ref())).collect();
-    events.sort_unstable();
-    assert_eq!(events, [(2, &[2u8][..])]);
-    drop(replies);
-    drop(client);
-    running.stop().await;
-}
-
-/// A Flight SQL handshake on `server` naming `tenant`, carrying `chain` and, when given, `authorization`.
-async fn chain_handshake(server: &FlightServer, chain: &str, authorization: Option<&str>) -> Status {
+/// A Flight SQL handshake on `server` naming `tenant`, carrying `token` and, when given, `authorization`.
+async fn token_handshake(server: &FlightServer, token: &str, authorization: Option<&str>) -> Status {
     let channel = server.channel().await;
     let mut client = arrow_flight::flight_service_client::FlightServiceClient::new(channel);
     let mut request = Request::new(stream::iter([arrow_flight::HandshakeRequest::default()]));
     request.metadata_mut().insert("x-rtdb-database", "tenant".parse().unwrap());
-    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.parse().unwrap());
+    request.metadata_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
     if let Some(authorization) = authorization {
-        request.metadata_mut().insert("authorization", authorization.parse().unwrap());
+        request.metadata_mut().append("authorization", authorization.parse().unwrap());
     }
-    client.handshake(request).await.err().expect("the chain is refused")
+    client.handshake(request).await.err().expect("the token is refused")
 }
 
 #[tokio::test]
-async fn a_flight_sql_capability_chain_is_admitted_against_the_connection_key_before_any_root_lookup() {
+async fn a_flight_sql_token_is_admitted_against_the_connection_key_before_any_root_lookup() {
     let running = Running::start_with_grpc(
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
         Grpc { trust_roots: Some(Arc::new(NoRootLookup)), ..Grpc::default() }, &["tenant"],
     ).await;
-    let refused = chain_handshake(&running.server, "not-a-chain", None).await;
-    assert_eq!(refused.code(), Code::Unauthenticated, "an unkeyed connection proves no key for the chain");
+    let refused = token_handshake(&running.server, "invalid-token", None).await;
+    assert_eq!(refused.code(), Code::Unauthenticated, "the connection requires TLS");
     running.stop().await;
 }
 
 #[tokio::test]
-async fn a_flight_sql_capability_chain_is_refused_without_trust_roots_or_beside_a_session() {
+async fn a_flight_sql_token_is_refused_without_trust_roots_or_beside_a_session() {
     let running = Running::start_with_placements(Some("secret"), FlightTransport::default(), &["tenant"]).await;
-    let refused = chain_handshake(&running.server, "not-a-chain", None).await;
+    let refused = token_handshake(&running.server, "invalid-token", None).await;
     assert_eq!(refused.code(), Code::Unauthenticated);
-    assert!(refused.message().contains("trust roots"), "{refused:?}");
 
     let session = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     let bearer = session.headers.get("authorization").unwrap().to_str().unwrap().to_owned();
-    let resumed = chain_handshake(&running.server, "not-a-chain", Some(&bearer)).await;
+    let resumed = token_handshake(&running.server, "invalid-token", Some(&bearer)).await;
     assert_eq!(resumed.code(), Code::Unauthenticated);
-    assert!(resumed.message().contains("its own Flight SQL session"), "{resumed:?}");
     running.stop().await;
 }
 
@@ -1674,9 +1511,6 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
     let mut anonymous = Cell::connect(&running.server, None).await;
     assert_eq!(anonymous.client.heads(proto::HeadsRequest::default()).await.unwrap_err().code(), Code::Unauthenticated);
     let mut operator = rtdb_adapter_api::OperatorClient::new(running.server.channel().await);
-    use rtdb_adapter_api::operator::v1::{GrantRootsRequest, RotateGrantRootRequest};
-    assert_eq!(operator.grant_roots(GrantRootsRequest { pool: "pool".into() }).await.unwrap_err().code(), Code::Unimplemented);
-    assert_eq!(operator.rotate_grant_root(RotateGrantRootRequest::default()).await.unwrap_err().code(), Code::Unimplemented);
     running.stop().await;
 }
 
@@ -2247,9 +2081,8 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     #[tokio::test]
-    async fn a_submit_compares_its_admission_tag_and_replays_after_a_restore() {
+    async fn a_submit_compares_its_body_and_replays_after_a_restore() {
         use std::sync::atomic::{AtomicI64, Ordering};
-        use rtdb_wire::admission::v1::ClientAdmissionTag;
 
         let running = start_with_recorded_policy(true).await;
         let time = Arc::new(AtomicI64::new(10));
@@ -2270,13 +2103,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
         ).await.unwrap();
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let tagged = |payload| proto::SubmitRequest {
-            client_admission_tag: Some(ClientAdmissionTag { version: 1, payload }),
-            ..define_and_put(1, &[Row { units: Default::default(), ..row(b"a", b"") }])
-        };
-        let request = tagged(vec![0xff, 0, 3]);
-        let submit_reply::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("the tagged Submit must apply") };
-        let changed = send(&mut client, tagged(vec![0xff, 0, 4])).await;
+        let submit_row = |key| define_and_put(1, &[Row { units: Default::default(), ..row(key, b"") }]);
+        let request = submit_row(b"a");
+        let submit_reply::Outcome::Applied(applied) = send(&mut client, request.clone()).await else { panic!("Submit must apply") };
+        let changed = send(&mut client, submit_row(b"b")).await;
         assert!(matches!(changed, submit_reply::Outcome::Refusal(refusal) if matches!(refusal.reason, Some(Reason::KeyConflict(_)))));
 
         let undone = puts(2, &[Row { units: Default::default(), ..row(b"undone", b"") }]);

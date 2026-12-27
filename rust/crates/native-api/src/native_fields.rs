@@ -193,7 +193,7 @@ fn window(wire: Option<Window>) -> WindowForm {
 ))]
 pub(crate) fn write(wire: TransactRequest) -> WriteForm {
     let TransactRequest {
-        require, window: times, guards, ops, otherwise, requires, anchor, database: _, client_admission_tag: _, retry_key, conditions,
+        require, window: times, guards, ops, otherwise, requires, anchor, database: _, retry_key, conditions,
     } = wire;
     WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor, conditions }
 }

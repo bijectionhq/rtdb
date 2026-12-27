@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status, transport::{Server, server::Connected}};
 
-use super::{cell_operator::CellOperatorService, grant_roots::GrantRootAdmin, operator::OperatorService, region_admin::RegionAdminService};
+use super::{cell_operator::CellOperatorService, operator::OperatorService, region_admin::RegionAdminService};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_step;
@@ -106,46 +106,6 @@ fn transport_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly 
     rtdb_value::error::Anomaly::from_code(crate::protocol::errors::ROOT_ADMIN, error.to_string())
 }
 
-pub struct OperatorRootAdmin {
-    client: rtdb_adapter_api::OperatorClient<tonic::transport::Channel>,
-}
-
-impl OperatorRootAdmin {
-    pub async fn connect(dialer: &OperatorDialer, control: &str) -> rtdb_value::error::Result<Self> {
-        let channel = connect_operator(dialer, control).await?;
-        Ok(Self { client: rtdb_adapter_api::OperatorClient::new(channel) })
-    }
-
-    /// The cell's published root set: its version is the one the next edit names plus one.
-    pub async fn read(&mut self) -> rtdb_value::error::Result<proto::GrantRootSet> {
-        self.client.read_grant_roots(proto::ReadGrantRootsRequest {}).await.map(Response::into_inner).map_err(refusal)
-    }
-
-    /// Registers `root_id` under `rule` (JSON) with the ceiling `maximum_scope` (JSON) as the cell's root set `version`.
-    pub async fn register(
-        &mut self, version: u64, root_id: &str, rule: Vec<u8>, maximum_scope: Vec<u8>,
-    ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::RegisterGrantRootRequest { version, root_id: root_id.to_owned(), rule, maximum_scope };
-        self.client.register_grant_root(request).await.map(Response::into_inner).map_err(refusal)
-    }
-
-    /// Widens `root_id`'s ceiling to `maximum_scope` (JSON), strictly wider, as the cell's root set `version`.
-    pub async fn widen(
-        &mut self, version: u64, root_id: &str, maximum_scope: Vec<u8>,
-    ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::WidenGrantRootRequest { version, root_id: root_id.to_owned(), maximum_scope };
-        self.client.widen_grant_root(request).await.map(Response::into_inner).map_err(refusal)
-    }
-
-    /// Removes `root_id` as the cell's root set `version`: every chain from it stops admitting in every pool once its
-    /// nodes observe it.
-    pub async fn remove(&mut self, version: u64, root_id: &str) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::RemoveGrantRootRequest { version, root_id: root_id.to_owned() };
-        self.client.remove_grant_root(request).await.map(Response::into_inner).map_err(refusal)
-    }
-}
-
-/// Opens a channel for the operator RPCs.
 pub async fn connect_operator(
     dialer: &OperatorDialer, control: &str,
 ) -> rtdb_value::error::Result<tonic::transport::Channel> {
@@ -167,7 +127,6 @@ use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 
 /// Serves the operators that `accept` lets in, until its shutdown.
 pub async fn serve_operator(
-    roots: Arc<dyn GrantRootAdmin>,
     plane: Arc<ControlPlane>,
     recovery: OperatorRecovery,
     accept: Listening,
@@ -182,7 +141,7 @@ pub async fn serve_operator(
         .max_concurrent_streams(operator_step::connection_streams())
         .concurrency_limit_per_connection(operator_step::connection_calls())
         .add_service(WholeAnswers::of(RegionAdminService(cell.clone())))
-        .add_service(WholeAnswers::of(OperatorService { roots, cell }))
+        .add_service(WholeAnswers::of(OperatorService { cell }))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned());
     tokio::try_join!(admit(accept, admission, admitted), async { serving.await.map_err(transport_error) })?;
     Ok(())

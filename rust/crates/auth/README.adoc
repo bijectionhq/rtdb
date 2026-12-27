@@ -37,7 +37,8 @@ A network login without a user can select the default root account only in insec
 Local UserList configuration expands operator-defined roles before computing the recorded grant digest.
 A site that enforces row visibility checks the configured right with `authorize_scoped` and applies the returned scope.
 A site without a row filter checks the configured right and unrestricted visibility with `authorize_whole`.
-A capability is authorized against the exact birth and pool of its target with `AdmittedCapability::authorize_database`.
+A database token is verified against the issuer and the exact birth and pool of its target.
+A client certificate identifies a local account by the SHA-256 digest of its public key.
 Client SQL `GRANT` and `REVOKE` return Unsupported.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
@@ -55,11 +56,7 @@ Password and device exchanges use `clientId`.
 Use `acceptedClientCredentialIds` to allow named client-credentials clients, or omit it to use `clientId` alone.
 Signed compact access tokens require the access-token type and an RS256 signature from the issuer's pinned JWKS, plus the same active status.
 Custom issuer claims confer no access.
-A `Principal`'s authority is exactly `Configured` or `Capability`; authority an issuer grants beyond configured access arrives only as a capability chain from a registered root.
-A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.
 A `Trust` rule confers the named account's full configured access; to grant an address less, match it to an account whose policy grants less.
-To let a `(user, address)` log in only with a capability chain, leave it unmatched by any rule; to refuse chains on a listener, offer no possession-only client authentication on it so its connections are `ConnectionProof::Anonymous`.
-External issuers that delegate scoped access are registered roots in `rtdb-trust` signing canonical COSE_Sign1 capability chains admitted against the connection's TLS-proved `KeyDigest`.
 The OIDC account identity combines the exact configured issuer identifier and verified subject.
 Each access token response must supply a positive, representable `expires_in` in seconds.
 The lifetime starts on the monotonic clock before the token request, and the token is expired at the deadline.

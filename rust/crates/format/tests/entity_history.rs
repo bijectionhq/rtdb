@@ -8,7 +8,7 @@ use rtdb_value::{coord::Version, time::{EventOrigin, Interval}, id::Iid, timesta
 #[test]
 fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
     let stable = EventOrigin::at([3; 16], 11, Version(8));
-    let events = [None, Some(stable)].into_iter().enumerate().map(|(row, origin)| StoredEvent { admission: None, position: None,
+    let events = [None, Some(stable)].into_iter().enumerate().map(|(row, origin)| StoredEvent { position: None,
         iid: Iid([row as u8; 16]), system_from: Timestamp(40), valid_time: Interval::ALL,
         operation: StoredOperation::DELETE, recency: None, entity_key: None, commit_position: 0, origin,
     }).collect::<Vec<_>>();

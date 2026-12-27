@@ -1,4 +1,4 @@
-//! Whether one signed statement is well formed: a link of a chain, or a statement by a pool's signer.
+//! Whether one signed statement is well formed: a database credential, or a statement by a pool's signer.
 //!
 //! It judges what was decoded. Whether the bytes were read right is for the CBOR reader. The Verus area `signed_link` proves
 //! this file.
@@ -17,11 +17,11 @@ verus! {
     }
 }
 
-/// How many fields a link has. Only a link under the assignment root has an access, and it is one field more.
+/// The final field holds optional lifecycle permissions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if has_access { 10u64 } else { 9u64 })))]
 pub(super) fn fields(has_access: bool) -> u64 { if has_access { 10 } else { 9 } }
 
-/// Whether a link of this many fields has an access, or none where no link has that many.
+/// Whether the signed credential has a lifecycle field.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == Some(true) <==> fields == 10,
@@ -35,7 +35,7 @@ pub(super) fn has_access(fields: u64) -> Option<bool> {
     }
 }
 
-/// What a decoded link says of itself.
+/// What a decoded credential says of itself.
 #[derive(Clone, Copy)]
 pub(super) struct Said {
     /// Nothing follows its last field.
@@ -46,8 +46,7 @@ pub(super) struct Said {
     pub(super) expires_at: i64,
 }
 
-/// Whether the link can grant something. One that names no root version, covers nothing valid, holds no right or never was
-/// valid is no link.
+/// Each credential names a key version, target, rights and expiration.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (said.ends && said.root_version > 0 && said.coverage_valid && !said.no_right && said.expires_at > 0),
 ))]
@@ -165,26 +164,6 @@ pub(crate) fn pool_ceiling_kind(tag: u8, fields: u64) -> Option<PoolCeilingKind>
     }
 }
 
-/// Canonical CBOR tag and field count for a root signature rule.
-#[derive(Clone, Copy)]
-pub(crate) enum RuleKind {
-    Single,
-    Threshold,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Some(RuleKind::Single) <==> (tag == 0 && fields == 2),
-        out matches Some(RuleKind::Threshold) <==> (tag == 1 && fields == 3),
-))]
-pub(crate) fn rule_kind(tag: u8, fields: u64) -> Option<RuleKind> {
-    match (tag, fields) {
-        (0, 2) => Some(RuleKind::Single),
-        (1, 3) => Some(RuleKind::Threshold),
-        _ => None,
-    }
-}
-
 /// Canonical CBOR tag and field count for a tenant selector in a copy publication.
 #[derive(Clone, Copy)]
 pub(crate) enum SelectorKind {
@@ -216,44 +195,12 @@ pub(crate) fn label_item_valid(len: usize, max_len: usize, strictly_after_prev: 
     len >= 1 && len <= max_len && strictly_after_prev
 }
 
-/// Whether a decoded rotation statement ended cleanly, names a positive version, and carries a valid ceiling.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ends && from_version > 0 && ceiling_valid),
-))]
-pub(crate) fn rotation_statement_valid(ends: bool, from_version: u64, ceiling_valid: bool) -> bool {
-    ends && from_version > 0 && ceiling_valid
-}
-
 /// Whether an attestation payload fits its declared maximum size and has no trailing bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (len <= max_bytes && ends),
 ))]
 pub(crate) fn attestation_payload_valid(len: usize, max_bytes: usize, ends: bool) -> bool {
     len <= max_bytes && ends
-}
-
-/// Whether a delegation list count is nonempty and within the chain delegation limit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (1 <= count && count <= max_delegations),
-))]
-pub(crate) fn delegations_count_valid(count: usize, max_delegations: usize) -> bool {
-    count >= 1 && count <= max_delegations
-}
-
-/// Whether a multi-signature CBOR array holds between 2 and `max_keys` signatures.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (2 <= count && count <= max_keys),
-))]
-pub(crate) fn root_signed_count_valid(count: usize, max_keys: usize) -> bool {
-    count >= 2 && count <= max_keys
-}
-
-/// Whether a root-signed signature collection has 1 to `max_keys` distinct signatures.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (1 <= count && count <= max_keys && distinct),
-))]
-pub(crate) fn root_signed_new_valid(count: usize, max_keys: usize, distinct: bool) -> bool {
-    count >= 1 && count <= max_keys && distinct
 }
 
 /// Whether a pool signer slot has a positive activation version and an Ed25519 key.
@@ -264,22 +211,10 @@ pub(crate) fn pool_signer_valid(version: u64, is_ed25519: bool) -> bool {
     version > 0 && is_ed25519
 }
 
-/// Whether chain coordinates name a positive root version.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (root_version > 0)))]
-pub(crate) fn coordinates_valid(root_version: u64) -> bool {
-    root_version > 0
-}
-
 /// Whether a root ceiling has valid coverage and at least one right.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (coverage_valid && !rights_empty)))]
 pub(crate) fn ceiling_valid(coverage_valid: bool, rights_empty: bool) -> bool {
     coverage_valid && !rights_empty
-}
-
-/// Whether a new ceiling strictly widens a prior ceiling.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (contains && !equal)))]
-pub(crate) fn strictly_wider(contains: bool, equal: bool) -> bool {
-    contains && !equal
 }
 
 /// Whether `bytes` contains at least one nonzero byte.

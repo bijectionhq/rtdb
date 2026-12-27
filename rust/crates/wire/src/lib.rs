@@ -21,7 +21,6 @@ pub mod error {
     }
 }
 
-pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod admission_rule;
 

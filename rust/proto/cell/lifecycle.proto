@@ -95,7 +95,7 @@ message CreateRequest {
   reserved 14;
   reserved "escrow_issuer_principal";
   // Keys admitted beside the authenticated creator. Omission admits just the creator.
-  CapabilityAudience audience = 15;
+  DatabaseRoles roles = 15;
   // The initial founder stale-work bound. Absent leaves the founder undeclared.
   optional uint64 stale_work_bound_micros = 16;
   // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
@@ -106,16 +106,12 @@ message CreateRequest {
   bool standalone = 18;
 }
 
-// Whom a database admits: signed capability keys, and nobody by an account name. RTDB knows no other identity here.
-message CapabilityAudience {
-  // At least one. A key named twice is refused.
-  repeated AdmittedKey keys = 1;
+// Database members may have explicit erasure or export rights.
+message DatabaseRoles {
+  repeated DatabaseMember members = 1;
 }
 
-// One key of an audience and what this database's birth adds to it. No aggregate right ever yields Erase or Export. A
-// chain under the assignment root gains one on this database only where its stable assigned key says so here and every
-// signed link carries the right and its Access bit. Inherited history keeps its source's additions.
-message AdmittedKey {
+message DatabaseMember {
   CapabilityKey key = 1;
   bool erase = 2;
   bool export = 3;
@@ -469,7 +465,7 @@ message AttachRequest {
   reserved 4;
   reserved "grants";
   // Omission admits just the authenticated preparer. A stated audience must fit the source audience.
-  CapabilityAudience audience = 5;
+  DatabaseRoles roles = 5;
   // The exact timed parent cut of the prepared fork. Required even on retry.
   rtdb.data.v1.Cut parent_cut = 8;
   // The child's feed key from ForkRequest. Empty selects the child database id.

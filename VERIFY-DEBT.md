@@ -11978,3 +11978,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(writer): export recovery images through a replay source (unverified)
   Run `cargo test --locked -p rtdb-dr-export`, `cargo test --locked -p rtdb-writer image_export_tests`, `cargo test --locked -p rtdb-writer fork::import` and `cargo test --locked -p rtdb-cell region_recovery`.
   Verify the export cut proofs, recovery-certificate and lost-regions shells, and the locked dependency graph.
+
+- refactor(trust): replace delegated credentials with database roles (unverified)
+  Run from rust/ `cargo test --locked -p rtdb-trust database_bearer_checks_signature_subject_pool_and_lifetime`, `cargo test --locked -p rtdb-auth table_reader_requires_every_table_and_never_grants_database_writes`, `cargo test --locked -p rtdb-client credentials`, `cargo test --locked -p rtdb-grpc a_bearer_without_an_issuer_is_refused`, `cargo test --locked -p rtdb-adapter-services change_feed`, `cargo test --locked -p rtdb-host a_submit_compares_its_body_and_replays_after_a_restore`, `cargo test --locked -p rtdb-tx transact` and `cargo test --locked -p rtdb-writer replay`.
+  Regenerate the protocol bindings, check all consumers of the removed admission fields and operator methods, and review the persisted schema census and lockfile.
+  Exercise mTLS account mapping, issuer and pool mismatches, expiry during delivery, table restrictions across query shapes, Flight SQL sessions, and receipt replay through snapshot, peer forwarding and restore.
+  Reconcile the Lean, Verus and authorization inventories with the removed modules and the new credential, receipt and decision formats before running their proof gates.
+  No builds, tests, generation, lint, type checks or proofs ran for this cut.

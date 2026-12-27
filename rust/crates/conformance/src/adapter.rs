@@ -40,7 +40,6 @@ pub struct Target {
 #[derive(Clone, Default)]
 pub struct Metadata {
     pub authorization: Option<AsciiMetadataValue>,
-    pub capability_chain: Option<AsciiMetadataValue>,
 }
 
 pub struct Adapter {
@@ -153,9 +152,6 @@ impl Adapter {
         let (send, receive) = tokio::sync::mpsc::channel(3);
         send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
-            capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
-                Bytes::copy_from_slice(value.as_encoded_bytes())
-            }),
             writer_epoch: self.target.writer_epoch,
         })).await?;
         send.send(wire::ChangesCommand {
@@ -233,9 +229,6 @@ impl Adapter {
         let headers = request.metadata_mut();
         if let Some(authorization) = &self.metadata.authorization {
             headers.insert("authorization", authorization.clone());
-        }
-        if let Some(chain) = &self.metadata.capability_chain {
-            headers.insert("x-rtdb-capability-chain", chain.clone());
         }
         if !self.features.is_empty() {
             headers.insert("x-rtdb-require", self.features.clone());
@@ -520,7 +513,7 @@ impl Runner for Adapter {
             feed_key: Bytes::new(),
             fork_retry_key: key,
             name: Some(name.clone()),
-            audience: None,
+            roles: None,
         };
         let request = self.request(cell::AssignmentRequest { order: Some(Order::Attach(attach)) });
         let reply = self.admin.apply_assignment(request).await?.into_inner();

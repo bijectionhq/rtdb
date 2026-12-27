@@ -1,7 +1,5 @@
 //! A [`GuardedWrite`] as one node forwards it to the node holding its database's writer: its canonical request, and the
 //! fingerprint the writer decides it under where that is not the canonical request's own digest.
-//! A client admission tag travels with its canonical commitment to the owner that can commit the event, and the
-//! admitting Permit's recorded evidence travels from the authenticated node that admitted the write.
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
@@ -11,12 +9,9 @@ mod peer_step;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{ClientAdmission, ClientAdmissionTag, GuardedWrite};
+use super::{GuardedWrite};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod part;
-
-const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/3\0";
+const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/4\0";
 
 /// `request` for a peer to decode with [`decode`].
 pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
@@ -25,13 +20,6 @@ pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(capacity);
     bytes.extend_from_slice(DOMAIN);
     bytes = peer_step::put_digest(bytes, request.request_digest);
-    let tag = match &request.client_admission_tag {
-        None => None,
-        Some(ClientAdmission::Payload(tag)) => Some(tag.payload()),
-        Some(ClientAdmission::Commitment(_)) => return Err(invalid()),
-    };
-    bytes = part::put(bytes, tag).ok_or_else(invalid)?;
-    bytes = part::put(bytes, request.write_admission.as_ref().map(|admission| admission.encoded())).ok_or_else(invalid)?;
     bytes.extend_from_slice(canonical.as_bytes());
     Ok(bytes)
 }
@@ -39,31 +27,8 @@ pub fn encode(request: &GuardedWrite) -> Result<Vec<u8>> {
 /// The request [`encode`] encoded, fingerprint included.
 pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
     let rest = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
-    let (digest, tail) = read_digest(rest)?;
-    let (payload, tail) = part::take(tail).ok_or_else(invalid)?;
-    let tag = match payload {
-        None => None,
-        Some(payload) => Some(ClientAdmission::Payload(ClientAdmissionTag::from_versioned(ClientAdmissionTag::VERSION, payload)?)),
-    };
-    let (encoded, canonical) = part::take(tail).ok_or_else(invalid)?;
-    let admission = match encoded {
-        None => None,
-        Some(encoded) => {
-            let decoded = rtdb_wire::admission::decode_write_admission(encoded).map_err(|_| invalid())?;
-            let recorded_tag = decoded.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
-            let recorded = recorded_tag.as_ref().map(ClientAdmissionTag::commitment);
-            let supplied = tag.as_ref().map(ClientAdmission::digest);
-            if !peer_step::recorded_matches(recorded.is_some(), supplied.is_some(), recorded == supplied) {
-                return Err(invalid());
-            }
-            Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(encoded)?)
-        }
-    };
-    if !peer_step::evidence_present(tag.is_some(), admission.is_some()) { return Err(invalid()); }
+    let (digest, canonical) = read_digest(rest)?;
     let mut request = GuardedWrite::decode_canonical_request(canonical)?;
-    if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest) { return Err(invalid()); }
-    request.client_admission_tag = tag;
-    request.write_admission = admission;
     request.request_digest = digest;
     Ok(request)
 }
@@ -89,7 +54,7 @@ mod tests {
     fn request(digest: Option<[u8; 32]>) -> GuardedWrite {
         GuardedWrite {
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual([7; 16]).unwrap(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: digest, request_memory: None, anchor: Default::default(),
         }
     }
 
@@ -101,48 +66,6 @@ mod tests {
             assert_eq!(received.request_digest, digest);
             assert_eq!(received.canonical_request().unwrap(), sent.canonical_request().unwrap());
         }
-    }
-
-    fn provenance() -> rtdb_domain::admission::PermitProvenance {
-        use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::ActorKey};
-        let realm = CellName::try_from("cell".to_owned()).unwrap();
-        PermitProvenance::recorded(&realm, PermitProvenance::VERSION, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap(),
-            PermitOrigin::Capability { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, member: [4; 32] }).unwrap()
-    }
-
-    #[test]
-    fn forwarded_client_admission_tag_must_match_its_commitment() {
-        let tag = ClientAdmissionTag::from_versioned(1, &[0xff, 0, 0xa5]).unwrap();
-        let sent = request(None).with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance())).unwrap();
-        let mut encoded = encode(&sent).unwrap();
-        let received = decode(&encoded).unwrap();
-        assert_eq!(received.client_admission_tag, sent.client_admission_tag);
-        assert_eq!(received.write_admission, sent.write_admission);
-        assert_eq!(received.canonical_request().unwrap(), sent.canonical_request().unwrap());
-        encoded[DOMAIN.len() + 4] ^= 0x80;
-        assert!(decode(&encoded).is_err());
-        let commitment = sent.canonical_request().unwrap().decode().unwrap();
-        assert!(encode(&commitment).is_err());
-    }
-
-    #[test]
-    fn a_forwarded_tag_without_the_admitting_permit_evidence_is_refused() {
-        let tag = ClientAdmissionTag::from_versioned(1, &[7]).unwrap();
-        assert!(request(None).with_client_admission_tag(Some(tag.clone())).with_permit_provenance(None).is_err());
-        let mut unrecorded = request(None);
-        unrecorded.client_admission_tag = Some(ClientAdmission::Payload(tag.clone()));
-        assert!(decode(&encode(&unrecorded).unwrap()).is_err());
-        let other = request(None).with_client_admission_tag(Some(ClientAdmissionTag::from_versioned(1, &[8]).unwrap()))
-            .with_permit_provenance(Some(provenance())).unwrap();
-        let mut swapped = request(None).with_client_admission_tag(Some(tag));
-        swapped.write_admission = other.write_admission;
-        assert!(decode(&encode(&swapped).unwrap()).is_err());
-    }
-
-    #[test]
-    fn a_forwarded_untagged_write_keeps_its_permit_evidence() {
-        let sent = request(None).with_permit_provenance(Some(provenance())).unwrap();
-        assert_eq!(decode(&encode(&sent).unwrap()).unwrap().write_admission, sent.write_admission);
     }
 
     #[test]

@@ -110,6 +110,7 @@ enum FlightSessionState {
 pub(crate) struct FlightClientSession {
     pub id: String,
     pub caller: Arc<Caller<Principal>>,
+    pub certificate: Option<[u8; 32]>,
     placement: SessionPlacement<Database>,
     forwarded: bool,
     state: Mutex<FlightSessionState>,
@@ -121,6 +122,7 @@ impl FlightClientSession {
     pub fn new(
         id: String,
         caller: Arc<Caller<Principal>>,
+        certificate: Option<[u8; 32]>,
         placement: SessionPlacement<Database>,
         forwarded: bool,
         place: LeasePlace,
@@ -129,6 +131,7 @@ impl FlightClientSession {
         Self {
             id,
             caller,
+            certificate,
             placement,
             forwarded,
             state: Mutex::new(FlightSessionState::Open(None)),

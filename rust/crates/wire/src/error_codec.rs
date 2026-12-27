@@ -670,8 +670,6 @@ mod tests {
             (public::DUPLICATE.code(), ErrorKind::ConflictDuplicate),
             (public::CAPACITY_EXCEEDED.code(), ErrorKind::ConflictCapacityExceeded),
             (public::PUBLICATION_WRONG_DATABASE.code(), ErrorKind::IncorrectPublicationWrongDatabase),
-            (public::CLIENT_ADMISSION_TAG_INVALID.code(), ErrorKind::IncorrectClientAdmissionTagInvalid),
-            (public::CLIENT_ADMISSION_TAG_TOO_LARGE.code(), ErrorKind::IncorrectClientAdmissionTagTooLarge),
             (public::RETRY_BIRTH_REBOUND.code(), ErrorKind::ConflictRetryBirthRebound),
             (Kind::Conflict(ConflictKind::RetryHistoryLost).code(), ErrorKind::ConflictRetryHistoryLost),
             (Kind::Conflict(ConflictKind::RetryAnotherPlace).code(), ErrorKind::ConflictRetryAnotherPlace),

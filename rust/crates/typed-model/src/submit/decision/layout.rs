@@ -39,8 +39,7 @@ pub enum RefusalClass {
 
 /// A recorded outcome, as its commitment binds it. The frame header beside the commitment signs the cut and its time.
 pub enum Outcome<'a> {
-    /// `Evidence::Applied` with the encoded write admission the decision committed.
-    Applied { evidence: &'a Evidence, admission: Option<&'a [u8]> },
+    Applied { evidence: &'a Evidence },
     Refused(RefusalClass),
 }
 
@@ -60,11 +59,10 @@ verus! {
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.applied
 pub open spec fn applied_layout(
     batch: Seq<u8>, adds: Seq<Seq<u8>>,
-    erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>, admission: Option<Seq<u8>>,
+    erasures: Seq<Seq<u8>>, fences: Seq<Seq<u8>>,
 ) -> Seq<u8> {
     tagged_layout(1u8, batch + many_layout(adds)
-        + many_layout(erasures) + many_layout(fences)
-        + option_layout(admission))
+        + many_layout(erasures) + many_layout(fences))
 }
 
 // lean-link: decision_encoding = RTDB.Transaction.DecisionEncoding.outcome
@@ -118,14 +116,13 @@ pub open spec fn is_recorded(outcome: Outcome<'_>) -> bool {
 
 pub open spec fn outcome_bytes(outcome: Outcome<'_>) -> Seq<u8> {
     match outcome {
-        Outcome::Applied { evidence, admission } => match *evidence {
+        Outcome::Applied { evidence } => match *evidence {
             Evidence::Applied {
                 head: _, batch_digest, adds, erasures, fences,
             } => applied_layout(
                 batch_digest@, all(adds@, add_bytes()),
                 all(erasures@, erasure_bytes()),
                 all(fences@, fence_bytes()),
-                match admission { None => None, Some(admission) => Some(framed_layout(admission@)) },
             ),
             _ => Seq::empty(),
         },
@@ -301,7 +298,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
         assert(header == domain@ + (bind_bytes + key_bytes));
     }
     match outcome {
-        Outcome::Applied { evidence, admission } => match *evidence {
+        Outcome::Applied { evidence } => match *evidence {
             Evidence::Applied {
                 head: _, batch_digest, adds, erasures, fences,
             } => {
@@ -340,28 +337,8 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     body = body + part;
                     assert(to@ == tag_prefix + body);
                 }
-                match *admission {
-                    None => {
-                        to.tag(0);
-                        #[cfg(all(verus_keep_ghost, typed_area))]
-                        proof! { assert(option_layout(None) =~= seq![0u8]); }
-                    }
-                    Some(admission) => {
-                        to.tag(1);
-                        to.bytes(admission);
-                        #[cfg(all(verus_keep_ghost, typed_area))]
-                        proof! {
-                            seq_assoc(tag_prefix + body, seq![1u8], framed_layout(admission@));
-                            assert(option_layout(Some(framed_layout(admission@))) == seq![1u8] + framed_layout(admission@));
-                        }
-                    }
-                }
                 #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
-                    let adm = match *admission { None => None, Some(admission) => Some(framed_layout(admission@)) };
-                    let part = option_layout(adm);
-                    seq_assoc(tag_prefix, body, part);
-                    body = body + part;
                     seq_assoc(header, seq![1u8], body);
                     assert(to@ == header + outcome_bytes(*outcome));
                 }

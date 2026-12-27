@@ -1782,7 +1782,6 @@ mod metadata_wave_tests {
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
         let page = |iids: &[[u8; 16]]| {
             let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
-                admission: None,
                 position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
                 system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
             }).collect();
@@ -1800,7 +1799,6 @@ mod metadata_wave_tests {
     fn a_file_with_a_row_that_no_reader_would_find_is_refused() {
         let page = |iids: &[[u8; 16]]| {
             let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
-                admission: None,
                 position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
                 system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: None,
             }).collect();
@@ -1825,7 +1823,6 @@ mod metadata_wave_tests {
         use rtdb_value::{time::EventPosition, coord::Version, position::TxId};
 
         let event = |iid, transaction: Option<i64>, operation| StoredEvent {
-            admission: None,
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -1901,7 +1898,7 @@ mod metadata_wave_tests {
     #[test]
     fn a_part_that_is_closed_before_the_end_of_a_row_is_refused() {
         let event = |iid: u8, end: i64| StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
             system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: Some(Timestamp(end)),
         };
         let page = |events: &[StoredEvent]| crate::batch::build_event_batch_with_recency(events, None, None, true).unwrap();
@@ -1942,7 +1939,6 @@ mod metadata_wave_tests {
                     ]);
                     let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();
                     let events = [StoredEvent {
-                        admission: None,
                         position: None,
                         origin: None, commit_position: 0, entity_key: None, iid: Iid([index as u8; 16]),
                         system_from: Timestamp(10), valid_time: Interval::ALL,
@@ -2109,7 +2105,7 @@ mod metadata_wave_tests {
     #[test]
     fn a_column_of_lists_and_sets_has_no_one_element_summary() {
         let put = |iid: u8, units: Value| StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([iid; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_units".to_owned(), units)])), recency: None,
         };
@@ -2143,7 +2139,7 @@ mod metadata_wave_tests {
             if wide { row.insert("a".to_owned(), Value::list(vec![Value::Binary(b"other".to_vec())])); }
             let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
             let events = [StoredEvent {
-                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                position: None, origin: None, commit_position: 0, entity_key: None,
                 iid: Iid([iid; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(row), recency: None,
             }];
@@ -2186,7 +2182,7 @@ mod metadata_wave_tests {
         ]);
         let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
         let events = [StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid: Iid([0x10; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::Put(row), recency: None,
         }];
@@ -2214,7 +2210,7 @@ mod metadata_wave_tests {
         ] {
             let ty = LogicalType::join_all(&cells.iter().map(Value::logical_type).collect::<Vec<_>>());
             let events = cells.into_iter().enumerate().map(|(row, cell)| StoredEvent {
-                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                position: None, origin: None, commit_position: 0, entity_key: None,
                 iid: Iid([row as u8 + 1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("c".to_owned(), cell)])), recency: None,
             }).collect::<Vec<_>>();
@@ -2252,7 +2248,7 @@ mod metadata_wave_tests {
             ]);
             let fields = row.iter().map(|(name, val)| (name.clone(), val.logical_type())).collect::<StructFields<_>>();
             let events = [StoredEvent {
-                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                position: None, origin: None, commit_position: 0, entity_key: None,
                 iid: Iid([iid_byte; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(row), recency: None,
             }];

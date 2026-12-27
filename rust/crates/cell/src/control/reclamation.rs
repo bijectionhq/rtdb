@@ -400,7 +400,7 @@ mod tests {
     use rtdb_history::lineage::BirthStatement;
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{Chain, Coverage, Leaf, NonemptyPools, PoolSigner, RootRef},
+        capability::{DatabaseToken, Coverage, DatabaseClaims, NonemptyPools, PoolSigner, RootRef},
         rights::{Right, RightSet},
     };
     use rtdb_value::timestamp::Timestamp;
@@ -1291,14 +1291,14 @@ mod tests {
     /// A live chain of [`HOLDER`] over the whole cell, for the pools of `pool_ceiling`.
     fn proof(harness: &TestControlHarness, signer: &PoolSigner, pool_ceiling: PoolCeiling) -> CallerProof {
         let cell = CellName::try_from(harness.cell.as_str().to_owned()).unwrap();
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling, cell: cell.clone(), root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-            root_version: 1, parent_digest: [0; 32], subject_key: HOLDER, rights: RightSet::only(Right::Read),
+            root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(harness.effects.wall().now().as_micros()), subject_key: HOLDER, rights: RightSet::only(Right::Read),
             access: Some(Access::RECOVER), coverage: Coverage::Cell,
             expires_at: Timestamp(harness.effects.wall().now().as_micros() + 60_000_000),
         };
-        let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, Signed::sign(&leaf, signer).unwrap()).unwrap();
-        CallerProof { actor: holder(&harness.cell), subject_key: HOLDER, signed_chain: chain.encode_cbor() }
+        let chain = DatabaseToken::from_signed(Signed::sign(&leaf, signer).unwrap()).unwrap();
+        CallerProof { actor: holder(&harness.cell), subject_key: HOLDER, signed_token: chain.encode_cbor() }
     }
 
     fn placed_order(harness: &TestControlHarness, key: &str) -> ReceiptKey {

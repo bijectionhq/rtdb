@@ -5089,7 +5089,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual([b"rtdb-shard-test/".as_slice(), key].concat()).unwrap(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),
         then: vec![rtdb_tx::transact::RowEffect::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(key.to_vec())], valid: None }].into(),
-        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor,
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor,
     }
 }
 
@@ -7899,19 +7899,6 @@ async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_ke
 }
 
 /// `request` as a Permit whose authority stood at `version` admitted it, under one client tag.
-fn admitted(request: GuardedWrite, version: u64) -> GuardedWrite {
-    use rtdb_domain::{
-        admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::ActorKey,
-    };
-
-    let realm = CellName::try_from("cell".to_owned()).unwrap();
-    let actor = ActorKey { cell: realm.clone(), digest: [9; 32] };
-    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
-        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap(), PermitOrigin::Configured { actor, grant: [3; 32] },
-    ).unwrap();
-    let tag = rtdb_domain::admission::client_tag::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
-    request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap()
-}
 
 /// The whole reply to each request sent again, and to a status inquiry of its key.
 async fn retried(writer: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<rtdb_value::error::Result<Receipt>> {
@@ -7942,7 +7929,7 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
     alternative.otherwise = put(2, 2, "fallback").then;
     let mut late = put(3, 3, "past its deadline");
     late.window = Window { not_before: None, before: Some(Timestamp(1)) };
-    let requests = [admitted(put(1, 1, "first"), 12), admitted(alternative, 12), admitted(late, 12)];
+    let requests = [put(1, 1, "first"), alternative, late];
     let mut expected = Vec::new();
     for request in &requests {
         let first = writer.apply_transaction(request).await.unwrap();
@@ -7951,9 +7938,9 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
         expected.extend([Ok(reply.clone()), Ok(reply)]);
     }
     let [Ok(accepted), _, Ok(fallback), _, Ok(refused), _] = expected.as_slice() else { panic!("three decisions") };
-    assert!(matches!(accepted.outcome, Outcome::Then) && accepted.admission == requests[0].write_admission);
-    assert!(matches!(&fallback.outcome, Outcome::Otherwise { failed } if failed.as_slice() == [0]) && fallback.admission.is_some());
-    assert!(matches!(refused.outcome, Outcome::Refused { .. }) && refused.admission.is_none());
+    assert!(matches!(accepted.outcome, Outcome::Then));
+    assert!(matches!(&fallback.outcome, Outcome::Otherwise { failed } if failed.as_slice() == [0]));
+    assert!(matches!(refused.outcome, Outcome::Refused { .. }));
     let last = refused.basis.position();
 
     assert_eq!(retried(&mut writer, &requests).await, expected, "the records are still held");
@@ -7969,8 +7956,7 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
     drop(writer);
     let woken = wake(&cell, &handle, sealed).await;
     assert!(!log.holds_key(recorded_on.id), "the records of every decision are unreadable");
-    // A retry admitted since then still discloses the admission its decision committed.
-    let resent = [admitted(put(1, 1, "first"), 13), requests[1].clone(), requests[2].clone()];
+    let resent = [put(1, 1, "first"), requests[1].clone(), requests[2].clone()];
     let mut serving = Some(woken);
     for replaced in [false, true] {
         if replaced {

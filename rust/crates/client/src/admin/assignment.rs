@@ -11,6 +11,7 @@ use crate::{
     answers::{from_database, invalid, malformed},
     api::{Anomaly, CommitProof, DatabaseId, Timestamp, Version},
 };
+use rtdb_crypto::Signer;
 
 mod encode;
 
@@ -141,11 +142,11 @@ impl AdminClient {
     pub async fn apply_assignment(
         &self, pool: &PoolName, credentials: &dyn Credentials, anchors: &CellTrustAnchors, assignment: Assignment<'_>,
     ) -> Result<Assigned, Anomaly> {
-        let chain = credentials.chain().await?.ok_or_else(|| invalid("An assignment requires a capability"))?;
+        let token = credentials.bearer().await?;
         let order = encode::order(assignment, anchors)?;
         let mut request = tonic::Request::new(cell::AssignmentRequest { order: Some(order.clone()) });
         rtdb_wire::grpc::pool::target(&mut request, pool);
-        crate::credentials::admit(&mut request, Some(&chain));
+        crate::credentials::admit(&mut request, token.as_ref());
         let mut client = self.connections.admin(self.connections.turn());
         let reply = self.in_time(client.apply_assignment(request)).await?;
         answer(anchors, pool, order, reply.result.ok_or_else(malformed)?)

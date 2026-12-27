@@ -3,8 +3,8 @@ use crate::{CellTrustAnchors, EvidenceVerifier, api::Anomaly};
 use bytes::Bytes;
 use rtdb_adapter_api::{cell::v1::{self as cell, assignment_request::Order}, data::v1 as data};
 
-fn audience(group: &Audience) -> cell::CapabilityAudience {
-    cell::CapabilityAudience { keys: group.0.iter().map(|member| cell::AdmittedKey {
+fn audience(group: &Audience) -> cell::DatabaseRoles {
+    cell::DatabaseRoles { members: group.0.iter().map(|member| cell::DatabaseMember {
         key: Some(cell::CapabilityKey { cell: member.cell.to_string(), key_digest: member.digest.to_vec().into() }),
         erase: member.erase, export: member.export,
     }).collect() }
@@ -61,7 +61,7 @@ fn attach(fork: cell::ForkRequest, name: Option<String>, publication: Publicatio
     cell::AttachRequest {
         child_database_id: fork.child_database_id, fork_retry_key: fork.retry_key, name, feed_key: fork.feed_key,
         parent_cut: fork.parent_cut,
-        audience: match publication {
+        roles: match publication {
             Publication::Preparer => None,
             Publication::Restricted(group) => Some(audience(group)),
         },
@@ -97,7 +97,7 @@ pub(super) fn order(assignment: Assignment<'_>, anchors: &CellTrustAnchors) -> R
             name: c.database.name.clone(), retry_key: Bytes::copy_from_slice(c.key.as_bytes()), window_micros: c.window_micros,
             database_id: c.database.database.0.to_vec().into(), feed_key: c.feed_key.clone().into(),
             lineage_policy: if c.immutable { cell::LineagePolicy::Immutable } else { cell::LineagePolicy::Mutable }.into(),
-            pool_class: c.pool_class.clone(), custody_edep: c.custody_edep, audience: c.audience.as_ref().map(audience),
+            pool_class: c.pool_class.clone(), custody_edep: c.custody_edep, roles: c.audience.as_ref().map(audience),
             stale_work_bound_micros: c.stale_work_bound_micros, statement: c.database.statement.to_vec().into(), standalone: c.standalone,
         }),
         Assignment::Fork(f, mode) => Order::Fork(fork(f, mode, anchors)?),
@@ -123,7 +123,7 @@ mod tests {
             parent_cut: Some(data::Cut { database_id: vec![3; 16].into(), position: Some(5), time_micros: Some(6) }),
             ..Default::default()
         }, None, Publication::Restricted(&group));
-        assert_eq!(request.audience, Some(audience(&group)));
-        assert!(attach(Default::default(), None, Publication::Preparer).audience.is_none());
+        assert_eq!(request.roles, Some(audience(&group)));
+        assert!(attach(Default::default(), None, Publication::Preparer).roles.is_none());
     }
 }

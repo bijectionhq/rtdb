@@ -46,24 +46,8 @@ import public "data/types.proto";
 // 0 or 1, one pool restriction length byte 0..63, the optional big-endian
 // uint64 generation and the specified pool name bytes), or its pool in
 // x-rtdb-pool-target-bin (rtdb.gateway.v1.PoolTarget). The client TLS
-// certificate must authorize the pool named or found. Each protected request authenticates
-// separately using a capability chain rooted at a grant root registered via
-// rtdb.admin.v1 (x-rtdb-capability-chain, bound to the SHA-256 of the TLS
-// client key's DER SubjectPublicKeyInfo). A root's rule signs the chain's first
-// link: a single root with one COSE_Sign1 signature, carried as its bytes, and
-// a threshold (k-of-n) root with k to n signatures by distinct keys of the
-// rule, carried as an array of two or more in ascending byte order. Each later
-// link carries one signature by its parent's delegate. A link's parent_digest
-// is SHA-256 of the parent's signing domain, a zero byte and its deterministic
-// CBOR content, whatever signatures it carries. A chain under the pool's `assignment`
-// root carries an access field (Read 1, Write 2, Shape 4, Recover 8, Erase 16,
-// Export 32, Suspend 64, ReadSuspension 128, Resume 256, Restore 512, Drop 1024,
-// Split 4096, RaiseFloor 16384) on every link, never
-// wider than its parent's: Read admits reads and feeds, Write appends, Shape feeds of its
-// interval and forks, and Recover lifecycle Create and Fork. Each bit from
-// Suspend on admits its own act alone, over exactly one database. A feed-key
-// interval admits a database
-// request only when the named database's birth feed key lies inside it.
+// certificate must authorize the pool named or found.
+// Protected calls authenticate with the configured mTLS identity or one signed database bearer in authorization.
 // Database requests carry the current name, or the id in its hyphenated text
 // form, in their database field and the 16-byte database id. The id form is
 // never read as a name, and it alone addresses a database without a name.

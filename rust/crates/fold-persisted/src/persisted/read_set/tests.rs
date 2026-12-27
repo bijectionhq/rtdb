@@ -22,7 +22,6 @@ fn a_row_with_an_unread_cell_is_refused_to_all_but_an_erase() {
 
 fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
     StoredEvent {
-        admission: None,
         position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
         system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
         operation: StoredOperation::Put(cells), recency: None,
@@ -487,7 +486,7 @@ fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     let key = b"retry";
     let mut row = put(1, 1, (0, i64::MAX), StructFields::from([("receipt".into(), Value::I64(1))]));
     row.position = Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(7), ordinal: 0 });
-    let redacted = StoredEvent { operation: StoredOperation::Redacted, admission: None, ..row.clone() };
+    let redacted = StoredEvent { operation: StoredOperation::Redacted, ..row.clone() };
     let older = StoredEvent { system_from: Timestamp(0), position: None, ..row.clone() };
     let mut reads = read_at(9);
     reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![redacted, older], at: Timestamp(4) });
@@ -764,7 +763,7 @@ mod row_pages {
 
     fn event(row: u8, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: Iid([row; 16]), commit_position: 0, recency: None,
+            origin: None, entity_key: None, iid: Iid([row; 16]), commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at),
             valid_time: Interval::ALL, operation,
         }

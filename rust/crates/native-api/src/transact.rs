@@ -1,5 +1,4 @@
 use rtdb_grpc::status;
-use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
@@ -32,7 +31,6 @@ pub type IndexSpecValidator<'a> = &'a dyn Fn(
 
 pub fn request(
     request: proto::TransactRequest,
-    client_admission_tag: Option<ClientAdmissionTag>,
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
@@ -61,7 +59,6 @@ pub fn request(
         otherwise: decode_branch(otherwise, memory, validate_spec)?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
         anchor: anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
-        client_admission_tag,
     })
 }
 
@@ -491,11 +488,7 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
 /// The write is decided, so whatever stops its receipt leaves the key open.
 pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Receipt, WriteEnd> {
     use proto::receipt::Outcome;
-    let write_admission = receipt.admission.as_ref()
-        .map(|admission| rtdb_wire::admission::decode_write_admission(admission.encoded()))
-        .transpose().map_err(WriteEnd::behind)?;
     Ok(proto::Receipt {
-        write_admission,
         key: issued.as_bytes().to_vec(),
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
@@ -514,14 +507,6 @@ pub fn receipt(issued: &ClientKey, receipt: NativeReceipt) -> Result<proto::Rece
         }),
         replayed: receipt.replayed,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: Some(time.0) }),
-        cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(|deadline| proto::CancelledDeadline {
-            schema: deadline.address.key.table.schema,
-            table: deadline.address.key.table.table,
-            row_key: deadline.address.key.bytes.to_vec(),
-            purpose: deadline.address.role,
-            event_id: deadline.armed.event_id.as_bytes().to_vec(),
-            at_micros: deadline.armed.at_micros,
-        }).collect(),
     })
 }
 
@@ -587,14 +572,12 @@ mod tests {
         use rtdb_value::{coord::Cut, error::OutcomeEffect};
 
         let issued = ClientKey::until(Timestamp::MAX, b"order-7-nonce-16").unwrap();
-        let decided = |outcome, admission| NativeReceipt {
+        let decided = |outcome| NativeReceipt {
             key: issued.native_ledger_key(), basis: Cut::new([2; 16], 9), system_time: Timestamp(10), outcome,
-            replayed: false, unreadable_by: None, admission,
+            replayed: false, unreadable_by: None,
         };
-        let damaged = rtdb_schema_vocab::event::EventAdmission::from_encoded(&[0xFF]).unwrap();
         for undelivered in [
-            decided(NativeOutcome::Then, Some(damaged)),
-            decided(NativeOutcome::Otherwise { failed: vec![usize::MAX] }, None),
+            decided(NativeOutcome::Otherwise { failed: vec![usize::MAX] }),
         ] {
             let status = rtdb_grpc::status::write_end(receipt(&issued, undelivered).unwrap_err());
             let told = rtdb_wire::grpc::decode_status_anomaly(&status).expect("a typed error");

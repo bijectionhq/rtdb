@@ -799,7 +799,7 @@ mod tests {
             realm: CellName::try_from("cell-a".to_owned()).unwrap(), subject: "ada".into(),
             incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
         });
-        let member = KeyCaller::Member { subject_key: [3; 32], signed_chain: vec![4; 40] };
+        let member = KeyCaller::Member { subject_key: [3; 32], signed_token: vec![4; 40] };
         let key = BoundedIdentity::new(rtdb_value::timestamp::Timestamp(1), [1; 32]).unwrap();
         let birth = ReceiptBirth::new(Db(uuid::Uuid::from_u128(1)), vec![1], 3, [2; 32], Place::Home).unwrap();
         let request = Request::BindReceiptBirth { caller: member.clone(), key: key.clone(), birth };
@@ -1047,7 +1047,7 @@ mod tests {
         let database = Db(uuid::Uuid::from_u128(1));
         let name = DatabaseName::parse("orders").unwrap();
         let proof = crate::lifecycle::placed_caller::CallerProof {
-            actor: audience.selectors().next().unwrap().clone(), subject_key: [8; 32], signed_chain: vec![1],
+            actor: audience.selectors().next().unwrap().clone(), subject_key: [8; 32], signed_token: vec![1],
         };
         let create = Request::CreatePlaced { order: order.clone(), proof: proof.clone(), request: PlacedCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),

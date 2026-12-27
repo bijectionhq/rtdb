@@ -228,7 +228,7 @@ mod tests {
 
     fn version(at: i64, valid: (i64, i64), operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: Iid::MIN, commit_position: 0, recency: None,
+            origin: None, entity_key: None, iid: Iid::MIN, commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at),
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(), operation,
         }

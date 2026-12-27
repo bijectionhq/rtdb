@@ -342,7 +342,7 @@ pub(super) mod tests {
 
     pub(crate) fn version(at: i64, valid_time: Interval, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
+            origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time, operation,
         }
     }

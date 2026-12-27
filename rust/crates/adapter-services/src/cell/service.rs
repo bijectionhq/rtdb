@@ -14,11 +14,8 @@ use prost::Message;
 use rtdb_adapter_api::cell_paths;
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
-use logkeeper_effects::WallClock;
-use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, Route},
-    origin::RequestOrigin,
 };
 use rtdb_value::ending::{Stop, WriteState};
 use tonic::{
@@ -62,9 +59,6 @@ pub struct CellRoutes {
 
 struct Inner {
     routes: CellRoutes,
-    /// Admits the capability chain a watch subscription presents of its own; absent, such a subscription is refused.
-    chains: Option<ChainAdmission>,
-    wall: Arc<dyn WallClock>,
 }
 
 /// The passive tonic service of `rtdb.cell.v1.Cell`. The listener serves it only behind its admission
@@ -73,9 +67,8 @@ struct Inner {
 pub struct CellService(Arc<Inner>);
 
 impl CellService {
-    /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
-    pub fn new(routes: CellRoutes, chains: Option<ChainAdmission>, wall: Arc<dyn WallClock>) -> Self {
-        Self(Arc::new(Inner { routes, chains, wall }))
+    pub fn new(routes: CellRoutes) -> Self {
+        Self(Arc::new(Inner { routes }))
     }
 }
 
@@ -269,16 +262,9 @@ impl CellService {
         self.response(run(&admitted, verbs::confirm_scopes(&backend, body, self.0.routes.recovery_coverage.as_deref()), RefusalEffect::NotApplied).await??)
     }
 
-    /// The principal a subscription's own capability chain admits, bound to the call's connection key and account.
-    async fn subscription(
-        &self, raw: &[u8], origin: RequestOrigin, admitted: &Principal,
-    ) -> rtdb_value::error::Result<Arc<Principal>> {
-        let chains = self.0.chains.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-        chains.subscription(raw, origin.proof, admitted, self.0.wall.now()).await
-    }
 
     /// One watch session: database subscriptions, multiplexed by subscription id. Each subscription runs
-    /// under the call's principal or, when it presents one, its own capability chain, and binds no writer epoch. The
+    /// under the opening principal and binds no writer epoch. The
     /// session's commands and replies are charged to its bounded watch memory.
     async fn watch_session(
         &self, request: Request<Streaming<proto::WatchSessionRequest>>,
@@ -290,9 +276,9 @@ impl CellService {
         let memory = watch_memory(admitted.memory());
         let reply_memory = Arc::clone(&memory);
         let commands = request.into_inner().map(decode_watch_command);
-        let (service, principal, origin) = (self.clone(), Arc::clone(admitted.principal()), admitted.origin());
+        let principal = Arc::clone(admitted.principal());
         let mut replies = verbs::watch_session(commands, memory, move |request, memory| {
-            open_watch_subscription(Arc::clone(&route), service.clone(), Arc::clone(&principal), origin.clone(), request, memory)
+            open_watch_subscription(Arc::clone(&route), Arc::clone(&principal), request, memory)
         });
         let replies: Replies<proto::WatchSessionReply> = Box::pin(async_stream::try_stream! {
             while let Some((id, frame)) = next(&admitted, &mut replies).await? {
@@ -325,19 +311,10 @@ fn decode_watch_command(command: Result<proto::WatchSessionRequest, Status>) -> 
 
 async fn open_watch_subscription(
     route: Arc<NodeHeads>,
-    service: CellService,
     principal: Arc<Principal>,
-    origin: RequestOrigin,
     request: proto::SubscribeRequest,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<WatchSubscription, proto::refusal::Reason> {
-    let chain = &request.capability_chain;
-    let principal = if service_step::watch_uses_own_chain(chain.len()) {
-        service.subscription(chain, origin, &principal).await
-            .map_err(|error| watch_subscription_refusal(&error))?
-    } else {
-        principal
-    };
     let backend = route.bind(principal, None);
     let database_id = request.database_id.clone();
     let events = backend.subscribe(request, memory).await.map_err(|error| watch_subscription_refusal(&error))?;
@@ -410,7 +387,7 @@ mod tests {
         assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
         for removed in [
             "Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal", "Suspend", "Resume",
-            "GrantRoots", "RotateGrantRoot", "PoolWatch", "FeedPosition", "Route", "RouteChanges", "RouteSnapshot", "PoolEnvelope",
+            "PoolWatch", "FeedPosition", "Route", "RouteChanges", "RouteSnapshot", "PoolEnvelope",
         ] {
             assert_eq!(CellService::route(&format!("/{}/{removed}", cell_paths::SERVICE)), None);
         }
@@ -427,7 +404,7 @@ mod tests {
         use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 
         let service = CellService::new(
-            CellRoutes::default(), None, rtdb_effects::system::wall(),
+            CellRoutes::default(),
         );
         let paths = [cell_paths::WATCH_SESSION];
         for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
@@ -449,7 +426,7 @@ mod tests {
     #[tokio::test]
     async fn every_routed_cell_call_has_a_handler() {
         let service = CellService::new(
-            CellRoutes::default(), None, rtdb_effects::system::wall(),
+            CellRoutes::default(),
         );
         let paths = [cell_paths::WATCH_SESSION];
         for path in DIRECTORY.into_iter().chain(LIFECYCLE).chain(paths) {
@@ -472,7 +449,7 @@ mod tests {
         use crate::protocol::status::lost_effect;
 
         for verb in [Verb::ApplyAssignment, Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
-            Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
+            Verb::SealTerminal, Verb::Suspend, Verb::Resume] {
             assert_eq!(lost_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
         for verb in [Verb::ReadSuspension, Verb::ListForks] {

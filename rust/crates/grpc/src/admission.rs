@@ -1,7 +1,7 @@
 //! The one admission in front of every gRPC service on the shared HTTP/2 listener (Pass N §2 `Admission`, §3.3).
 //!
 //! The listener's accepted connection publishes its [`RequestOrigin`] as tonic connect info, so every request carries it in
-//! its extensions. [`Admission`] reads it with the request's `authorization` and `x-rtdb-capability-chain` headers, logs
+//! its extensions. [`Admission`] reads it with the request's `authorization` header, logs
 //! the caller in once, reserves the call's memory and inserts the resulting [`Admitted`] into the request extensions.
 //! A [`Route::Public`] path answers public verification material: it reads no credential and logs no caller in, and its
 //! handler finds a [`PublicCall`] instead, which carries no principal.
@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
 
-use rtdb_auth::chain::ChainAdmission;
+use rtdb_auth::bearer::BearerAdmission;
 
 #[path = "admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -96,6 +96,13 @@ impl Admitted {
         request.extensions().get::<Self>().cloned().ok_or_else(|| Status::internal("The call reached its handler unadmitted"))
     }
 
+    pub fn bind_table_read<'a>(
+        mut self, database: &str, tables: impl Iterator<Item = &'a rtdb_domain::typed_tables::TableName>,
+    ) -> Result<Self, Status> {
+        self.principal = self.principal.bind_table_read(database, tables, &self.memory).map_err(anomaly)?;
+        Ok(self)
+    }
+
     pub fn principal(&self) -> &Arc<Principal> {
         &self.principal
     }
@@ -169,8 +176,8 @@ impl DecodeMemory {
 pub type ActorShares = Shares<[u8; 32]>;
 /// The shares of `total` places among the actors that can log in. One has every place where no other can: a single
 /// account, and no trust roots by which a capability chain could name somebody else.
-pub fn actor_shares(total: usize, authenticator: &Authenticator, chains: bool) -> Arc<ActorShares> {
-    if admission_step::one_actor(chains, authenticator.has_one_account()) { ActorShares::of_one(total) } else { ActorShares::of(total) }
+pub fn actor_shares(total: usize, authenticator: &Authenticator, bearers: bool) -> Arc<ActorShares> {
+    if admission_step::one_actor(bearers, authenticator.has_one_account()) { ActorShares::of_one(total) } else { ActorShares::of(total) }
 }
 
 /// One call's place in its actor's share.
@@ -193,12 +200,12 @@ pub struct CallLimits {
 }
 
 impl CallLimits {
-    pub fn new(total: usize, auth: &Authenticator, chains: bool) -> Self {
+    pub fn new(total: usize, auth: &Authenticator, bearers: bool) -> Self {
         Self {
             permits: Arc::new(Semaphore::new(total)),
             nameless: Arc::new(Semaphore::new(admission_step::nameless_places(total))),
             logins: LoginPlaces::new(total),
-            shares: actor_shares(total, auth, chains),
+            shares: actor_shares(total, auth, bearers),
         }
     }
 
@@ -255,7 +262,7 @@ impl PendingCall {
 
 struct Inner {
     authenticator: Arc<Authenticator>,
-    chains: Option<ChainAdmission>,
+    bearers: Option<BearerAdmission>,
     memory: Arc<MemoryBudget>,
     watch_memory: Arc<MemoryBudget>,
     limits: CallLimits,
@@ -287,7 +294,7 @@ impl AdmissionLayer {
     ) -> Self {
         let limits = CallLimits::new(maximum_concurrent_calls, &authenticator, trust_roots.is_some());
         Self(Arc::new(Inner {
-            chains: trust_roots.map(|roots| ChainAdmission::new(Arc::clone(&authenticator), roots)),
+            bearers: trust_roots.map(|roots| BearerAdmission::new(Arc::clone(&authenticator), roots)),
             authenticator,
             memory: Arc::clone(memory),
             watch_memory: memory.scope_with_limit(WATCH_MEMORY_BYTES),
@@ -300,8 +307,8 @@ impl AdmissionLayer {
     }
 
     /// The chain admission a call reuses for a further chain it presents (a watch subscription's).
-    pub fn chains(&self) -> Option<&ChainAdmission> {
-        self.0.chains.as_ref()
+    pub fn bearers(&self) -> Option<&BearerAdmission> {
+        self.0.bearers.as_ref()
     }
 
     /// `service` behind this admission, as the one form a gRPC service is served in.
@@ -351,8 +358,7 @@ impl AdmissionLayer {
             return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope: scope(permit) }));
         }
         let credentials = Credentials::parse(headers)?;
-        let chain = login::capability_chain(headers)?;
-        let logging_in = self.log_in(&origin, credentials, chain);
+        let logging_in = self.log_in(&origin, credentials);
         let principal = inner.cancellation.run_until_cancelled(inner.limits.logins().run(origin.remote, logging_in)).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
         let (share, permit) = if let Seat::AfterLogin = seat {
@@ -385,20 +391,18 @@ impl AdmissionLayer {
         Ok(origin)
     }
 
-    async fn log_in(&self, origin: &RequestOrigin, credentials: Credentials<'_>, chain: Option<&[u8]>) -> Result<Arc<Principal>, Status> {
+    async fn log_in(&self, origin: &RequestOrigin, credentials: Credentials<'_>) -> Result<Arc<Principal>, Status> {
         let inner = &self.0;
         let peer = origin.remote.map(|address| address.ip().to_string());
-        match chain {
-            Some(raw) => {
-                let chains = inner.chains.as_ref()
-                    .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
-                login::admit_chain(
-                    &inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC",
-                    chains, raw, origin.proof, inner.wall.now(),
-                ).await
+        match &credentials {
+            Credentials::Bearer(token) => {
+                origin.listener.require_secret_transport().map_err(login::auth_error)?;
+                inner.bearers.as_ref()
+                .ok_or_else(|| login::unauthenticated("No database issuer configured"))?
+                    .admit(token.as_bytes(), inner.wall.now()).await.map_err(login::auth_error)
             }
-            None if credentials.raw().is_none() => Err(login::unauthenticated("Pool requests require their own credentials")),
-            None => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
+            Credentials::None => inner.authenticator.admit_certificate(origin.proof).map_err(login::auth_error),
+            _ => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
         }
     }
 
@@ -749,10 +753,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_capability_chain_without_trust_roots_is_refused() {
+    async fn a_bearer_without_an_issuer_is_refused() {
         let mut service = layer().await.admit(Probe);
         let mut chained = request("/t.T/Read", false, ConnectionProof::Anonymous);
-        chained.headers_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "chain".parse().unwrap());
+        chained.headers_mut().insert("authorization", "Bearer invalid".parse().unwrap());
         let refused = service.call(chained).await.unwrap();
         assert!(refused.headers().get("x-admitted").is_none());
     }
@@ -772,7 +776,7 @@ mod tests {
 
         let mut chained = request("/t.T/Public", false, ConnectionProof::Anonymous);
         chained.headers_mut().insert("authorization", "Basic bm9ib2R5Ondyb25n".parse().unwrap());
-        chained.headers_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "chain".parse().unwrap());
+        chained.headers_mut().insert("authorization", "Bearer invalid".parse().unwrap());
         let answered = service.call(chained).await.unwrap();
         assert!(public(&answered) && !admitted(&answered), "a wrong password or an unadmittable chain is never read");
     }
@@ -877,8 +881,8 @@ mod tests {
             AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
             Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        let total = |chains| {
-            let shares = actor_shares(4, &auth, chains);
+        let total = |bearers| {
+            let shares = actor_shares(4, &auth, bearers);
             std::iter::from_fn(|| shares.take([0; 32])).collect::<Vec<_>>().len()
         };
         assert_eq!(total(false), 4);

@@ -190,7 +190,7 @@ The birth record of a database names the policy under a new field, so a cell of 
 
 === The Cell service names an audience by its capability keys alone
 
-`TenantDisposition`, `RestrictedTenant`, `ExplicitCeiling` and `IdentitySelector` are gone. `CreateRequest.audience`, `AttachRequest.audience` and `AttachRequest.fresh_audience` are a `CapabilityAudience`: a list of keys, each with the Erase and Export that the birth adds to it.
+`TenantDisposition`, `RestrictedTenant`, `ExplicitCeiling` and `IdentitySelector` are gone. `CreateRequest.audience`, `AttachRequest.audience` and `AttachRequest.fresh_audience` are lists of database members: a list of keys, each with the Erase and Export that the birth adds to it.
 A key named twice is refused. An open audience, which was always refused, can no longer be written down.
 `ResolveFenceActorRequest.key` is a `CapabilityKey`.
 A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
@@ -242,11 +242,6 @@ The records and what the issuer reads of them do not change.
 
 === A record names its actor by one opaque key
 
-`rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.
-For the holder of an assigned key it is that key's digest, as before.
-For an account it is the SHA-256 of `rtdb.authz/account-key/v1`, a zero byte and the account's whole identity in the encoding of the tenant audience.
-Whether the account proved itself is told by the authority beside it: only `development_rule_id` admits one that was merely named.
-The digest that revokes an actor for good is made from this key, so an actor revoked by an earlier build has to be revoked again.
 `MemberReadDelegation`, which only nodes of one pool exchange, carries `account` in place of `admission`.
 Databases and Control records of an earlier build are not read: reset them.
 
@@ -649,13 +644,13 @@ If the restore was finished or given up since, the refusal carries no id. Then l
 
 === A control write that may stand no longer says that nothing happened
 
-`RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff` and `RotateGrantRoot` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
+`RaiseFloor`, `ReleaseFeedPin`, `PinFeed` and `Handoff` could answer `EFFECT_NOT_APPLIED` although the write stood or its outcome was not known, for example when the writer left after it had recorded the write.
 They now answer `EFFECT_MAY_HAVE_APPLIED` there.
 The reason and the status code stay the same.
 
 * A release of a pin and a raise of the floor that are recorded no longer fail on the clean-up that follows, because later work of the writer repeats it. A raise still answers an error if the floor is not in force yet; send it again to finish it.
 * The operator's `Move`, `Drain` and `FinishBlock` answer `EFFECT_MAY_HAVE_APPLIED` where the node that had the call did not answer, and `Move` also where the handover failed after the writer was fenced. Such a refusal used to carry no effect. The same refusals of the grant roots and of the administrative call now carry one too.
-* `RotateGrantRoot` and the data writes that are refused before their writer had them now always carry a typed refusal with its effect. Some of them carried a bare gRPC status. A status that reaches a data write or a lifecycle call from a peer without an effect counts as `EFFECT_MAY_HAVE_APPLIED`.
+* Data writes that are refused before their writer had them now always carry a typed refusal with its effect. Some of them carried a bare gRPC status. A status that reaches a data write or a lifecycle call from a peer without an effect counts as `EFFECT_MAY_HAVE_APPLIED`.
 * A `MoveDatabase` to a node is refused if the database got quarantined on the way (`rtdb/writer-quarantined`), or if the source node holds no writer of it (`rtdb.multi/move-to`). It was told as completed, though nothing had moved.
 * A lifecycle order that is refused before it reaches the desk or Control sets `appended_nothing`, for every reason. Its effect stays as it was. Refusals of the grant and of decoding did so before.
 * `RevokePrincipal` answers `EFFECT_MAY_HAVE_APPLIED` where the revocation is recorded and could not be published to the data nodes. Before, one of two revocations at the same time could answer `EFFECT_NOT_APPLIED`, and reactions to the events of its writer went on until the next revocation or the next start of Control. The act now repeats the publication, and Control looks every minute for one that is missing.

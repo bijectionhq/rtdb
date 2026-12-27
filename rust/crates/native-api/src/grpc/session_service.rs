@@ -226,9 +226,6 @@ impl NativeService {
     pub async fn v1_transact(&self, call: &NativeCall, mut request: proto::TransactRequest) -> Result<proto::Receipt, WriteEnd> {
         let issued = decode_retry_key(request.retry_key.as_ref()).map_err(|status| status::refused_write(status, Key::Absent))?;
         let key = issued.native_ledger_key();
-        let client_admission_tag = request.client_admission_tag.take().as_ref()
-            .map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()
-            .map_err(unasked)?;
         let (uses_erasure, right) = asked_right(&request);
         if uses_erasure {
             call.caller.principal.require_erasure(&call.database).map_err(unasked)?;
@@ -237,7 +234,6 @@ impl NativeService {
         let admitted = self.admit_attached(call, &database, right).map_err(unasked_status)?;
         let request = transact::request(
             request,
-            client_admission_tag,
             call.memory(),
             &|kind, table, name, columns, partition_columns, options| {
                 database.validate_index_spec(kind, table, name, columns, partition_columns, options)

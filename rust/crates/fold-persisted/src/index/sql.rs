@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn a_write_asks_once_for_each_row_from_its_least_time_on() {
         let event = |iid: u8, lower, operation| StoredEvent {
-            admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(50),
+            position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(50),
             commit_position: 0, valid_time: Interval::from_micros(lower, 90).unwrap(), operation, recency: None,
         };
         let put = |iid, lower| event(iid, lower, StoredOperation::Put(StructFields::new()));
@@ -821,7 +821,6 @@ mod tests {
         assert_identity(&target, "ec08e5e9e7e8ce972e175ec601f0d358735f92233270c3fd8ec4178a5f084ef0");
 
         let put = |at, zone: &str, location, valid_time| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -946,7 +945,6 @@ mod tests {
         let (flat, _) = registry.targets.values().next().unwrap();
 
         let put = |at, vector: [f64; 2], valid_time| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -1051,7 +1049,6 @@ mod tests {
         assert_eq!(targets(&declaration, 0).unwrap()[0].key, title.key);
 
         let put = |at, title: &str, body: &str, valid_time| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -1146,7 +1143,6 @@ mod tests {
         let targets = targets(&declaration, 0).unwrap();
         let key = targets[0].key.clone();
         let put = |at, score| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -1209,7 +1205,6 @@ mod tests {
         let targets = targets(&declaration, 0).unwrap();
         let key = targets[0].key.clone();
         let put = |at: i64| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -1254,7 +1249,6 @@ mod tests {
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();
         let put = |at, score, start, end| StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,

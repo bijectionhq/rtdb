@@ -10,7 +10,6 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
     let table = TableRef::new("app", "rows");
     let at = Timestamp(10);
     let put = |id, unit: &[u8]| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
         origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
         valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
@@ -64,7 +63,6 @@ fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
     let tx = |at| TransactionKey { tx_id: TxId(at), system_time: Timestamp(at) };
     let write = |at, previous: Option<i64>, indexed| {
         let event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -125,7 +123,6 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
         let rows = |start, time, text| (start..start + 2).map(|id| {
             let id = EntityId::Integer(id);
             StoredEvent {
-                admission: None,
                 position: None,
                 origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
                 commit_position: 0,
@@ -182,7 +179,6 @@ fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
         StoredOperation::Redacted,
     ];
     let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
-        admission: None,
         position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
         origin: None,
         entity_key: None,
@@ -243,7 +239,7 @@ fn evolving_live_layouts_flush_with_column_bounded_scratch() {
     let make_event = |id, value| {
         let mut document = StructFields::from([("_id".into(), Value::I64(id)), ("value".into(), value)]);
         for column in 0..6 { document.insert(format!("payload_{column}"), Value::Binary(vec![id as u8; 1 << 17])); }
-        StoredEvent { admission: None, position: None,
+        StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -282,7 +278,6 @@ fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries()
     let write = |table: &TableRef, id: i64, previous: Option<i64>, value: Value| {
         let document = StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)]);
         let event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(id), ordinal: 0 }),
             origin: None,
             entity_key: None,
@@ -361,7 +356,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
     let memory = MemoryBudget::new(16 << 20);
     let table = TableRef::new("public", "docs");
     let event = |time: i64, operation| StoredEvent {
-        admission: None, position: Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: 0 }),
+        position: Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: 0 }),
         origin: None, entity_key: None, iid: Iid([time as u8; 16]), system_from: Timestamp(time), commit_position: 0,
         valid_time: Interval::ALL, operation, recency: None,
     };

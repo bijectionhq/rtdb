@@ -49,7 +49,6 @@ names! {
     RowAddresses => "rtdb.fold.RowAddresses",
     TextWriteUpdates => "rtdb.fold.TextWriteUpdates",
     TextEraseCorrections => "rtdb.fold.TextEraseCorrections",
-    EventAdmission => "rtdb.format.WriteAdmission",
     DecisionBinding => "rtdb.format.DecisionBinding",
     TableDefinitions => "rtdb.fold.TableDefinitions",
     ScopedHoldEdit => "rtdb.fold.ScopedHoldEdit",

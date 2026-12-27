@@ -583,7 +583,6 @@ mod tests {
         };
 
         let make_ev = |id: u8, valid: (i64, i64), label: &[u8], unit: &[u8]| StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,

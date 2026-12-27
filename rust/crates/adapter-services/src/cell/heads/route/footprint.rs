@@ -1,5 +1,5 @@
 use crate::protocol::release::UnaryAnswer;
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_cell::{head_access::{
     StorageTotals, TotalsAt, TotalsContents, TotalsCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
@@ -17,7 +17,7 @@ use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, 
 
 #[derive(Clone, Copy)]
 enum FootprintGrant<'a> {
-    Capability { capability: &'a AdmittedCapability, watch: &'a PoolWatch },
+    Capability { capability: &'a DatabaseSession, watch: &'a PoolWatch },
     Configured,
 }
 
@@ -118,7 +118,7 @@ impl BoundHeads {
     /// another pool binds, whether it moved there or was born there, is redirected to the route's pool and
     /// generation (round 28 G3: the route says where a database lives).
     async fn covered_binding(
-        &self, database: uuid::Uuid, capability: &AdmittedCapability, watch: &PoolWatch, audience: FootprintAudience<'_>,
+        &self, database: uuid::Uuid, capability: &DatabaseSession, watch: &PoolWatch, audience: FootprintAudience<'_>,
     ) -> Reply<Binding> {
         let access = &self.heads.access;
         let pool = capability.pool().as_str();

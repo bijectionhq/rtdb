@@ -34,7 +34,7 @@ async fn write(placed: &Placed, key: u8, requires: Vec<Guard>, then: Effects) ->
     let key = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap();
     let request = GuardedWrite {
         key, require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires,
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
     };
     placed.serving("rtdb").write().transact(request.into(), &CancellationToken::new()).await.unwrap().outcome
 }
@@ -289,7 +289,7 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     let scoped_write = |key: u8, then: Effects| GuardedWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),
         require: Vec::new(), window: Window::default(), guards: Vec::new(), then, otherwise: Effects::default(), requires: Vec::new(),
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
     };
     let past_overwrite = RowEffect::Put {
         table: table("secret"),

@@ -15,7 +15,7 @@ use logkeeper_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{
     capability::{
-        Chain, Coverage, Leaf, PoolCeiling, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootTransition,
+        DatabaseToken, Coverage, DatabaseClaims, PoolCeiling, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet,
     },
     trust_roots::TrustRootFreshness,
 };
@@ -61,17 +61,9 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let visitor_key = [22; 32];
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let issuer = PoolSigner::new(1, &[19; 32]);
-    let root = RootId::try_from("tenant-fixture".to_owned()).unwrap();
+    let root = RootId::try_from("assignment".to_owned()).unwrap();
     let roots = RootSet::genesis()
-        .apply(RootTransition::Register {
-            id: root.clone(),
-            ceiling: RootCeiling {
-                pool_ceiling: PoolCeiling::CellWide,
-                coverage: Coverage::Cell,
-                rights,
-            },
-            rule: issuer.slot().rule(),
-        })
+        .with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone()))
         .unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
@@ -90,29 +82,23 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     .await
     .unwrap();
     let principal = |subject_key| {
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling: PoolCeiling::CellWide,
             cell: realm.clone(),
             root: RootRef::Operator(root.clone()),
             root_version: 1,
-            parent_digest: [0; 32],
+            issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()),
             subject_key,
             coverage: Coverage::Cell,
             rights,
             expires_at: Timestamp(now.as_micros() + 10_000_000),
             access: None,
         };
-        let chain = Chain::single_leaf(
-            leaf.cell.clone(),
-            leaf.root.clone(),
-            leaf.root_version,
-            Signed::sign(&leaf, &issuer).unwrap(),
-        )
-        .unwrap();
-        auth.admit_capability_chain(
+        let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &issuer).unwrap()).unwrap();
+        auth.admit_test_token(
             &chain.encode_cbor(),
             ConnectionProof::Keyed(subject_key),
-            rtdb_auth::ChainBearer::KeyOnly,
+            rtdb_auth::TokenSubject::KeyOnly,
             &current,
             WallTime::from_micros(now.as_micros()),
         )

@@ -12,7 +12,6 @@ use vstd::prelude::*;
 pub(crate) struct Request<'a, T, B> {
     pub(crate) source: &'a T,
     pub(crate) namespace: Option<[u8; 32]>,
-    pub(crate) admission: Option<&'a [u8]>,
     pub(crate) body: B,
 }
 
@@ -26,10 +25,6 @@ verus! {
         &&& staged.source.basis.database.0 == database && staged.source.basis.version.0 == version
         &&& staged.source.key.wire() == waiter.source.wire()
         &&& staged.namespace == waiter.namespace
-        &&& match staged.admission {
-            None => true,
-            Some(a) => waiter.admission matches Some(b) && a@ == b@,
-        }
         &&& match (staged.body, encoded) {
             (Some(a), Some(b)) => a.wire() == b.wire(),
             _ => false,
@@ -51,8 +46,6 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     same
 }
 
-/// All stored evidence is binding. A refusal with no application event may
-/// omit the admission. Both sides must still carry the same recorded body.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(waiter.body, ()),
     ensures
@@ -68,17 +61,13 @@ pub(crate) fn matches<F: Fn() -> Option<RecordedRequest>>(
     {
         return false;
     }
-    if let Some(recorded) = staged.admission {
-        let Some(submitted) = waiter.admission else { return false; };
-        if !same_bytes(recorded, submitted) { return false; }
-    }
     let Some(recorded) = staged.body else { return false; };
     let Some(submitted) = (waiter.body)() else { return false; };
     same_bytes(recorded.as_bytes(), submitted.as_bytes())
 }
 
 #[test]
-fn the_recorded_request_must_be_original_and_keep_its_admission() {
+fn the_recorded_request_must_be_original() {
     let request = crate::pipeline::tests::put(9, 1, "recorded");
     let body = RecordedRequest::refused(&request).unwrap();
     let database = [3; 16];
@@ -89,21 +78,17 @@ fn the_recorded_request_must_be_original_and_keep_its_admission() {
         outcome: rtdb_tx_contract::transaction_api::settlement::Outcome::Then,
         replayed: false,
         erasure: None, adapter: None, reservation_guard: None,
-        admission: None, decision: None,
+        decision: None,
     };
     let replayed = Receipt { replayed: true, ..original.clone() };
     let staged = Request {
-        source: &original, namespace: Some([4; 32]), admission: Some(&[1, 2]), body: Some(&body),
+        source: &original, namespace: Some([4; 32]), body: Some(&body),
     };
     let waiter = Request {
-        source: &request.key, namespace: Some([4; 32]), admission: Some(&[1, 2]),
+        source: &request.key, namespace: Some([4; 32]),
         body: || RecordedRequest::refused(&request).ok(),
     };
     assert!(matches(database, 7, &staged, &waiter));
     assert!(!matches(database, 7, &Request { source: &replayed, ..staged }, &waiter));
     assert!(!matches(database, 8, &staged, &waiter));
-    let changed = Request { admission: Some(&[2, 1]), ..waiter };
-    assert!(!matches(database, 7, &staged, &changed));
-    let absent = Request { admission: None, ..changed };
-    assert!(!matches(database, 7, &staged, &absent));
 }

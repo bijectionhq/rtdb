@@ -27,7 +27,7 @@ pub use effects::{CatalogEffect, Effects, RowEffect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission;
-pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, Untyped};
+pub use submission::{AdapterSubmission, GuardedWrite, Untyped};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_use;
@@ -179,28 +179,6 @@ pub struct BindingRetirement {
     pub retired_through: Option<Timestamp>,
 }
 
-impl ClientAdmission {
-    pub(crate) fn digest(&self) -> [u8; 32] {
-        match self {
-            Self::Payload(tag) => tag.commitment(),
-            Self::Commitment(digest) => *digest,
-        }
-    }
-}
-
-/// The encoded evidence of one admitted write.
-pub fn recorded_admission(admission: rtdb_domain::admission::WriteAdmission) -> Result<rtdb_schema_vocab::event::EventAdmission> {
-    rtdb_schema_vocab::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&admission))
-}
-
-/// Bind a client admission commitment into a retry fingerprint.
-pub fn bind_client_admission_fingerprint(base: Digest, tag: Option<Digest>) -> Digest {
-    if !model_step::should_bind_fingerprint(tag.is_some()) { return base; }
-    let Some(tag) = tag else { return base; };
-    Sha256::new_with_prefix(b"rtdb.client-admission/fingerprint/v1\0")
-        .chain_update(base).chain_update(tag).finalize().into()
-}
-
 /// Bind the client cover without changing the fingerprint of an unstamped order.
 pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest {
     if !model_step::should_bind_fingerprint(cover.is_some()) { return base; }
@@ -210,16 +188,6 @@ pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest
 }
 
 impl GuardedWrite {
-    /// Records the admitting Permit's provenance, with this request's client tag, as the evidence the writer commits
-    /// with each application event. A client tag is never committed without the provenance of the Permit that
-    /// admitted its write.
-    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
-        self.write_admission = submission::evidence(provenance, self.client_admission_tag.clone())?
-            .map(|(provenance, client_tag)| recorded_admission(rtdb_domain::admission::WriteAdmission { provenance, client_tag }))
-            .transpose()?;
-        Ok(self)
-    }
-
 
     pub fn fence_read_count(&self) -> Option<(FenceNamespace, u64)> {
         Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))
@@ -302,18 +270,6 @@ impl GuardedWrite {
         let adapter_reads = self.adapter.as_ref().is_some_and(adapter_needs_reads);
         let if_absent_put = branch_has_if_absent_put(&self.then, &self.otherwise);
         model_step::write_reads_for_decision(!self.guards.is_empty(), !self.requires.is_empty(), adapter_reads, if_absent_put)
-    }
-
-    pub fn client_admission_digest(&self) -> Option<[u8; 32]> {
-        self.client_admission_tag.as_ref().map(ClientAdmission::digest)
-    }
-
-    pub(crate) fn client_admission_payload_bytes(&self) -> usize {
-        let (is_payload, len) = match &self.client_admission_tag {
-            Some(ClientAdmission::Payload(tag)) => (true, tag.payload().len()),
-            _ => (false, 0),
-        };
-        model_step::client_admission_payload_len(is_payload, len)
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {

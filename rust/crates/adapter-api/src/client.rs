@@ -7,7 +7,7 @@
 //! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
 //! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
 //! or an in-process service in tests).
-//! The capability chain (`x-rtdb-capability-chain`) and `authorization` stay request metadata; the current
+//! `authorization` stays request metadata; the current
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
@@ -62,13 +62,6 @@ pub mod region_admin_paths {
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
     pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
-    pub const GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/GrantRoots";
-    pub const ROTATE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RotateGrantRoot";
-    pub const READ_GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/ReadGrantRoots";
-    pub const REGISTER_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RegisterGrantRoot";
-    pub const REMOVE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RemoveGrantRoot";
-    pub const WIDEN_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/WidenGrantRoot";
-    pub const REVOKE_PRINCIPAL: &str = "/rtdb.operator.v1.Operator/RevokePrincipal";
     pub const ADMIN: &str = "/rtdb.operator.v1.Operator/Admin";
     pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
     pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
@@ -418,13 +411,6 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
-    unary!(grant_roots, operator_paths::GRANT_ROOTS, operator::GrantRootsRequest, operator::GrantRootsReply);
-    unary!(rotate_grant_root, operator_paths::ROTATE_GRANT_ROOT, operator::RotateGrantRootRequest, operator::RotateGrantRootReply);
-    unary!(read_grant_roots, operator_paths::READ_GRANT_ROOTS, operator::ReadGrantRootsRequest, operator::GrantRootSet);
-    unary!(register_grant_root, operator_paths::REGISTER_GRANT_ROOT, operator::RegisterGrantRootRequest, operator::GrantRootsEdited);
-    unary!(remove_grant_root, operator_paths::REMOVE_GRANT_ROOT, operator::RemoveGrantRootRequest, operator::GrantRootsEdited);
-    unary!(widen_grant_root, operator_paths::WIDEN_GRANT_ROOT, operator::WidenGrantRootRequest, operator::GrantRootsEdited);
-    unary!(revoke_principal, operator_paths::REVOKE_PRINCIPAL, operator::RevokePrincipalRequest, operator::PrincipalRevoked);
     unary!(admin, operator_paths::ADMIN, operator::AdminRequest, operator::AdminReply);
 
     /// Read or raise a named founder's bound through the authenticated Control service.
@@ -569,13 +555,6 @@ mod tests {
         let (paths, service) = recording();
         let mut client = OperatorClient::new(service);
         client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
-        client.grant_roots(operator::GrantRootsRequest::default()).await.unwrap_err();
-        client.rotate_grant_root(operator::RotateGrantRootRequest::default()).await.unwrap_err();
-        client.read_grant_roots(operator::ReadGrantRootsRequest::default()).await.unwrap_err();
-        client.register_grant_root(operator::RegisterGrantRootRequest::default()).await.unwrap_err();
-        client.remove_grant_root(operator::RemoveGrantRootRequest::default()).await.unwrap_err();
-        client.widen_grant_root(operator::WidenGrantRootRequest::default()).await.unwrap_err();
-        client.revoke_principal(operator::RevokePrincipalRequest::default()).await.unwrap_err();
         client.admin(operator::AdminRequest::default()).await.unwrap_err();
         client.move_database(operator::MoveRequest::default()).await.unwrap_err();
         client.drain(operator::DrainRequest::default()).await.unwrap_err();
@@ -583,11 +562,6 @@ mod tests {
         client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             operator_paths::RETIRE_POOL,
-            operator_paths::GRANT_ROOTS, operator_paths::ROTATE_GRANT_ROOT, operator_paths::READ_GRANT_ROOTS,
-            operator_paths::REGISTER_GRANT_ROOT,
-            operator_paths::REMOVE_GRANT_ROOT,
-            operator_paths::WIDEN_GRANT_ROOT,
-            operator_paths::REVOKE_PRINCIPAL,
             operator_paths::ADMIN,
             operator_paths::MOVE,
             operator_paths::DRAIN,
@@ -607,7 +581,7 @@ mod tests {
         for path in peer_paths::DIRECTORY {
             assert!(path.starts_with(&format!("/{}/", peer_paths::SERVICE)));
         }
-        for path in [operator_paths::GRANT_ROOTS, operator_paths::ROTATE_GRANT_ROOT] {
+        for path in [operator_paths::RETIRE_POOL, operator_paths::ADMIN] {
             assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
         }
         for path in [

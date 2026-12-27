@@ -276,7 +276,7 @@ mod tests {
 
     fn version(at: u64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
+            origin: None, entity_key: None, iid: ROW, commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: TxId(at as i64), ordinal: 0 }), system_from: Timestamp(at as i64),
             valid_time: Interval::ALL, operation,
         }

@@ -18,7 +18,7 @@ pub fn native_transaction(request: wire::ClientWrite, memory: Arc<MemoryReservat
         otherwise: effects(request.otherwise),
         adapter: None,
         request_digest: None,
-        request_memory: Some(memory), client_admission_tag: request.client_admission_tag.map(tx::ClientAdmission::Payload), write_admission: None,
+        request_memory: Some(memory), 
         anchor: Default::default(),
     }
 }
@@ -142,7 +142,7 @@ fn native_request_preserves_erase_and_alternate_operations() {
         guards: vec![],
         then: Default::default(),
         otherwise: Default::default(),
-        anchor: None, client_admission_tag: None,
+        anchor: None, 
     };
     request.then.write(wire::RowWrite::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] });
     request.otherwise.declare(table.clone(), wire::Declaration::Erasable).unwrap();
@@ -180,7 +180,7 @@ fn a_native_branch_lowers_its_declarations_to_catalog_effects_before_its_rows() 
     then.declare(other.clone(), wire::Declaration::Erasable).unwrap();
     let request = wire::ClientWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), require: vec![], window: wire::Window::default(), requires: vec![], guards: vec![], then,
-        otherwise: Default::default(), anchor: None, client_admission_tag: None,
+        otherwise: Default::default(), anchor: None, 
     };
     let transaction = native_transaction(request, memory.reserve(64).unwrap());
     assert!(matches!(&transaction.then.catalog[..], [tx::CatalogEffect::Declare { table, .. }] if *table == other));

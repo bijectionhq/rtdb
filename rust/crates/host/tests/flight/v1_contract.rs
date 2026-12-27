@@ -497,7 +497,7 @@ async fn narrowed_replica_capability_is_refused(
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_net::Network;
     use rtdb_trust::{
-        capability::{Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
+        capability::{DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootVersions},
         trust_roots::TrustRootFreshness,
     };
     use rtdb_domain::scope::ScopeGrant;
@@ -515,9 +515,11 @@ async fn narrowed_replica_capability_is_refused(
             Ok(Arc::clone(&self.0))
         }
 
-        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-            self.0.observed()?.configured_position(digest)
+        fn require_policy(&self, _: &str, digest: &[u8; 32]) -> Result<()> {
+            self.0.observed()?.require_policy(digest)
         }
+
+
     }
 
     const HOST: &str = "replica.test";
@@ -544,13 +546,9 @@ async fn narrowed_replica_capability_is_refused(
     client_tls.alpn_protocols = vec![b"h2".to_vec()];
 
     let signer = PoolSigner::new(1, &[19; 32]);
-    let root_id = RootId::try_from("replica-reader".to_owned()).unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let roots = RootSet::genesis().apply(RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
-        rule: RootRule::Single { key: signer.slot().key().clone() },
-    }).unwrap();
+    let roots = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(signer.slot().key().clone())).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     freshness.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
@@ -567,20 +565,20 @@ async fn narrowed_replica_capability_is_refused(
     let channel = rtdb_grpc::client::channel(Channel::from_static("http://replica.test"), stream).await.unwrap();
     let mut native = NativeClient::new(channel);
     let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, parent_digest: [0; 32], subject_key,
+        cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(running.node.now().0), subject_key,
         coverage: Coverage::Database {
             id, birth_key: id.to_vec(),
             labels: LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() }),
         },
         rights, expires_at: Timestamp(running.node.now().0 + 60_000_000), access: None,
     };
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
+    let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
     for mut query in queries {
         query.database = "replica-only".into();
         let mut request = Request::new(query);
-        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.parse().unwrap());
+        request.metadata_mut().insert("authorization", format!("Bearer {}", chain).parse().unwrap());
         let error = native.query(request).await.unwrap_err();
         let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
         assert_eq!(detail.kind, ErrorKind::Unsupported as i32);
@@ -2607,127 +2605,6 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     running.stop().await;
 }
 
-#[tokio::test]
-async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_nothing() {
-    use std::collections::BTreeSet;
-    use std::sync::Mutex;
-    use rtdb_auth::{LabelCoverage, Principal};
-    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
-    use logkeeper_effects::WallTime;
-    use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
-    use rtdb_session::{
-        ServiceAdmission,
-        connection::{Caller, CallerOwner},
-    };
-    use rtdb_trust::{
-        admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
-        capability::{
-            Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule,
-            RootSet, RootTransition, RootVersions,
-        },
-        trust_roots::TrustRootFreshness,
-    };
-    use {rtdb_domain::scope::ScopeGrant, rtdb_value::timestamp::Timestamp};
-    use rtdb_domain::{
-        names::{CellName, PoolName, RootId},
-    };
-
-    struct MemRegister(Arc<Mutex<RootSet>>);
-    impl RootRegisterWrite for MemRegister {
-        type Tag = ();
-        async fn current(&self) -> Result<Held<RootSet, ()>> {
-            Ok(Held::new(self.0.lock().unwrap().clone(), ()))
-        }
-        async fn publish(&self, successor: Successor<RootSet, ()>) -> Result<()> {
-            let (next, ()) = successor.into_parts();
-            *self.0.lock().unwrap() = next;
-            Ok(())
-        }
-    }
-
-    let running = Running::start(None, FlightTransport::default()).await;
-    let database = running.node.catalog().database("rtdb").unwrap();
-    let monotonic = running.node.monotonic();
-    let shared = Arc::new(Mutex::new(RootSet::genesis()));
-    let admin = TrustRootAdmin::new(MemRegister(Arc::clone(&shared)));
-    let op_signer = PoolSigner::new(1, &[1; 32]);
-    let op_id = RootId::try_from("feed-reader".to_owned()).unwrap();
-    let coverage = Coverage::Database {
-        id: database.database_id(),
-        birth_key: database.serving().placed().feed_key().unwrap().to_vec(),
-        labels: LabelCoverage::Only(ScopeGrant {
-            read: BTreeSet::from([b"public".to_vec()]),
-            write: BTreeSet::new(),
-        }),
-    };
-    admin
-        .apply(
-            1,
-            RootTransition::Register {
-                id: op_id.clone(),
-                ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
-                rule: RootRule::Single { key: PublicKey::from_spki(op_signer.slot().key().spki()).unwrap() },
-            },
-        )
-        .await
-        .unwrap();
-    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let pool = PoolName::try_from("pool".to_owned()).unwrap();
-    roots.install(PoolRoots::new(cell.clone(), pool, shared.lock().unwrap().clone(), None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
-    let key: KeyDigest = [9u8; 32];
-    let now = running.node.now();
-    let leaf = Leaf {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: cell.clone(),
-        root: RootRef::Operator(op_id),
-        root_version: 1,
-        parent_digest: [0; 32],
-        subject_key: key,
-        coverage,
-        rights: RightSet::only(Right::Read),
-        expires_at: Timestamp(now.0 + DUE_TICKET_MICROS),
-        access: None,
-    };
-    let signed = Signed::sign(&leaf, &op_signer).unwrap();
-    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
-    let admitted_cap = roots.admit(&chain, key, WallTime::from_micros(now.0)).unwrap();
-    let principal = Principal::keyed(admitted_cap, running.node.memory()).unwrap();
-    let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    let admission = ServiceAdmission::new(running.node.clone());
-    let admitted = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
-    let head = database
-        .serving()
-        .query()
-        .admit(rtdb_history::attachment::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
-        .await
-        .unwrap()
-        .cut()
-        .basis;
-    let change = Changes {
-        tables: BTreeSet::new(),
-        after: Some(head),
-        until: None,
-        order: ChangeOrder::Ascending,
-        images: ChangeImages::After,
-        limit: 16,
-        wait: std::time::Duration::from_secs(5),
-    };
-
-    let (delivered, ()) = tokio::join!(
-        admitted.changes(change, running.node.memory()),
-        async {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            roots.roots_rotated(RootVersions { cell: 2, signer: 0 });
-            let mut client = Client::connect(&running.server, None).await;
-            client.update("INSERT INTO items (_id, label) VALUES (1, 'public')", None).await;
-        },
-    );
-    let error = delivered.err().expect("capability revoked before delivery must deliver nothing");
-    assert_eq!(error.category(), AnomalyCategory::Forbidden);
-    running.stop().await;
-}
 
 #[tokio::test]
 async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_delivers_nothing() {
@@ -2899,118 +2776,3 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     running.stop().await;
 }
 
-#[tokio::test]
-async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf() {
-    use rtdb_crypto::signed::Signed;
-    use rtdb_trust::{
-        capability::{Chain, Coverage, Delegation, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
-        trust_roots::TrustRootFreshness,
-    };
-    use rtdb_value::{timestamp::Timestamp};
-    use rtdb_domain::{names::{CellName, PoolName, RootId}};
-
-    let running = Running::start(None, FlightTransport::default()).await;
-    let mut setup = V1::connect(&running.server, None).await;
-    setup.flight.update("INSERT INTO public_rows (_id, n) VALUES (1, 21)", None).await;
-    let written = setup.transact(v1::TransactRequest {
-        window: support::any_time(),
-        retry_key: v1_retry_key(93),
-        ops: vec![
-            v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
-                table: "public.protected_rows".into(),
-                change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
-            })) },
-            v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-                table: "public.protected_rows".into(),
-                rows: vec![v1::Row { cells: [
-                    ("_id".into(), integer_cell(1)),
-                    ("n".into(), integer_cell(13)),
-                    ("_valid_from".into(), integer_cell(0)),
-                    ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"red".as_slice()])))),
-                ].into() }],
-                if_absent: Some(false),
-            })) },
-        ],
-        ..Default::default()
-    }).await.unwrap();
-    assert!(matches!(written.outcome, Some(v1::receipt::Outcome::Then(_))));
-
-    let node = &running.node;
-    let root_key = PoolSigner::new(1, &[11; 32]);
-    let delegate = PoolSigner::new(1, &[12; 32]);
-    let root_id = RootId::try_from("read-protected-test".to_owned()).unwrap();
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let pool = PoolName::try_from("pool".to_owned()).unwrap();
-    let read = RightSet::only(Right::Read);
-    let protected = read.with(Right::ReadProtected);
-    let root_set = RootSet::genesis().apply(RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: protected },
-        rule: RootRule::Single { key: root_key.slot().key().clone() },
-    }).unwrap();
-    let monotonic = node.monotonic();
-    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    roots.install(PoolRoots::new(cell.clone(), pool, root_set, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
-
-    let database = node.catalog().database("rtdb").unwrap();
-    let subject = [13; 32];
-    let expires_at = Timestamp(node.now().0 + 100_000_000);
-    let root = RootRef::Operator(root_id);
-    let delegation = Delegation {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
-        delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected,
-        expires_at, access: None,
-    };
-    let parent_digest = Chain::link_digest(&delegation);
-    let first = Signed::sign(&delegation, &root_key).unwrap();
-    let cancel = tokio_util::sync::CancellationToken::new();
-
-    for (rights, expected) in [(read, Vec::new()), (protected, vec![1])] {
-        let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key: subject,
-            coverage: Coverage::Cell, rights, expires_at, access: None,
-        };
-        let signed = Signed::sign(&leaf, &delegate).unwrap();
-        let chain = Chain::delegated(cell.clone(), root.clone(), 1, first.clone(), Vec::new(), signed).unwrap();
-        let capability = roots.admit(&chain, subject, node.clock().now()).unwrap();
-        let principal = rtdb_auth::Principal::keyed(capability, node.memory()).unwrap();
-
-        // Flight SQL and pgwire both open sessions through this entry point.
-        let mut session = node.session("rtdb", principal.clone()).unwrap();
-        let mut rows = session.query_sql("SELECT 1::BIGINT FROM protected_rows", Vec::new()).await.unwrap();
-        let mut results = Vec::new();
-        while let Some(batch) = rows.next_batch().await.unwrap() {
-            results.push(batch.as_record_batch().clone());
-        }
-        assert_eq!(ints(&results), expected);
-        let mut rows = session.query_sql("SELECT n FROM public_rows", Vec::new()).await.unwrap();
-        assert_eq!(ints(&[rows.next_batch().await.unwrap().unwrap().as_record_batch().clone()]), [21]);
-
-        let caller = rtdb_session::connection::Caller {
-            owner: rtdb_session::connection::CallerOwner::Anonymous, principal, mac: None,
-        };
-        let admission = rtdb_session::ServiceAdmission::new(node.clone());
-        let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
-        let view = admitted.query(
-            rtdb_history::attachment::read_selector::ReadSelector::linearizable(),
-            None, node.now(),
-        ).await.unwrap();
-        let context = node.admit_cell_statement(
-            "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), &caller.principal, view.reader_scope,
-            None, &cancel,
-        ).await.unwrap();
-        let statement = context.binding().prepare(rtdb_session::StatementOptions::in_public(), "SELECT 1::BIGINT FROM protected_rows", None).unwrap();
-        let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
-        let mut results = Vec::new();
-        while let Some(batch) = rows.next_batch().await.unwrap() {
-            results.push(batch.as_record_batch().clone());
-        }
-        assert!(rows.check_context().await.is_ok());
-        assert_eq!(rows.check_delivery().await.err().unwrap().code.name, "rtdb.multi/unguarded-delivery",
-            "a statement its transport judges grants no delivery of its own");
-        assert_eq!(ints(&results), expected);
-    }
-    running.stop().await;
-}

@@ -17,7 +17,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
+use {rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
 use tonic::Status;
 
 use crate::protocol::{
@@ -31,14 +31,9 @@ pub struct SubmitFrame {
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) within: Option<HistoryWindow>,
     pub append_bytes: Option<usize>,
-    client_admission_tag: Option<ClientAdmissionTag>,
     generation_lease: Option<GenerationLease>,
 }
 
-pub fn decode_client_admission_tag(tag: Option<&rtdb_wire::admission::v1::ClientAdmissionTag>) -> Result<Option<ClientAdmissionTag>, Status> {
-    tag.map(ClientAdmissionTag::try_from).transpose()
-        .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))
-}
 
 pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationLease>, Status> {
     if native_step::lease_absent(bytes.len()) {
@@ -52,7 +47,6 @@ pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationL
 pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
     let database = decode::database(&request.database_id)?;
     let _ = retry_identity(request.retry_identity.as_ref())?;
-    let client_admission_tag = decode_client_admission_tag(request.client_admission_tag.as_ref())?;
     let generation_lease = decode_generation_lease(&request.generation_lease)?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
     let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
@@ -64,7 +58,7 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
         Err(AppendEnvelopeError::OverMemory(error)) => return Err(status_from_anomaly(error, RefusalEffect::NotApplied)),
     };
-    Ok(SubmitFrame { database, basis, within, append_bytes, client_admission_tag, generation_lease })
+    Ok(SubmitFrame { database, basis, within, append_bytes, generation_lease })
 }
 
 #[derive(Debug)]
@@ -121,7 +115,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             erasures,
             ..
         } => SubmitResult::Applied(proto::Applied {
-            write_admission: None,
             decision: None,
             replayed: false,
             commit: None,
@@ -175,8 +168,6 @@ pub fn receipt_submit(
         tx::Evidence::Applied { .. } | tx::Evidence::Refused(_) => {
             let mut result = evidence.recorded(applied).map(|recorded| complete_submit(database, recorded)).ok_or_else(unavailable)?;
             if let SubmitResult::Applied(applied) = &mut result {
-                applied.write_admission = receipt.admission.as_deref()
-                    .map(rtdb_wire::admission::decode_write_admission).transpose().map_err(|_| unavailable())?;
                 applied.decision = receipt.decision.map(|binding| proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) });
                 applied.replayed = receipt.replayed;
             }
@@ -204,7 +195,7 @@ pub fn lower_data_submit(
     use native_step::DataFrame;
     let frame = submit(request, wire_bytes)?;
     let ordered = native_step::ordered_frame(
-        frame.client_admission_tag.is_some(), frame.generation_lease.is_some(), request.expect_versions.is_some(), request.require_keeper_quorum,
+        frame.generation_lease.is_some(), request.expect_versions.is_some(), request.require_keeper_quorum,
     );
     let append_bytes = match native_step::data_frame(frame.append_bytes, ordered, frame.database.0, writer.database.0) {
         DataFrame::EnvelopeExceeded => return Err(DataSubmitError::EnvelopeExceeded),
@@ -230,7 +221,6 @@ pub struct SubmitOrder {
     pub report_work: bool,
     pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     pub custody_edep: Option<u64>,
-    pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
     /// The versions a fresh decision requires.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
@@ -249,7 +239,6 @@ impl DecodedSubmit {
             report_work: request.report_work,
             commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
             custody_edep,
-            client_admission_tag: frame.client_admission_tag,
             generation_lease: frame.generation_lease,
             versions,
             request: rtdb_adapter_api::evidence::request::submit_digest(request),
@@ -575,7 +564,7 @@ mod tests {
                 head: tx::Head { cut: LogCut { log: LogId::of(log), through: Version(3) }, time: Some(Timestamp(10)) },
                 fences,
             }),
-            reservation_guard: None, admission: None, decision: None, replayed: false,
+            reservation_guard: None, decision: None, replayed: false,
         };
         assert!(receipt_submit(database, &receipt(other, database, None)).is_err());
         assert!(receipt_submit(database, &receipt(database, other, Some(vec![]))).is_err());
@@ -628,29 +617,6 @@ mod tests {
         assert!(expected_incarnation(&cut).is_err());
     }
 
-    #[test]
-    fn submit_tag_validation_is_definite_and_preserves_a_present_empty_tag() {
-        use rtdb_wire::admission::v1::ClientAdmissionTag;
-
-        let mut request = proto::SubmitRequest {
-            database_id: to_wire(DatabaseId([6; 16])), retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
-            within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
-        };
-        for (version, len) in [(0, 0), (1, 1025)] {
-            request.client_admission_tag = Some(ClientAdmissionTag { version, payload: vec![0; len] });
-            let status = DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).err().unwrap();
-            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-            assert_eq!(refusal.effect, proto::refusal::Effect::NotApplied as i32);
-            let reason = match version {
-                0 => proto::refusal::Reason::ClientAdmissionTagInvalid(proto::Empty {}),
-                _ => proto::refusal::Reason::ClientAdmissionTagTooLarge(proto::Empty {}),
-            };
-            assert_eq!(refusal.reason, Some(reason));
-        }
-        request.client_admission_tag = Some(ClientAdmissionTag { version: 1, payload: vec![] });
-        let decoded = DecodedSubmit::decode(&request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
-        assert!(decoded.order.unwrap().client_admission_tag.unwrap().payload().is_empty());
-    }
 
     #[test]
     fn decoded_submit_orders_its_admitted_transaction() {
@@ -796,8 +762,6 @@ mod tests {
             assert!(matches!(lower_data_submit(&binding, &guarded, bytes, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::RequiresOrderedControl)));
         }
     }
-
-
 
     #[test]
     fn a_window_and_a_removal_say_where_they_have_no_limit() {

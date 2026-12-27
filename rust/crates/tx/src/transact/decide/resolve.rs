@@ -96,7 +96,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         replayed: false,
         erasure: Some(erase_by),
         adapter: None,
-        reservation_guard: None, admission: None, decision: None,
+        reservation_guard: None, decision: None,
     };
     let request = canonical_resolution(resolution, dependency);
     let tx = ResolvedTransact {
@@ -110,7 +110,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         census_moment,
         request: Some(request),
         adapter_frame: None,
-        write_admission: None, opened: super::super::opened::Opened::default().leaving(left),
+        opened: super::super::opened::Opened::default().leaving(left),
         appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
@@ -156,12 +156,12 @@ mod tests {
             receipt: Receipt {
                 key: key.key, basis: Basis::new([2; 16], 7), system_time: Timestamp(30),
                 outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, admission: None, decision: None, 
+                reservation_guard: None, decision: None, 
             },
             fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 0, more: false }],
             metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-            admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
+            admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None,
             opened: Default::default(), appended: None,
         };
         validate_admission(&tx)?;
@@ -207,12 +207,12 @@ mod tests {
                     receipt: Receipt {
                         key: key.key, basis: Basis::new(member, 7), system_time: Timestamp(30),
                         outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                        reservation_guard: None, admission: None, decision: None, 
+                        reservation_guard: None, decision: None, 
                     },
                     fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
                     effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],
                     metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-                    admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
+                    admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None,
                     opened: Default::default(), appended: None,
                 }
             };

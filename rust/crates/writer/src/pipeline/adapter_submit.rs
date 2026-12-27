@@ -279,9 +279,6 @@ impl WriteView<'_> {
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt().into());
         }
-        if submit_step::claims_other_admission(receipt.admission.is_some(), stored.admission != receipt.admission) {
-            return Err(super::missing_receipt().into());
-        }
         self.adapter_exact_seal(&stored, requirement).await
     }
 

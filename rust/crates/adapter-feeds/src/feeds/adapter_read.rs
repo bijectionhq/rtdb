@@ -3500,7 +3500,6 @@ mod columnar_read_tests {
                 position: Some(EventPosition { transaction: TxId(*pos as i64), ordinal: 0 }),
                 commit_position: 0,
                 origin: None,
-                admission: None,
                 entity_key: None,
                 recency: None,
             });
@@ -3788,7 +3787,6 @@ mod columnar_read_tests {
         let def_value = cells::encode_definition(&defined).unwrap();
         let def_value_ty = def_value.logical_type();
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -3855,7 +3853,6 @@ mod columnar_read_tests {
                         }
                     };
                     rows.push(StoredEvent {
-                        admission: None,
                         position: Some(EventPosition { transaction: TxId(2), ordinal }),
                         origin: None,
                         commit_position: 2,
@@ -4261,7 +4258,6 @@ mod covering_scan_tests {
         let def_value = cells::encode_definition(&defined).unwrap();
         let def_value_ty = def_value.logical_type();
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -4316,7 +4312,6 @@ mod covering_scan_tests {
             );
             let valid = cells::interval(&def, row.valid).unwrap();
             let ev = StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(tx as i64), ordinal: ord }),
                 origin: None,
                 commit_position: if persisted { tx as u32 } else { 0 },
@@ -4412,7 +4407,6 @@ mod covering_scan_tests {
         let (ev_ord9_late, img_ord9_late) = make_put_event(&ord9_late, 3, 6, 30, false);
 
         let ev_ord3_del = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(3), ordinal: 3 }),
             origin: None,
             commit_position: 0,
@@ -4424,7 +4418,6 @@ mod covering_scan_tests {
             recency: None,
         };
         let ev_ord4_erase = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(3), ordinal: 4 }),
             origin: None,
             commit_position: 0,
@@ -4468,7 +4461,6 @@ mod covering_scan_tests {
             let deleted = &persisted_images[tied + 2];
             signed(&target, (3, 30), deleted, Sign::Minus, &[(100, 1000)], true, &mut live_entries);
             live_events.push(StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(3), ordinal: 7 + inserts.len() as u64 }),
                 origin: None,
                 commit_position: 0,
@@ -5274,7 +5266,6 @@ mod covering_scan_tests {
         let def_value = cells::encode_definition(&defined).unwrap();
         let def_value_ty = def_value.logical_type();
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -5354,7 +5345,6 @@ mod covering_scan_tests {
                 }
             }
             let ev = StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(2), ordinal: i as u64 }),
                 origin: None,
                 commit_position: 2,
@@ -5598,7 +5588,6 @@ mod covering_scan_tests {
         let def_value = cells::encode_definition(&defined).unwrap();
         let def_value_ty = def_value.logical_type();
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -5669,7 +5658,6 @@ mod covering_scan_tests {
                 }
             }
             let ev = StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(2), ordinal: i as u64 }),
                 origin: None,
                 commit_position: 2,
@@ -6206,7 +6194,6 @@ mod covering_scan_tests {
         let def_value = cells::encode_definition(&defined).unwrap();
         let def_value_ty = def_value.logical_type();
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 0,
@@ -6282,7 +6269,6 @@ mod covering_scan_tests {
                     }
                 }
                 buckets[bucket].push(StoredEvent {
-                    admission: None,
                     position: Some(EventPosition { transaction: TxId(2), ordinal }),
                     origin: None,
                     commit_position: 2,
@@ -6682,7 +6668,6 @@ mod covering_scan_tests {
             Value::Binary(Basis::new(db_id, 4).to_bytes().to_vec()),
         );
         let ow_ev = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(4), ordinal: 0 }),
             origin: None,
             commit_position: 4,
@@ -6888,7 +6873,6 @@ mod covering_scan_tests {
             (cells::DEFINITION_CELL.into(), def_value_ty),
         ]);
         let def_event = StoredEvent {
-            admission: None,
             position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
             origin: None,
             commit_position: 1,
@@ -6938,7 +6922,6 @@ mod covering_scan_tests {
                 }
             }
             item_events.push(StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(2), ordinal: i as u64 }),
                 origin: None,
                 commit_position: 2,

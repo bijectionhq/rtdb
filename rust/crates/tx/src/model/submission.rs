@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use {rtdb_domain::{admission::client_tag::ClientAdmissionTag, scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_value::{error::Result, id::Place, timestamp::Timestamp}};
+use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_value::{error::Result, id::Place, timestamp::Timestamp}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -100,11 +100,6 @@ pub struct GuardedWrite {
     pub request_digest: Option<[u8; 32]>,
     /// What admitting it reserved, which its canonical bytes leave out.
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
-    /// A client-owned payload that enters the canonical intent and itself grants no authority.
-    pub client_admission_tag: Option<ClientAdmission>,
-    /// The admitting Permit's provenance with this request's client tag, as the writer commits it with each application
-    /// event ([`Self::with_permit_provenance`]). The canonical bytes leave it out: a retry never regenerates it.
-    pub write_admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
     pub anchor: Place,
@@ -114,14 +109,6 @@ pub struct GuardedWrite {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Untyped;
-
-/// A live client payload, or the commitment available from historical canonical bytes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ClientAdmission {
-    Payload(ClientAdmissionTag),
-    Commitment([u8; 32]),
-}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -197,41 +184,9 @@ impl GuardedWrite {
 }
 
 }
-
-/// What the writer commits as the evidence of an admitted write: the provenance of the Permit that admitted it, with the tag
-/// that its client sent. A tag is refused without a provenance, and so is a tag of which only the commitment is left.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> (sent is None || sent->0 is Payload && provenance is Some),
-    out matches Ok(Some((given, tag))) ==> provenance == Some(given)
-        && match tag { Some(tag) => sent == Some(ClientAdmission::Payload(tag)), None => sent is None },
-    out matches Ok(None) ==> provenance is None,
-))]
-pub(super) fn evidence<P>(provenance: Option<P>, sent: Option<ClientAdmission>)
-    -> std::result::Result<Option<(P, Option<ClientAdmissionTag>)>, Untyped>
-{
-    match (provenance, sent) {
-        (Some(provenance), None) => Ok(Some((provenance, None))),
-        (Some(provenance), Some(ClientAdmission::Payload(tag))) => Ok(Some((provenance, Some(tag)))),
-        (None, None) => Ok(None),
-        (_, Some(_)) => Err(Untyped),
-    }
-}
-
 #[allow(clippy::manual_map)] // The contracts need the explicit match.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl GuardedWrite {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (GuardedWrite {
-            client_admission_tag: match tag { Some(tag) => Some(ClientAdmission::Payload(tag)), None => None }, ..self
-        }),
-    ))]
-    pub fn with_client_admission_tag(mut self, tag: Option<ClientAdmissionTag>) -> Self {
-        self.client_admission_tag = match tag {
-            Some(tag) => Some(ClientAdmission::Payload(tag)),
-            None => None,
-        };
-        self
-    }
 
     /// Binds the commitment of this submission's recorded decision ([`AdapterSubmission::decision`]).
     /// A caller that names no wire request gets no commitment, so its decision answers without evidence.

@@ -187,8 +187,6 @@ fn incorrect_refusal(error: &Anomaly) -> Reason {
         Some(public::PUBLICATION_WRONG_DATABASE) => Reason::PublicationWrongDatabase(Empty {}),
         Some(public::FOUNDER_AUTHORITY_INTEGRITY) => Reason::FounderAuthorityIntegrity(Empty {}),
         Some(public::NOT_A_FOUNDER) => Reason::NotAFounder(Empty {}),
-        Some(public::CLIENT_ADMISSION_TAG_INVALID) => Reason::ClientAdmissionTagInvalid(Empty {}),
-        Some(public::CLIENT_ADMISSION_TAG_TOO_LARGE) => Reason::ClientAdmissionTagTooLarge(Empty {}),
         _ => query_refusal(error),
     }
 }

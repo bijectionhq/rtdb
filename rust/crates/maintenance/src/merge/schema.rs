@@ -20,7 +20,6 @@ pub(super) struct OutputSchema {
     pub(super) iid_encoding: Option<RunEndWidth>,
     pub(super) recency: bool,
     pub(super) include_origins: bool,
-    pub(super) include_admissions: bool,
     pub(super) include_units: bool,
     pub(super) include_retry_horizons: bool,
     pub(super) positions: EventPositionLayout,
@@ -60,11 +59,6 @@ impl OutputSchema {
         } else {
             batch
         };
-        let batch = if step::pad_column(self.include_admissions, batch.as_record_batch().column_by_name(rtdb_format::event::WRITE_ADMISSION_FIELD).is_some()) {
-            rtdb_format::batch::append_empty_write_admissions(&batch, memory)?
-        } else {
-            batch
-        };
         let batch = if step::pad_column(self.include_units, batch.as_record_batch().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_some()) {
             rtdb_format::batch::append_empty_delete_units(&batch, memory)?
         } else {
@@ -80,7 +74,6 @@ impl OutputSchema {
         let mut fields = schema.fields().to_vec();
         if self.include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
         if let Some(position) = self.positions.field() { fields.push(Arc::new(position)); }
-        if self.include_admissions { fields.push(Arc::new(rtdb_format::event::write_admission_field())); }
         if self.include_units { fields.push(Arc::new(rtdb_format::event::delete_units_field())); }
         if self.include_retry_horizons { fields.push(Arc::new(rtdb_format::event::retry_horizon_field())); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))

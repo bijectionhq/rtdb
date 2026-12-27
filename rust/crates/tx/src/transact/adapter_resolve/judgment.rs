@@ -18,7 +18,7 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
     };
     Receipt {
         key: key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, 
+        erasure: None, adapter: Some(evidence), reservation_guard: None, decision: None, 
     }
 }
 
@@ -133,7 +133,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let cached_fingerprint = std::cell::OnceCell::new();
     let fingerprint = |submit: &adapter::Submit| {
         cached_fingerprint
-            .get_or_init(|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
+            .get_or_init(|| crate::adapter::ordered_fingerprint(adapter, submit))
             .clone()
     };
     let resolved = loop {
@@ -208,7 +208,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, fences: None })));
         }
         Resolution::Validated { head } => SubmitFrame::validated_publication(
-            head, Version(position), time.time(), now, adapter, request.client_admission_digest(),
+            head, Version(position), time.time(), now, adapter,
         )?,
         Resolution::Append(batch) => {
             let batch = batch.at_log_position(Version(position)).ok_or_else(||
@@ -330,7 +330,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure,
-        adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, 
+        adapter: Some(evidence), reservation_guard: None, decision: None, 
     };
     let census_moment = Timestamp(judgment_step::census_time(
         census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
@@ -347,7 +347,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
-            adapter_frame: Some(frame), write_admission: None,
+            adapter_frame: Some(frame), 
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
         },
         typed: Some(typed),

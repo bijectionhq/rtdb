@@ -1,20 +1,18 @@
 -- allium: 3
 -- The host accepts only checked engine mappings with resolved secrets and derives neither login authority nor node identity from ambient environment variables.
--- A client issues a leaf directly from a root or from its signed delegation chain.
--- Each rotation signature binds the cell, root, installing version, ceiling and next rule.
--- Assignment requires a capability and sends no account login.
--- Consent to publish a fresh audience names the prepared child, effective feed, fork key, timed source, name and audience terms.
--- Clients project commissioned accounts and stable capability members through the same receipt owner encoding as authentication.
--- Grant rotation preserves the receipt owner of a stable commissioned member.
+-- RTDB authenticates direct database clients and checks database roles and named table reads.
+-- The application kernel owns delegation, permit history and row or label decisions.
+-- RTDB never accepts application authorization evidence in a write or a feed registration.
+-- A receipt address derives from the authenticated account incarnation, issuer and subject, or cell and signed subject.
 -- Reassigning an account name with a new incarnation starts a distinct receipt namespace.
 -- A prospective receipt namespace grants no authority.
 -- Symmetric primitives consume caller-provided keys and nonces.
 -- Their callers own entropy selection and draw failures.
 -- Process signing key generation reports rtdb.crypto/key-entropy if a draw fails or four draws yield no valid key.
--- The trust subsystem owns credential validation, principal rights, capability proofs, and signing custody scoping.
+-- Trust validates credentials and owns signing custody.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
--- Control may create one immutable terminal revocation for an authenticated Submit principal in its cell.
--- The revocation is independent of credential expiry and grant-root rotation.
+-- The writer consumes internal terminal principal records independently of the public operator interface.
+-- The revocation is independent of credential expiry and issuer changes.
 -- A revocation refuses no login, no read, no watch and no submission without a fence.
 -- Writers can read a complete cell snapshot of the terminal revocation prefix.
 -- Two complete scans of the create-only keys establish the snapshot when they agree.
@@ -36,49 +34,19 @@ enum Right {
     retire_pool
 }
 
-value RootCeiling {
-    coverage: String
-    rights: Set<Right>
-}
-
-value GrantRoot {
-    id: String
-    version: Integer
-    ceiling: RootCeiling
-    rule: RootRule
-}
-
-value RootSet {
-    cell: String
-    version: Integer
-    roots: Set<GrantRoot>
-}
-
 value PoolSigner {
     pool: String
     version: Integer
     public_key: String
 }
 
-value PoolRoots {
-    cell_roots: RootSet
-    pool: String
-    signer: PoolSigner?
-    fresh_until: Integer
-}
-
-value RootRef {
-    kind: String
-    operator_id: String?
-    pool: String?
-}
-
-value Chain {
+value DatabaseCredential {
     cell: String
-    root: RootRef
-    root_version: Integer
-    delegations: List<CapabilityLink>
-    leaf: CapabilityLink
+    subject: String
+    issuer_version: Integer
+    issued_at_micros: Integer
+    expires_at_micros: Integer
+    rights: Set<Right>
 }
 
 value AccountIdentity {
@@ -97,48 +65,55 @@ entity Principal {
     -- Only a verified server connection in the requested data pool yields that proof.
     -- A placed Read may use a certified follower of the same pool, while ingress and writer relays require a member.
     -- A relay checks the carried keeper witness and the peer certificate at receipt.
-    -- A capability page requires fresh roots and an unexpired chain when checked.
+    -- A capability page requires fresh roots and an unexpired token when checked.
     -- Configured principals recheck their grant against the named database.
     authority: String
     account: AccountIdentity?
     account_proved: Boolean
-    chain: Chain?
+    credential: DatabaseCredential?
     admitting_pool: String?
     admitted: Boolean
 }
 
 ---- Rules
 
-rule ChainUsesTheInstalledRoot {
-    -- A pool observes its cell's root set and its own public signer slot.
-    -- The root set version increases on publication and each definition records the set version that installed it.
-    -- A removed or replaced definition cannot admit an older chain under its former version.
-    -- The first link satisfies the installed root rule and ceiling.
-    -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
-    -- now is the latest of the node's wall clock, of what an earlier reading has got to, and of the lower end of the last keeper round that the process took.
-    -- So a wall clock that was set back admits no chain that has ended by the keepers' witnessed time.
-    -- Control holds no log, so it judges by its own clocks alone.
-    -- Every delegation of the chain ends at most MAX_CAPABILITY_HORIZON (24 hours) after now, and one that claims a longer life is refused until it is that near its end.
-    -- So whatever the leaf admits, each link above it admits too, however many links the chain has.
-    -- A key range narrows another only if one range of the wider grant holds all of it: two adjacent ranges do not cover a range that crosses them.
-    when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
-    requires: chain.cell == roots.cell_roots.cell and monotonic_now < roots.fresh_until
-    -- fresh_until is one refresh window after the root read began, less the time the host was suspended since (effects/src/lib.rs HeldSince), because a root removed during a suspend must stop admitting at the wake.
-    requires: chain.leaf.subject_key == connection.proved_key and now < chain.leaf.expires_at
-    requires: (chain.root.kind == "operator" and roots.cell_roots.roots.any(root =>
-        root.id == chain.root.operator_id and root.version == chain.root_version))
-        or (chain.root.kind == "pool_signer" and chain.root.pool == roots.pool
-            and roots.signer != null and roots.signer.version == chain.root_version)
+rule VerifyDatabaseBearer {
+    -- A TLS request carries one base64url COSE Sign1 object of at most 2048 decoded bytes.
+    -- The configured cell issuer signs database roles directly.
+    -- A pool ticket names its own pool and one database birth and lives at most thirty seconds.
+    -- The receipt namespace uses only the signed subject after verification.
+    when: DatabaseBearerPresented(principal, token, listener, now)
+    requires: listener.tls and listener.signature_valid and listener.target_allowed
+    requires: token.cell == listener.cell and token.issuer_version == listener.issuer_version
+    requires: token.issued_at_micros <= now and now < token.expires_at_micros
+    requires: token.expires_at_micros - token.issued_at_micros <= 300000000
 
     ensures:
-        chain.admitted = true
+        principal.credential = token
+        principal.admitted = true
 }
+
+rule NamedTableRead {
+    -- A table reader has no database-wide grant.
+    -- Every predicate of a typed read must name an allowed table.
+    -- Empty selections, database metadata, version assertions and independent join requests fail closed.
+    when: ReadTables(request, role)
+    requires: request.database == role.database and request.explicit_tables
+    requires: request.all_tables_allowed
+
+    ensures:
+        request.authorized = true
+}
+
+-- A verified TLS client public key digest selects the local account mtls- followed by its lowercase hex digits.
+-- A bearer uses the issuer's subject independently of any client certificate.
+-- Every feed handle retains the opening principal and may specify a writer epoch.
 
 rule ConfiguredLoginSelectsAccountGrants {
     -- A configured principal receives the grants of the named or proved account for the requested database.
     -- The exact database grant takes precedence over its wildcard.
     when: ConfiguredLoginAdmitted(principal, account)
-    requires: principal.authority == "configured" and principal.account == account and principal.chain == null
+    requires: principal.authority == "configured" and principal.account == account and principal.credential == null
 
     ensures:
         principal.admitted = true
@@ -147,11 +122,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- One observation reads the cell set and signer slot together and advances the monitor's register positions.
 -- A refresh requested by admission and a scheduled backstop use the same register read.
 -- A notification can raise the minimum acceptable versions and stale the old observation.
--- An observation serves for thirty seconds after its read began, so a root that was removed admits no read and releases no answer later than that, and the drift of one clock (Lean RTDB.Trust.RootStaleness).
--- A write is refused by data as well: the writer decides it only if its Permit stands at the root-set version that the node observes at the decision, or a later one.
--- So a write that waited for its turn while the node read a new root set is refused as unavailable grant roots and has to be admitted again, also where the change was of another root.
--- A configured grant stands at the version that recorded the policy, so another root's change refuses none of its writes.
--- The root-set version does not name the pool signer, so a write under a replaced signer is stopped by the thirty seconds alone.
+-- The observation lasts at most thirty seconds from the beginning of the read.
 -- Reads that fail or time out leave the monitor stale until a successful observation reaches the required versions.
 -- A follower publishes verification material before opening a matching signer in custody.
 -- The register read and signer opening share a one-second deadline.
@@ -226,18 +197,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Job and cache replies are released only through a fresh check of the same handshake.
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.
--- A key-only capability still requires proof of its holder key and admission under a registered root.
--- The last delegate of a capability can sign a token for the reads of one database, which carries Read and ReadProtected, no write label and, under the assignment root, the read access alone.
--- That token names the key its holder proves, and is not signed where the capability covers less than it asks.
--- It ends at its deadline, with its parent or 270 s after it was signed, whichever is first, so that a pool whose clock is up to 30 s behind still admits it.
--- Chain verification records the cell and the first delegating key authenticated by the operator root as the candidate key-only tenant identity.
--- A directly issued operator-root leaf names its proved holder key as that identity.
--- Changing a downstream delegation or connection key beneath the same first delegator does not change the tenant identity.
--- A pool-signed due ticket supplies no key-only tenant identity.
--- An assignment consumer pinning a tenant compares the candidate returned alongside the verified leaf in the same verification.
--- A delegated Erase status assignment cannot substitute a direct leaf or infer its tenant from the last process key.
--- A candidate tenant identity conveys no resource rights or coverage.
--- A configured user or OIDC subject has no data rights without an explicit database and label grant.
+-- A configured user or OIDC subject has no data rights without an explicit database grant.
 -- A configured grant admits the rights of a request together or not at all, and it refuses a request that names no right.
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
 -- The Capabilities of the native and the Data service tell the authenticated caller its own effective rights, and those of nobody else.
@@ -260,13 +220,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A forwarded Flight peer is verified for the same attachment selected by the subsequent credential and database admission.
 -- Capability Route, sealed-feed admission and moved-departure evidence require the principal's membership in the exact published birth.
 -- A hidden publication and an absent birth yield the same refusal for a capability reader that cannot establish membership.
--- An exact database capability decision binds the verified chain, target pool, database and birth, required rights, projection and the sampled root positions.
--- Re-admitting the same decision requires the same target, chain and root observation source, fresh roots, and current positions at least as high as each corresponding admitted position.
--- Every root observation binds the cell from the authenticated source and the signer pool.
--- An observation of a different cell or pool cannot replace an already accepted observation.
--- Trust checks the chain or delegation prefix's cell before resolving its root, including when another cell uses the same root name, version and signing key.
--- Issuing a pool-signed due ticket uses the signer from a single fresh observation of that exact cell and pool.
--- The current root version must equal the signed root version and the wall time must strictly precede the leaf expiry.
+-- Exact authorization checks the pool, database birth, current signing key, live credential and requested rights together.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- Every OIDC request takes its destination and TLS settings only from the issuer-bound exchange fixed when the provider opens.
@@ -278,42 +232,29 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- An inactive status refuses even when the access token has a valid signature and time window.
 -- A token's cutoff is the earliest of its exchanged lifetime, configured proof deadline and validated issuer expiry.
 -- A signed token's issuance time bounds its proof age, and renewal cannot extend the cutoff by returning the same token.
--- Converting a verified OIDC login into a configured principal or attaching its account to a verified chain retains that login's renewable credential proof.
+-- A verified OIDC login retains its renewable account proof.
 -- Supplying an AccountIdentity and policy does not construct a configured principal.
 -- Named construction keeps the Name and supplies neither proved-account evidence nor tenant membership.
--- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
 -- Each head read, watch page, write reply and publication page revalidates that proof once the answer is ready, and no release of the directory, of a feed or of a sealed page is minted without it.
 -- A refused renewal ends the answer, and an issuer that gives no answer never releases a page.
 -- A watch keeps a ready page back for at most two minutes while the issuer gives no answer, asks once a second, and then ends Unavailable.
 -- Everybody who waited for one renewal of a login takes its answer, and that answer says nothing of another login.
 -- Trust takes the owner of a receipt namespace as one opaque id and never interprets it.
--- Authentication derives that id from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
--- A configured account named without proof owns its account's namespace, and a capability that names no stable member, such as a pool-signed ticket, owns the namespace of its issuing root and subject key.
+-- Receipt ownership uses separate encodings for local, named, OIDC and database subjects.
 -- Native, SQL and Data adapter writes of one actor share one key space and distinct actors never share one.
 -- The whole stable actor, a local account's incarnation included, keys its Control birth bindings, so a later incarnation of a name meets none of its predecessor's; a binding also records the namespace that made it, and a mismatch answers unknown with prior use unknown.
 -- The Erase right occupies ordinal 9, outside the two aggregate grant sets.
--- Assigned chains constrain Erase with the independent access bit 16.
--- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued chain, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
+-- Signed credentials constrain Erase with the independent access bit 16.
+-- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued database token, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
 -- A receipt found in that namespace is disclosed only under the current credential's authorization and reader scope; a receipt it cannot disclose answers without deciding the key again.
 -- The Data adapter scopes submission receipts, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
 -- Every configured local account carries an incarnation the operator assigns: a new one whenever the name is given to another person, the same one across password changes; the single root account has the fixed root incarnation.
 -- The cell's configured policy digest binds every local account's incarnation, so two nodes that disagree on one (and so on its namespace) never both hold the recorded revision and neither decides a configured read or write.
 -- Premise X-11 (rtdb.allium Premise ledger; StablePrincipal, 13 N-L), for local accounts and OIDC: an issuer-qualified OIDC subject and a local account's (name, incarnation) each name one person while any receipt decided under it, tenant audience, fence lineage or permit that names it is retained. OIDC issuers never reassign a subject; an operator never gives an existing incarnation to another person. A password change keeps the account, and so the namespace, by design.
--- Tenant audiences, permit provenance and Control birth-binding owners name a local account by realm, name and incarnation (TenantSelector::Local, N-L2), so a reassigned name reaches nothing its predecessor held and a password change keeps everything.
--- Permit provenance and member delegations tell the actor by one opaque key in its cell: a holder's assigned key, or the domain-separated digest of an account's whole identity (TenantSelector::actor_key).
--- Nothing recorded tells whether that key is a holder's or an account's, nor an account's issuer, realm or name.
 -- The terminal revocation of an actor is keyed by its opaque key, so one row revokes a live caller and what it wrote.
 -- The incarnation is required in every encoding of a local selector; one without it is refused, and no reader falls back to the name.
--- A recorded permit of an account is covered only by a configured grant to an account that derives the recorded key, which for a local account needs the same name at the same incarnation.
 -- A configured policy that grants to a name it does not list as a local account has no revision and serves no cell.
--- The successor F2 candidate commits the authority epoch, deployment realm, exact authority lineage, stable actor, exact database and birth, and canonical raw grant coverage.
--- A configured grant and a development rule use distinct authority tags, and a chain includes the issuing root and its authenticated stable member key.
--- Local realm and exact OIDC issuer distinguish accounts with the same subject, including accounts carried by a capability.
--- Receipt ownership, F2 candidates and terminal revocations share one canonical actor encoding and use distinct purpose prefixes.
--- Local, OIDC and key identities keep their independent type tags and bind the local realm and incarnation, exact issuer or key cell.
--- A different raw write label set produces a different candidate, while verb, demanded rights, and reader projection are absent from its derivation.
--- The settlement owner uses a candidate only after establishing complete absence of a stable original binding, and the candidate supplies no permission to order.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
 -- With client listeners enabled the host requires a root password or an explicit authentication configuration.
 -- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.
@@ -327,30 +268,21 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Opening an FFI session returns the same typed denial for an absent database and a database outside the caller's authority.
 -- The mediation graph starts each compiled C ABI function with no inherited admission, including functions reachable only through the ABI table.
 -- OIDC tenant selectors match the proved issuer and subject exactly.
--- A chain presented with a proved account uses that account for membership, and one presented without an account uses its verified cell and member key.
--- No chain names the account that it needs.
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.
 -- Ordinary session and Data capability admission checks use the resolved attachment's database id, immutable birth key and logical pool.
 -- A capability verified for one logical pool needs current verification at another logical pool before doing database work there.
--- Each signed delegation and leaf binds a cell-wide pool ceiling or a nonempty canonically ordered set of logical pools.
--- Every signed pool set is a subset of its parent's ceiling, starting at an explicitly versioned root ceiling.
--- A pool-signer root and its leaf bind the same single named pool.
 -- Exact database authorization requires the requested pool to equal the verifying pool and to belong to the signed leaf ceiling.
 -- Route metadata checks the signed pool of the binding or departure, and a cell-wide route journal requires a cell-wide pool ceiling.
--- An owner feed verifies the leaf in the serving owner pool and requires signed coverage of the Home pool.
--- A member delegation commits the opaque key of the proved account, if the caller has one, and the complete chain with the request digest, member and expiry.
--- The issuing node checks the exact connection key before signing, and the receiving pool verifies its current signer before opening the delegated actor or admitting the chain.
--- A named account is given no delegation, and a malformed key or one of another cell refuses.
--- A delegation without an account reads for the holder of its chain: the receiver takes that key from the verified chain, and refuses if the chain has none.
+-- A member read authenticates the peer and binds the request digest and original subject.
 -- The member's audience admits an account by the opaque key that it derives from each account it names.
 -- The same signed actor governs each descendant point probe.
 -- An open attachment still requires the separate right or capability for the operation.
--- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
+-- A feed interest checks the birth and logical pool under the opening principal.
 -- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.
 -- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
 -- Client SQL GRANT and REVOKE confer no authority and refuse as Unsupported.
 -- UserList operator configuration can grant and revoke named roles on known local users before sealing the configured policy.
--- Final memberships expand into the same database grants, label restrictions and grant identities as direct entries.
+-- Final memberships expand into the same database grants, named table restrictions and grant identities as direct entries.
 -- Overlapping database entries, wildcard interactions, unknown members or roles, and non-membership statements refuse the entire configuration.
 -- Control is a configured whole-database right independent of data rights.
 -- The built-in root account has Control in both single-root modes.
@@ -376,11 +308,7 @@ rule OidcConfersOnlyConfiguredAccess {
     -- A device response without a polling interval or with a zero interval uses five seconds.
     -- A slow_down response adds five seconds to the interval for that retry and every later poll.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
-    -- The x-rtdb-capability-chain metadata value admits at most 7168 encoded bytes.
-    -- A shared gRPC listener rejects a longer value with InvalidArgument and a protocol-neutral RTDB anomaly.
-    -- Grant issuance, ingress and feed registrations share this bound before decoding.
-    -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.
-    -- A chain header has at most 7168 bytes. A longer one is refused LimitExceeded with the kind CapabilityChainBytes before it is read, and never as a failed login.
+    -- A bearer transports one signed database token of at most 2048 decoded bytes.
     when: OidcLoginAdmitted(login, principal)
     requires: principal.authority == "configured" and principal.account == login.issuer_and_sub
 
@@ -669,43 +597,6 @@ rule FeedKeyIntervalBindsItsDatabase {
         capability.admitted = true
 }
 
-rule ConfirmationIsTheKeyDigest {
-    -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
-    -- Pgwire and direct pool listeners use the client certificate as proof of the client's in-memory key.
-    -- On the single edge port, exactly one ALPN selects the identity that completes TLS.
-    -- Only postgresql passes the original ClientHello to the member for its SNI pool.
-    -- Only h2 terminates under the cell ingress wildcard, and SNI grants no RPC authority.
-    -- The cell HTTP/2 ingress requires a client certificate chaining to its configured client CA anchors, naming its own certified cell and at least one valid data pool at the TLS handshake.
-    -- Each RPC requires the client's certificate to authorize its requested pool.
-    -- A chain presented on a connection that proved another key, or no key, is refused.
-    when: ChainAdmitted(leaf, connection)
-    requires: leaf.subject_key == connection.spki_sha256
-
-    ensures:
-        leaf.bound = true
-}
-
-rule DelegationLivesWithinTheHorizon {
-    -- An assignment is a signed delegation, and nobody can take it back short of its root, so its own end is what bounds it.
-    -- A root has no end, and so no horizon.
-    when: ChainAdmitted(leaf, connection)
-    requires: leaf.chain.delegations.all(link =>
-        link.expires_at > connection.node.now and link.expires_at <= connection.node.now + 24.hours)
-
-    ensures:
-        leaf.chain.bound = true
-}
-
-rule LeafLivesAtMostFiveMinutes {
-    -- Authority reaches a client only as cell root, then delegations bound to the live tenure, then a per-use leaf.
-    -- A chain is admitted only while its leaf expires at most MAX_LEAF (5 minutes) after the admitting node's clock, so no leaf outlives the use it was cut for by more than that, whatever it claims.
-    when: ChainAdmitted(leaf, connection)
-    requires: leaf.expires_at > connection.node.now and leaf.expires_at <= connection.node.now + 5.minutes
-
-    ensures:
-        leaf.bound = true
-}
-
 -- Byte listeners accept connections independently of TLS handshakes.
 -- Each admitted handshake runs within a monotonic deadline, and accept failures back off on the same clock.
 -- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
@@ -755,7 +646,7 @@ rule NodePresentsItsOwnIdentityToClients {
     -- Only its attested ingress task can obtain the reserved ingress certificate for the cell's client DNS wildcard.
     -- Closure affects subsequent account observations and does not change the lifetime signed into certificates already issued.
     -- When the cell serves clients under a client domain, the issuance function names `<pool>.<domain>` in every certificate of a data pool, beside the node, cluster and group URIs; a control certificate names no client hostname.
-    -- No deployment stores a client certificate, a client key or a root password: clients trust the cell CA and carry a capability chain from one of the cell's registered roots, admitted against the key their connection proved.
+    -- Clients verify the server against the cell CA and present a client certificate or a signed database bearer.
     -- Client authentication on that listener is optional and possession-only, and no session resumes, so every connection proves its key afresh.
     when: ClientListenerOpened(node, identity)
     requires: identity.certificate == node.identity.certificate
@@ -769,26 +660,12 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
     -- The serving VPC checks membership at the internal load balancer.
     -- A remote VPC checks it at the PrivateLink interface endpoint, which only a named provisioning role may request and the cell must explicitly accept.
     -- Neither admits an address range, which would also admit unrelated workloads such as a guest-code sandbox.
-    -- Admission is network reachability only; authority still arrives as a capability chain admitted against the key the connection proved.
+    -- Network reachability confers no database role.
     when: IngressConnectionOffered(ingress, source)
     requires: source.security_groups.contains(ingress.store_client_group)
 
     ensures:
         ingress.connection_admitted = true
-}
-
-rule GrantRootEditsRequireNamedOperators {
-    -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
-    -- Operators read, register, widen and remove grant roots on Control via rtdb.operator.v1.
-    -- Grant-root requests and replies carrying the retired pool selector are refused.
-    -- Each call requires a named operator of that cell with a live chain and no terminal revocation.
-    -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
-    -- After publishing, the control process wakes the live nodes of every data pool, and each node's follower reads the one cell set.
-    when: GrantRootEditRequested(operator, cell, version, transition)
-    requires: operator.certificate.class == operator_identity and operator.certificate.cell == cell and version == cell.roots.version + 1
-
-    ensures:
-        cell.roots = cell.roots.apply(transition)
 }
 
 rule PoolKekRotationNamesWhatItReplaces {
@@ -813,78 +690,9 @@ rule PoolKekRotationNamesWhatItReplaces {
         pool.kek_order(replaces).settled_by != null
 }
 
-rule AssignmentRootIsRegisteredAtGenesis {
-    -- The cell's first root is its deployment's: the deployment names the public half of the cell's KMS assignment key, and a control process registers it as the `assignment` root, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure.
-    -- Genesis happens once, while the cell has published no root set: a later start, a concurrent control replica or a changed deployment key registers nothing, a removed root stays removed, and the root rotates in-band under its current key.
-    -- No operator, stored credential or deployer control principal takes part in genesis.
-    -- A named operator registers the cell's other roots.
-    when: ControlProcessStarted(control, cell, deployment)
-    requires: control.certificate.pool == "control" and control.certificate.cell == cell and deployment.assignment_key != null and cell.roots.version == 0
-
-    ensures:
-        cell.roots = cell.roots.apply(register("assignment", deployment.assignment_key, cell, all_rights))
-}
-
-rule GrantRootRotatesInBand {
-    -- Control admits rtdb.operator.v1.Operator/RotateGrantRoot under an operator write permit and requires the root's current rule.
-    -- The detached COSE signatures bind the cell, root id, root version to replace, unchanged maximum scope and new rule.
-    -- The control lifecycle desk verifies the current root and publishes the change in one conditional write of the shared cell set.
-    -- RTDB assigns the successor set version to the new definition.
-    -- Every pool observes that publication using the control notification and the register refresh.
-    -- The same signed terms return their original versions while the installed definition stands, with the original rule used solely to authenticate this retry.
-    -- A stale version or absent root refuses with GrantRootRotationStale, told as a Conflict with the current root version where RTDB knows it.
-    -- An insufficient or invalid set of signatures, or a request to change the maximum scope, returns GrantRootRotationNotAuthorized.
-    -- Root registration, removal and widening require operator authority.
-    when: GrantRootRotationRequested(operator, cell, root, rotation)
-    requires: operator.may_write_grant_roots(cell, root)
-    requires: rotation.cell == cell and rotation.from_version == root.version
-    requires: rotation.signed_by(root.rule) and cell.roots.contains(root) and rotation.maximum_scope == root.maximum_scope
-
-    ensures:
-        cell.roots = cell.roots.rotate(root, rotation)
-}
-
-rule OperatorReadsVerificationMaterial {
-    -- Control answers Operator.GrantRoots for a data pool under a live operator read permit.
-    -- ReadGrantRoots supplies the shared set alone.
-    -- GrantRoots includes the selected pool's signer first when present, then the shared definitions in root id order.
-    -- Each definition gives its id, version, public rule and maximum scope.
-    -- Operators distribute trusted signer keys to verifiers, which retain previous keys for earlier evidence.
-    -- A chain refusal can still name the public root, presented version and freshly observed installed version.
-    when: PoolRootSetRequested(operator, cell, pool)
-    requires: operator.may_read_grant_roots(cell) and cell.data_pools.contains(pool)
-
-    ensures:
-        operator.answer = cell.roots.for_pool(pool).public_material
-}
-
--- Capability use observations bind the cell roots register position, pool signer position and resolved leaf-root generation from one fresh snapshot.
--- A mismatch or absent root, a stale snapshot or an expired leaf refuses the observation.
--- The snapshot positions determine which edits the observation covers, while its freshness bounds how long it may be used.
-
-rule PoolSignerIsThePoolsOwn {
-    -- Each pool's signer is the pool's own key, held in the pool's own register beside the cell set; its chains name it by pool and admit only in that pool.
-    when: ChainAdmitted(chain, connection)
-    requires: chain.root.kind != "pool_signer" or chain.root.pool == connection.node.pool
-
-    ensures:
-        chain.admitted = true
-}
-
-rule ChainNeedsNoLoginRule {
-    -- A chain is admitted under the node's trust roots against the connection key on pgwire, gRPC and Flight SQL even without a matching authentication rule.
-    -- With no matching rule or a name-only rule, the principal is key-only.
-    -- A matched rule whose method proves an account makes the account the chain's bearer.
-    -- A matched rule whose method fails refuses the connection.
-    -- A node whose `authn` has no users and no rules therefore admits exactly the chains of its cell's registered roots and its own pool's signer, and nothing else.
-    when: ChainLoginRequested(connection, chain, rule)
-    requires: connection.proved_key != null and chain.leaf.subject_key == connection.proved_key and (chain.root in connection.node.cell.roots or chain.root == connection.node.pool.signer)
-
-    ensures:
-        connection.principal.authority = "capability"
-        connection.principal.chain = chain
-        connection.principal.admitting_pool = connection.node.pool
-}
+-- Genesis installs a single configured issuer public key.
+-- Signer observations also bind the pool key that authenticates stored evidence.
+-- No data-plane credential can update the issuer or pool signing keys.
 
 rule NodeIdentityRenewsBeforeTheCaLimit {
     -- Fresh process and local authority keys use the deployment's entropy source.
@@ -967,16 +775,16 @@ rule RetainedEvidenceOutlivesItsCa {
 
 ---- Invariants
 
-invariant AdmittedCapabilityPrincipalHasAChain {
+invariant AdmittedBearerHasCredential {
     for principal in Principal:
-        (principal.admitted and principal.authority == "capability")
-            implies principal.chain != null and principal.admitting_pool != null
+        (principal.admitted and principal.authority == "bearer")
+            implies principal.credential != null and principal.admitting_pool != null
 }
 
 invariant AdmittedConfiguredPrincipalHasAnAccount {
     for principal in Principal:
         (principal.admitted and principal.authority == "configured")
-            implies principal.account != null and principal.chain == null
+            implies principal.account != null and principal.credential == null
 }
 
 -- R79 §3.6: SPAN occupies bit 5 of the rights set.
@@ -1083,9 +891,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- An inherited Attach may restate its source's extensions but never widens them.
 -- The Cell service's Create and Attach name an audience as capability keys alone, each once and with its own extension, so no extension can name a key outside the audience. A repeated or malformed key refuses. Neither call can name a Local or OIDC account.
 -- A genesis or operator entry outside the audience, with no right or with a repeated identity refuses as an invalid configuration.
--- A chain under the assignment root may carry Erase and Export beyond the unchanged root ceiling only as birth-gated rights.
--- A birth-gated right applies only at an exact birth that names the chain's stable assigned key for it, and every signed link must carry the right with its Access bit.
--- Every other use of the chain's rights, and every target named without the birth, sees no birth-gated right; an actor pre-check never grants one.
+-- A signed database credential may carry Erase and Export beyond the unchanged root ceiling only as birth-gated rights.
+-- An explicit birth ceiling applies only to a signed right for the assigned subject.
+-- Every other use of the credential's rights, and every target named without the birth, sees no birth-gated right; an actor pre-check never grants one.
 -- Local and OIDC accounts take Erase and Export from their configured grants; no aggregate, all or bootstrap grant yields either right.
 -- Each Local UserList database grant accepts independent erase and export booleans, both false by default.
 -- Neither READ_WRITE nor all labels nor Control implies either right.
@@ -1095,23 +903,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Fork and DiscardFork under a copy grant check the actor and source birth.
 -- Attach requires recovery authority and preserves the source audience and ceiling restrictions.
 
--- A submitted client admission tag carries version one and at most 1024 opaque payload bytes.
--- An unsupported version or oversized payload receives a definite refusal before any write effect.
--- A committed tag retains its exact payload, separately from the actor, grant identity and authority position of the admitting Permit.
--- An absent tag differs from a present tag with an empty payload.
--- Retained admission bytes must be canonical, including a single occurrence of a present tag even when duplicates decode identically.
--- Typed version-one provenance binds the authority epoch, exact source and incarnation, and the authority's observed version.
--- Configured and capability provenance carry a proved actor, while development authority records the opaque key of the named local account and the explicit rule.
--- A client tag grants no authority and changes no admission or revocation decision.
--- Consuming a capability write or erasure Permit yields its row scope and the provenance the writer records with each event.
--- That provenance names the opaque key of the principal's proved actor, the verified chain member and the grant-root position that admitted the chain.
--- A key-only actor must be the chain's stable assigned key in the exact cell, and an account actor must open in that cell's realm.
--- A Permit observed outside the active authority epoch, or at a position other than its observed root version, records no provenance and admits no write.
--- A write admitted without recordable provenance carries no client tag: a tagged write is refused before any effect.
--- Canonical protobuf bytes alone are insufficient evidence of provenance.
--- Append, replay and feed release verify the actor's opaque key, authority arm, authority identifier and authority coordinates before accepting recorded admission bytes.
--- Re-authorization opens that evidence only in the authenticated target's realm.
--- A committed write is never admitted again. Its recorded provenance says who admitted it, and what an application does with the work of an actor that was revoked since is the application's rule.
+-- A committed write replays from its decision and recorded request without a credential.
 -- A rebind refusal established by authenticated absence at an original birth that has ended is definite.
 
 -- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.
@@ -1132,7 +924,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Before activating a fresh plan, Control installs version zero of the cell's grant-root stream under the plan's incarnation as its authenticated empty predecessor.
 -- Every later grant-root version keeps that incarnation, and a cell without the installed predecessor refuses every root edit and genesis.
 -- A data host's root observation carries the stream source and incarnation read with the roots, and its position is epoch 1, that source and incarnation, and the root set version.
--- An observation outside the active epoch has no position and admits no use that records provenance.
+-- An observation outside the active epoch has no authority position.
 -- A root monitor never replaces an observation's stream with another stream or with none.
 -- A configured grant's stable identity commits the proved account, the configured database key, and the entry's rights, label coverage and control.
 -- The cell's configured access policy digest is SHA-256 over its domain and the sorted stable identities of every configured entry of every configured account in the cell's realm.
@@ -1148,8 +940,6 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- The cell's deployment renders one access-policy input both into Control's configured access and into every pool node's authn, in home and member accounts, so in a rendered deployment no node differs from Control.
 -- A principal without a stable actor is refused no-stable-actor, its own definite identity, wherever an act is owned by a stable actor, a fence-writing Submit included.
 -- Each of no-stable-actor and configuration-drift crosses every process boundary as its own error kind and Data refusal arm, and decodes to the same native code.
--- A configured write Permit on a cell node records the proved account and the configured grant id at the recording position; a named development account records a development origin whose rule id is that grant id.
--- Data Submit and Publish, Native Transact and SQL writes each record the provenance of the Permit that admitted them; only a node outside any cell, which has no grant-root stream, records none.
 -- The grant-root set carries every terminal principal revocation Control has accepted, in canonical principal order, and never removes or replaces a carried row.
 -- Control carries its accepted revocation snapshot into the grant-root stream after each revocation it records and at start, so data hosts observe the same terminal revocations in the snapshot they already read.
 

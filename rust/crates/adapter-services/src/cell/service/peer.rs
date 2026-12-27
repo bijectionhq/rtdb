@@ -126,7 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_directory_path_has_a_private_handler_and_mark_stays_on_its_own_session() {
-        let directory = CellService::new(Default::default(), None, rtdb_effects::system::wall()).peer_directory();
+        let directory = CellService::new(Default::default()).peer_directory();
         for path in peer_paths::DIRECTORY {
             assert!(rtdb_wire::pool_relay::ingress_only_path(path));
             assert_eq!(PeerDirectory::route(path), Some(Route::Ordinary));

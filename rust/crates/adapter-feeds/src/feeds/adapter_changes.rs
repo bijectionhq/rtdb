@@ -96,7 +96,6 @@ pub struct AdapterTouch {
     pub event_key: [u8; 32],
     pub key: Vec<u8>,
     pub change: AdapterChange,
-    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     pub before: Vec<(Interval, StructFields<Value>)>,
     /// What made a put, and what this scope may be told of the images it replaces. Unstated for anything but a put.
     pub origin: PutOrigin,
@@ -1340,7 +1339,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 } else { AdapterChange::ErasedSample };
                 touches.push(AdapterTouch {
                     at: version.0, event_key, key, change,
-                    admission: None, before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
+                    before: Vec::new(), origin: PutOrigin::Unstated, transition_cut: None,
                     visible: true, withheld: false, latest_erasure: None,
                 });
             }
@@ -1443,7 +1442,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 }
                 charge_touch(budget, lo, range_end.len())?;
                 touches.push(AdapterTouch {
-                    origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+                    origin: PutOrigin::Unstated, transition_cut: None,
                     at, event_key: receipt, key: lo.clone(),
                     change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
                 });
@@ -1464,7 +1463,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
                     let change = AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid };
                     touches.push(AdapterTouch {
-                        origin: put_again(head, table, scope, t_e, at), transition_cut: None, admission: None,
+                        origin: put_again(head, table, scope, t_e, at), transition_cut: None,
                         at, event_key: receipt,
                         key: key.clone(), change, before: Vec::new(),
                         visible: readable_at(head, table, event, t_e, position, scope),
@@ -1511,7 +1510,7 @@ fn add_closing_touches(
         }
         charge_touch(budget, &[], 0)?;
         touches.push(AdapterTouch {
-            at, event_key: receipt, key: Vec::new(), change: AdapterChange::ErasedUnnamed, admission: None, before: Vec::new(),
+            at, event_key: receipt, key: Vec::new(), change: AdapterChange::ErasedUnnamed, before: Vec::new(),
             origin: PutOrigin::Unstated, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
         });
     }
@@ -1741,7 +1740,7 @@ async fn project_marker(
     }
     charge_touch(budget, key, key.len().saturating_add(1))?;
     touches.push(AdapterTouch {
-        origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+        origin: PutOrigin::Unstated, transition_cut: None,
         at, event_key: erase_receipt, key: key.to_vec(),
         change: AdapterChange::Erase { end: erase_end() }, visible,
         before: Vec::new(), withheld: false, latest_erasure,
@@ -1767,7 +1766,7 @@ fn repair_slices(
         let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
         let cells = request.retained_image(cells, budget)?;
         touches.push(AdapterTouch {
-            origin: put_again(head, table, scope, time, at), transition_cut: None, admission: None,
+            origin: put_again(head, table, scope, time, at), transition_cut: None,
             at, event_key: image_receipt, key: key.to_vec(),
             change: AdapterChange::Put { cells, valid },
             before: Vec::new(), visible: true, withheld: false, latest_erasure,
@@ -1861,12 +1860,9 @@ async fn project_versions(
         let generation = generation_at(head, table, at);
         let images = prior_images(row, version, erased_from, event, index, generation, reads_prior);
         let (telling, change, before) = told_images(request, event, version, visible, admits_marker, images, change, budget)?;
-        let admission = telling.admitted.then_some(event.admission.as_ref()).flatten();
-        if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
-        let admission = admission.cloned();
         let transition_cut = (telling.can_transit && clear_history(events, index, basis, before.len())).then_some(basis);
         touches.push(AdapterTouch {
-            at, event_key: receipt, key: key.to_vec(), change, admission, before, origin: telling.origin,
+            at, event_key: receipt, key: key.to_vec(), change, before, origin: telling.origin,
             transition_cut, visible: telling.visible, withheld: false, latest_erasure,
         });
         if !telling.ends_row { continue; }
@@ -1890,7 +1886,7 @@ fn surviving_images(
         let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
         let cells = request.retained_image(cells, budget)?;
         touches.push(AdapterTouch {
-            origin: put_again(head, table, scope, event.system_from, at), transition_cut: None, admission: None,
+            origin: put_again(head, table, scope, event.system_from, at), transition_cut: None,
             at, event_key: receipt, key: key.to_vec(),
             change: AdapterChange::Put { cells, valid },
             before: Vec::new(), visible: true, withheld: false, latest_erasure,
@@ -2577,7 +2573,7 @@ mod tests {
     fn only_a_local_point_write_over_settled_history_can_bind_a_transition() {
         let local = Basis::new([1; 16], 101);
         let put = |cut: Basis| StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0,
+            position: None, origin: None, commit_position: 0,
             entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
             valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(
@@ -3148,14 +3144,12 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, operation| StoredEvent {
-            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
         let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
-        let mut delete = row(3, StoredOperation::DELETE);
-        delete.admission = Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
+        let delete = row(3, StoredOperation::DELETE);
         let receipt = writer_change_key(&table, delete.header());
         let key = row_key(b"queue", b"job");
         let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
@@ -3200,7 +3194,7 @@ mod tests {
                 // The reader of the row before it is told here that it ended, and one who could not read it is told nothing.
                 // The image alone tells of it, so the change itself is visible to a reader of the whole table only.
                 assert_eq!(redacted.visible, request.scope == ScopeFilter::Unrestricted);
-                assert!(redacted.admission.is_none() && redacted.transition_cut.is_none());
+                assert!(redacted.transition_cut.is_none());
                 let ended = redacted.before.iter().map(|(_, cells)| cells.get("label").cloned()).collect::<Vec<_>>();
                 assert_eq!(ended, if request.scope == scoped { vec![Some(Value::Binary(vec![7]))] } else { Vec::new() });
             }
@@ -3208,8 +3202,6 @@ mod tests {
             assert_eq!(touch.event_key, receipt);
             assert!(touch.transition_cut.is_none());
             assert_eq!((&touch.change, touch.visible), (&expected.0, expected.1));
-            let carries_admission = expected.1 && matches!(expected.0, AdapterChange::Delete);
-            assert_eq!(touch.admission.is_some(), carries_admission);
             assert_eq!(touch.before.len(), usize::from(expected.2.is_some()));
             if let Some(label) = expected.2 {
                 assert_eq!(touch.before[0].1.get("label"), Some(&Value::Binary(vec![label])));
@@ -3228,7 +3220,6 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, operation| StoredEvent {
-            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
@@ -3262,7 +3253,7 @@ mod tests {
             ).await.unwrap();
             let [touch] = touches.as_slice() else { panic!("the delete receipt") };
             assert_eq!((touch.at, &touch.key, &touch.change, touch.visible), (2, &key, &change, visible));
-            assert!(touch.before.is_empty() && touch.admission.is_none());
+            assert!(touch.before.is_empty());
         }
     }
 
@@ -3284,7 +3275,7 @@ mod tests {
         let iid = Iid([1; 16]);
         let slice = |from, to| Interval::from_micros(from, to).unwrap();
         let row = |version, valid_time, operation| StoredEvent {
-            admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(version * 10), valid_time, recency: None, operation,
         };
@@ -3345,7 +3336,7 @@ mod tests {
         let iid = Iid([1; 16]);
         let slice = |from, to| Interval::from_micros(from, to).unwrap();
         let row = |version, valid_time| StoredEvent {
-            admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(version * 10), valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))])),
@@ -3401,7 +3392,7 @@ mod tests {
         )));
         let iid = Iid([1; 16]);
         let row = |version, operation| StoredEvent {
-            admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
@@ -3482,7 +3473,6 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, valid_time, operation| StoredEvent {
-            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time, recency: None, operation,
@@ -3520,7 +3510,6 @@ mod tests {
             ).await.unwrap();
             let [touch] = touches.as_slice() else { panic!("the delete receipt") };
             assert_eq!((touch.at, &touch.key, &touch.change, touch.visible, touch.before.len()), (3, &key, &change, visible, before));
-            assert_eq!(touch.admission.is_some(), visible && change == AdapterChange::Delete);
             assert!(!touch.origin.masked() && touch.transition_cut.is_none());
         }
     }
@@ -3949,7 +3938,6 @@ mod tests {
 
         let time = Timestamp(50);
         let row = |version| StoredEvent {
-            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
@@ -3969,7 +3957,6 @@ mod tests {
         let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
         let time = Timestamp(50);
         let put = |version| StoredEvent {
-            admission: None,
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
@@ -4030,7 +4017,7 @@ mod tests {
             (row(table.clone(), 0, false), [11; 32]),
         ]).unwrap();
         let surviving = AdapterTouch {
-            origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+            origin: PutOrigin::Unstated, transition_cut: None,
             at: 6, event_key: receipt(5), key: row_key(b"place", b"id"), change: AdapterChange::Delete,
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };

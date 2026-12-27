@@ -98,7 +98,7 @@ impl HostedDatabase {
     /// Whether an answer about the floor has to carry a seal. A pool seals it for a capability, and has no seal for a caller that
     /// its certificate alone admits.
     async fn hears_seals(&self) -> Result<bool, Anomaly> {
-        Ok(self.config.evidence.is_some() && self.config.credentials.chain().await?.is_some())
+        Ok(self.config.evidence.is_some() && self.config.credentials.bearer().await?.is_some())
     }
 
     pub(super) async fn verify_retained(&self, retained: &proto::RetainedFloor) -> Result<(), Anomaly> {
@@ -198,8 +198,9 @@ impl HostedDatabase {
                 database_id: self.id_bytes(), birth_key: Bytes::copy_from_slice(birth_key.unwrap_or_default()),
                 challenge: Bytes::copy_from_slice(&challenge),
             });
-            credentials::admit(&mut request, self.config.credentials.chain().await?.as_ref());
-            if let Some(login) = &self.login { login.admit(&mut request); }
+            let token = self.config.credentials.bearer().await?;
+            if let Some(token) = &token { credentials::admit(&mut request, Some(token)); }
+            else if let Some(login) = &self.login { login.admit(&mut request); }
             target(&mut request, pool);
             let mut client = self.connections.cell(self.connections.turn());
             let reply = client.database_end(request).await.map_err(answers::failed)?.into_inner();

@@ -110,7 +110,7 @@ impl PlacedWrite {
 #[allow(clippy::too_many_arguments)]
 pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
-    visibility: DecisionScope, admitted: Option<rtdb_domain::admission::PermitProvenance>, namespace: [u8; 32], mut submitting: Submitting,
+    visibility: DecisionScope, namespace: [u8; 32], mut submitting: Submitting,
     clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> std::result::Result<TransactionResult, WriteEnd> {
     let driver = database.serving();
@@ -135,7 +135,7 @@ pub async fn submit_placed_write(
         None => (FirstAttempt::None, Start::New { draws: intent.operations.iter().any(may_draw) }),
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation, next: first_mode(start) };
-    complete_write(&writer, &mut submitting, &namespace, fingerprint, admitted.as_ref(), first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await
+    complete_write(&writer, &mut submitting, &namespace, fingerprint, first, &mut fresh, clocks, database.interactive_conflicts(), memory, cancellation).await
 }
 
 /// The options that a commit is fingerprinted with.

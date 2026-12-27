@@ -13,8 +13,6 @@ use rtdb_cell_membership::membership::{
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell_registers::records::{ControlRecords, MemberRole};
 use rtdb_cell_registers::registers::Registers;
-#[cfg(feature = "servers")]
-use rtdb_adapter_services::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
 use rtdb_net::listen::AcceptMetrics;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -43,33 +41,6 @@ fn telemetry(
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
     Ok(MetricsExporter::open(modules, #[cfg(feature = "cloudwatch")] None, registry, process, crate::meters::unexplained_changes(Default::default()), effects, network)?.map(|(_, exporter)| (exporter, doors)))
-}
-
-#[cfg(feature = "servers")]
-struct RootAdmin(Arc<ControlPlane>);
-
-#[cfg(feature = "servers")]
-#[async_trait::async_trait]
-impl GrantRootReads for RootAdmin {
-    async fn for_pool(&self, pool: Pool) -> Result<rtdb_trust::capability::PoolRoots> {
-        self.0.pool_grant_roots(pool).await
-    }
-
-    async fn current(&self) -> Result<rtdb_trust::capability::RootSet> {
-        self.0.grant_root_set().await
-    }
-}
-
-#[cfg(feature = "servers")]
-#[async_trait::async_trait]
-impl GrantRootAdmin for RootAdmin {
-    async fn rotate(&self, rotation: rtdb_trust::rotation::Rotation) -> Result<u64> {
-        self.0.rotate_grant_root(rotation).await
-    }
-
-    async fn edit(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
-        self.0.edit_grant_root(version, transition).await
-    }
 }
 
 fn presence(state: &PresenceState) -> Presence {
@@ -236,7 +207,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Arc::clone(effects.monotonic()), cancellation.clone(),
         );
         driver.spawn(rtdb_adapter_services::admin::root_admin::serve_operator(
-            Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), region_recovery,
+            Arc::clone(&plane), region_recovery,
             accept, admission, cancellation.clone(),
         ));
     }

@@ -173,11 +173,10 @@ impl<'a> ReplyVerifier<'a> {
     ) -> Result<Commitment> {
         let malformed = |_| Invalid::Malformed.anomaly();
         let evidence = crate::typed::outcome::applied(DatabaseId(self.database), applied).map_err(malformed)?;
-        let admission = applied.write_admission.as_ref().map(prost::Message::encode_to_vec);
         self.decision(
             &applied.sealed, &applied.frame, &applied.cut, &applied.decision, applied.commit.as_ref(), applied.replayed,
             principal, request,
-            &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
+            &Outcome::Applied { evidence: &evidence },
         )
     }
 

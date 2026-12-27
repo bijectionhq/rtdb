@@ -229,7 +229,7 @@ pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
         Write::Flush | Write::Park | Write::Restore(_) => return None,
     };
     Some(GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: rtdb_value::id::Place::Home, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(), require: vec![],
+        adapter: None, request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(), require: vec![],
         window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })
 }

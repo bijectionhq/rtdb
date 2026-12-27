@@ -1600,10 +1600,6 @@ impl WriterCore {
             }
             order => (order, false),
         };
-        // A writer without this port is in no cell, so no roots admitted the write.
-        if let (Some(admission), Some(roots)) = (&request.write_admission, &self.options.admission_roots) {
-            roots.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
-        }
         self.require_ordered_authority(request, order, require_dedicated_turn).await
     }
 
@@ -2449,35 +2445,6 @@ pub(super) mod tests {
         assert_eq!(effects.len(), 1);
     }
 
-    #[tokio::test]
-    async fn an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position() {
-        use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
-        use rtdb_domain::{names::CellName, tenant::ActorKey};
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
-            AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-            PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
-        ).unwrap();
-        let tag = rtdb_domain::admission::client_tag::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
-        let request = put(4, 4, "admitted").with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap();
-        let committed = database.apply_transaction(&request).await.unwrap();
-        assert!(!committed.replayed);
-        assert!(committed.admission.is_some());
-        assert_eq!(committed.admission, request.write_admission);
-
-        let retried = database.apply_transaction(&request).await.unwrap();
-        let expected = Receipt { replayed: true, ..committed };
-        assert_eq!(retried, expected);
-        assert_eq!(database.writes().tx_status(&request.key).await.unwrap(), expected);
-
-        let unadmitted = put(5, 5, "unadmitted");
-        database.apply_transaction(&unadmitted).await.unwrap();
-        assert_eq!(database.writes().tx_status(&unadmitted.key).await.unwrap().admission, None);
-    }
 
     #[tokio::test]
     async fn decide_group_rebinds_multi_row_batches_identically_to_fresh_dispatch() {

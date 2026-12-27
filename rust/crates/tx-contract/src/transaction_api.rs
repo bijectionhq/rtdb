@@ -17,9 +17,6 @@ pub struct NativeReceipt {
     pub outcome: NativeOutcome,
     pub replayed: bool,
     pub unreadable_by: Option<Timestamp>,
-    /// The admission evidence committed with this write's events: present only on the reply of the write that
-    /// committed them.
-    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
 }
 
 pub enum NativeOutcome {

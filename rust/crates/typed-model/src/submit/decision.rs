@@ -90,23 +90,23 @@ mod tests {
     #[test]
     fn every_part_of_an_outcome_changes_its_commitment() {
         let key = RetryIdentity::perpetual([7; 16]).unwrap();
-        let of = |evidence: &Evidence, admission: Option<&[u8]>| {
-            commitment(&binding(6, 1), &key, &Outcome::Applied { evidence, admission }).unwrap()
+        let of = |evidence: &Evidence| {
+            commitment(&binding(6, 1), &key, &Outcome::Applied { evidence }).unwrap()
         };
         let base = applied();
-        let mut seen = vec![of(&base, None), of(&base, Some(b"admission"))];
+        let mut seen = vec![of(&base)];
         let edit = |change: fn(&mut Evidence)| {
             let mut evidence = applied();
             change(&mut evidence);
-            of(&evidence, None)
+            of(&evidence)
         };
         seen.push(edit(|evidence| if let Evidence::Applied { batch_digest, .. } = evidence { batch_digest[0] ^= 1; }));
         seen.push(edit(|evidence| if let Evidence::Applied { adds, .. } = evidence { adds[0].effective_delta = 6; }));
         seen.push(edit(|evidence| if let Evidence::Applied { erasures, .. } = evidence { erasures.clear(); }));
-        seen.push(commitment(&binding(6, 2), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
+        seen.push(commitment(&binding(6, 2), &key, &Outcome::Applied { evidence: &base }).unwrap());
         assert_eq!(Binding::from_bytes(&binding(6, 2).to_bytes()), binding(6, 2));
-        seen.push(commitment(&binding(5, 1), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
-        seen.push(commitment(&binding(6, 1), &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base, admission: None }).unwrap());
+        seen.push(commitment(&binding(5, 1), &key, &Outcome::Applied { evidence: &base }).unwrap());
+        seen.push(commitment(&binding(6, 1), &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base }).unwrap());
         for class in [RefusalClass::OutsideEarly, RefusalClass::OutsideLate, RefusalClass::ClockExhausted,
             RefusalClass::Capacity, RefusalClass::Fence]
         {
@@ -115,7 +115,7 @@ mod tests {
         let distinct = seen.iter().collect::<std::collections::BTreeSet<_>>();
         assert_eq!(distinct.len(), seen.len());
         let unrecorded = Evidence::Unrecorded(Refusal::ClockExhausted);
-        assert!(commitment(&binding(6, 1), &key, &Outcome::Applied { evidence: &unrecorded, admission: None }).is_none());
+        assert!(commitment(&binding(6, 1), &key, &Outcome::Applied { evidence: &unrecorded }).is_none());
         assert_eq!(RefusalClass::of(&Refusal::KeyConflict), None);
     }
 }

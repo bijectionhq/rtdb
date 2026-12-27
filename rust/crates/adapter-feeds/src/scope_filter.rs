@@ -37,7 +37,7 @@ fn readable_images<'e>(
     let mut has_readable_predecessor = false;
     for event in &mut visible_before {
         has_readable_predecessor = image_step::project_predecessor(
-            has_readable_predecessor, visible(event), &mut event.operation, &mut event.admission, StoredOperation::DELETE,
+            has_readable_predecessor, visible(event), &mut event.operation, StoredOperation::DELETE,
         );
     }
     (visible_before, has_readable_predecessor)
@@ -67,7 +67,6 @@ pub async fn scoped_batch_rows(labels: &ScopeGrant, source: &ChangeSource<'_>, r
             Image::Omit => continue,
             Image::Mask => {
                 written.operation = StoredOperation::DELETE;
-                written.admission = None;
             }
             Image::Keep => {}
         }
@@ -229,7 +228,6 @@ mod tests {
         assert!(!readable_cells(&cells, &scoped, None));
         assert!(readable_cells(&cells, &ScopeFilter::Unrestricted, None));
         let mut event = StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(cells),
@@ -247,7 +245,6 @@ mod tests {
     fn only_a_declared_label_in_the_read_scope_is_visible() {
         let labels = ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() };
         let event = |label: u8| StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))])),
@@ -272,7 +269,6 @@ mod tests {
             .advance(cut(2))?.define(table.clone(), declaration("later"), Timestamp::MIN)?;
         let head = CapturedHead::from(empty.fold().clone().with_meta(Arc::new(meta)));
         let event = StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: cut(1).system_time,
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([

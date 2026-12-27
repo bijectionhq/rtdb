@@ -12,7 +12,7 @@ mod auth_step;
 mod login_step;
 mod oidc;
 mod password;
-pub mod chain;
+pub mod bearer;
 pub mod errors;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_issuer;
@@ -25,7 +25,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_crypto::ConnectionProof;
 use logkeeper_effects::{Monotonic, WallTime};
 use rtdb_trust::{
-    capability::{Chain, RootVersions},
+    capability::{DatabaseToken, RootVersions},
     trust_roots::TrustRootFreshness,
 };
 use rtdb_value::{
@@ -41,7 +41,7 @@ pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::{PasswordCost, PasswordHash};
 pub use rtdb_domain::tenant::AccountIncarnation;
 pub use rtdb_trust::principal::{
-    AccessPolicy, AccountIdentity, CellPolicy, ChainBearer, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
+    AccessPolicy, AccountIdentity, CellPolicy, TokenSubject, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
     Principal, ProvedAccount, ROOT_USERNAME, TrustRootLookup, UserName,
 };
 use rtdb_trust::principal::{AccountProof, ConfiguredAuthority, CredentialRefresh, Entry, authentication_required, policy_step};
@@ -51,13 +51,9 @@ pub use rtdb_trust::{
     capability::{AccessTarget, Coverage, LabelCoverage},
     receipt_namespace::ReceiptNamespace,
     rights::{Right, RightSet, WritePath, WriteUse},
-    trust_roots::AdmittedCapability,
+    trust_roots::DatabaseSession,
 };
 
-pub use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES};
-
-/// What an HTTP/2 server takes as the headers of one request. It is well above the bound of a chain, so that a chain which is
-/// too long, such as one with the most and the longest pool names, reaches the server and is refused as that.
 pub const MAX_REQUEST_HEADER_LIST_BYTES: u32 = 16 * 1024;
 /// A credential as text: zeroed on drop, printed as `[REDACTED]`, and never serialized.
 #[derive(Clone)]
@@ -598,67 +594,37 @@ impl Authenticator {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn admit_capability_chain(
+    pub fn admit_test_token(
         &self,
         raw: &[u8],
         proof: ConnectionProof,
-        bearer: ChainBearer,
+        bearer: TokenSubject,
         roots: &Arc<TrustRootFreshness>,
         now: WallTime,
     ) -> Result<Arc<Principal>> {
         let proved_key = proof.key().ok_or_else(invalid_capability)?;
-        let chain = decode_chain(raw)?;
+        let chain = DatabaseToken::decode_cbor(raw)?;
         let admitted = roots.admit(&chain, proved_key, now)?;
         self.build_capability_principal(bearer, admitted)
     }
 
-    pub async fn admit_capability_chain_with_lookup(
-        &self,
-        raw: &[u8],
-        proof: ConnectionProof,
-        bearer: ChainBearer,
-        lookup: &dyn TrustRootLookup,
-        now: WallTime,
-    ) -> Result<Arc<Principal>> {
-        let proved_key = proof.key().ok_or_else(invalid_capability)?;
-        let chain = decode_chain(raw)?;
-        let roots = lookup.roots_for(chain.cell().as_str(), RootVersions::naming(chain.root(), chain.root_version())).await?;
-        if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials), .. }) = &bearer {
-            credentials.revalidate(identity.subject()).await?;
-        }
-        let admitted = roots.admit(&chain, proved_key, now)?;
-        self.build_capability_principal(bearer, admitted)
+
+    /// A certificate authenticates the local account named by the SHA-256 digest of its public key.
+    pub fn admit_certificate(&self, proof: ConnectionProof) -> Result<Arc<Principal>> {
+        let key = proof.key().ok_or_else(authentication_required)?;
+        let user = format!("mtls-{}", rtdb_value::ordered_hex::hex_bytes(&key));
+        let incarnation = self.local_incarnation(&user).ok_or_else(authentication_required)?;
+        self.configured_proved(ProvedAccount {
+            identity: AccountIdentity::Local { name: UserName::new(&user)?, incarnation: Some(incarnation) },
+            refresh: None, entry: None,
+        })
     }
 
-    /// Admits a login from the matched rule's [`MethodOutcome`], an optional capability chain,
-    /// and the transport's non-optional [`ConnectionProof`] (N-7). The login rules must let in the name that was proved.
-    ///
-    /// A chain on `ConnectionProof::Anonymous` is refused before the verifier runs.
-    /// `Proved` + chain yields account-capability authority; `Named | NoRule` + chain yields
-    /// key-only authority; no chain yields configured authority for `Proved | Named` and
-    /// refuses `NoRule` with `ForbiddenKind::NoMatchingRule`.
-    pub async fn admit_login(
-        &self,
-        outcome: MethodOutcome,
-        chain: Option<&[u8]>,
-        proof: ConnectionProof,
-        roots: Option<&dyn TrustRootLookup>,
-        now: Timestamp,
-    ) -> Result<Arc<Principal>> {
-        use login_step::Admitted;
-        let bearer = match login_step::admitted(outcome.shown(), chain.is_some(), proof.is_keyed(), roots.is_some()) {
-            Admitted::Configured => return self.admit_configured(outcome),
-            Admitted::ChainOfAccount => match outcome {
-                MethodOutcome::Proved(login) => ChainBearer::Account(self.let_account_in(login)?),
-                MethodOutcome::Named(_) | MethodOutcome::NoRule => return Err(authentication_required()),
-            },
-            Admitted::ChainOfKey => ChainBearer::KeyOnly,
-            Admitted::NoKey => return Err(chain_requires_key()),
-            Admitted::NoRoots => return Err(invalid_capability()),
-            Admitted::Nobody => return Err(authentication_required()),
-        };
-        let (Some(raw), Some(roots)) = (chain, roots) else { return Err(invalid_capability()) };
-        self.admit_capability_chain_with_lookup(raw, proof, bearer, roots, WallTime::from_micros(now.0)).await
+    pub async fn admit_bearer(&self, token: &[u8], roots: &dyn TrustRootLookup, now: WallTime) -> Result<Arc<Principal>> {
+        let token = DatabaseToken::decode_base64url(token).map_err(|_| invalid_capability())?;
+        let keys = roots.roots_for(token.cell().as_str(), RootVersions::default()).await?;
+        let verified = keys.admit(&token, token.subject(), now)?;
+        Principal::keyed(verified, &self.memory)
     }
 
     pub fn admit_configured(&self, outcome: MethodOutcome) -> Result<Arc<Principal>> {
@@ -679,12 +645,12 @@ impl Authenticator {
 
     fn build_capability_principal(
         &self,
-        bearer: ChainBearer,
-        capability: AdmittedCapability,
+        bearer: TokenSubject,
+        capability: DatabaseSession,
     ) -> Result<Arc<Principal>> {
         match bearer {
-            ChainBearer::Account(account) => Principal::account_capability(account, capability, &self.memory),
-            ChainBearer::KeyOnly => Principal::keyed(capability, &self.memory),
+            TokenSubject::Account(account) => Principal::account_capability(account, capability, &self.memory),
+            TokenSubject::KeyOnly => Principal::keyed(capability, &self.memory),
         }
     }
 
@@ -763,29 +729,12 @@ impl Authenticator {
     }
 }
 
-pub fn require_chain_key(proof: ConnectionProof) -> Result<()> {
-    if proof.is_keyed() {
-        return Ok(());
-    }
-    Err(chain_requires_key())
-}
 
 fn client_failed(id: &str) -> Anomaly {
     Anomaly::from_code(errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
 }
 
-fn chain_requires_key() -> Anomaly {
-    Anomaly::from_code(errors::CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof")
-}
 
-fn decode_chain(raw: &[u8]) -> Result<Chain> {
-    if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
-        return Err(invalid_capability());
-    }
-    Chain::decode_cbor(raw)
-        .or_else(|_| Chain::decode_base64url(raw))
-        .map_err(|_| invalid_capability())
-}
 
 /// What one login showed: who, by which method, the name it was asked for and the address it came from. It lets nobody in by
 /// itself: [`Authenticator::admit_login`] and [`Authenticator::admit_configured`] read the login rules over it, and nothing else
@@ -810,16 +759,6 @@ pub enum MethodOutcome {
     Proved(Login<ProvedAccount>),
     Named(Login<UserName>),
     NoRule,
-}
-
-impl MethodOutcome {
-    fn shown(&self) -> login_step::Shown {
-        match self {
-            Self::Proved(_) => login_step::Shown::Account,
-            Self::Named(_) => login_step::Shown::Name,
-            Self::NoRule => login_step::Shown::Nothing,
-        }
-    }
 }
 
 /// The policy-digest entry binding local account `user` of `realm` to its incarnation.
@@ -856,7 +795,7 @@ mod tests {
     use logkeeper_effects::Monotonic;
     use rtdb_trust::{
         admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-        capability::{DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootRule, RootSet, RootTransition, SignerCustody},
+        capability::{DUE_TICKET_MICROS, DatabaseClaims, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootSet, SignerCustody},
     };
     use rtdb_domain::names::{CellName, PoolName, RootId};
 
@@ -925,13 +864,13 @@ mod tests {
             unreachable!("configured access reads no capability roots")
         }
 
-        fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-            assert_eq!(cell, "cell");
-            if *self.0.lock().unwrap() != *digest {
-                return Err(Anomaly::from_code(rtdb_trust::errors::CONFIGURATION_DRIFT, "drift"));
+        fn require_policy(&self, _: &str, digest: &[u8; 32]) -> Result<()> {
+            if *self.0.lock().unwrap() == *digest { Ok(()) } else {
+                Err(Anomaly::from_code(rtdb_trust::errors::CONFIGURATION_DRIFT, "Access policy differs"))
             }
-            rtdb_domain::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3)
         }
+
+
     }
 
     #[tokio::test]
@@ -960,7 +899,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_cell_node_decides_configured_access_only_at_the_recorded_policy_revision() {
-        use rtdb_domain::admission::{AuthorityPosition, PermitOrigin};
 
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let rights = RightSet::only(Right::Read).with(Right::Write);
@@ -980,28 +918,16 @@ mod tests {
         let alice = auth.configured(account()).unwrap();
         alice.authorize_scoped("orders", Right::Write).unwrap();
         alice.revalidate(Timestamp(0)).await.unwrap();
-        let provenance = alice.configured_provenance("orders").unwrap().unwrap();
-        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
-        assert_eq!(provenance.origin(), &PermitOrigin::Configured {
-            grant: rtdb_trust::actor::configured_grant(&actor, "orders", rights, &LabelCoverage::All, false),
-            actor: actor.actor_key(&realm).unwrap(),
-        });
-        assert_eq!(provenance.position(), AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap());
-        let named = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
-        assert!(matches!(named.configured_provenance("orders").unwrap().unwrap().origin(),
-            PermitOrigin::Development { actor: recorded, .. } if *recorded == actor.actor_key(&realm).unwrap()), "a named account records a development origin");
 
         *recorded.0.lock().unwrap() = [9; 32];
         let drift = public::CONFIGURATION_DRIFT;
         assert_eq!(alice.authorize_scoped("orders", Right::Read).unwrap_err().code.detail, Some(drift), "a drifted node decides no configured read");
         assert_eq!(alice.authorize_scoped("orders", Right::Write).unwrap_err().code.detail, Some(drift), "a drifted node decides no configured write");
         assert!(alice.revalidate(Timestamp(0)).await.is_err());
-        assert!(alice.configured_provenance("orders").is_err());
 
         let outside = Authenticator::open(config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
         let alice = outside.configured(account()).unwrap();
         alice.authorize_scoped("orders", Right::Write).unwrap();
-        assert!(alice.configured_provenance("orders").unwrap().is_none(), "a node outside any cell has no grant-root stream");
     }
 
     struct TestMonotonic;
@@ -1063,6 +989,23 @@ mod tests {
         async fn open(&self, version: u64) -> Result<PoolSigner> {
             Ok(PoolSigner::new(version, &[self.0; 32]))
         }
+    }
+
+    #[tokio::test]
+    async fn table_reader_requires_every_table_and_never_grants_database_writes() {
+        use rtdb_domain::typed_tables::TableName;
+        let orders = TableName::new("app", "orders").unwrap();
+        let users = TableName::new("app", "users").unwrap();
+        let grant = PolicyGrant::table_reader([orders.clone()].into()).unwrap();
+        let reader = verified_user("reader", [("shop".to_owned(), grant)].into()).await;
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        assert!(reader.authorize_scoped("shop", Right::Read).is_err());
+        assert!(reader.bind_table_read("shop", [&orders, &users].into_iter(), &memory).is_err());
+        assert!(reader.bind_table_read("other", [&orders].into_iter(), &memory).is_err());
+        assert!(reader.bind_table_read("shop", std::iter::empty(), &memory).is_err());
+        let call = reader.bind_table_read("shop", [&orders].into_iter(), &memory).unwrap();
+        assert!(call.authorize_scoped("shop", Right::Read).is_ok());
+        assert!(call.authorize_scoped("shop", Right::Write).is_err());
     }
 
     async fn verified_user(user: &str, grants: BTreeMap<String, PolicyGrant>) -> Arc<Principal> {
@@ -1225,44 +1168,6 @@ mod tests {
         assert_eq!(ListenerAuth::Plain.select(&auth, Some("other"), None).unwrap(), Some(Method::Trust));
     }
 
-    #[tokio::test]
-    async fn admit_login_refuses_chain_on_anonymous_connection_and_maps_outcomes() {
-        let memory = MemoryBudget::new(1 << 20);
-        let auth = Authenticator::open(
-            AuthConfig::InsecureLocalRoot,
-            Arc::clone(&memory),
-            rtdb_effects::system::monotonic(),
-            None,
-        ).await.unwrap();
-
-        let err = auth.admit_login(
-            auth.name_trusted(Some("alice"), Some("127.0.0.1")).unwrap(),
-            Some(b"chain-bytes"),
-            ConnectionProof::Anonymous,
-            None,
-            Timestamp(10),
-        ).await.err().unwrap();
-        assert_eq!(err.code, errors::CHAIN_REQUIRES_KEY);
-        assert_eq!(err.kind, errors::CHAIN_REQUIRES_KEY.kind);
-
-        let named = auth.admit_login(
-            auth.name_trusted(Some("alice"), Some("127.0.0.1")).unwrap(),
-            None,
-            ConnectionProof::Anonymous,
-            None,
-            Timestamp(10),
-        ).await.unwrap();
-        assert_eq!(named.user_id(), Some("alice"));
-
-        let no_rule = auth.admit_login(
-            MethodOutcome::NoRule,
-            None,
-            ConnectionProof::Anonymous,
-            None,
-            Timestamp(10),
-        ).await.err().unwrap();
-        assert_eq!(no_rule.kind, rtdb_trust::principal::errors::NO_MATCHING_RULE.kind);
-    }
 
     #[tokio::test]
     async fn exact_database_denial_takes_precedence_over_static_default() {
@@ -1316,263 +1221,4 @@ mod tests {
         assert_eq!(principal.authorize_whole("absent", Right::Read).unwrap_err().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED);
     }
 
-    #[tokio::test]
-    async fn a_service_keeps_one_stable_actor_across_its_grants_and_key_rotation() {
-        use rtdb_trust::capability::{Delegation, PoolCeiling, RootRef};
-
-        let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
-        let shared = MemRegister::default();
-        let admin = TrustRootAdmin::new(shared.clone());
-        admin.activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-        let operator = PoolSigner::new(3, &[3; 32]);
-        let root = RootId::try_from("services".to_owned()).unwrap();
-        admin.apply(1, RootTransition::Register {
-            id: root.clone(),
-            ceiling: RootCeiling { pool_ceiling: PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
-            rule: RootRule::Single { key: PublicKey::from_spki(operator.slot().key().spki()).unwrap() },
-        }).await.unwrap();
-        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
-
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let now = WallTime::from_micros(25);
-        let expires_at = Timestamp(now.as_micros() + DUE_TICKET_MICROS);
-        let authenticator = Authenticator::open(
-            AuthConfig::Disabled, MemoryBudget::new(1 << 20), monotonic, None,
-        ).await.unwrap();
-        let service = PoolSigner::new(4, &[4; 32]);
-        let other_service = PoolSigner::new(5, &[5; 32]);
-        let grant = |delegate: &PoolSigner, id: [u8; 16], rights: RightSet, process_key: KeyDigest| {
-            let first = Delegation {
-                cell: cell.clone(), root: RootRef::Operator(root.clone()), root_version: 1, parent_digest: [0; 32],
-                delegate: PublicKey::from_spki(delegate.slot().key().spki()).unwrap(), pool_ceiling: PoolCeiling::CellWide,
-                coverage: Coverage::Cell, rights: RightSet::ALL, expires_at, access: None,
-            };
-            let leaf = Leaf {
-                pool_ceiling: PoolCeiling::CellWide, cell: cell.clone(), root: RootRef::Operator(root.clone()), root_version: 1,
-                parent_digest: Chain::link_digest(&first), subject_key: process_key,
-                coverage: Coverage::Database { id, birth_key: vec![1], labels: LabelCoverage::All }, rights, expires_at,
-                access: None,
-            };
-            let chain = Chain::delegated(cell.clone(), RootRef::Operator(root.clone()), 1,
-                Signed::sign(&first, &operator).unwrap(), Vec::new(), Signed::sign(&leaf, delegate).unwrap()).unwrap();
-            authenticator.admit_capability_chain(&chain.encode_cbor(), ConnectionProof::Keyed(process_key),
-                ChainBearer::KeyOnly, &roots, now).unwrap()
-        };
-
-        let ledger = grant(&service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
-        let data = grant(&service, [2; 16], RightSet::only(Right::Write), [7; 32]);
-        let rotated = grant(&service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [8; 32]);
-        let stranger = grant(&other_service, [1; 16], RightSet::only(Right::Read).with(Right::Write), [7; 32]);
-
-        let first_delegated = PublicKey::from_spki(service.slot().key().spki()).unwrap().digest();
-        let actor = rtdb_domain::tenant::TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: first_delegated };
-        assert_eq!(ledger.stable_actor(&cell), Some(actor.clone()));
-        assert_eq!(data.stable_actor(&cell), Some(actor.clone()), "the service's ledger and data grants name one actor");
-        assert_eq!(rotated.stable_actor(&cell), Some(actor.clone()), "a rotated process key keeps the first-delegated actor");
-        assert_ne!(stranger.stable_actor(&cell), Some(actor.clone()), "a different first-delegated key is a different actor");
-        let other_cell = CellName::try_from("other".to_owned()).unwrap();
-        assert_eq!(ledger.stable_actor(&other_cell), None, "a chain of one cell names no actor in another");
-
-        let alice = verified_user("alice", BTreeMap::new()).await;
-        assert_eq!(alice.stable_actor(&cell), Some(rtdb_domain::tenant::TenantSelector::Local {
-            realm: cell.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
-        }));
-        assert_ne!(alice.stable_actor(&cell), alice.stable_actor(&other_cell));
-        let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
-            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap()
-            .configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
-        assert_eq!(named.stable_actor(&cell), None, "a configured name without proof is no stable actor");
-    }
-
-    #[tokio::test]
-    async fn capability_bypasses_password_kdf_on_keyed_login() {
-        struct Roots(Arc<TrustRootFreshness>);
-
-        impl std::fmt::Debug for Roots {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Roots") }
-        }
-
-        #[async_trait]
-        impl TrustRootLookup for Roots {
-            async fn roots_for(&self, cell: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
-                assert_eq!(cell, "cell");
-                Ok(Arc::clone(&self.0))
-            }
-
-            fn configured_position(&self, _: &str, _: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-                unreachable!()
-            }
-        }
-
-        let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
-        let shared = MemRegister::default();
-        TrustRootAdmin::new(shared.clone()).activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-        let roots = Roots(Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic))));
-        roots.0.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
-        let chain = PoolSigner::new(1, &[1; 32]).issue(
-            &CellName::try_from("cell".to_owned()).unwrap(), &PoolName::try_from("pool".to_owned()).unwrap(),
-            [4; 16], vec![1], [7; 32], Timestamp(10),
-        ).unwrap().encode_cbor();
-        let account = LocalAccount::new(PasswordHash::bcrypt("fixture", rtdb_effects::system::entropy().as_ref()).unwrap(), AccountIncarnation::new([1; 16]).unwrap());
-        let auth = Authenticator::open(AuthConfig::UserList {
-            users: [("alice".to_owned(), account)].into(),
-            rules: vec![MethodRule::any(Method::Password)],
-            grants: BTreeMap::new(),
-        }, MemoryBudget::new(1 << 20), monotonic, None).await.unwrap();
-        let auth = Arc::new(auth);
-        let admission = crate::chain::ChainAdmission::new(Arc::clone(&auth), Arc::new(roots));
-        let now = WallTime::from_micros(25);
-        let Authentication::UserList { passwords, .. } = &auth.authentication else { unreachable!() };
-        let calls = || passwords.kdf_calls.load(std::sync::atomic::Ordering::Relaxed);
-        for proof in [ConnectionProof::Anonymous, ConnectionProof::Keyed([8; 32])] {
-            assert!(admission.admit_login(&chain, proof, MethodOutcome::NoRule, now).await.is_err());
-        }
-        let principal = admission.admit_login(&chain, ConnectionProof::Keyed([7; 32]), MethodOutcome::NoRule, now).await.unwrap();
-        assert!(principal.is_capability() && principal.is_keyed_only());
-        assert_eq!(calls(), 0);
-        auth.verify_password("alice", "fixture").await.unwrap();
-        assert_eq!(calls(), 1);
-    }
-
-    #[tokio::test]
-    async fn capability_admission_refuses_anonymous_and_keeps_one_receipt_namespace_per_actor_across_credentials() {
-        let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
-        let shared = MemRegister::default();
-        let admin = TrustRootAdmin::new(shared.clone());
-        admin.activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
-        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
-
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        let db = [4u8; 16];
-        let birth_key = vec![1, 2, 3];
-        let key: KeyDigest = [7u8; 32];
-
-        let chain_v1 = PoolSigner::new(1, &[1; 32])
-            .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(10))
-            .unwrap();
-        let chain_v1_reissued = PoolSigner::new(1, &[1; 32])
-            .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(20))
-            .unwrap();
-
-        let authenticator = Authenticator {
-            authentication: Authentication::Disabled,
-            memory: MemoryBudget::new(1 << 20),
-            cell: None,
-        };
-        let now = WallTime::from_micros(25);
-        assert!(
-            authenticator
-                .admit_capability_chain(b"not-cbor", ConnectionProof::Anonymous, ChainBearer::KeyOnly, &roots, now)
-                .is_err()
-        );
-        assert!(
-            authenticator
-                .admit_capability_chain(
-                    &chain_v1.encode_cbor(),
-                    ConnectionProof::Keyed([8u8; 32]),
-                    ChainBearer::KeyOnly,
-                    &roots,
-                    now,
-                )
-                .is_err()
-        );
-
-        let first = authenticator
-            .admit_capability_chain(
-                &chain_v1.encode_cbor(),
-                ConnectionProof::Keyed(key),
-                ChainBearer::KeyOnly,
-                &roots,
-                now,
-            )
-            .unwrap();
-        assert_eq!(first.identity(), Identity::Key(key));
-        assert!(first.account().is_none());
-        assert!(first.is_keyed_only());
-
-        let account = ProvedAccount {
-            identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
-            refresh: None,
-            entry: None,
-        };
-        let with_account = authenticator
-            .admit_capability_chain(
-                &chain_v1_reissued.encode_base64url().into_bytes(),
-                ConnectionProof::Keyed(key),
-                ChainBearer::Account(account.clone()),
-                &roots,
-                now,
-            )
-            .unwrap();
-        assert_eq!(with_account.identity(), Identity::Account(account.identity.clone()));
-        assert_eq!(with_account.proved_account().unwrap().identity, account.identity);
-        assert!(!with_account.is_keyed_only());
-        assert_ne!(first.receipt_namespace(), with_account.receipt_namespace(),
-            "a ticket without a stable member and the account bearing a chain are different actors");
-
-        admin.activate_signer(2, &SeedCustody(2), std::future::ready(Ok(()))).await.unwrap();
-        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
-        let chain_v2 = PoolSigner::new(2, &[2; 32])
-            .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(25))
-            .unwrap();
-        let rotated = authenticator
-            .admit_capability_chain(
-                &chain_v2.encode_cbor(),
-                ConnectionProof::Keyed(key),
-                ChainBearer::KeyOnly,
-                &roots,
-                now,
-            )
-            .unwrap();
-        assert_eq!(first.receipt_namespace(), rotated.receipt_namespace());
-
-        let configured = authenticator.configured(account).unwrap();
-        assert_eq!(configured.receipt_namespace(), with_account.receipt_namespace(),
-            "a password login and a chain borne by the same account keep one key space");
-        assert_ne!(configured.receipt_namespace(), first.receipt_namespace());
-
-        // Operator root has a distinct namespace from the pool signer even for the same subject key and database.
-        let op_signer = PoolSigner::new(3, &[3; 32]);
-        let op_id = RootId::try_from("billing".to_owned()).unwrap();
-        let coverage = Coverage::Database { id: db, birth_key: birth_key.clone(), labels: LabelCoverage::All };
-        admin
-            .apply(
-                1,
-                RootTransition::Register {
-                    id: op_id.clone(),
-                    ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
-                    rule: RootRule::Single { key: PublicKey::from_spki(op_signer.slot().key().spki()).unwrap() },
-                },
-            )
-            .await
-            .unwrap();
-        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
-        let leaf = Leaf {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(),
-            root: rtdb_trust::capability::RootRef::Operator(op_id),
-            root_version: 1,
-            parent_digest: [0; 32],
-            subject_key: key,
-            coverage,
-            rights: RightSet::only(Right::Read),
-            expires_at: Timestamp(now.as_micros() + DUE_TICKET_MICROS),
-            access: None,
-        };
-        let signed = Signed::sign(&leaf, &op_signer).unwrap();
-        let op_chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
-        let op_principal = authenticator
-            .admit_capability_chain(
-                &op_chain.encode_cbor(),
-                ConnectionProof::Keyed(key),
-                ChainBearer::KeyOnly,
-                &roots,
-                now,
-            )
-            .unwrap();
-        assert_ne!(op_principal.receipt_namespace(), first.receipt_namespace());
-    }
 }

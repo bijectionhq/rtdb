@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
-import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
@@ -213,14 +212,7 @@ message ChangePageOptions {
   uint32 limit_bytes = 3;
 }
 
-// The credential a feed authority is admitted, read and delivered under.
 message InterestAuthority {
-  // A capability chain encoded as x-rtdb-capability-chain is, admitted
-  // against the TLS client's proved key and any account of the opener.
-  // At most 7168 bytes. An empty chain uses the opener's own credentials
-  // only when the opener is not authenticated by a capability chain.
-  bytes capability_chain = 1;
-  // When present, the chain reads under this current writer epoch.
   optional uint64 writer_epoch = 2;
 }
 
@@ -420,8 +412,6 @@ message ChangeWriterReceipt {
   Cut commit = 1;
   // The opaque 32-byte identity of the event within the commit.
   bytes event_key = 2;
-  // The original write admission of the readable event. Omitted from redaction and repair records.
-  rtdb.admission.v1.WriteAdmission write_admission = 3;
 }
 
 message RowChangeGroup {

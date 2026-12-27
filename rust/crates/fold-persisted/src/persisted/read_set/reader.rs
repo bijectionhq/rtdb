@@ -2383,7 +2383,6 @@ mod batch_tests {
         let table = TableRef::new("app", "events");
 
         let make_ev = |id: u8, valid: (i64, i64), label: &[u8]| StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -2508,7 +2507,6 @@ mod batch_tests {
             let key = rtdb_value::place::row_key(place, id);
             let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
             StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(tx), ordinal: 0 }),
                 origin: None,
                 commit_position: tx as u32,
@@ -2759,7 +2757,6 @@ mod batch_tests {
             let lo = (p as i64) * 100 + 10;
             let hi = lo + 50;
             let ev = StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(1), ordinal: p as u64 }),
                 origin: None,
                 commit_position: 0,
@@ -3020,7 +3017,6 @@ mod batch_tests {
             let bucket = usize::from(rtdb_format::trie::base4_bucket(&iid.0, 0).unwrap());
             all_keys.push((key.clone(), i as i64));
             buckets[bucket].push(StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(1), ordinal: i as u64 }),
                 origin: None,
                 commit_position: 1,
@@ -3044,7 +3040,6 @@ mod batch_tests {
             all_keys.push((key.clone(), seq));
             u2_keys.push(key.clone());
             buckets[bucket].push(StoredEvent {
-                admission: None,
                 position: Some(EventPosition { transaction: TxId(1), ordinal: seq as u64 }),
                 origin: None,
                 commit_position: 1,

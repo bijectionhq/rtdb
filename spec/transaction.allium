@@ -152,7 +152,7 @@
 -- Public Submit binds claims and the expected incarnation in its canonical request, and Publish binds the claims in all joined parts.
 -- Point-raise receipts expose their committed value and last-change version.
 -- A fence-only no-op reports its committed cut without allocating or attesting a frame.
--- The adapter refuses a fence-only no-op carrying commit evidence, write admission or a replay claim.
+-- A fence-only no-op carries neither commit evidence nor a replay claim.
 -- A spatial test that refuses cannot clear a reservation conflict or exclude an admitted staged row from erasure and expiry dependencies.
 -- R84 tenure claims in the batch use the ordered predecessor's register before any mutation in the batch.
 -- A claim requires enrollment for this writer open, a confirmation in this incarnation, and the exact nonzero value it names.
@@ -179,18 +179,11 @@
 -- Every continuing application receipt names the frame database and the stream version of its physical position.
 -- Fast encoding and authenticated reopening enforce this even for a refusal or a decision without dated units.
 -- The selected operation list keeps the original turn's order and multiplicity within that position.
--- Native Transact and typed Submit and Publish bind a present client admission tag's versioned payload commitment into their canonical retry comparison.
--- An absent tag and a present empty tag name distinct requests.
--- The canonical request retains only the commitment and a forwarded live request presents that commitment's original payload for verification.
--- A forwarded present tag must agree with both the recorded permit and the canonical commitment.
+-- A credential change leaves the canonical request unchanged.
 -- Plain retry hashes the anchored encoding unless a separate session intent supplied the base.
--- Re-resolving that session may change the guarded body while preserving its scoped key, intent and admission commitment.
--- Ordinary Submit binds lineage, fence premises and custody before the optional tag.
+-- A retry binds the scoped key, intent, lineage, fence premises and custody.
 -- At a comparable occupied slot, agreement with symbolic retry requires separation only for the two different requests under comparison.
 -- Fingerprint equality alone never establishes the database, anchor, namespace or principal-scoped retry key.
--- Native Transact and the first Data Submit validate the public tag before routing or opening write work.
--- An ordered Publish compares the same tag's commitment against the original retained publication intent.
--- A refusal for a malformed tag causes no hold, wake or transaction effect, and on a keyed Data write it leaves the key's prior use unknown.
 -- R123 binds an optional custody dependency to the same decision fingerprint.
 -- When a successful decision writes rows, each participating owner records the stamp beside the batch that reached it.
 -- Replay requires the associated section precisely where the authenticated request and the owner's effects call for it.
@@ -659,7 +652,6 @@ rule CommitTransaction {
 -- R95 orders any independently permitted native Exact transition with the refusal.
 -- That transition keeps committed spend, returns leased headroom and sets the parent to Exact.
 -- Adoption and follower replay hold a refusal to ARefusalCarriesOnlyItsFramesExactTransitions.
--- Receipt-time Exact transitions on a refusal carry no application write admission, even when the refused request carried a client tag.
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
@@ -2231,17 +2223,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
         bound.spent + bound.headroom + bound.free = bound.max + bound.debt
         bound.refused implies bound.spent + bound.delta > bound.max
 }
--- The admitted authority supplies write admission separately from canonical client input.
--- Data Submit and Publish and Native Transact record the provenance of the Permit that admitted the write with the request's client tag.
--- A peer forward carries that evidence from the admitting node, and the receiving writer refuses evidence whose tag differs from the forwarded tag.
--- The reply of the decision that commits application events releases exactly the evidence committed with them, and a write-free or refused decision releases none.
--- A retry never derives that evidence from the retrying credential.
--- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
--- Recording and reopening use the same event condition, including instant-series edits even when there is no ordinary application row effect.
--- The resolved stage and the replayed stage attach the same evidence to each written application row event.
--- The receipt row holds the same evidence in its own column, and no other bookkeeping row copies it.
--- An exact retry answered from a retained receipt and a TxStatus disclose the evidence from that row, so trimming the committed entry changes no reply.
--- Opening an entry or a share refuses a receipt whose evidence differs from its owner section, and an erase that redacts the row removes the evidence with the body.
+-- Neither the recorded request nor its reply or application events include caller-provided authorization evidence.
 -- A recorded typed decision signs a salted commitment to its receipt key and outcome in its frame header, and its receipt row holds the salt.
 -- Redacting the row removes the salt, so the header that remains discloses nothing about the outcome.
 -- Replay refuses a record whose recorded outcome does not recompute its header's commitment.

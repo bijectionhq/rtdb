@@ -25,7 +25,7 @@ use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::Verif
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
     rights::Right,
-    trust_roots::{AdmittedCapability, TrustRootFreshness},
+    trust_roots::{DatabaseSession, TrustRootFreshness},
 };
 use rtdb_value::key_range::KeyRange;
 
@@ -154,7 +154,7 @@ type BirthTold = (Option<FrameCoordinates>, Option<proto::pool_watch_lifecycle::
 struct FeedReader<'a> {
     node: &'a NodeHeads,
     principal: &'a Principal,
-    capability: &'a AdmittedCapability,
+    capability: &'a DatabaseSession,
     verifier: &'a PoolFeedVerifier,
     ranges: &'a [FeedInterval],
 }
@@ -233,7 +233,7 @@ impl PoolWatch {
         principal: &Principal,
         pool: &str,
         target: AccessTarget<'_>,
-    ) -> Reply<AdmittedCapability> {
+    ) -> Reply<DatabaseSession> {
         let capability = principal.capability();
         let reads = capability.map(|capability| Ok(capability.rights_on(target, self.wall.now())?.contains(Right::Read)));
         self.require_reach(node, pool, capability, reads)?;
@@ -242,7 +242,7 @@ impl PoolWatch {
 
     /// Refuses a read of `pool` that `capability` does not reach. `reads` says whether it holds Read on what is asked.
     pub(super) fn require_reach(
-        &self, node: &NodeHeads, pool: &str, capability: Option<&AdmittedCapability>, reads: Option<Result<bool>>,
+        &self, node: &NodeHeads, pool: &str, capability: Option<&DatabaseSession>, reads: Option<Result<bool>>,
     ) -> Reply<()> {
         let held = capability.zip(reads.as_ref()).map(|(capability, reads)| self.held(node, capability, pool_watch_step::read_grant(reads)));
         match (pool_reach(in_pool(pool, self.pool.as_str()), held), reads) {
@@ -253,7 +253,7 @@ impl PoolWatch {
         }
     }
 
-    fn held(&self, node: &NodeHeads, capability: &AdmittedCapability, reads: Option<bool>) -> PoolHeld {
+    fn held(&self, node: &NodeHeads, capability: &DatabaseSession, reads: Option<bool>) -> PoolHeld {
         PoolHeld {
             cell: capability.cell().as_str() == node.access.cell(),
             pool: in_pool(capability.pool().as_str(), self.pool.as_str()),
@@ -408,7 +408,7 @@ impl PoolWatch {
 
     /// Has the pool signer state `page` for the intervals its position names, which are the registered ones.
     fn state_page(
-        &self, node: &NodeHeads, capability: &AdmittedCapability, page: &mut proto::PoolWatchPage,
+        &self, node: &NodeHeads, capability: &DatabaseSession, page: &mut proto::PoolWatchPage,
     ) -> Reply<()> {
         use rtdb_adapter_api::evidence::answer::{Origin, seal_pool_page};
         let Some(signer) = capability.stating_signer().map_err(|error| refusal(&error))? else { return Ok(()) };

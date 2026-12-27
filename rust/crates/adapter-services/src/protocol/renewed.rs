@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use logkeeper_effects::{Monotonic, WallClock, WallTime};
 use rtdb_auth::Principal;
-use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_trust::trust_roots::DatabaseSession;
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 
@@ -50,7 +50,7 @@ impl<'a> Renewed<'a> {
 
     pub(crate) fn principal(&self) -> &'a Principal { self.principal }
 
-    pub(crate) fn capability(&self) -> Option<&'a AdmittedCapability> { self.principal.capability() }
+    pub(crate) fn capability(&self) -> Option<&'a DatabaseSession> { self.principal.capability() }
 }
 
 #[cfg(test)]

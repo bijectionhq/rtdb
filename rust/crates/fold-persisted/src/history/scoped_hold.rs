@@ -145,7 +145,6 @@ mod tests {
             ScopedHoldCommand::Retain(request), Timestamp(1), HoldFloor(Timestamp::MIN), Some(&Addresses::new(&catalog, &key)),
         )?;
         let row = |id: i64| StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid: key.table(&docs).of(&EntityId::Integer(id)), system_from: Timestamp(1),
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(SystemColumn::WrittenBasis.name().into(), Value::Binary(written.to_bytes().to_vec()))])),

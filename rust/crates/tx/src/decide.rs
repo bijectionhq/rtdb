@@ -261,7 +261,7 @@ pub(crate) fn dispatch<'v>(
         Request::Write(write) => {
             let input = write_input(write, context);
             let mut decision = decide_request(view, input, context.write.adapter_receipt_retention)?;
-            state::record_admission(&mut decision, write)?;
+            state::bind_decision(&mut decision, write)?;
             Ok(DispatchOutcome::Transaction(decision))
         }
         Request::Resolve(resolution) => {
@@ -377,7 +377,7 @@ mod tests {
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
-            request_memory: None, client_admission_tag: None, write_admission: None,
+            request_memory: None, 
             anchor: Default::default(),
         }
     }

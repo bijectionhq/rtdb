@@ -132,7 +132,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
-            reservation_guard: None, admission: None, decision: None,
+            reservation_guard: None, decision: None,
         }
     }
 

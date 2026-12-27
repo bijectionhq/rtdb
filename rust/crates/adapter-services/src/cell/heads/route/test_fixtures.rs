@@ -372,7 +372,7 @@ impl Fixture {
         }
         let source = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
-        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
+        let follower = rtdb_trust::trust_roots::signer_watch::SignerWatch::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let heads = NodeHeads::new(completed(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
@@ -462,18 +462,14 @@ pub(super) async fn chains_within(
     use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
-    use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
+    use rtdb_trust::capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, DatabaseClaims, RootCeiling, RootRef};
     use rtdb_domain::names::{CellName, RootId};
 
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
-    let root_id = RootId::try_from("routes".to_owned()).unwrap();
-    roots.apply(1, RootTransition::Register {
-        id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: ceiling },
-        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
-    }).await.unwrap();
+    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
+    roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = watch.wall.now();
@@ -483,12 +479,12 @@ pub(super) async fn chains_within(
     let roots = Arc::clone(&watch.roots);
     move |coverage, rights| {
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell_name.clone(),
             root: RootRef::Operator(root_id.clone()),
             root_version: 1,
-            parent_digest: [0; 32],
+            issued_at: rtdb_value::timestamp::Timestamp(now.0),
             subject_key: KeyDigest::from([7; 32]),
             coverage,
             rights,
@@ -496,9 +492,9 @@ pub(super) async fn chains_within(
             access: None,
         };
         let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
-        let chain = Chain::single_leaf(cell_name, leaf.root.clone(), 1, signed).unwrap();
-        auth.admit_capability_chain(
-            &chain.encode_cbor(), rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &roots, wall_now,
+        let chain = DatabaseToken::from_signed(signed).unwrap();
+        auth.admit_test_token(
+            &chain.encode_cbor(), rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::TokenSubject::KeyOnly, &roots, wall_now,
         ).unwrap()
     }
 }

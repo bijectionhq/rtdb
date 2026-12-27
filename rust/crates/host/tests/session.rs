@@ -132,7 +132,7 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
         let request = ClientWrite {
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), require: vec![],
             window: Window::default(), requires: vec![], guards: vec![], then, otherwise: Branch::default(),
-            anchor: None, client_admission_tag: None,
+            anchor: None, 
         };
         NativeWrite::from_request(request, memory.reserve(1024).unwrap()).unwrap()
     };

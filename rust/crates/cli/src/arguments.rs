@@ -16,10 +16,6 @@ Usage: rtdb --build-info\n\
        rtdb members OPERATOR --control ADDR\n\
        rtdb move OPERATOR --control ADDR --pool POOL --node UUID --db-id UUID [--to NODE-ID]\n\
        rtdb drain OPERATOR --control ADDR --pool POOL --node UUID\n\
-       rtdb grant-root show OPERATOR --control ADDR\n\
-       rtdb grant-root register OPERATOR --control ADDR --version N --root ID --rule FILE --ceiling FILE\n\
-       rtdb grant-root widen OPERATOR --control ADDR --version N --root ID --ceiling FILE\n\
-       rtdb grant-root remove OPERATOR --control ADDR --version N --root ID\n\
        rtdb store-admission show OPERATOR --control ADDR\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
@@ -147,12 +143,6 @@ raise_stale_work_bound names founder, expected_revision, bound_micros and retry_
 byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\
 rotate_founder_trust names expected_revision and roots_der (an array of regional X.509 DER byte arrays).\n\
 Commit the successor set before configuring Control to issue fresh founder entries under it.\n\
-grant-root administers the cell's roots, whose capability chains every pool of the cell admits; a node's authn names no\n\
-account, so a client's authority is a chain from one of them. `show` prints the cell's root set; each edit names VERSION, the set's\n\
-next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\
-{\"kind\":\"single\",\"key\":K} or {\"kind\":\"threshold\",\"k\":k,\"keys\":[K...]}, and CEILING the JSON\n\
-{\"coverage\":C,\"rights\":[...]} bounding every chain the root signs; `widen` takes a strictly wider ceiling and\n\
-`remove` retires the root, so its chains stop admitting. OPERATOR requires a named operator certificate. --control addresses Control’s operator listener.\n\
 store-admission names the RTDB builds that may write in the cell, by the full commit each was built from. A cell that\n\
 has none recorded is at generation 0 and admits every build. `set` records generation N + 1; a rollback is a later\n\
 generation that lists the earlier build again. A node whose build is not listed stops writing, hands its databases\n\
@@ -235,10 +225,6 @@ const COMMAND_SPECS: &[(&str, &[&str], bool)] = &[
     ("members", &["control"], true),
     ("move", &["control", "pool", "node", "db-id", "to"], true),
     ("drain", &["control", "pool", "node"], true),
-    ("grant-root show", &["control"], true),
-    ("grant-root register", &["control", "version", "root", "rule", "ceiling"], true),
-    ("grant-root widen", &["control", "version", "root", "ceiling"], true),
-    ("grant-root remove", &["control", "version", "root"], true),
     ("store-admission show", &["control"], true),
     ("store-admission set", &["control", "expected-generation", "revisions"], true),
     ("due-signing-key", &["config", "cell", "pool", "version"], false),
@@ -385,33 +371,5 @@ mod tests {
             assert!(parsed("birth-look", &[flag, "x"]).is_err(), "{flag}");
         }
         assert!(parsed("birth-look", &look).unwrap().present("db-id"));
-    }
-
-    #[test]
-    fn a_grant_root_action_takes_only_its_own_flags() {
-        let ca_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        let register = parsed("grant-root register", &[
-            "--trust", "/t.pem", "--identity-url", "https://issuer", "--identity-ca", ca_file,
-            "--control", "c:1", "--version", "4",
-            "--root", "gateway", "--rule", "/rule.json", "--ceiling", "/ceiling.json",
-        ]).unwrap();
-        assert_eq!(register.required_number::<u64>("version").unwrap(), 4);
-        assert_eq!(register.required("root").unwrap(), "gateway");
-        assert!(register.operator().is_ok());
-        assert!(parsed("grant-root remove", &["--control", "c:1", "--version", "5", "--root", "gateway"]).is_ok());
-        assert!(parsed("grant-root remove", &["--rule", "/rule.json"]).is_err(), "a removal names no rule");
-        assert!(parsed("grant-root widen", &["--rule", "/rule.json"]).is_err(), "a widening keeps the root's rule");
-        assert!(parsed("grant-root show", &["--version", "1"]).is_err(), "a read names no version");
-        assert!(parsed("grant-root rotate", &[]).is_err());
-    }
-
-    #[test]
-    fn no_grant_root_action_names_a_pool() {
-        for action in crate::grant_root::ACTIONS {
-            assert!(
-                parsed(&format!("grant-root {action}"), &["--control", "c:1", "--pool", "orders"]).is_err(),
-                "grant-root {action} is the cell's, so --pool is refused",
-            );
-        }
     }
 }

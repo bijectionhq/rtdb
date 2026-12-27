@@ -1978,7 +1978,7 @@ mod pruning_tests {
             );
         }
         StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid, system_from: Timestamp(system_from),
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
             operation: StoredOperation::Put(cells),
@@ -2018,7 +2018,7 @@ mod pruning_tests {
 
     fn delete_event(iid: Iid, system_from: i64, valid: (i64, i64)) -> StoredEvent {
         StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            position: None, origin: None, commit_position: 0, entity_key: None,
             iid, system_from: Timestamp(system_from),
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
             operation: StoredOperation::DELETE,
@@ -2028,7 +2028,6 @@ mod pruning_tests {
 
     fn redacted_event(iid: Iid, system_from: i64, valid: (i64, i64)) -> StoredEvent {
         StoredEvent {
-            admission: None,
             position: None,
             origin: Some(rtdb_value::time::EventOrigin([1u8; 32])),
             commit_position: 0, entity_key: None,

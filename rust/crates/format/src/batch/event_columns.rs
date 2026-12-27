@@ -14,7 +14,6 @@ pub const ENTITY_KEY_FIELD: &str = "_entity_key";
 pub(crate) const COMMIT_POSITION_FIELD: &str = "_commit_position";
 pub const EVENT_ORIGIN_FIELD: &str = "_event_origin";
 pub const EVENT_POSITION_FIELD: &str = "_event_position";
-pub const WRITE_ADMISSION_FIELD: &str = "_write_admission";
 pub const DELETE_UNITS_FIELD: &str = "_delete_units";
 pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
 
@@ -34,7 +33,6 @@ pub enum EventColumn {
     CommitPosition,
     Origin,
     EventPosition,
-    Admission,
     Units,
     RetryHorizon,
     /// Columns of earlier formats, which no page has any more.
@@ -55,7 +53,6 @@ pub enum EventColumn {
     else if name@ == "_commit_position"@ { EventColumn::CommitPosition }
     else if name@ == "_event_origin"@ { EventColumn::Origin }
     else if name@ == "_event_position"@ { EventColumn::EventPosition }
-    else if name@ == "_write_admission"@ { EventColumn::Admission }
     else if name@ == "_delete_units"@ { EventColumn::Units }
     else if name@ == "_retry_horizon"@ { EventColumn::RetryHorizon }
     else if name@ == "key_check"@ { EventColumn::KeyCheck }
@@ -73,7 +70,6 @@ pub(crate) fn column_named(name: &str) -> EventColumn {
     if name == COMMIT_POSITION_FIELD { return EventColumn::CommitPosition; }
     if name == EVENT_ORIGIN_FIELD { return EventColumn::Origin; }
     if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }
-    if name == WRITE_ADMISSION_FIELD { return EventColumn::Admission; }
     if name == DELETE_UNITS_FIELD { return EventColumn::Units; }
     if name == RETRY_HORIZON_FIELD { return EventColumn::RetryHorizon; }
     if name == "key_check" { return EventColumn::KeyCheck; }
@@ -119,7 +115,6 @@ impl EventColumn {
             Self::CommitPosition => 7,
             Self::Origin => 8,
             Self::EventPosition => 9,
-            Self::Admission => 10,
             Self::Units => 11,
             Self::RetryHorizon => 12,
             Self::KeyCheck => 13,
@@ -150,7 +145,6 @@ impl EventColumn {
             Self::CommitPosition => 7,
             Self::Origin => 8,
             Self::EventPosition => 9,
-            Self::Admission => 10,
             Self::Units => 11,
             Self::RetryHorizon => 12,
             Self::KeyCheck => 13,
@@ -199,7 +193,6 @@ pub struct Places {
     pub commit_positions: Option<usize>,
     pub origins: Option<usize>,
     pub event_positions: Option<usize>,
-    pub admissions: Option<usize>,
     pub units: Option<usize>,
     pub retry_horizons: Option<usize>,
 }
@@ -241,7 +234,7 @@ pub open spec fn declared(column: EventColumn, kind: ColumnKind, nullable: bool,
         EventColumn::CommitPosition => kind is UInt32 && !nullable,
         EventColumn::Origin => kind == ColumnKind::FixedSizeBinary(widths.origin),
         EventColumn::EventPosition => kind == ColumnKind::FixedSizeBinary(widths.position),
-        EventColumn::Admission | EventColumn::Units => kind is Binary && nullable,
+        EventColumn::Units => kind is Binary && nullable,
         EventColumn::RetryHorizon => kind is Int64 && nullable,
         EventColumn::Iid | EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => true,
     }
@@ -281,7 +274,6 @@ impl Places {
             EventColumn::CommitPosition => self.commit_positions,
             EventColumn::Origin => self.origins,
             EventColumn::EventPosition => self.event_positions,
-            EventColumn::Admission => self.admissions,
             EventColumn::Units => self.units,
             EventColumn::RetryHorizon => self.retry_horizons,
             EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => None,
@@ -327,7 +319,7 @@ fn admits(head: Head, widths: Widths) -> bool {
         EventColumn::CommitPosition => matches!(kind, ColumnKind::UInt32) && !head.nullable,
         EventColumn::Origin => match kind { ColumnKind::FixedSizeBinary(width) => width == widths.origin, _ => false },
         EventColumn::EventPosition => match kind { ColumnKind::FixedSizeBinary(width) => width == widths.position, _ => false },
-        EventColumn::Admission | EventColumn::Units => matches!(kind, ColumnKind::Binary) && head.nullable,
+        EventColumn::Units => matches!(kind, ColumnKind::Binary) && head.nullable,
         EventColumn::RetryHorizon => matches!(kind, ColumnKind::Int64) && head.nullable,
         EventColumn::Iid | EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => true,
     }
@@ -395,13 +387,12 @@ pub fn places(heads: &[Head], widths: Widths) -> Result<Places, LayoutFault> {
     let commit_positions = optional(heads, widths, EventColumn::CommitPosition)?;
     let origins = optional(heads, widths, EventColumn::Origin)?;
     let event_positions = optional(heads, widths, EventColumn::EventPosition)?;
-    let admissions = optional(heads, widths, EventColumn::Admission)?;
     let units = optional(heads, widths, EventColumn::Units)?;
     let retry_horizons = optional(heads, widths, EventColumn::RetryHorizon)?;
     if entity_keys.is_some() && commit_positions.is_none() { return Err(LayoutFault::Ungoverned); }
     let places = Places {
         iid, system_from, valid_from, valid_to, op,
-        recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons,
+        recency, entity_keys, commit_positions, origins, event_positions, units, retry_horizons,
     };
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -418,7 +409,6 @@ pub fn places(heads: &[Head], widths: Widths) -> Result<Places, LayoutFault> {
                 EventColumn::CommitPosition => {},
                 EventColumn::Origin => {},
                 EventColumn::EventPosition => {},
-                EventColumn::Admission => {},
                 EventColumn::Units => {},
                 EventColumn::RetryHorizon => {},
                 _ => {},
@@ -471,7 +461,7 @@ mod tests {
             ("_valid_from", EventColumn::ValidFrom), ("_valid_to", EventColumn::ValidTo),
             ("_recency", EventColumn::Recency), ("_entity_key", EventColumn::EntityKey),
             ("_commit_position", EventColumn::CommitPosition), ("_event_origin", EventColumn::Origin),
-            ("_event_position", EventColumn::EventPosition), ("_write_admission", EventColumn::Admission),
+            ("_event_position", EventColumn::EventPosition),
             ("_delete_units", EventColumn::Units), ("_retry_horizon", EventColumn::RetryHorizon),
             ("key_check", EventColumn::KeyCheck), ("_event_ordinal", EventColumn::EventOrdinal),
         ] {

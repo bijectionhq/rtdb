@@ -4,7 +4,6 @@
 pub(super) mod operator_step;
 use operator_step as step;
 
-use std::sync::Arc;
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
 use rtdb_cell_registers::records::{Db, ReservationLimitEdit};
@@ -14,13 +13,12 @@ use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status, body::Body, server::NamedService};
 use crate::protocol::decode::data::checked_codec;
 
-use super::{cell_operator::{CellOperatorService, not_applied, told}, grant_roots::{self, GrantRootAdmin, GrantRootReads},
+use super::{cell_operator::{CellOperatorService, not_applied, told},
     maintenance, root_admin::OperatorPeer};
 use crate::protocol::{Verb, RefusalEffect, status::{WriteStatus, forbidden_status, internal_status, unsupported_status}};
 
 #[derive(Clone)]
 pub(super) struct OperatorService {
-    pub roots: Arc<dyn GrantRootAdmin>,
     pub cell: CellOperatorService,
 }
 
@@ -62,31 +60,14 @@ fn retirement_mode(body: &proto::RetirePoolRequest) -> Result<rtdb_cell::lifecyc
         .ok_or_else(|| crate::protocol::status::Refused::before_order(Reason::InvalidRequest(Default::default())))
 }
 
-fn retirement_chain(headers: &http::HeaderMap) -> Result<Vec<u8>, crate::protocol::status::Refused> {
-    use crate::protocol::status::{Refused, decode_status_refusal};
-    use rtdb_adapter_api::data::v1::refusal::Reason;
-    let unauthorized = || Reason::Unauthorized(Default::default());
-    if !step::chain_only(headers.contains_key("authorization")) {
-        return Err(Refused::before_order(unauthorized()));
-    }
-    let chain = rtdb_grpc::login::capability_chain(headers)
-        .map_err(|status| decode_status_refusal(&status).and_then(|refusal| refusal.reason));
-    Ok(step::retirement_grant(chain, unauthorized()).map_err(Refused::before_order)?.to_vec())
-}
-
 impl OperatorService {
-    fn reads(&self) -> &dyn GrantRootReads { self.roots.as_ref() }
 
     fn dispatch(&self, http: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
         use rtdb_adapter_server::streaming_route;
         use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
         let service = self.clone();
         let limit = Some(crate::cell::service::MAX_MESSAGE_BYTES);
-        let decode = Some(match http.uri().path() {
-            path::GRANT_ROOTS => 1024,
-            path::ROTATE_GRANT_ROOT => rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES,
-            method => step::message_limit(method == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES),
-        });
+        let decode = limit;
         macro_rules! unary {
             ($message:ident, |$s:ident, $request:ident, $peer:ident| $call:expr) => {{
                 let $s = service;
@@ -120,40 +101,12 @@ impl OperatorService {
                 })
             };
         }
-        // A read call gets the read port alone, so it can change nothing.
-        macro_rules! reads {
-            ($message:ident, |$body:ident| $target:expr, |$reads:ident, $r:ident| $call:expr) => {
-                authorized!($message, Read, |$body| $target, |s, $r, permit, peer| { let $reads = s.reads(); $call })
-            };
-        }
         match http.uri().path() {
             path::ADMIN => unary!(AdminRequest, |s, r, peer| {
                 let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
                 let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(WriteStatus::edited)?;
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
                     .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
-            }),
-            path::GRANT_ROOTS => reads!(GrantRootsRequest, |b| Target::GrantRoots { root: None },
-                |reads, r| grant_roots::for_pool(reads, r.into_inner()).await),
-            path::ROTATE_GRANT_ROOT => authorized!(RotateGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
-                |s, r, permit, peer| grant_roots::rotate(s.roots.as_ref(), r.into_inner()).await),
-            path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
-                |reads, r| grant_roots::read(reads, r.into_inner()).await),
-            path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
-                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Register(r.into_inner())).await),
-            path::REMOVE_GRANT_ROOT => authorized!(RemoveGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
-                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Remove(r.into_inner())).await),
-            path::WIDEN_GRANT_ROOT => authorized!(WidenGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
-                |s, r, permit, peer| grant_roots::edit(s.roots.as_ref(), grant_roots::Edit::Widen(r.into_inner())).await),
-            path::REVOKE_PRINCIPAL => authorized!(RevokePrincipalRequest, Write, |b| Target::Revocation {
-                principal: b.principal.as_slice().try_into().map_err(|_| invalid_request_status("A revocation needs a 32-byte principal"))?,
-            }, |s, r, permit, peer| {
-                let Target::Revocation { principal } = permit.operation().target else {
-                    return Err(WriteStatus::refused(internal_status("A revocation permit names another target", RefusalEffect::NotApplied)));
-                };
-                let revocation_id = s.cell.plane.revoke_principal(principal).await
-                    .map_err(|e| WriteStatus::answered(Verb::RevokePrincipal, e))?;
-                Ok(proto::PrincipalRevoked { principal: r.into_inner().principal, revocation_id: revocation_id.into_bytes().to_vec() })
             }),
             path::RETIRE_POOL => authorized!(RetirePoolRequest, Write, |b| Target::RetirePool { pool: b.pool.clone() },
                 |s, r, permit, peer| s.retire(&permit, r).await),
@@ -172,9 +125,8 @@ impl OperatorService {
                 Ok(proto::Completed {})
             }),
             path::FINISH_BLOCK => authorized!(FinishBlockRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
-                let capability = r.metadata().contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER);
                 let mut values = r.metadata().get_all("authorization").iter();
-                let auth = match step::flush_account(capability, values.next(), values.next().is_some()) {
+                let auth = match step::flush_account(false, values.next(), values.next().is_some()) {
                     step::FlushAccount::One(account) => account.clone(),
                     step::FlushAccount::Capability => return Err(WriteStatus::refused(forbidden_status("Block flush requires a configured account"))),
                     step::FlushAccount::WrongCount => return Err(WriteStatus::refused(forbidden_status("Exactly one configured account is required"))),
@@ -218,14 +170,12 @@ impl OperatorService {
         use rtdb_adapter_api::data::v1::{Empty, Refusal, refusal::Reason};
         use rtdb_cell_registers::records::LifecycleOutcome;
         use crate::protocol::{anomaly_refusal, status::{RefusalVerbExt, Refused}};
-        let (metadata, _, body) = request.into_parts();
-        let headers = metadata.into_headers();
+        let body = request.into_inner();
         let before = Refused::before_order;
         let result: Result<Outcome, Refused> = async {
             let mode = retirement_mode(&body)?;
             let pool = rtdb_cell_registers::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
-            let chain = retirement_chain(&headers)?;
-            let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
+            let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key).await
                 .map_err(|error| Refused::of(step::refusal(anomaly_refusal(&error), Reason::Unavailable(Empty {})), &error))?;
             match state {
                 LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
@@ -244,18 +194,12 @@ mod tests {
     use rtdb_cell::lifecycle::desk::PoolRetirement;
 
     #[test]
-    fn operator_credentials_do_not_cross_between_maintenance_and_retirement() {
+    fn flush_requires_one_configured_account() {
         use step::FlushAccount;
         assert!(matches!(step::flush_account(false, Some(7), false), FlushAccount::One(7)));
         assert!(matches!(step::flush_account(false, Some(7), true), FlushAccount::WrongCount));
         assert!(matches!(step::flush_account(false, None::<i32>, false), FlushAccount::WrongCount));
         assert!(matches!(step::flush_account(true, Some(7), true), FlushAccount::Capability));
-        assert!(!step::chain_only(true));
-        let grant = |chain| step::retirement_grant::<u8, u8>(chain, 1);
-        assert_eq!(grant(Ok(Some(7))), Ok(7));
-        assert_eq!(grant(Ok(None)), Err(1));
-        assert_eq!(grant(Err(None)), Err(1));
-        assert_eq!(grant(Err(Some(2))), Err(2));
     }
 
     #[test]

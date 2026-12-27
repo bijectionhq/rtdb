@@ -1,6 +1,5 @@
 //! Event model: coordinates, stored/page/borrowed events, and written-basis access.
 
-use rtdb_schema_vocab::event::EventAdmission;
 use std::sync::Arc;
 
 use rtdb_value::field;
@@ -21,7 +20,6 @@ use rtdb_value::{
 
 pub use crate::batch::event_columns::{
     DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
-    WRITE_ADMISSION_FIELD,
 };
 pub(crate) use crate::batch::event_columns::COMMIT_POSITION_FIELD;
 
@@ -44,9 +42,6 @@ pub fn event_position_field() -> Field {
     Field::new(EVENT_POSITION_FIELD, DataType::FixedSizeBinary(EventPosition::WIDTH), false)
 }
 
-pub fn write_admission_field() -> Field {
-    Field::new(WRITE_ADMISSION_FIELD, DataType::Binary, true)
-}
 
 pub fn delete_units_field() -> Field {
     Field::new(DELETE_UNITS_FIELD, DataType::Binary, true)
@@ -233,7 +228,6 @@ impl std::fmt::Debug for DecisionBinding {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredEvent {
-    pub admission: Option<EventAdmission>,
     pub position: Option<EventPosition>,
     pub origin: Option<EventOrigin>,
     /// Canonical complete identity for governed data. IID stays a physical route.
@@ -257,7 +251,6 @@ impl StoredEvent {
     #[cfg(test)]
     pub(crate) fn history_fingerprint(mut self) -> Result<[u8; 32]> {
         let header = self.header();
-        let admission = self.admission.clone();
         let units = self.delete_units().map(<[u8]>::to_vec);
         let document = match &mut self.operation {
             StoredOperation::Put(document) => {
@@ -267,7 +260,7 @@ impl StoredEvent {
             StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
         history_fingerprint(header, self.origin, self.entity_key.as_deref(), document,
-            admission.as_ref().map(EventAdmission::encoded), units.as_deref())
+            units.as_deref())
     }
 
     pub fn retained_history_fingerprint(&self) -> Result<[u8; 32]> {
@@ -275,7 +268,7 @@ impl StoredEvent {
             StoredOperation::Put(document) => Some(FingerprintDocument(document)),
             StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
         };
-        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document, self.admission_bytes(), self.delete_units())
+        history_fingerprint(self.header(), self.origin, self.entity_key.as_deref(), document, self.delete_units())
     }
 }
 
@@ -305,7 +298,7 @@ impl serde::Serialize for FingerprintDocument<'_> {
 
 pub(crate) fn history_fingerprint(
     header: EventHeader, origin: Option<EventOrigin>, entity_key: Option<&[u8]>, document: Option<impl serde::Serialize>,
-    admission: Option<&[u8]>, units: Option<&[u8]>,
+    units: Option<&[u8]>,
 ) -> Result<[u8; 32]> {
     use sha2::{Digest, Sha256};
 
@@ -321,11 +314,8 @@ pub(crate) fn history_fingerprint(
     let mut writer = HashWriter(Sha256::new());
     let origin = origin.map(|origin| origin.0);
     if let Some(units) = units {
-        writer.0.update(b"rtdb/positioned-fact-event/v3\0");
-        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, admission, units)).map_err(invalid)?;
-    } else if let Some(admission) = admission {
-        writer.0.update(b"rtdb/positioned-fact-event/v2\0");
-        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, admission)).map_err(invalid)?;
+        writer.0.update(b"rtdb/positioned-fact-event/v4\0");
+        serde_json::to_writer(&mut writer, &(header, origin, entity_key, document, units)).map_err(invalid)?;
     } else {
         writer.0.update(b"rtdb/positioned-fact-event/v1\0");
         serde_json::to_writer(&mut writer, &(header, origin, entity_key, document)).map_err(invalid)?;
@@ -362,7 +352,6 @@ pub trait EncodedEvent {
     fn recency(&self) -> Option<Timestamp>;
     fn entity_key(&self) -> Option<&[u8]> { None }
     fn origin(&self) -> Option<EventOrigin> { None }
-    fn admission_bytes(&self) -> Option<&[u8]> { None }
     /// The encoded units a delete depends on, where it carries any.
     fn delete_units(&self) -> Option<&[u8]> { None }
     /// The bounded retry horizon carried by a receipt row, preserved across redaction.
@@ -388,7 +377,6 @@ impl EncodedEvent for StoredEvent {
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key.as_deref() }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn admission_bytes(&self) -> Option<&[u8]> { self.admission.as_ref().map(EventAdmission::encoded) }
     fn delete_units(&self) -> Option<&[u8]> {
         match &self.operation { StoredOperation::Delete(units) => units.encoded(), _ => None }
     }
@@ -420,7 +408,7 @@ pub struct PageEvent {
     pub(crate) origin: Option<EventOrigin>,
     /// The bounded retry horizon carried by a receipt row, preserved across redaction.
     pub retry_horizon: Option<Timestamp>,
-    /// Whether the event still shows its protected evidence: its admission, a delete's units and its entity key.
+    /// Whether the event still shows its protected evidence: a delete's units and its entity key.
     pub(crate) retains_admission: bool,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
@@ -429,7 +417,6 @@ pub struct PageEvent {
 pub(crate) struct EventPage {
     pub(crate) put: Option<(StructArray, Vec<LogicalType>)>,
     pub(crate) keys: Option<BinaryArray>,
-    pub(crate) admissions: Option<BinaryArray>,
     pub(crate) units: Option<BinaryArray>,
 }
 
@@ -498,7 +485,6 @@ pub struct EventRef<'a> {
     pub(crate) put: Option<PutRef<'a>>,
     pub(crate) entity_key: Option<&'a [u8]>,
     pub(crate) origin: Option<EventOrigin>,
-    pub(crate) admission: Option<&'a [u8]>,
     pub(crate) units: Option<&'a [u8]>,
     pub(crate) retry_horizon: Option<Timestamp>,
 }
@@ -558,7 +544,7 @@ impl<'a> EventRef<'a> {
     #[cfg(test)]
     pub fn history_fingerprint_without_document(&self) -> Option<Result<[u8; 32]>> {
         self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key,
-            None::<&StructFields<Value>>, self.admission, self.units))
+            None::<&StructFields<Value>>, self.units))
     }
 
     pub fn put_identity(&self) -> Result<Option<rtdb_columnar::EntityIdRef<'a>>> {
@@ -581,7 +567,6 @@ impl EncodedEvent for EventRef<'_> {
     fn recency(&self) -> Option<Timestamp> { self.recency }
     fn entity_key(&self) -> Option<&[u8]> { self.entity_key }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn admission_bytes(&self) -> Option<&[u8]> { self.admission }
     fn delete_units(&self) -> Option<&[u8]> { self.units }
     fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }
     fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.put.is_none_or(|put| put.within(fields)) }
@@ -639,7 +624,7 @@ impl PageEvent {
             (Some((array, _)), EventOp::Put) => crate::page_limit::cell_bytes(array, self.offset)?,
             _ => 0,
         };
-        let beside: usize = [self.entity_key(), self.admission_bytes(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
+        let beside: usize = [self.entity_key(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
         event_step::stored_event_bytes(document, crate::page_limit::HEADER_BYTES, beside).ok_or_else(event_size)
     }
     /// The first column of the event's document that no reader decodes. A check that could not be made is an error, and says
@@ -672,10 +657,6 @@ impl EncodedEvent for PageEvent {
         self.page.keys.as_ref().map(|keys| if self.retains_admission { keys.value(self.row) } else { &[] })
     }
     fn origin(&self) -> Option<EventOrigin> { self.origin }
-    fn admission_bytes(&self) -> Option<&[u8]> {
-        self.page.admissions.as_ref().filter(|admissions| self.retains_admission && admissions.is_valid(self.row))
-            .map(|admissions| admissions.value(self.row))
-    }
     fn delete_units(&self) -> Option<&[u8]> {
         self.page.units.as_ref().filter(|units| event_step::shows_delete_units(self.op == EventOp::Delete, self.retains_admission, units.is_valid(self.row)))
             .map(|units| units.value(self.row))
@@ -706,8 +687,8 @@ mod tests {
 
     #[test]
     fn a_file_keeps_room_in_the_columns_that_an_erase_empties() {
-        use crate::batch::event_columns::{DELETE_UNITS_FIELD, WRITE_ADMISSION_FIELD};
-        assert_eq!(EVIDENCE_FIELDS, [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD]);
+        use crate::batch::event_columns::DELETE_UNITS_FIELD;
+        assert_eq!(EVIDENCE_FIELDS, [DELETE_UNITS_FIELD]);
     }
 
     #[test]
@@ -723,7 +704,6 @@ mod tests {
     fn written_basis_reads_the_protected_system_column() {
         let basis = Basis::new([7; 16], 42);
         let put = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             entity_key: None,

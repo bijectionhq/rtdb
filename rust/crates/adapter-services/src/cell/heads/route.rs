@@ -27,7 +27,7 @@ use crate::protocol::release::UnaryAnswer;
 use crate::protocol::renewed::Renewed;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
-use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
+use rtdb_trust::{authorization::DirectoryRead, trust_roots::DatabaseSession};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
@@ -198,7 +198,7 @@ impl NodeHeads {
 
     /// The binding of `db` in this pool, once its audience and `capability` admit a read of all its rows.
     async fn capable_binding(
-        &self, watch: &PoolWatch, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid,
+        &self, watch: &PoolWatch, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid,
     ) -> Reply<Binding> {
         self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
         let found = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))?;
@@ -237,7 +237,7 @@ impl NodeHeads {
     /// and otherwise the answer of an unknown database. The birth has to admit the caller, also after disposal, and then only
     /// a grant that names this id and the key it was born with is told. That key is no secret and admits nobody by itself.
     async fn end_or_unknown(
-        &self, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+        &self, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
     ) -> Reason {
         let named_key = match &capability.leaf().coverage {
             rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
@@ -276,7 +276,7 @@ impl NodeHeads {
     }
 
     /// Whether `capability` reaches a read of this node's cell. `right` says that it holds the right of the read.
-    fn reaches_cell(&self, read: CellRead, capability: Option<&AdmittedCapability>, right: bool) -> Reply<()> {
+    fn reaches_cell(&self, read: CellRead, capability: Option<&DatabaseSession>, right: bool) -> Reply<()> {
         let held = capability.map(|capability| CellHeld {
             cell: capability.cell().as_str() == self.access.cell(),
             cell_wide: matches!(capability.leaf().pool_ceiling, rtdb_trust::capability::PoolCeiling::CellWide),
@@ -668,14 +668,14 @@ impl BoundHeads {
 
 /// Whether `capability` may read `db`, born with `birth_key`.
 fn reads(
-    capability: &AdmittedCapability, db: uuid::Uuid, birth_key: &[u8], now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], now: logkeeper_effects::WallTime,
 ) -> Result<bool> {
     holds(capability, db, birth_key, Right::Read, now)
 }
 
 /// Whether `capability` holds `right` on all rows of `db`, born with `birth_key`.
 fn holds(
-    capability: &AdmittedCapability, db: uuid::Uuid, birth_key: &[u8], right: Right, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, birth_key: &[u8], right: Right, now: logkeeper_effects::WallTime,
 ) -> Result<bool> {
     let target = AccessTarget::Database { id: *db.as_bytes(), birth_key, labels: &LabelCoverage::All };
     Ok(capability.rights_on(target, now)?.contains(right))
@@ -684,19 +684,19 @@ fn holds(
 /// Whether `capability` may read `db`, born with a key, in a pool. It is asked before every answer that says something of `db`,
 /// also before one that says to ask again. An uncovered database answers as an unknown one.
 fn covers(
-    capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
 ) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
     move |pool, birth_key| Ok(in_ceiling(capability, pool.as_str()) && reads(capability, db, birth_key, now)?)
 }
 
 /// As [`covers`], for an answer that leaves out a pool outside the ceiling by itself.
 fn covers_key(
-    capability: &AdmittedCapability, db: uuid::Uuid, now: logkeeper_effects::WallTime,
+    capability: &DatabaseSession, db: uuid::Uuid, now: logkeeper_effects::WallTime,
 ) -> impl Fn(&Pool, &[u8]) -> Result<bool> {
     move |_, birth_key| reads(capability, db, birth_key, now)
 }
 
-fn in_ceiling(capability: &AdmittedCapability, pool: &str) -> bool {
+fn in_ceiling(capability: &DatabaseSession, pool: &str) -> bool {
     rtdb_domain::names::PoolName::try_from(pool.to_owned()).is_ok_and(|pool| capability.leaf().pool_ceiling.admits(&pool))
 }
 
@@ -766,13 +766,15 @@ impl TrustRootLookup for NodeHeads {
         watch.roots.for_version(versions).await
     }
 
-    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+    fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()> {
         if !trust_root_lookup_admitted(cell == self.access.cell(), self.pool_watch.is_some()) {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
         let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-        watch.roots.observed()?.configured_position(digest)
+        watch.roots.observed()?.require_policy(digest)
     }
+
+
 }
 
 impl std::fmt::Debug for NodeHeads {

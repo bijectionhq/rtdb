@@ -1027,7 +1027,7 @@ entity PublicationReceipt {
 -- A compact batch IPC frame with an unknown schema identity, corrupt header, mismatched inline schema digest, smuggled schema message or truncated body refuses fail-closed under the same memory admission budget.
 -- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.
 -- A transaction derives the event address from the latest assigned header for that table across both row and Arrow staging.
--- A directly staged Arrow put carries the same committed write admission as a row put with the same effect.
+-- Directly staged Arrow puts and row puts share the event schema and store no authentication material.
 -- A mixed compaction file uses a nullable position field with the same encoding for assigned positions and requires an origin on each row with a null position.
 -- The event reader refuses pages with a standalone ordinal column.
 -- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.

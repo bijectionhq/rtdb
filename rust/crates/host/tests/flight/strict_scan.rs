@@ -7,7 +7,7 @@ use rtdb_adapter_api::evidence::certificate::ClientState;
 use rtdb_frame_evidence::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;
 use rtdb_trust::{
-    capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
+    capability::{DatabaseToken, Coverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet},
     rights::{Right, RightSet},
     trust_roots::TrustRootFreshness,
 };
@@ -65,12 +65,8 @@ impl ScanFixture {
 
         let signer = PoolSigner::new(1, &[19; 32]);
         let slot = signer.slot();
-        let root_id = RootId::try_from("scan-reader".to_owned()).unwrap();
-        let root_set = RootSet::genesis().apply(RootTransition::Register {
-            id: root_id.clone(),
-            ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights },
-            rule: RootRule::Single { key: slot.key().clone() },
-        }).unwrap();
+        let root_id = RootId::try_from("assignment".to_owned()).unwrap();
+        let root_set = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(slot.key().clone())).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
@@ -86,12 +82,12 @@ impl ScanFixture {
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
         let root = RootRef::Operator(root_id);
         let grant_expiry = Timestamp(running.node.now().0 + 60_000_000);
-        let leaf = Leaf {
+        let leaf = DatabaseClaims {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell_name.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32], subject_key,
+            cell: cell_name.clone(), root: root.clone(), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(grant_expiry.0.saturating_sub(120_000_000)), subject_key,
             coverage: Coverage::Cell, rights, expires_at: grant_expiry, access: None,
         };
-        let chain = Chain::single_leaf(cell_name, root, 1, Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
+        let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();
         roots.install_signer(signer).unwrap();
 
         let writer_time = Arc::new(AtomicI64::new(100));
@@ -136,14 +132,14 @@ impl ScanFixture {
             .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
         let channel = rtdb_grpc::client::channel(Channel::from_static("http://strict-scan.test"), stream).await.unwrap();
         Self {
-            running, _cell: cell, seat, data: DataClient::new(channel), chain: chain.parse().unwrap(),
+            running, _cell: cell, seat, data: DataClient::new(channel), chain: format!("Bearer {chain}").parse().unwrap(),
             writer_time, grant_expiry, definition, signer: slot,
         }
     }
 
     pub(super) fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
-        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, self.chain.clone());
+        request.metadata_mut().insert("authorization", self.chain.clone());
         request
     }
 

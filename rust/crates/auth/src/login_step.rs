@@ -36,30 +36,6 @@ pub struct Rule<'a> {
     pub gives: bool,
 }
 
-/// What a login has shown.
-#[derive(Clone, Copy)]
-pub enum Shown {
-    /// An account, by its secret or its provider.
-    Account,
-    /// A name alone, which a rule trusts.
-    Name,
-    Nothing,
-}
-
-/// What a login becomes.
-#[derive(Clone, Copy)]
-pub enum Admitted {
-    /// The account or the trusted name, with the rights that the configuration gives it.
-    Configured,
-    /// The chain, carried by the proved account.
-    ChainOfAccount,
-    /// The chain, for the key alone.
-    ChainOfKey,
-    NoKey,
-    NoRoots,
-    Nobody,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -186,38 +162,6 @@ pub fn in_block(network: u128, address: u128, width: u128, prefix: u128) -> bool
     let rest = width - prefix;
     (network >> rest) == (address >> rest)
 }
-
-/// What a login becomes. A chain needs the key that the connection proved and the roots of its cell. A name that was only typed
-/// carries no chain: the chain is then the key's alone.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match (chain, keyed, roots, shown) {
-        (true, false, _, _) => Admitted::NoKey,
-        (true, true, false, _) => Admitted::NoRoots,
-        (true, true, true, Shown::Account) => Admitted::ChainOfAccount,
-        (true, true, true, _) => Admitted::ChainOfKey,
-        (false, _, _, Shown::Nothing) => Admitted::Nobody,
-        (false, _, _, _) => Admitted::Configured,
-    },
-))]
-pub fn admitted(shown: Shown, chain: bool, keyed: bool, roots: bool) -> Admitted {
-    if !chain {
-        return match shown {
-            Shown::Account | Shown::Name => Admitted::Configured,
-            Shown::Nothing => Admitted::Nobody,
-        };
-    }
-    if !keyed {
-        return Admitted::NoKey;
-    }
-    if !roots {
-        return Admitted::NoRoots;
-    }
-    match shown {
-        Shown::Account => Admitted::ChainOfAccount,
-        Shown::Name | Shown::Nothing => Admitted::ChainOfKey,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

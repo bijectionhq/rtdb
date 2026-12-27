@@ -76,12 +76,12 @@ impl<R: std::borrow::Borrow<Receipt>> StoredReceipt<R> {
     }
 
     /// The receipt's row under its encoded namespace, at the anchor place its request named, attached to the erasure `units` its
-    /// transaction depends on ([`ResolvedTransact::receipt_units`]), holding the write admission its decision committed.
+    /// transaction depends on ([`ResolvedTransact::receipt_units`]).
     pub(super) fn row(&self, units: &BTreeSet<Vec<u8>>) -> Result<ReceiptRow> {
         let receipt: &Receipt = self.receipt.borrow();
         Ok(ReceiptRow {
             namespace: self.receipt_namespace, key: receipt.key.clone(), encoded: self.encode()?,
-            anchor: self.anchor, units: units.clone(), admission: receipt.admission.clone(),
+            anchor: self.anchor, units: units.clone(),
             decision: receipt.decision,
         })
     }
@@ -167,10 +167,8 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
     let lagging = || Anomaly::from_code(rtdb_fold_persisted::errors::READ_SET_CUT,
         "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown();
     let read = || reads.receipt_at(anchor, namespace, key);
-    retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, admission, decision), position, system_time)| {
+    retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, decision), position, system_time)| {
         let mut stored = StoredReceipt::decode(body, anchor)?;
-        // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
-        stored.receipt.admission = admission.map(rtdb_schema_vocab::event::EventAdmission::from_encoded).transpose()?;
         stored.receipt.decision = decision;
         if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)

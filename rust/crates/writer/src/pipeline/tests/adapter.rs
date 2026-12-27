@@ -455,7 +455,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
     let recover = |request: &GuardedWrite| {
         let (_, submit) = request.adapter_submit().unwrap();
-        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None, None).unwrap();
+        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None).unwrap();
         rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint)
     };
     let anchor = rtdb_value::id::Place::Home;
@@ -3970,7 +3970,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
         let before = writer.head().cut();
         for (request, recorded) in requests.iter().zip(&receipts).skip(1) {
             let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
-                rtdb_tx::adapter::submit_fingerprint(request, &Default::default(), None, None).unwrap(),
+                rtdb_tx::adapter::submit_fingerprint(request, &Default::default(), None).unwrap(),
             );
             let masked = writer.writes().anchored_receipt(
                 &recorded.key, None, rtdb_value::id::Place::Home, wanted,
@@ -4070,7 +4070,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, lease| {
         writer.publish_publication_ordered(admission, &id, staged.manifest, None, None,
-            DecisionScope::unrestricted(), Default::default(), false, None, None, lease, Default::default(), None).await
+            DecisionScope::unrestricted(), Default::default(), false, None, lease, Default::default(), None).await
     };
     let lease = |until| Some(GenerationLease::new([1; 16], 4, Timestamp(until), [unit]).unwrap());
     let expired = publish(&mut writer, lease(0)).await.unwrap();
@@ -4152,7 +4152,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
-            DecisionScope::unrestricted(), turn, true, None, None, None, Default::default(), None).await
+            DecisionScope::unrestricted(), turn, true, None, None, Default::default(), None).await
     };
     let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -4668,7 +4668,7 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
     let successor = crate::WriterHandle::new(successor);
     let wanted = |submit: &adapter::Submit| ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None, None).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None).unwrap(),
     );
     let retained = successor.anchored_receipt(&key, None, Place::Home, wanted(&request)).await.unwrap();
     assert!(retained.same_recorded_decision(&replay));
@@ -4945,7 +4945,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     if opened.0 == checkpoint.0 { assert_eq!(opened, checkpoint); }
     let before = successor.head().cut();
     let wanted = rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(&request, &Default::default(), None, None).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(&request, &Default::default(), None).unwrap(),
     );
     let recovered = successor.writes().anchored_receipt(
         &denial.key, None, rtdb_value::id::Place::Home, wanted,
@@ -5285,7 +5285,7 @@ async fn successors_read_the_absorbed_original_before_retry() {
     let missing = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let absent = GuardedWrite::adapter(PRINCIPAL, missing.clone()).key;
     let wanted = |submit| ReceiptMatch::AdapterFingerprint(
-        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None, None).unwrap(),
+        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None).unwrap(),
     );
     let original = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));

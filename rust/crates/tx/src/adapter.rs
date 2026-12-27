@@ -7,7 +7,7 @@ use crate::system_time::TimeRefusal;
 
 mod fingerprint;
 mod frame;
-pub use crate::model::{bind_client_admission_fingerprint, bind_custody_edep_fingerprint};
+pub use crate::model::{bind_custody_edep_fingerprint};
 pub use fingerprint::submit_fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::fingerprint;

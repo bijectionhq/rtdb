@@ -277,9 +277,6 @@ message SubscribeRequest {
   rtdb.data.v1.Cut from = 2;
   // Echo the last resume cursor after processing the corresponding event.
   bytes resume_cursor = 3;
-  // Optional capability_chain JSON bound to the session's client certificate.
-  // An empty value selects the feed grant presented when opening the session.
-  bytes capability_chain = 4;
 }
 
 message SubscriptionEvent {

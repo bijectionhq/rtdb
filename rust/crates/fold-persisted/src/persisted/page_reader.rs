@@ -2846,7 +2846,6 @@ pub(in crate::persisted) mod zone_map_tests {
         let slug = TableSlug::for_oid(1);
 
         let make_ev = |id: u8, valid: (i64, i64), label: &[u8], unit: &[u8]| StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -3279,7 +3278,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let slug = TableSlug::for_oid(7);
         let event = |id: u8, sum: Value| StoredEvent {
-            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]),
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([id; 16]),
             system_from: Timestamp(10), valid_time: Interval::new(Timestamp(100), Timestamp(200)).unwrap(),
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(vec![id])), ("sum".into(), sum)])),
             recency: None,
@@ -3330,7 +3329,6 @@ pub(in crate::persisted) mod zone_map_tests {
             ("payload".into(), Value::Binary(Vec::new()).logical_type()),
         ]);
         let ev = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,
@@ -3508,7 +3506,6 @@ pub(in crate::persisted) mod zone_map_tests {
             let lo = (p as i64) * 100 + 10;
             let hi = lo + 50;
             let ev = StoredEvent {
-                admission: None,
                 position: None,
                 origin: None,
                 commit_position: 0,
@@ -3748,7 +3745,6 @@ pub(in crate::persisted) mod zone_map_tests {
                 iid_bytes[0] = p as u8;
                 iid_bytes[1] = r as u8;
                 events.push(StoredEvent {
-                    admission: None,
                     position: None,
                     origin: None,
                     commit_position: 0,
@@ -3921,7 +3917,6 @@ pub(in crate::persisted) mod zone_map_tests {
             ("label".into(), LogicalType::Scalar(ScalarType::Utf8)),
         ]);
         let make_event = |id: u8, text: &str| StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,

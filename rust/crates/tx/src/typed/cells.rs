@@ -462,7 +462,7 @@ mod tests {
             cells.insert("_id".into(), Stored::Binary(row.key()));
             cells.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));
             events.push(StoredEvent {
-                admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]),
                 system_from: Timestamp(position as i64), valid_time: interval(&defined.def, row.valid).unwrap(),
                 operation: StoredOperation::Put(cells), recency: None,
             });
@@ -627,7 +627,7 @@ mod tests {
         let mut defined = backfilled();
         defined.def.valid_mode = (false).into();
         let version = |at: i64, valid: Interval, count: Option<i64>| StoredEvent {
-            admission: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid::MIN, commit_position: 0, recency: None,
+            origin: None, entity_key: None, iid: rtdb_value::id::Iid::MIN, commit_position: 0, recency: None,
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(at), ordinal: 0 }), system_from: Timestamp(at), valid_time: valid,
             operation: count.map_or(StoredOperation::DELETE, |count| {
                 StoredOperation::Put(written_at(9, BTreeMap::from([("count".to_owned(), Value::Int64(count))])))

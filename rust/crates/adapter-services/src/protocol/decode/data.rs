@@ -824,16 +824,6 @@ mod tests {
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
-    #[test]
-    fn retired_operator_selectors_are_refused_before_prost() {
-        use rtdb_adapter_api::operator::v1 as operator;
-
-        let pool = nested_fields(&[1], b"pool-a");
-        assert_retired_frame_is_refused::<operator::ReadGrantRootsRequest>(pool.clone());
-        assert_retired_frame_is_refused::<operator::RegisterGrantRootRequest>(pool.clone());
-        assert_retired_frame_is_refused::<operator::RemoveGrantRootRequest>(pool.clone());
-        assert_retired_frame_is_refused::<operator::WidenGrantRootRequest>(pool);
-    }
 
     #[test]
     fn retired_custody_fields_refuse_a_submit() {

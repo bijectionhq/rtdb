@@ -46,7 +46,6 @@ fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch
         if iid == iids.iid(row)? { continue; }
         let valid_time = interval(from.time(row, system_from)?, to.time(row, Timestamp::MAX)?)?;
         buffer.append_to(table, StoredEvent {
-            admission: None,
             position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time,
             operation: StoredOperation::DELETE, recency: None,
         })?;
@@ -552,7 +551,7 @@ fn tombstone_events(
             Some((from, to)) => (interval(from.time(row, system_time)?, to.time(row, Timestamp::MAX)?)?, StoredOperation::DELETE),
             None => (Interval::ALL, StoredOperation::Erase),
         };
-        append(StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None })?;
+        append(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None })?;
     }
     Ok(())
 }

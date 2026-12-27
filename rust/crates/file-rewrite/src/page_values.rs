@@ -427,7 +427,6 @@ mod tests {
 
     fn event(iid: Iid, at: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
-            admission: None,
             position: None, origin: None, entity_key: None, iid, system_from: Timestamp(at), commit_position: 0,
             valid_time: Interval::from_micros(at, at + 100).unwrap(), operation, recency: None,
         }
@@ -488,10 +487,8 @@ mod tests {
     #[test]
     fn a_tombstone_slot_clears_the_evidence_of_a_delete_once_and_keeps_the_delete() {
         use rtdb_format::event::DeleteUnits;
-        use rtdb_schema_vocab::event::EventAdmission;
 
         let delete = StoredEvent {
-            admission: Some(EventAdmission::from_encoded(b"admission").unwrap()),
             ..event(ERASED, 20, StoredOperation::Delete(DeleteUnits::of([b"closed".as_slice()]).unwrap()))
         };
         let batch = build_event_batch(&[put(Iid([1; 16]), 10, "alpha"), delete.clone()], Some(fields()), None).unwrap();
@@ -504,7 +501,7 @@ mod tests {
         assert_eq!(slotted.batch.schema(), batch.schema());
         let events = EventBatch::new(slotted.batch.clone()).unwrap();
         assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), 10, "alpha"));
-        assert_eq!(events.read_event(1).unwrap(), StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete });
+        assert_eq!(events.read_event(1).unwrap(), StoredEvent { operation: StoredOperation::DELETE, ..delete });
         assert!(slot(&slotted.batch).is_none());
         let original = rtdb_ipc::write_file_pages(batch.schema().as_ref(), [&batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert!(encoded(&slotted.batch).len() <= original.len());
@@ -703,16 +700,13 @@ mod tests {
         Iid(iid)
     }
 
-    /// Every row has an admission, so the column has no null. One small row gives back less than a bitmap of all rows takes.
     #[test]
     fn one_erased_row_of_a_large_page_fits_the_page() {
         use rtdb_format::event::DeleteUnits;
-        use rtdb_schema_vocab::event::EventAdmission;
 
-        let admission = Some(EventAdmission::from_encoded(b"a").unwrap());
-        let puts: Vec<_> = (0..8192).map(|row| StoredEvent { admission: admission.clone(), ..put(numbered(row), 20, "x") }).collect();
+        let puts: Vec<_> = (0..8192).map(|row| StoredEvent { ..put(numbered(row), 20, "x") }).collect();
         let deletes: Vec<_> = (0..8192).map(|row| StoredEvent {
-            admission: admission.clone(), ..event(numbered(row), 20, StoredOperation::Delete(DeleteUnits::of([b"u".as_slice()]).unwrap()))
+            ..event(numbered(row), 20, StoredOperation::Delete(DeleteUnits::of([b"u".as_slice()]).unwrap()))
         }).collect();
         for (events, kind) in [(&puts, Slot::Erased), (&puts, Slot::Tombstone), (&deletes, Slot::Erased), (&deletes, Slot::Tombstone)] {
             let batch = build_event_batch(events, Some(fields()), None).unwrap();
@@ -725,7 +719,6 @@ mod tests {
     #[test]
     fn a_page_without_any_of_its_rows_fits_the_page() {
         use rtdb_format::event::DeleteUnits;
-        use rtdb_schema_vocab::event::EventAdmission;
         use rtdb_value::logical::ListKind;
 
         let text = || LogicalType::Scalar(ScalarType::Utf8);
@@ -752,7 +745,7 @@ mod tests {
                     ("nested".into(), if row == 4 { Value::Null } else { Value::Struct(nested) }),
                 ]))
             };
-            StoredEvent { admission: Some(EventAdmission::from_encoded(b"admission").unwrap()), ..event(numbered(row), 20, operation) }
+            StoredEvent { ..event(numbered(row), 20, operation) }
         }).collect();
         let batch = build_event_batch(&events, Some(types), None).unwrap();
         for chosen in 1u16..1 << rows {

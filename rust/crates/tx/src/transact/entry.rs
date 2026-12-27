@@ -24,7 +24,6 @@ use rtdb_fold_persisted::{
 };
 use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::DecisionBinding;
-use rtdb_schema_vocab::event::EventAdmission;
 use rtdb_typed_model::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -518,7 +517,6 @@ impl ResolvedTransact {
                 return Err(invalid_record());
             }
         }
-        self.check_write_admission()?;
         if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }
         Ok(())
     }
@@ -539,7 +537,7 @@ impl ResolvedTransact {
 
         match &self.receipt.adapter {
             Some(evidence @ Evidence::Applied { .. }) => Some(Outcome::Applied {
-                evidence, admission: self.receipt.admission.as_ref().map(EventAdmission::encoded),
+                evidence,
             }),
             Some(Evidence::Refused(cause)) => RefusalClass::of(cause).map(Outcome::Refused),
             Some(Evidence::Validated { .. } | Evidence::Unrecorded(_)) | None => None,
@@ -553,23 +551,6 @@ impl ResolvedTransact {
                 || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
     }
 
-    /// The owner section and the receipt carry one admission: the receipt row is written from the receipt, so a leader
-    /// staging its decision and a follower replaying the entry write the same row.
-    fn check_write_admission(&self) -> Result<()> {
-        if self.receipt.admission != self.write_admission { return Err(invalid_record()); }
-        if !self.carries_application_events() {
-            return if self.write_admission.is_none() { Ok(()) } else { Err(invalid_record()) };
-        }
-        let expected = self.request.as_ref().map(super::RecordedRequest::client_admission_digest).transpose()?.flatten();
-        let actual = self.write_admission.as_ref().map(|section| {
-            let admission = rtdb_wire::admission::decode_write_admission(section.encoded())?;
-            admission.client_tag.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::try_from).transpose()
-        }).transpose()?.flatten();
-        if actual.as_ref().map(rtdb_domain::admission::client_tag::ClientAdmissionTag::commitment) != expected {
-            return Err(invalid_record());
-        }
-        Ok(())
-    }
 
     pub fn custody_edep(&self) -> Option<u64> {
         self.metadata.custody_edep.map(|section| section.0)
@@ -660,9 +641,6 @@ impl TransactionRecord {
         if let Some(stamp) = record.metadata.custody_edep.take() {
             sections.push(Framed::encode(&stamp)?);
         }
-        if let Some(admission) = record.write_admission.take() {
-            sections.push(Framed::encode(&admission)?);
-        }
         if let Some(binding) = record.receipt.decision.take() {
             sections.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
         }
@@ -680,8 +658,6 @@ impl TransactionRecord {
         })?;
         let entry = Entry::new(carried.sections.to_vec())?;
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
-        tx.write_admission = entry.decode_section::<EventAdmission>()?;
-        tx.receipt.admission = tx.write_admission.clone();
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         if let Some(section) = carried.sections.iter().find(|section| {
             !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
@@ -710,9 +686,6 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
         return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
     }
     let mut entry = sections.encode()?;
-    if let Some(admission) = &tx.write_admission {
-        entry.push(Framed::encode(admission)?);
-    }
     if let Some(binding) = tx.receipt.decision {
         entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
     }
@@ -748,7 +721,6 @@ impl EntryBatch {
             entry.section(EdepHeadRestore::NAME).is_some(),
             entry.section(InstantSeriesDelta::NAME).is_some(),
             entry.section(OwnerCounterEdit::NAME).is_some(),
-            entry.section(EventAdmission::NAME).is_some(),
             entry.section(DecisionBinding::NAME).is_some(),
         );
         if orphan {
@@ -767,8 +739,6 @@ impl EntryBatch {
         if let Some(frame) = tx.submit_frame()? {
             frame.check_metadata_digest(tx.metadata.submit_digest()?)?;
         }
-        tx.write_admission = entry.decode_section::<EventAdmission>()?;
-        tx.receipt.admission = tx.write_admission.clone();
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         tx.check_owner_sections()?;
         tx.check_custody_edep()?;

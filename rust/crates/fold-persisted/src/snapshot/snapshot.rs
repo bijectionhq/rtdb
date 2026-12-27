@@ -1028,7 +1028,6 @@ fn with_staged_coalesced_matches_sequential_staging() {
     for pos in 1..=6u64 {
         let tx_key = TransactionKey { tx_id: TxId(pos as i64), system_time: Timestamp(pos as i64 * 10) };
         let event = StoredEvent {
-            admission: None,
             position: None,
             origin: None,
             commit_position: 0,

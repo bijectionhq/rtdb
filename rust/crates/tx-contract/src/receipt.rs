@@ -24,11 +24,6 @@ pub struct Receipt {
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     pub reservation_guard: Option<rtdb_typed_model::submit::Guard>,
-    /// The admission evidence the writer committed with this decision's application events, released with the receipt
-    /// of the write that committed them. Its record carries it in the entry's owner section; its receipt row holds the
-    /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
     /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]

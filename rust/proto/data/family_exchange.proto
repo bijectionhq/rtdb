@@ -2,7 +2,10 @@ syntax = "proto3";
 
 package rtdb.data.v1;
 
-import "rtdb.admission.v1.proto";
+message MemberAccount {
+  string cell = 1;
+  bytes key_digest = 2;
+}
 
 import "data/types.proto";
 
@@ -12,14 +15,14 @@ import "data/types.proto";
 message MemberReadDelegation {
   reserved 1;
   reserved "principal";
-  bytes grant_chain = 2;
+  bytes database_token = 2;
   bytes request_digest = 3;
   bytes member = 4;
   sint64 not_after = 5;
   bytes signature = 6;
   // The opaque key of the account that the issuer authenticated, bound by the pool signature. Absent if the caller is the
-  // holder of `grant_chain`: the receiver takes that key from the chain.
-  optional rtdb.admission.v1.CapabilityKey account = 7;
+  // holder of `database_token`: the receiver takes that key from the chain.
+  optional MemberAccount account = 7;
 }
 
 // Asked between nodes of one pool, under the delegation that the pool signed.

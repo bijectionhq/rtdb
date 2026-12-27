@@ -106,10 +106,6 @@ pub struct PoolKey {
 impl PoolKey {
     const FIELDS: u64 = 4;
 
-    /// The operator verified Control's identity and asked for this pool's roots over that connection.
-    pub(crate) fn from_operator(cell: CellName, pool: PoolName, roots: &rtdb_adapter_api::operator::v1::GrantRootSet) -> Result<Self, Anomaly> {
-        Ok(Self::told(cell, pool, rtdb_adapter_api::evidence::pool_signer::of_roots(roots)?))
-    }
 
     pub(crate) fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
 
@@ -145,14 +141,12 @@ pub struct HandleEvidence {
 impl HandleEvidence {
     /// The receipt address of the configured account, independent of its password.
     pub fn account(anchors: CellTrustAnchors, name: &str, incarnation: &[u8; 16]) -> Self {
-        let namespace = rtdb_trust::principal::receipt_owner::configured_account(name, incarnation);
-        Self { anchors, owner: OwnerId::from_digest(namespace.into_bytes()) }
+        Self { anchors, owner: OwnerId::account(name, incarnation) }
     }
 
     /// The stable commissioned member owns receipts across rotations of a signing leaf.
     pub fn member(anchors: CellTrustAnchors, member_digest: [u8; 32]) -> Self {
-        let namespace = rtdb_trust::principal::receipt_owner::capability_member(anchors.cell(), member_digest);
-        Self { anchors, owner: OwnerId::from_digest(namespace.into_bytes()) }
+        Self { owner: OwnerId::member(anchors.cell(), &member_digest), anchors }
     }
 
     /// Verifies the record at the cut of a page. `cut` is that cut, decoded.

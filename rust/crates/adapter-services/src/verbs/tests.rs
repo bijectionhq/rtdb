@@ -330,7 +330,6 @@ impl SealedSubmits {
             adds: vec![],
 
             erasures: vec![],
-            write_admission: None,
             replayed: false,
             commit: None,
         }))
@@ -385,7 +384,6 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         adds: vec![],
 
         erasures: vec![],
-        write_admission: None,
         replayed: false,
         commit: None,
     };
@@ -812,7 +810,6 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         adds: vec![],
 
         erasures: vec![],
-        write_admission: None,
         replayed: false,
         commit: None,
     };
@@ -826,27 +823,27 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     assert!(data::applied(&applied, &DATABASE).is_err());
 }
 
-/// What a scripted chain grants an interest: every place or only named ones, until when.
+/// What a scripted epoch grants an interest: every place or only named ones, until when.
 #[derive(Clone, Copy, Default)]
 struct Grant {
     every_place: bool,
     lapses_at: Option<i64>,
-    /// The chain admits a `RestorableFloors` read of the database too.
+    /// The epoch admits a `RestorableFloors` read of the database too.
     reads_floors: bool,
 }
 
-/// A change feed's port over a scripted head and scripted chains. `head` is the applied position; a page after `after`
+/// A change feed's port over a scripted head and scripted epochs. `head` is the applied position; a page after `after`
 /// covers `(after, head]` and, when it covers anything, holds one batch at `head` touching `items` at `home`, an event
 /// for each interest that reads it. Each page read records its cursor and its interests' count. An interest's
-/// authority is the chain it presented: an empty chain grants named places and never lapses, any other chain grants
-/// what `grants` scripts for it, and a chain in `revoked` no longer holds at the next page. `now` is the wall clock
+/// authority is the epoch it presented: a missing epoch grants named places and never lapses, any other epoch grants
+/// what `grants` scripts for it, and an epoch in `revoked` no longer holds at the next page. `now` is the wall clock
 /// lapses are judged by, in microseconds.
 #[derive(Clone)]
 struct FeedBackend {
     head: Arc<tokio::sync::watch::Sender<u64>>,
     now: Arc<tokio::sync::watch::Sender<i64>>,
-    grants: Arc<Mutex<HashMap<Vec<u8>, Grant>>>,
-    revoked: Arc<Mutex<Vec<Vec<u8>>>>,
+    grants: Arc<Mutex<HashMap<u64, Grant>>>,
+    revoked: Arc<Mutex<Vec<u64>>>,
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
     /// The opening head that each page read named.
     restored: Option<(u64, u64)>,
@@ -863,7 +860,7 @@ struct FeedBackend {
 impl FeedBackend {
     /// Each live witnessed interest invalidated at `head` once it reaches the scripted position.
     fn witness_advances(
-        &self, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>, head: u64,
+        &self, interests: &crate::protocol::interests::InterestIndex<u64>, head: u64,
     ) -> change_feed::WitnessAdvances {
         use crate::protocol::interests::Target;
         let invalidated = self.witness_invalidated_at.filter(|at| head >= *at).into_iter()
@@ -899,29 +896,29 @@ impl FeedBackend {
 
     fn reads(&self) -> Vec<(u64, usize)> { self.reads.lock().unwrap().clone() }
 
-    fn grant(&self, chain: &[u8], grant: Grant) { self.grants.lock().unwrap().insert(chain.to_vec(), grant); }
+    fn grant(&self, epoch: u64, grant: Grant) { self.grants.lock().unwrap().insert(epoch, grant); }
 
-    fn revoke(&self, chain: &[u8]) { self.revoked.lock().unwrap().push(chain.to_vec()); }
+    fn revoke(&self, epoch: u64) { self.revoked.lock().unwrap().push(epoch); }
 }
 
 #[async_trait::async_trait]
 impl change_feed::ChangeFeedPort for FeedBackend {
-    type Authority = Vec<u8>;
+    type Authority = u64;
 
-    async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<Vec<u8>>> {
+    async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<u64>> {
         let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
-        let chain = authority.capability_chain.to_vec();
-        let grant = if chain.is_empty() { Grant::default() } else { *self.grants.lock().unwrap().get(&chain).ok_or_else(unauthorized)? };
-        Ok(Admission { authority: chain, scope: ScopeFilter::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
+        let epoch = authority.writer_epoch.unwrap_or_default();
+        let grant = if epoch == 0 { Grant::default() } else { *self.grants.lock().unwrap().get(&epoch).ok_or_else(unauthorized)? };
+        Ok(Admission { authority: epoch, scope: ScopeFilter::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
     }
 
-    fn same_authority(&self, previous: &Vec<u8>, next: &Vec<u8>) -> bool {
+    fn same_authority(&self, previous: &u64, next: &u64) -> bool {
         let grants = self.grants.lock().unwrap();
         grants.get(previous).copied().unwrap_or_default().every_place
             == grants.get(next).copied().unwrap_or_default().every_place
     }
 
-    async fn admit(&self, admission: &Admission<Vec<u8>>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
+    async fn admit(&self, admission: &Admission<u64>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
         if selection.table.name == "undefined" {
             return Err(proto::refusal::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
         }
@@ -933,7 +930,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Vec<u8>>, _: &[u8], positioned: bool, _: &ReadReport,
+        &self, _: &Admission<u64>, _: &[u8], positioned: bool, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
         use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName};
@@ -956,27 +953,27 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), |table, place| keys.change_place(table, place)))
     }
 
-    async fn admit_keyed(&self, admission: &Admission<Vec<u8>>, keyed: &rtdb_typed_model::changes::KeyedSelection) -> Outcome<()> {
+    async fn admit_keyed(&self, admission: &Admission<u64>, keyed: &rtdb_typed_model::changes::KeyedSelection) -> Outcome<()> {
         if !self.signs_keys { return Err(proto::refusal::Reason::Unindexed(proto::Empty {})); }
         self.admit(admission, keyed.rows()).await
     }
 
     async fn admit_held_witness(
-        &self, _: &Admission<Vec<u8>>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
+        &self, _: &Admission<u64>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
     async fn admit_indexed_selection(
-        &self, _: &Admission<Vec<u8>>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
+        &self, _: &Admission<u64>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
     }
 
-    async fn page(&self, read: change_feed::FeedRead<'_, Vec<u8>>) -> Outcome<change_feed::FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(WallTime::from_micros(*self.now.borrow()), |chain| async move {
-            if self.revoked.lock().unwrap().contains(chain) {
+    async fn page(&self, read: change_feed::FeedRead<'_, u64>) -> Outcome<change_feed::FeedPage> {
+        let lapsed = read.interests.authorities_lapsed(WallTime::from_micros(*self.now.borrow()), |epoch| async move {
+            if self.revoked.lock().unwrap().contains(epoch) {
                 Err(proto::refusal::Reason::Forbidden(proto::Empty {}))
             } else {
                 Ok(())
@@ -1008,7 +1005,6 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             event: Some(proto::row_event::Event::Touched(proto::Empty {})),
             before: Vec::new(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
-                write_admission: None,
                 commit: Some(proto::Cut { database_id: to_wire(read.open.database), position: Some(head), time_micros: None }),
                 event_key: Bytes::from_static(&[7; 32]),
             }),
@@ -1045,13 +1041,13 @@ impl change_feed::ChangeFeedPort for FeedBackend {
 
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> { Ok(self.floors.lock().unwrap().clone()) }
 
-    /// The interests whose chain reads the floors; sealed with the marker `sealed`.
+    /// The interests whose epoch reads the floors; sealed with the marker `sealed`.
     async fn floors_for(
-        &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
+        &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<u64>,
     ) -> Option<Vec<u64>> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
-            .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
+            .filter(|(_, epoch, _)| grants.get(*epoch).is_some_and(|grant| grant.reads_floors))
             .flat_map(|(_, _, ids)| ids.iter().copied()).collect::<Vec<_>>();
         admitted.sort_unstable();
         if admitted.is_empty() { return None; }
@@ -1071,12 +1067,12 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn retained_floor_for(
-        &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
+        &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<u64>,
         registered: Option<u64>,
     ) -> Option<Vec<u64>> {
         let grants = self.grants.lock().unwrap();
         let mut admitted = interests.active_authorities()
-            .filter(|(_, chain, _)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
+            .filter(|(_, epoch, _)| grants.get(*epoch).is_some_and(|grant| grant.reads_floors))
             .flat_map(|(_, _, ids)| ids.iter().copied())
             .filter(|id| registered.is_none_or(|registered| registered == *id)).collect::<Vec<_>>();
         admitted.sort_unstable();
@@ -1124,7 +1120,7 @@ fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> 
     let (commands, received) = futures::channel::mpsc::unbounded();
     let open = DecodedChangesOpen::try_from(&open).unwrap();
     // Most wire tests follow selections under the same configured credential.
-    register_authority(&commands, 0, b"");
+    register_authority(&commands, 0, 0);
     let replies = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(memory))
         .flat_map(|frame| futures::stream::iter(match frame {
             Ok(change_feed::FeedFrame::Control(reply)) => {
@@ -1154,22 +1150,22 @@ fn register_as(commands: &FeedCommands, id: u64, selection: proto::Selection, ha
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(registration)) })).unwrap();
 }
 
-fn credential(chain: &[u8]) -> proto::InterestAuthority {
-    proto::InterestAuthority { capability_chain: Bytes::copy_from_slice(chain), writer_epoch: None }
+fn credential(epoch: u64) -> proto::InterestAuthority {
+    proto::InterestAuthority { writer_epoch: (epoch != 0).then_some(epoch) }
 }
 
-fn register_authority(commands: &FeedCommands, handle: u64, chain: &[u8]) {
-    commands.unbounded_send(Ok(rtdb_adapter_api::typed::changes::register_authority(handle, credential(chain)))).unwrap();
+fn register_authority(commands: &FeedCommands, handle: u64, epoch: u64) {
+    commands.unbounded_send(Ok(rtdb_adapter_api::typed::changes::register_authority(handle, credential(epoch)))).unwrap();
 }
 
-async fn admit_test_authority(commands: &FeedCommands, replies: &mut FeedReplies, handle: u64, chain: &[u8]) {
-    register_authority(commands, handle, chain);
+async fn admit_test_authority(commands: &FeedCommands, replies: &mut FeedReplies, handle: u64, epoch: u64) {
+    register_authority(commands, handle, epoch);
     assert!(matches!(next_outcome(replies).await,
         proto::changes_reply::Outcome::AuthorityRegistered(registered) if registered.handle == handle));
 }
 
-fn renew(commands: &FeedCommands, handle: u64, chain: &[u8]) {
-    let renewal = proto::RenewAuthority { handle: Some(handle), credential: Some(credential(chain)) };
+fn renew(commands: &FeedCommands, handle: u64, epoch: u64) {
+    let renewal = proto::RenewAuthority { handle: Some(handle), credential: Some(credential(epoch)) };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RenewAuthority(renewal)) })).unwrap();
 }
 
@@ -1212,7 +1208,6 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         interest: Some(1), table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
-            write_admission: None,
             commit: Some(cut(1)), event_key: Bytes::from_static(&[7; 32]),
         }),
     };
@@ -1285,7 +1280,7 @@ async fn a_feed_page_leaves_under_its_release_and_every_other_reply_as_control()
     let backend = FeedBackend::at(4);
     let (commands, received) = futures::channel::mpsc::unbounded();
     let open = DecodedChangesOpen::try_from(&feed_open(2)).unwrap();
-    register_authority(&commands, 0, b"");
+    register_authority(&commands, 0, 0);
     let mut frames = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(1 << 20));
     let Some(Ok(change_feed::FeedFrame::Control(authority))) = frames.next().await else { panic!("the authority registers as control") };
     assert!(matches!(authority.outcome, Some(Outcome::AuthorityRegistered(_))));
@@ -1635,24 +1630,24 @@ async fn two_interests_with_different_authority_on_one_stream_each_read_under_th
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"reader", Grant { every_place: false, lapses_at: None, reads_floors: false });
-    backend.grant(b"writer", Grant { every_place: true, lapses_at: None, reads_floors: false });
+    backend.grant(1, Grant { every_place: false, lapses_at: None, reads_floors: false });
+    backend.grant(2, Grant { every_place: true, lapses_at: None, reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"reader").await;
-    admit_test_authority(&commands, &mut replies, 2, b"writer").await;
+    admit_test_authority(&commands, &mut replies, 1, 1).await;
+    admit_test_authority(&commands, &mut replies, 2, 2).await;
     register_as(&commands, 1, at_home(), 1);
     register_as(&commands, 2, every_item(), 2);
     register_as(&commands, 3, every_item(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, .. })));
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, .. })));
     let Outcome::InterestRefused(proto::InterestRefused { id: 3, refusal }) = next_outcome(&mut replies).await else {
-        panic!("the reader's chain does not admit every place")
+        panic!("the reader's authority does not admit every place")
     };
     assert!(matches!(refusal_of(refusal), Reason::Unauthorized(_)));
     backend.head.send_replace(4);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!(interests_of(&page), [1, 2]);
-    backend.revoke(b"reader");
+    backend.revoke(1);
     backend.head.send_replace(6);
     let Outcome::Ended(proto::InterestEnded { id: 1, refusal }) = next_outcome(&mut replies).await else {
         panic!("the revoked reader's interest ends")
@@ -1665,20 +1660,20 @@ async fn two_interests_with_different_authority_on_one_stream_each_read_under_th
 }
 
 #[tokio::test]
-async fn an_every_place_interest_is_admitted_by_its_own_chain_under_a_narrower_first_registration() {
+async fn an_every_place_interest_is_admitted_by_its_own_authority_under_a_narrower_first_registration() {
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"writer", Grant { every_place: true, lapses_at: None, reads_floors: false });
+    backend.grant(2, Grant { every_place: true, lapses_at: None, reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 2, b"writer").await;
+    admit_test_authority(&commands, &mut replies, 2, 2).await;
     register(&commands, 1, at_home());
     register_as(&commands, 2, every_item(), 2);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, .. })));
     assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: None, after_event: None }));
     register(&commands, 3, every_item());
     let Outcome::InterestRefused(proto::InterestRefused { id: 3, refusal }) = next_outcome(&mut replies).await else {
-        panic!("an interest without a chain of its own does not borrow another's")
+        panic!("an interest without a authority of its own does not borrow another's")
     };
     assert!(matches!(refusal_of(refusal), proto::refusal::Reason::Unauthorized(_)));
 }
@@ -1688,11 +1683,11 @@ async fn a_lapsed_authority_ends_exactly_its_interests() {
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
-    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
+    backend.grant(3, Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
+    backend.grant(4, Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"short").await;
-    admit_test_authority(&commands, &mut replies, 2, b"long").await;
+    admit_test_authority(&commands, &mut replies, 1, 3).await;
+    admit_test_authority(&commands, &mut replies, 2, 4).await;
     register_as(&commands, 1, at_home(), 1);
     register_as(&commands, 2, at_home(), 2);
     assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 0, lapses_at_micros: Some(100), after_event: None }));
@@ -1720,24 +1715,24 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(4);
-    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
-    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
+    backend.grant(3, Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
+    backend.grant(4, Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(2), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"short").await;
+    admit_test_authority(&commands, &mut replies, 1, 3).await;
     register_as(&commands, 1, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 2, .. })));
     register_as(&commands, 2, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 2, .. })));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!((page.after, page.through.as_ref(), interests_of(&page)), (2, Some(&cut(4)), vec![1, 2]));
-    renew(&commands, 1, b"long");
+    renew(&commands, 1, 4);
     assert_eq!(next_outcome(&mut replies).await, Outcome::AuthorityRenewed(proto::AuthorityRenewed { handle: 1, lapses_at_micros: Some(1_000) }));
-    renew(&commands, 1, b"unknown");
+    renew(&commands, 1, 6);
     let Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal }) = next_outcome(&mut replies).await else {
-        panic!("a renewal under a chain that does not admit the interest is refused")
+        panic!("a renewal under a authority that does not admit the interest is refused")
     };
     assert!(matches!(refusal_of(refusal), Reason::Unauthorized(_)));
-    renew(&commands, 9, b"long");
+    renew(&commands, 9, 4);
     let Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 9, refusal }) = next_outcome(&mut replies).await else {
         panic!("an id not live is not renewed")
     };
@@ -1755,21 +1750,6 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     assert!(matches!(next_outcome(&mut replies).await, Outcome::AuthorityEnded(ended) if ended.handle == 1));
 }
 
-#[tokio::test]
-async fn an_interest_chain_past_its_byte_limit_is_refused_and_the_feed_goes_on() {
-    use proto::{changes_reply::Outcome, refusal::Reason};
-
-    let backend = FeedBackend::at(0);
-    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
-    register_authority(&commands, 1, &vec![b'a'; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1]);
-    let Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal }) = next_outcome(&mut replies).await else {
-        panic!("expected a refused registration")
-    };
-    let Reason::LimitExceeded(exceeded) = refusal_of(refusal) else { panic!("expected LimitExceeded") };
-    assert_eq!(exceeded.kind, proto::refusal::LimitKind::CapabilityChainBytes as i32);
-    register(&commands, 1, at_home());
-    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
-}
 
 #[tokio::test]
 async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open() {
@@ -1837,7 +1817,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         id: Bytes::from_static(b"a"),
         event: Some(event),
         before: Vec::new(),
-        writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
+        writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
     };
     let group = |events| proto::RowChangeGroup { at: Some(7), events };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
@@ -2855,7 +2835,6 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
     let mut command = subscribe_command(u64::MAX, 21);
     let Some(Command::Subscribe(request)) = command.command.as_mut() else { panic!("subscribe command") };
     request.resume_cursor = Bytes::from(vec![1; bound]);
-    request.capability_chain = Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]);
     let from = request.from.as_mut().unwrap();
     from.position = Some(u64::MAX);
     from.time_micros = Some(i64::MIN);
@@ -3273,7 +3252,7 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
                 interest: Some(9),
                 table: Some(table.clone()),
                 event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
-                writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(3)), event_key: vec![6; 32].into() }),
+                writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(3)), event_key: vec![6; 32].into() }),
                 ..Default::default()
             }],
         }],
@@ -3381,14 +3360,14 @@ async fn a_raise_of_a_retired_ancestor_incarnations_floor_reaches_the_descendant
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend::at(9);
-    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
-    backend.grant(b"reader", Grant::default());
+    backend.grant(5, Grant { reads_floors: true, ..Grant::default() });
+    backend.grant(1, Grant::default());
     *backend.floors.lock().unwrap() = Some(restored_floors(2, 2, 2));
     let (commands, mut replies) = open_feed(&backend, feed_open(9), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"reader").await;
+    admit_test_authority(&commands, &mut replies, 1, 1).await;
     register_as(&commands, 1, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
-    admit_test_authority(&commands, &mut replies, 2, b"custody").await;
+    admit_test_authority(&commands, &mut replies, 2, 5).await;
     register_as(&commands, 2, at_home(), 2);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
     assert!(poll!(replies.next()).is_pending(), "the baseline floors are not pushed");
@@ -3422,17 +3401,17 @@ async fn retained_floor_advance_wakes_held_changes_and_registration_can_catch_up
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend::at(9);
-    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
-    backend.grant(b"reader", Grant::default());
+    backend.grant(5, Grant { reads_floors: true, ..Grant::default() });
+    backend.grant(1, Grant::default());
     let retained = |collected_before| proto::RetainedFloor {
         floor: Some(cut(7)), collected_before, seal: Bytes::new(),
     };
     backend.retained.send_replace(Some(retained(0)));
     let (commands, mut replies) = open_feed(&backend, feed_open(9), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"reader").await;
+    admit_test_authority(&commands, &mut replies, 1, 1).await;
     register_as(&commands, 1, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
-    admit_test_authority(&commands, &mut replies, 2, b"custody").await;
+    admit_test_authority(&commands, &mut replies, 2, 5).await;
     register_as(&commands, 2, at_home(), 2);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
     assert!(poll!(replies.next()).is_pending());
@@ -3467,9 +3446,9 @@ async fn a_floor_advance_no_interests_authority_admits_is_not_pushed_whatever_th
 #[tokio::test]
 async fn a_feed_on_a_listener_serving_no_floors_waits_on_no_raise() {
     let backend = FeedBackend::at(3);
-    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
+    backend.grant(5, Grant { reads_floors: true, ..Grant::default() });
     let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
-    admit_test_authority(&commands, &mut replies, 1, b"custody").await;
+    admit_test_authority(&commands, &mut replies, 1, 5).await;
     register_as(&commands, 1, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, proto::changes_reply::Outcome::Registered(_)));
     backend.raise(4, restored_floors(4, 4, 4));
@@ -3548,7 +3527,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, admission: None, decision: None, replayed: false,
+        reservation_guard: None, decision: None, replayed: false,
     };
     let stale = rtdb_tx_contract::reservation::reservation_order_refusal(
         rtdb_tx_contract::reservation::reservation_restored(database.0, 12, 8, Some(40)),

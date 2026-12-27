@@ -172,7 +172,7 @@ fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (Partition
     let memory = MemoryBudget::new(1 << 20);
     let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory).unwrap();
     let events = [0x00, 0x40, 0x80].into_iter().zip(values).enumerate().map(|(index, (prefix, value))| {
-        StoredEvent { admission: None, position: None,
+        StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
@@ -297,7 +297,7 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
         let mut write = TransactionBuffer::new(state.value().snapshot(),
             TransactionKey { tx_id: TxId(tx_id as i64), system_time }, Arc::clone(&memory)).unwrap();
         for (iid, value) in rows {
-            write.append(table.clone(), StoredEvent { admission: None, position: None,
+            write.append(table.clone(), StoredEvent { position: None,
                 origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: None,
             }).unwrap();
@@ -380,7 +380,7 @@ async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time
         let trie = fixture_l0(value.live());
         let fields = value.live().tables()[&table].column_types().clone();
         let events = [2, 1].map(|version| StoredEvent {
-            admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 0 }), origin: None, entity_key: None,
+            position: Some(EventPosition { transaction: TxId(version), ordinal: 0 }), origin: None, entity_key: None,
             iid, system_from: Timestamp(100), commit_position: 0, valid_time: Interval::ALL,
             operation: StoredOperation::Put(row(version)), recency: None,
         });
@@ -2973,7 +2973,7 @@ async fn live_segment_priority_counts_pruned_segments_before_persisted_pages() {
 async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef, store: Arc<UnitStore>) {
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(110) };
     let mut write = TransactionBuffer::new(snapshot, key, MemoryBudget::new(1 << 20)).unwrap();
-    write.append(table.clone(), StoredEvent { admission: None, position: None,
+    write.append(table.clone(), StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,

@@ -303,7 +303,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{Chain, Coverage, Leaf, PoolCeiling, PoolSigner, RootRef},
+        capability::{DatabaseToken, Coverage, DatabaseClaims, PoolCeiling, PoolSigner, RootRef},
         rights::{Right, RightSet},
     };
     use rustls::pki_types::PrivatePkcs8KeyDer;
@@ -368,17 +368,17 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://pool-a.memory.localhost"), stream)
         .await.unwrap();
     let mut client = rtdb_adapter_api::PeerPortClient::new(channel.clone());
-    let leaf = Leaf {
+    let leaf = DatabaseClaims {
         cell, pool_ceiling: PoolCeiling::CellWide, root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-        root_version: 1, parent_digest: [0; 32],
+        root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros()),
         subject_key: rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap(),
         coverage: Coverage::Cell, rights: RightSet::only(Right::Read), access: Some(Access::READ),
         expires_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros() + 120_000_000),
     };
-    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, rtdb_crypto::signed::Signed::sign(&leaf, &signer).unwrap()).unwrap();
+    let chain = DatabaseToken::from_signed(rtdb_crypto::signed::Signed::sign(&leaf, &signer).unwrap()).unwrap();
     let request = |pool: &str| {
         let mut request = tonic::Request::new(PoolEnvelopeRequest {});
-        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+        request.metadata_mut().insert("authorization", format!("Bearer {}", chain.encode_base64url()).parse().unwrap());
         rtdb_wire::grpc::pool::target(&mut request, &PoolName::try_from(pool.to_owned()).unwrap());
         request
     };

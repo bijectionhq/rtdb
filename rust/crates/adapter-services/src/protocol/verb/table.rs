@@ -23,8 +23,6 @@ pub enum Verb {
     SealsAfter,
     RestoreChain,
     ForkFilterOpening,
-    GrantRoots,
-    RotateGrantRoot,
     FeedPosition,
     PoolWatch,
     ServingScope,
@@ -54,11 +52,6 @@ pub enum Verb {
     RestoreDatabase,
     SuspendDatabase,
     ResumeDatabase,
-    ReadGrantRoots,
-    RegisterGrantRoot,
-    RemoveGrantRoot,
-    WidenGrantRoot,
-    RevokePrincipal,
 }
 
 /// What a verb can do to durable state.
@@ -80,9 +73,7 @@ pub(crate) enum Work {
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
-        Verb::AdvanceRetentionFloor
-        | Verb::RotateGrantRoot
-        | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
+        Verb::AdvanceRetentionFloor => Work::Changes,
         Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
@@ -90,12 +81,12 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::DescendantBindingProbe
         | Verb::Changes
         | Verb::Capabilities | Verb::WatchSession
-        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
+        | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening
         | Verb::FeedPosition | Verb::PoolWatch
 
         | Verb::ServingScope | Verb::WriterContinuation
         | Verb::Route | Verb::DatabaseEnd | Verb::RouteChanges | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes
-        | Verb::ReadSuspension | Verb::ListForks | Verb::ReadGrantRoots => Work::Reads,
+        | Verb::ReadSuspension | Verb::ListForks => Work::Reads,
     }
 }
 

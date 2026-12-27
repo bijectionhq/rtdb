@@ -360,18 +360,10 @@ impl Admitted<'_> {
         confirm_transact_reply(receipt, || self.check_still_attached())
     }
 
-    /// `request` with the provenance of the Permit for its rights, while the database is attached.
     fn admitted_write(&self, request: NativeWrite) -> Result<NativeWrite> {
-        let ports = &self.ports;
         self.check_still_attached()?;
-        let (needed, permit) = self.authorize_write(&request)?;
-        // A transaction that only validates commits no event to record a Permit with.
-        let provenance = if needed.contains(Right::Write) || needed.contains(Right::Erase) {
-            write_provenance(ports.principal, ports.database.name(), permit)?
-        } else {
-            None
-        };
-        request.admitted_by(provenance)
+        self.authorize_write(&request)?;
+        Ok(request)
     }
 
     fn authorize_write(&self, request: &NativeWrite) -> Result<(RightSet, DatabaseAdmission)> {
@@ -438,20 +430,6 @@ pub(crate) fn open_session_rights() -> RightSet {
     RightSet::of_write(WritePath::Session, WriteUse::unknown())
 }
 
-/// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or
-/// a configured grant's id at the position where the cell recorded the node's configured policy. Only a node outside
-/// any cell records none.
-pub(crate) fn write_provenance(
-    principal: &Principal, database: &str, admission: DatabaseAdmission,
-) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
-    match admission {
-        DatabaseAdmission::Capability(permit) => {
-            let actor = principal.capability_actor().ok_or_else(catalog_not_admitted)?;
-            Ok(Some(permit.into_write_admission(actor)?.1))
-        }
-        DatabaseAdmission::Configured(_) => principal.configured_provenance(database),
-    }
-}
 
 fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> std::result::Result<NativeReceipt, WriteEnd> {
     check_attachment().map_err(WriteEnd::behind)?;
@@ -474,7 +452,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     let receipt = || NativeReceipt {
         key: key.clone(), basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
-        unreadable_by: None, admission: None,
+        unreadable_by: None,
     };
     let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap().into_anomaly();
     assert_eq!(refusal.kind, detached.kind);

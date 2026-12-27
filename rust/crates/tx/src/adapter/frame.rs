@@ -127,7 +127,6 @@ impl SubmitFrame {
     pub(crate) fn validated_publication(
         predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
         submission: &crate::model::AdapterSubmission,
-        tag: Option<[u8; 32]>,
     ) -> Result<Self> {
         if !frame_step::may_publish(position.0, predecessor.cut.through.0, submission.publication_settlement.is_some()) {
             return Err(invalid_frame());
@@ -143,7 +142,7 @@ impl SubmitFrame {
             metadata_digest: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
-            fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
+            fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(),
                 erasures: Vec::new(), rows_owed: 0,

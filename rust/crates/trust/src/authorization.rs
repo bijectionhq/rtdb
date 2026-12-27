@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use logkeeper_effects::{Tick, WallTime};
 use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
-use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector}};
 
 use crate::{
     capability::{AccessTarget, RootVersions},
     rights::{Right, RightSet},
-    trust_roots::{AdmittedCapability, CapabilityRootObservation, TrustRootFreshness, invalid_grant},
+    trust_roots::{DatabaseSession, IssuerObservation, TrustRootFreshness, invalid_grant},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,11 +24,10 @@ pub struct DatabaseTarget {
     /// The exact birth's explicit ceilings, under which a birth-gated right was admitted; an advance keeps them.
     ceilings: rtdb_domain::tenant::ExplicitCeilings,
     needed: RightSet,
-    chain_digest: [u8; 32],
+    token_digest: [u8; 32],
     member_key: Option<[u8; 32]>,
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
-    position: Option<AuthorityPosition>,
     fresh_until: FreshUntil,
     visibility: DecisionScope,
 }
@@ -73,7 +71,7 @@ impl Authorized<DirectoryPageTarget> {
 }
 
 impl DirectoryRead<'_> {
-    fn facts(self, observation: &CapabilityRootObservation<'_>) -> decision::DirectoryFacts {
+    fn facts(self, observation: &IssuerObservation<'_>) -> decision::DirectoryFacts {
         use crate::capability::{LabelCoverage, PoolCeiling};
         use decision::DirectoryFacts;
 
@@ -95,7 +93,7 @@ impl DirectoryRead<'_> {
 }
 
 pub(crate) fn authorize_directory_page(
-    observation: CapabilityRootObservation<'_>, cell: &str, page: DirectoryRead<'_>,
+    observation: IssuerObservation<'_>, cell: &str, page: DirectoryRead<'_>,
 ) -> Result<Authorized<DirectoryPageTarget>> {
     let capability = observation.capability();
     let facts = page.facts(&observation);
@@ -116,14 +114,14 @@ pub struct CopyExportTarget {
 impl Authorized<DatabaseTarget> {
     /// Re-admits the same use at the current root observation.
     pub fn advance(
-        &self, capability: &AdmittedCapability, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
+        &self, capability: &DatabaseSession, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
     ) -> Result<Self> {
         let current = capability.observed_roots(now)?;
         let same_target = self.target.cell == *capability.cell() && self.target.pool.as_str() == pool
             && self.target.id == id && self.target.birth_key.as_slice() == birth_key;
         let same_source = Arc::ptr_eq(&self.target.roots, capability.root_source());
         if !decision::advance(
-            same_target && same_source && self.target.chain_digest == capability.chain_digest(),
+            same_target && same_source && self.target.token_digest == capability.token_digest(),
             (self.target.positions.cell, self.target.positions.signer),
             (current.versions().cell, current.versions().signer),
         ) {
@@ -140,37 +138,14 @@ impl Authorized<DatabaseTarget> {
         self.target.visibility.read_scope().clone()
     }
 
-    /// Requires a current Read permit for this exact chain.
-    pub fn check_page(self, capability: &AdmittedCapability, sampled: Tick, wall: WallTime) -> Result<()> {
-        if !self.target.needed.contains(Right::Read) || self.target.chain_digest != capability.chain_digest() {
+    /// Requires a current Read permit for this exact token.
+    pub fn check_page(self, capability: &DatabaseSession, sampled: Tick, wall: WallTime) -> Result<()> {
+        if !self.target.needed.contains(Right::Read) || self.target.token_digest != capability.token_digest() {
             return Err(invalid_grant());
         }
         check_freshness(self.target.fresh_until, capability.expires_at(), sampled, wall)
     }
 
-    /// Consumes a write or erasure permit into the decision's row scope and the provenance the writer records with
-    /// each event it commits. `actor` is the principal's proved identity; a key-only actor must be the chain's stable
-    /// assigned key. The position is the grant-root stream version that admitted the chain, so a permit observed
-    /// outside the active authority epoch admits no write.
-    pub fn into_write_admission(self, actor: TenantSelector) -> Result<(DecisionScope, PermitProvenance)> {
-        let target = self.target;
-        let position = target.position.ok_or_else(invalid_grant)?;
-        let exact_actor = match actor.member_in(&target.cell) {
-            Some(TenantMember::CapabilityKey { key_digest, .. }) => target.member_key == Some(key_digest),
-            Some(TenantMember::Local { .. } | TenantMember::Oidc { .. }) => true,
-            None => false,
-        };
-        if !decision::write_admission(
-            target.needed.contains(Right::Write) || target.needed.contains(Right::Erase),
-            exact_actor, position.version(), target.positions.cell,
-        ) {
-            return Err(invalid_grant());
-        }
-        let actor = actor.actor_key(&target.cell).ok_or_else(invalid_grant)?;
-        let provenance = PermitProvenance::recorded(&target.cell, PermitProvenance::VERSION, position,
-            PermitOrigin::Capability { actor, member: target.chain_digest })?;
-        Ok((target.visibility, provenance))
-    }
 
     pub fn fresh_until(&self) -> FreshUntil {
         self.target.fresh_until
@@ -193,16 +168,6 @@ impl Authorized<DatabaseTarget> {
 impl Authorized<CopyExportTarget> {
     pub fn fresh_until(&self) -> Tick { self.target.database.fresh_until.tick() }
 
-    /// Records the sealed export actor at the grant-root stream position that admitted the source.
-    /// An observation outside the active authority epoch records nothing.
-    pub fn record_copy_export(self) -> Result<PermitProvenance> {
-        let CopyExportTarget { database, actor } = self.target;
-        let position = database.position.ok_or_else(invalid_grant)?;
-        if position.version() != database.positions.cell { return Err(invalid_grant()); }
-        let actor = actor.actor_key(&database.cell).ok_or_else(invalid_grant)?;
-        PermitProvenance::recorded(&database.cell, PermitProvenance::VERSION, position,
-            PermitOrigin::Capability { actor, member: database.chain_digest })
-    }
 }
 
 impl Authorized<FootprintTarget> {
@@ -241,7 +206,7 @@ fn check_freshness(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick,
 }
 
 pub(crate) fn authorize_footprint(
-    observation: CapabilityRootObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+    observation: IssuerObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
 ) -> Result<Authorized<FootprintTarget>> {
     let capability = observation.capability();
     if capability.label_coverage() != &crate::capability::LabelCoverage::All {
@@ -254,7 +219,7 @@ pub(crate) fn authorize_footprint(
 }
 
 pub(crate) fn authorize_member_page(
-    observation: CapabilityRootObservation<'_>, member: [u8; 16], now: WallTime,
+    observation: IssuerObservation<'_>, member: [u8; 16], now: WallTime,
 ) -> Result<Authorized<MemberPageTarget>> {
     let capability = observation.capability();
     if !decision::member_page_admitted(&member, now.as_micros(), capability.expires_at().as_micros()) {
@@ -269,7 +234,7 @@ pub(crate) fn authorize_member_page(
 }
 
 pub(crate) fn authorize(
-    observation: CapabilityRootObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+    observation: IssuerObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
     ceilings: &rtdb_domain::tenant::ExplicitCeilings, needed: RightSet,
 ) -> Result<Authorized<DatabaseTarget>> {
     let capability = observation.capability();
@@ -291,11 +256,10 @@ pub(crate) fn authorize(
         target: DatabaseTarget {
             cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(),
             ceilings: ceilings.clone(), needed,
-            chain_digest: capability.chain_digest(),
+            token_digest: capability.token_digest(),
             member_key: capability.tenant_member_key(),
             roots: Arc::clone(capability.root_source()),
             positions: observation.versions(),
-            position: observation.position(),
             fresh_until: observation.fresh_until(),
             visibility: labels.decision_visibility(rights),
         },

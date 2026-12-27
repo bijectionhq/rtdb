@@ -22,7 +22,7 @@ use proto::binding_probe_result::{Live, State};
 struct MemberProbe {
     service: MemberProbes,
     admitted: Admitted,
-    grant_chain: Bytes,
+    database_token: Bytes,
     request_digest: [u8; 32],
     not_after: i64,
 }
@@ -33,7 +33,7 @@ struct PointGrant<'a> {
     bindings: &'a [BindingRef],
 }
 
-fn write_visibility(capability: &AdmittedCapability) -> DecisionScope {
+fn write_visibility(capability: &DatabaseSession) -> DecisionScope {
     let writes = match capability.label_coverage() {
         LabelCoverage::All => WriteLabels::All,
         LabelCoverage::Only(labels) => WriteLabels::Only(labels.write.clone()),
@@ -68,11 +68,10 @@ impl MemberProbes {
     ) -> Option<Arc<dyn DescendantBindingReader>> {
         self.routing()?;
         let capability = admitted.principal().capability()?;
-        let grant = metadata.get(rtdb_auth::CAPABILITY_CHAIN_HEADER)?;
         Some(Arc::new(MemberProbe {
             service: self.clone(),
             admitted: admitted.clone(),
-            grant_chain: Bytes::copy_from_slice(grant.as_encoded_bytes()),
+            database_token: Bytes::copy_from_slice(capability.signed_token()),
             request_digest,
             not_after: descendant_step::probe_expiry(
                 self.wall.now().saturating_add(time_left(self.monotonic.as_ref(), deadline)).as_micros(),
@@ -159,7 +158,7 @@ impl DescendantBindingReader for MemberProbe {
         };
         let mut delegation = proto::MemberReadDelegation {
             account,
-            grant_chain: self.grant_chain.clone(),
+            database_token: self.database_token.clone(),
             request_digest: Bytes::copy_from_slice(&member_read::descendant_probe_digest(&request)),
             member: Bytes::copy_from_slice(&descendant.0),
             not_after: self.not_after,

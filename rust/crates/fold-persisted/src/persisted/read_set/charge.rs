@@ -34,5 +34,5 @@ pub(super) type OpenEvent<'v, E> = dyn Fn(&EventBatch, usize, EventHeader) -> Re
 pub(super) type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
 
 pub(super) fn feed_event_bytes(event: &StoredEvent) -> Result<usize> {
-    Ok(event_bytes(event)?.saturating_add(event.admission.as_ref().map_or(0, |value| value.encoded().len())))
+    event_bytes(event)
 }

@@ -21,7 +21,6 @@ mod cell_operator;
 pub mod maintenance;
 
 pub mod database;
-pub mod grant_roots;
 
 use std::sync::Arc;
 
@@ -317,6 +316,5 @@ mod tests {
             let route = if path == admin_paths::ADVANCE_RETENTION_FLOOR { Route::Writer } else { Route::Ordinary };
             assert_eq!(AdminService::route(path), Some(route), "{path}");
         }
-        assert_eq!(AdminService::route(rtdb_adapter_api::operator_paths::READ_GRANT_ROOTS), None);
     }
 }
