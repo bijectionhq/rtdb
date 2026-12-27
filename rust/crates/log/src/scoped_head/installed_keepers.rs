@@ -22,7 +22,7 @@ mod keepers_step;
 mod pages;
 use keepers_step::{Change, Form};
 
-const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v7\0");
+const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v8\0");
 
 pub(super) fn birth_slot(db: &DbRef) -> Result<(String, Bytes), RegisterError> {
     Ok((installed_keepers_key(db), tagged_json(INSTALLED, &pages::Directory::default())?))
@@ -59,8 +59,38 @@ enum Origin {
     Public,
     /// Only the chain selected by the private Park is protected before
     /// exposure. A losing sibling at the same version stays unprotected.
-    Private { expected: u64, turn: Vec<u8>, previous: Option<Uuid>, published: bool },
+    Private { expected: u64, turn: Vec<u8>, previous: Option<Uuid>, protection: Protection },
     Excluded { expected: u64 },
+}
+
+/// Only the selected Park tip carries a cursor. Its directory comparison
+/// also protects every link it passes, so a restart can trust the frontier.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+enum Protection {
+    Pending,
+    Next { id: Uuid, expected: u64 },
+    Complete,
+}
+
+impl Installation {
+    /// Check the exact turn, pool and descending version before following a
+    /// predecessor. The marked Cold base is the only end of the chain.
+    fn private_link(
+        &self, db: &DbRef, id: Uuid, turn: &[u8], base: u64, version: u64,
+    ) -> Result<Protection, RegisterError> {
+        let Origin::Private { expected, turn: held, previous, .. } = &self.origin else { return Err(malformed()) };
+        if held.as_slice() != turn || *expected != version || version < base
+            || previous.is_none() != (version == base)
+            || !self.segment.clone().keepers(db, id).is_some_and(|roster| roster.db == *db)
+        {
+            return Err(malformed());
+        }
+        Ok(match previous {
+            Some(id) => Protection::Next { id: *id, expected: version.checked_sub(1).ok_or_else(malformed)? },
+            None => Protection::Complete,
+        })
+    }
 }
 
 enum Update {
@@ -331,7 +361,7 @@ impl ScopedHeadRegisters {
                 let (prior, ..) = visible(object.bytes(), HeadView::Current(Some(&checked)))?;
                 if prior.version != version { return Err(RegisterError::Lost); }
                 let previous = prior.head.segment().map(|segment| Uuid::from_u128(segment.id.0));
-                Origin::Private { expected: version.0, turn: turn.to_vec(), previous, published: false }
+                Origin::Private { expected: version.0, turn: turn.to_vec(), previous, protection: Protection::Pending }
             } else {
                 if restore::marked(object.bytes()) { return Err(RegisterError::Busy); }
                 Origin::Sending { expected: version.0, tag: tag.0.clone() }
@@ -359,41 +389,52 @@ impl ScopedHeadRegisters {
         }).await
     }
 
-    /// The private Park has selected one successor at each comparison.
-    /// Follow those exact links back to the marked Cold base, never a
-    /// sibling that lost at the same version. Each step is idempotent and
-    /// constant in memory. An interrupted exposure still hides the head.
+    /// Protect at most one directory batch per exposure, including the Park
+    /// tip. A durable partial batch answers Busy with the same Park hidden.
+    /// A retry reads only that tip and the next batch of exact predecessors.
     pub(super) async fn protect_restore(
         &self, db: &DbRef, pending: &PendingRestore<'_>, base: HeadVersion, working: &HeadRecord,
     ) -> Result<(), RegisterError> {
         let turn = restore::issue(pending).ok_or_else(malformed)?;
         let checkpoint = working.head.checkpoint().ok_or_else(malformed)?;
         if checkpoint.db != *db { return Err(malformed()); }
-        let mut id = Uuid::from_u128(checkpoint.genesis().id().0);
-        let mut version = working.version.0.checked_sub(2).ok_or_else(malformed)?;
-        loop {
-            let Some((origin, _)) = self.installation(db, SegmentId(id.as_u128())).await.map_err(unreadable)? else {
-                return Err(RegisterError::Lost);
-            };
-            let Origin::Private { expected, turn: held, previous, published } = &origin else { return Err(malformed()) };
-            if held.as_slice() != turn.as_slice() || *expected != version || version < base.0
-                || previous.is_none() != (version == base.0)
-            {
-                return Err(malformed());
-            }
-            if !*published {
-                self.update_installed_keepers(db, id, |page| {
-                    let entry = page.segments.get_mut(&id).ok_or(RegisterError::Lost)?;
-                    if entry.origin != origin { return Err(RegisterError::Lost); }
-                    let Origin::Private { published, .. } = &mut entry.origin else { return Err(malformed()) };
-                    *published = true;
-                    Ok(true)
-                }).await?;
-            }
-            let Some(prior) = previous else { return Ok(()) };
-            id = *prior;
-            version = version.checked_sub(1).ok_or_else(malformed)?;
+        let tip = Uuid::from_u128(checkpoint.genesis().id().0);
+        let version = working.version.0.checked_sub(2).ok_or_else(malformed)?;
+        let (mut directory, tag) = self.edit_directory(db).await?;
+        let (entries, _) = directory.entries(self, db, None, 1, Some(tip)).await?;
+        let (_, selected) = entries.into_iter().next().ok_or(RegisterError::Lost)?;
+        let first = selected.private_link(db, tip, &turn, base.0, version)?;
+        let Origin::Private { protection, .. } = &selected.origin else { return Err(malformed()) };
+        let mut cursor = match *protection {
+            Protection::Complete => return Ok(()),
+            Protection::Pending => first,
+            Protection::Next { expected, .. } if expected < base.0 || expected >= version => return Err(malformed()),
+            next => next,
+        };
+        directory.advance()?;
+        for _ in 1..pages::CAPACITY {
+            let Protection::Next { id, expected } = cursor else { break };
+            if id == tip { return Err(malformed()); }
+            directory.change_page(self, db, id, |page| {
+                let entry = page.segments.get_mut(&id).ok_or(RegisterError::Lost)?;
+                cursor = entry.private_link(db, id, &turn, base.0, expected)?;
+                let Origin::Private { protection, .. } = &mut entry.origin else { return Err(malformed()) };
+                if *protection != Protection::Pending { return Err(malformed()); }
+                *protection = Protection::Complete;
+                Ok(true)
+            }).await?;
         }
+        directory.change_page(self, db, tip, |page| {
+            let entry = page.segments.get_mut(&tip).ok_or(RegisterError::Lost)?;
+            if entry.origin != selected.origin { return Err(RegisterError::Lost); }
+            let Origin::Private { protection, .. } = &mut entry.origin else { return Err(malformed()) };
+            *protection = cursor;
+            Ok(true)
+        }).await?;
+        if !self.save_installed(db, directory, tag).await? || cursor != Protection::Complete {
+            return Err(RegisterError::Busy);
+        }
+        Ok(())
     }
 
     /// An admitted head write might still arrive. Close its exact physical
@@ -420,14 +461,14 @@ impl ScopedHeadRegisters {
                     if record.db != *db || record.version.0 != *expected { return Err(Refusal::Corrupted); }
                     // Stamp a new revision without changing logical head state.
                     // If the original swap wins instead, this comparison loses.
-                    self.fence_head(object).await?;
+                    self.fence_attempt(object).await?;
                 }
                 *expected
             }
-            Origin::Private { expected, turn, published, .. } => {
+            Origin::Private { expected, turn, protection, .. } => {
                 let base = turn.get(restore::TURN - HEADER_SIZE..).ok_or(Refusal::Corrupted)?;
                 let revision = object.bytes().get(revision::PREFIX..revision::PREFIX + HEADER_SIZE).ok_or(Refusal::Corrupted)?;
-                if !keepers_step::abandoned(base < revision, *published) { return Ok(None); }
+                if !keepers_step::abandoned(base < revision, *protection != Protection::Pending) { return Ok(None); }
                 *expected
             }
             _ => return Ok(None),
@@ -557,7 +598,7 @@ impl ScopedHeadRegisters {
         let mut current = None;
         let mut ended = false;
         if batch.iter().any(|(_, entry)| matches!(entry.origin,
-            Origin::Preparing { .. } | Origin::Sending { .. } | Origin::Private { published: false, .. } | Origin::Excluded { .. }))
+            Origin::Preparing { .. } | Origin::Sending { .. } | Origin::Private { protection: Protection::Pending, .. } | Origin::Excluded { .. }))
         {
             let observed = self.read(db, None).await?;
             let (register, record) = observed.public_record()?;
@@ -574,7 +615,7 @@ impl ScopedHeadRegisters {
                 Origin::Withdrawn { .. } | Origin::Closed => Candidate::Preparation { stale: true },
                 Origin::Sending { tag, .. } if !ended && current != Some(roster.segment) =>
                     Candidate::Attempt { stale: current_tag.as_ref() != Some(&tag) },
-                Origin::Private { published: false, .. } | Origin::Excluded { .. } if !ended =>
+                Origin::Private { protection: Protection::Pending, .. } | Origin::Excluded { .. } if !ended =>
                     Candidate::Attempt { stale: true },
                 _ => Candidate::Ordinary,
             };
@@ -840,15 +881,16 @@ mod tests {
         assert_eq!(held.record(&genesis, Update::Preserve), Err(RegisterError::Lost));
         assert_eq!(held.record(&genesis, Update::Register(Origin::Public)), Ok(true));
         assert_eq!(held.record(&genesis, Update::Register(Origin::Public)), Ok(false));
-        let private = || Update::Register(Origin::Private { expected: 2, turn: vec![1; restore::TURN], previous: None, published: false });
-        assert_eq!(held.record(&genesis, private()), Err(malformed()));
+        let private = |byte| Update::Register(Origin::Private {
+            expected: 2, turn: vec![byte; restore::TURN], previous: None, protection: Protection::Pending,
+        });
+        assert_eq!(held.record(&genesis, private(1)), Err(malformed()));
         let mut hidden = InstalledKeepers::default();
-        assert_eq!(hidden.record(&genesis, private()), Ok(true));
+        assert_eq!(hidden.record(&genesis, private(1)), Ok(true));
         assert_eq!(hidden.record(&genesis, Update::Preserve), Ok(true));
-        assert_eq!(hidden.record(&genesis, private()), Ok(false));
+        assert_eq!(hidden.record(&genesis, private(1)), Ok(false));
         assert_eq!(hidden.record(&genesis, Update::Register(Origin::Public)), Err(malformed()));
-        let different_turn = Origin::Private { expected: 2, turn: vec![2; restore::TURN], previous: None, published: false };
-        assert_eq!(hidden.record(&genesis, Update::Register(different_turn)), Err(malformed()));
+        assert_eq!(hidden.record(&genesis, private(2)), Err(malformed()));
         let mut other = InstalledRoster::of(&genesis);
         other.members[0].store = Uuid::from_u128(other.members[0].store.as_u128() ^ 1);
         for conflict in [InstalledSegment::Roster(other), InstalledSegment::Empty(vec![0])] {
@@ -874,7 +916,7 @@ mod tests {
         let current = tagged_json(INSTALLED, &pages::Directory::default()).unwrap();
         assert!(read_tagged_json::<pages::Directory>(INSTALLED, &current).is_ok());
         let untagged = &current[INSTALLED.len()..];
-        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v6\0".as_slice(), untagged].concat()] {
+        for other in [untagged.to_vec(), [b"rtdb/installed-keepers/v7\0".as_slice(), untagged].concat()] {
             assert_eq!(read_tagged_json::<pages::Directory>(INSTALLED, &other).err(), Some(malformed()));
         }
     }

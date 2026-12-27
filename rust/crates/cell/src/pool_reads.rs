@@ -353,8 +353,7 @@ impl HomeRoute {
         if !self.records.same_shard_scope(&self.pool, &pool).await? {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "Home lies outside the shard seat's class or storage domain"));
         }
-        let mut log = self.log.clone();
-        log.scope.pool = self.records.log_pool(&pool).await?;
+        let log = self.log.clone().routed_to(self.records.log_pool(&pool).await?).map_err(log_error)?;
         Ok((pool, log))
     }
 

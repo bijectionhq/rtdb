@@ -1,8 +1,34 @@
 //! In-process keeper cell with a manually advanced clock and injectable network faults.
 
 use super::*;
+use bytes::Bytes;
+use logkeeper::Objects;
 use parking_lot::Mutex;
 use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
+
+/// Registers whose writes of the armed key all fail before they land, as if the process ended there.
+#[derive(Default)]
+pub struct CutBeforeWrite {
+    inner: logkeeper::MemoryRegisters,
+    pub armed: std::sync::Mutex<Option<String>>,
+}
+
+impl Objects for CutBeforeWrite {
+    fn get<'a>(&'a self, key: &'a str)
+        -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
+    {
+        Objects::get(&self.inner, key)
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
+        -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>>
+    {
+        if self.armed.lock().unwrap().as_deref() == Some(key) {
+            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the process ended here".into()))));
+        }
+        Objects::put_if(&self.inner, key, bytes, condition)
+    }
+}
 
 /// How far a [`KeeperCell`] keeper's reading may move on before the cell restarts it, so that its next signature is an
 /// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.

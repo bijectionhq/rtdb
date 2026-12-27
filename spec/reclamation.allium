@@ -343,6 +343,8 @@ entity KeeperRelease {
     -- The old pool journals each candidate and hands over confirmed rosters at the end of each installation page.
     -- The first traversal attempts cancellation, ordinary orphan retirement and confirmation of existing tombstones independently of the prefix journal.
     -- The current pool separately scans at most eight route candidates per pass, up to 32 installation names each.
+    -- Each live node separately scans its own served and probe logs, one independent cursor and up to 32 names per log per pass.
+    -- The bound register supplies both addresses. Missing, foreign and terminal heads admit no local cleanup.
     -- A changed tag or one retry interval schedules reservations and unmatched public swaps. Only durable withdrawal excludes admission.
     -- Public attempts require a stale or fenced head tag and no named or protected winner. Private attempts require a later public revision and no selected-chain protection.
     -- Logkeeper checks the exact recorded exclusion and live envelope independently after any wake, annex change or move.

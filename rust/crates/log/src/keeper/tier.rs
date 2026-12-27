@@ -153,7 +153,7 @@ impl KeeperBoundary {
     }
 
     /// The authenticated client of this boundary, for the requests that Logkeeper's log does not send itself.
-    pub fn port(&self) -> Arc<dyn KeeperPort> {
+    pub(crate) fn port(&self) -> Arc<dyn KeeperPort> {
         match self {
             Self::Standard { port, .. } => Arc::clone(port),
             Self::LocalSingleKeeper { identity, directory } => Arc::new(logkeeper::TransportPort::new(
@@ -183,6 +183,7 @@ impl KeeperBoundary {
 /// Passive: one authenticated client and its scoped head-register adapter.
 pub struct LogTier {
     keepers: KeeperBoundary,
+    inspection: logkeeper::KeeperInspection,
     registers: Arc<ScopedHeadRegisters>,
     root_time: Option<RootTime>,
     cell: CellId,
@@ -243,6 +244,7 @@ impl LogTier {
             KeeperBoundary::LocalSingleKeeper { .. } => Replication::LocalSingleKeeper,
         };
         Ok(Self {
+            inspection: logkeeper::KeeperInspection::new(keepers.port()),
             keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
             root_time: None, ports, client: Mutex::default(),
         })
@@ -274,6 +276,10 @@ impl LogTier {
     pub fn with_feed_key_lookup(mut self, lookup: Arc<dyn crate::scoped_head::FeedKeyLookup>) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").feed_keys = Some(lookup);
         self
+    }
+
+    pub(crate) fn keeper_inspection(&self, scope: &Scope) -> Option<logkeeper::KeeperInspection> {
+        (self.cell == scope.cell && self.pool == scope.pool).then(|| self.inspection.clone())
     }
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }

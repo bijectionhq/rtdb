@@ -93,6 +93,38 @@ impl Traversal {
     }
 }
 
+fn issued_through(effects: &Effects) -> u64 {
+    let now = rtdb_cell_records::timing::wall_millis(effects.wall().as_ref());
+    now.saturating_sub(KEEPER_RELEASE_RETRY.as_millis() as i64).max(0) as u64
+}
+
+/// Served and probe logs have neither routes nor pool holds. Give each of this
+/// node's two logs its own cursor. Only the ended-node worker can end a log.
+struct NodeLogRounds<'a> {
+    releases: &'a KeeperReleases,
+    effects: &'a Effects,
+    database: Uuid,
+    progress: LocalReconciliation,
+}
+
+impl Job for NodeLogRounds<'_> {
+    async fn due(&mut self) -> Due {
+        self.effects.monotonic().sleep(KEEPER_RELEASE_RETRY).await;
+        Due::Pass
+    }
+
+    async fn pass(&mut self) {
+        let ledger = CollectionRecords::new(self.releases.store.as_ref());
+        match self.progress.advance(&ledger, issued_through(self.effects)).await {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => tracing::warn!(database = %self.database, pool = %self.releases.pool, code = %error.code,
+                "Retrying node log installation cleanup from the beginning"),
+        }
+        self.progress = LocalReconciliation::new(self.releases.log.database(self.database));
+    }
+}
+
 /// A parked database can stay in its original pool forever. Route discovery
 /// runs independently of pool holds and keeps only one bounded set of cursors.
 struct CancellationRounds<'a> {
@@ -131,8 +163,7 @@ impl Job for CancellationRounds<'_> {
             }
         }
         let ledger = CollectionRecords::new(releases.store.as_ref());
-        let now = rtdb_cell_records::timing::wall_millis(self.effects.wall().as_ref());
-        let cutoff = now.saturating_sub(KEEPER_RELEASE_RETRY.as_millis() as i64).max(0) as u64;
+        let cutoff = issued_through(self.effects);
         for (database, mut progress) in std::mem::take(&mut self.active) {
             match progress.advance(&ledger, cutoff).await {
                 Ok(true) => self.active.push((database, progress)),
@@ -343,11 +374,25 @@ impl KeeperReleases {
         Self { cell, pool, log, store, records }
     }
 
+    fn node_log_rounds<'a>(&'a self, effects: &'a Effects) -> Option<[NodeLogRounds<'a>; 2]> {
+        Some(self.log.node_log_databases()?.map(|database| NodeLogRounds {
+            releases: self, effects, database, progress: LocalReconciliation::new(self.log.database(database)),
+        }))
+    }
+
     /// Waits [`KEEPER_RELEASE_RETRY`] before each pass until `cancellation`.
     pub async fn run(self, effects: Effects, cancellation: CancellationToken) {
         let rounds = |task| ReleaseRounds { releases: &self, effects: &effects, task, traversal: Traversal::begin(), unsettled: 0 };
         futures::join!(
             run_job(rounds(Task::Release), cancellation.cancelled()),
+            async {
+                if let Some([served, probe]) = self.node_log_rounds(&effects) {
+                    futures::join!(
+                        run_job(served, cancellation.cancelled()),
+                        run_job(probe, cancellation.cancelled()),
+                    );
+                }
+            },
             run_job(CancellationRounds {
                 releases: &self, effects: &effects, routes: Traversal::begin(), active: Vec::new(),
             }, cancellation.cancelled()),
@@ -599,6 +644,62 @@ mod tests {
         assert!(keys.has_live(writer.segment().id));
         assert_eq!(log.head().await.unwrap(), head);
         assert_eq!(log.installed_keepers().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn live_node_logs_reconcile_failed_swaps_without_a_route_or_a_departure() {
+        use logkeeper::LogConfig;
+        use logkeeper_contract::{Birth, CellId, Lsn, Next, NodeId, Scope, SealEnvelope};
+        use logkeeper_testkit::MemoryKeepers;
+        use rtdb_log::{keeper::{KeeperBoundary, LogTier, Placement}, memory::CutBeforeWrite};
+
+        let cell = CellId::new("cell").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
+        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+        let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let registers = Arc::new(CutBeforeWrite::default());
+        let effects = rtdb_effects::system::effects();
+        let tier = LogTier::new(
+            KeeperBoundary::standard(port, Placement::Static(keepers.members())), registers.clone(),
+            cell.clone(), pool.clone(), 1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(),
+            keys.clone(), Arc::new(NoRoots), rtdb_log::keeper::node_ports(&effects),
+        ).unwrap();
+        let client = tier.log().unwrap();
+        let scope = Scope { cell: cell.clone(), pool: pool.clone() };
+        let fixture = PoolLog::new(client.clone(), keepers.identities(), CellLimits::TEST_DEFAULT, scope.clone());
+        let source = PoolLog::for_node(&tier, keepers.identities(), CellLimits::TEST_DEFAULT, scope, fixture.claims().clone()).unwrap();
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let ledger = CollectionRecords::new(&store);
+        let releases = KeeperReleases::new(Cell::new(cell.as_str()), Pool::new(pool.name.as_str()), source, store.clone(), records);
+        let later = Effects::new(
+            effects.monotonic().clone(), rtdb_effects::manual::FixedWall::at_micros(i64::MAX), effects.entropy().clone(), None,
+        );
+        let [served, probe] = releases.node_log_rounds(&later).unwrap();
+        assert_ne!(served.database, probe.database);
+        for (mut worker, last_allowed) in [(served, None), (probe, Some(Lsn(0)))] {
+            let log = releases.log.database(worker.database);
+            worker.pass().await;
+            assert!(matches!(log.head().await, Err(logkeeper_contract::Refusal::NotFound)));
+            let cold = client.birth(&log.db, Birth::empty(log.db.db, Bytes::from_static(b"node"))).await.unwrap();
+            let wake = || SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed });
+            *registers.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
+            assert!(client.seal(wake()).await.is_err());
+            *registers.armed.lock().unwrap() = None;
+            let lost = log.installed_keepers().await.unwrap();
+            assert!(!lost.is_empty() && lost.iter().all(|row| keys.has_live(row.segment)));
+            worker.pass().await;
+            assert_eq!(log.head().await.unwrap(), cold);
+            assert!(lost.iter().all(|row| keys.is_deleted(row.segment)));
+            assert!(log.installed_keepers().await.unwrap().is_empty());
+            assert!(ledger.owes_keeper_releases(worker.database).await.unwrap());
+            let (winner, _writer) = client.seal(wake()).await.unwrap().into_parts();
+            worker.pass().await;
+            assert_eq!(log.head().await.unwrap(), winner);
+            assert!(keys.has_live(winner.value.segment().unwrap().id));
+        }
+        assert!(!releases.records.pool_holds_segments(&releases.pool).await.unwrap());
     }
 
     #[tokio::test(start_paused = true)]

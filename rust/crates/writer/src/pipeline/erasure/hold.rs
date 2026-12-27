@@ -641,11 +641,10 @@ fn with_capture_masks(
     head.with_lineage_erasures(Arc::new(combined))
 }
 
-async fn family_member_address(mut log: DatabaseLog) -> Result<DatabaseLog> {
+async fn family_member_address(log: DatabaseLog) -> Result<DatabaseLog> {
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
     log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-    log.db.pool = observed.pool;
-    Ok(log)
+    log.routed_to(observed.pool).map_err(rtdb_log::log_error)
 }
 
 /// Each strict ancestor's published masking mark and, once it moved, its ledger's closures (H.19 G8).

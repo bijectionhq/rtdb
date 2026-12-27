@@ -827,11 +827,16 @@ impl ScopedHeadRegisters {
 
     /// The host must replay through the client whose register grants the served exception.
     pub fn served_database(&self, client: &Arc<Log>, node: NodeId) -> ReadResult<DbRef> {
+        let [served, _] = self.bound_node_logs(client, node)?;
+        Ok(served.clone())
+    }
+
+    pub(crate) fn bound_node_logs(&self, client: &Arc<Log>, node: NodeId) -> ReadResult<[&DbRef; 2]> {
         let bound = self.source.get().ok_or(Refusal::Unreachable)?;
         if !bound.client.ptr_eq(&Arc::downgrade(client)) || client.node() != node {
             return Err(Refusal::NotInScope);
         }
-        Ok(bound.served.clone())
+        Ok([&bound.served, &bound.probe])
     }
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
@@ -1289,6 +1294,26 @@ impl ScopedHeadRegisters {
     /// Invalidate outstanding comparisons without changing the logical head.
     async fn fence_head(&self, object: &HeadObject) -> ReadResult<()> {
         self.write_head(object, object.bytes().clone()).await.map_err(read_error)?;
+        Ok(())
+    }
+
+    /// Excluding an admitted wake must close its physical comparison even
+    /// while Resume blocks every ordinary edit. Reopen that exact preparation
+    /// and compare the identical bytes. Only the register revision advances.
+    async fn fence_attempt(&self, object: &HeadObject) -> ReadResult<()> {
+        if restore::marked(object.bytes()) { return Err(Refusal::Busy); }
+        let (head, ..) = decode(object.bytes()).ok_or(Refusal::Corrupted)?;
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        let Some(control) = annex.selected_control(ControlKind::Resume) else {
+            return self.fence_head(object).await;
+        };
+        if !matches!(&head.head, Head::Cold(_)) { return Err(resume_refusal()); }
+        let wake = Next::Hot { checkpoint: None, last_allowed: None };
+        let envelope = SealEnvelope::new(&head.db, head.version, wake).with_annex(head.annex);
+        self.open_control(&head.db, control).await.map_err(read_error)?;
+        self.require_prepared_resume(&envelope, control).await.map_err(read_error)?;
+        self.commit_head(Replaced::unsealed(object), object.bytes().clone(), &KeepersOnRecord::nothing())
+            .await.map_err(read_error)?;
         Ok(())
     }
 

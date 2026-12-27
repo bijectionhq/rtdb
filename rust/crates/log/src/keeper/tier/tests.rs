@@ -19,6 +19,7 @@ use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
 
+use crate::memory::CutBeforeWrite;
 use super::{KeeperDirectory, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
@@ -173,6 +174,39 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
     let own = open(scope).unwrap();
     let routed = open(Scope { cell: cell.clone(), pool: logkeeper_testkit::test_pool("peer") }).unwrap();
     let registers = tier.scoped_heads();
+    let id = uuid::Uuid::from_u128(51);
+    let duty = |log: &crate::DatabaseLog| crate::database_scope::SegmentKeepers {
+        db: log.db.clone(), segment: logkeeper_contract::SegmentId(17), members: keepers.members(), issued_by_ms: 1,
+    };
+    let local = own.database(id);
+    assert!(local.owns_keepers_of(&duty(&local)));
+    let unchanged = local.clone().routed_to(pool.clone()).unwrap();
+    assert!(unchanged.owns_keepers_of(&duty(&local)));
+    assert!(own.node_log_databases().is_some());
+    assert!(routed.node_log_databases().is_none());
+    let peer = routed.scope.pool.clone();
+    let mut changed_pool = own.clone();
+    changed_pool.scope.pool = peer.clone();
+    assert!(changed_pool.node_log_databases().is_none());
+    let mut changed_db = local.clone();
+    changed_db.db.pool = peer.clone();
+    let mut changed_cell = local.clone();
+    changed_cell.db.cell = CellId::new("other").unwrap();
+    let rebound = local.clone().routed_to(peer.clone()).unwrap();
+    for db in [
+        routed.database(id), own.clone().routed_to(peer).unwrap().database(id),
+        rebound.clone(), rebound.routed_to(pool.clone()).unwrap(), changed_pool.database(id),
+        changed_db.clone(), changed_db.pool().database(id), changed_cell,
+    ] {
+        let kept = duty(&db);
+        assert!(!db.owns_keepers_of(&kept));
+        assert!(matches!(
+            db.inspect_members(&kept.db, kept.segment, &kept.members, kept.issued_by_ms).await,
+            Err(Refusal::NotInScope),
+        ));
+        let receipt = rtdb_log_release::keeper_journaled(kept.clone());
+        assert!(matches!(db.release_members(&receipt, &kept.members, &[]).await, Err(Refusal::NotInScope)));
+    }
     for handle in [own, routed] {
         assert!(Arc::ptr_eq(handle.scoped_heads().unwrap(), &registers));
         let db = handle.database(uuid::Uuid::from_u128(51));
@@ -188,6 +222,7 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
     }
 
     let foreign = logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("foreign").unwrap(), "pool");
+    assert!(matches!(local.routed_to(foreign.clone()), Err(Refusal::NotInScope)));
     assert!(open(Scope { cell, pool: foreign }).is_err());
     assert!(open(Scope { cell: CellId::new("other").unwrap(), pool }).is_err());
 }
@@ -718,13 +753,8 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
 async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
     use logkeeper_contract::Record;
 
-    let cell = CellId::new("cell").unwrap();
-    let pool = logkeeper_testkit::test_pool("pool");
-    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
-    let tier = tier(&keepers, &cell, &pool, &cell);
-    let registers = tier.scoped_heads();
-    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(78));
+    let (store, log) = interrupted_head_write();
+    let registers = log.scoped_heads().unwrap().clone();
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let epoch = log.observe_head().await.unwrap().writer_epoch.0;
     let retry = [9; 32];
@@ -760,8 +790,13 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
         else { panic!("expected the replacement private segment"); };
     assert_eq!(head.version, earlier.version);
-    let selected = writer.segment().id;
-    let writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
+    // Cross the exposure bound with a chain of selected empty predecessors.
+    let mut selected = vec![writer.segment().id];
+    let mut writer = writer;
+    for _ in 0..32 {
+        writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("private roll: {:?}", failed.error));
+        selected.push(writer.segment().id);
+    }
     let head = reopened.head().await.unwrap();
     let second = writer.segment().clone();
     assert_eq!(first.genesis.base, second.genesis.base);
@@ -801,14 +836,36 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(reopened.head().await.unwrap(), parked);
     assert_eq!(log.head().await, Err(Refusal::Busy));
 
-    reopened.expose_restore(retry, &parked, cut, None).await.unwrap();
+    let partial = reopened.expose_restore(retry, &parked, cut, None).await.unwrap_err();
+    assert_eq!(partial.code, crate::errors::REFUSED_BUSY);
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+    // No in-memory continuation survives. The selected Park reopens the
+    // next link, leaving the other turn at the same position untouched.
+    let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
+    assert_eq!(resumed, parked);
+    // Lose the final head write after the last batch. Reopening the complete
+    // tip must leave the installation directory untouched.
+    *store.armed.lock().unwrap() = Some(key);
+    let interrupted = log.for_restore(&claim).unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap_err();
+    assert_eq!(interrupted.code, crate::errors::REFUSED_UNAVAILABLE);
+    *store.armed.lock().unwrap() = None;
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+    let directory = logkeeper::locator::head_annex_key(&log.db, "installed-keepers");
+    let (_, complete) = Objects::get(store.as_ref(), &directory).await.unwrap().unwrap();
+    let (_, resumed, claim) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
+    log.for_restore(&claim).unwrap().expose_restore(retry, &resumed, cut, None).await.unwrap();
+    let (_, exposed) = Objects::get(store.as_ref(), &directory).await.unwrap().unwrap();
+    assert_eq!(complete, exposed);
     assert_eq!(log.head().await.unwrap(), parked);
-    let (page, more) = log.departure_page(None, 8).await.unwrap();
+    let (mut page, more) = log.departure_page(None, 32).await.unwrap();
+    assert!(more.is_some());
+    let (rest, more) = log.departure_page(more, 32).await.unwrap();
+    page.extend(rest);
     assert!(more.is_none());
-    assert_eq!(page.len(), 3);
+    assert_eq!(page.len(), selected.len() + 1);
     for entry in &page {
         let id = entry.roster().segment;
-        assert!(id == first.id || id == selected || id == second.id);
+        assert!(id == first.id || selected.contains(&id));
         assert_eq!(entry.needs_walk(), id != first.id);
         let receipt = rtdb_log_release::keeper_journaled(entry.roster().clone());
         assert_eq!(registers.exclude_attempt(&receipt).await.unwrap().is_some(), id == first.id);
@@ -2824,30 +2881,6 @@ async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are()
     assert!(!log.lost_segments_stored_nowhere(&ended, &all).await.unwrap(), "a member that answers outranks its record");
 }
 
-/// Registers whose writes of the armed key all fail before they land, as if the process ended there.
-#[derive(Default)]
-struct CutBeforeWrite {
-    inner: MemoryRegisters,
-    armed: std::sync::Mutex<Option<String>>,
-}
-
-impl Objects for CutBeforeWrite {
-    fn get<'a>(&'a self, key: &'a str)
-        -> logkeeper_contract::BoxFuture<'a, Result<Option<(Bytes, logkeeper::Tag)>, logkeeper::RegisterError>>
-    {
-        Objects::get(&self.inner, key)
-    }
-
-    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: logkeeper::Condition)
-        -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>>
-    {
-        if self.armed.lock().unwrap().as_deref() == Some(key) {
-            return Box::pin(std::future::ready(Err(logkeeper::RegisterError::Failed("the process ended here".into()))));
-        }
-        Objects::put_if(&self.inner, key, bytes, condition)
-    }
-}
-
 /// The segments that `log` hands to a ledger that stores every row.
 async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
     let mut rows = BTreeSet::new();
@@ -2862,10 +2895,7 @@ async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
     rows
 }
 
-/// A process that ends between the record of a segment's keepers and the head swap leaves the head as it was and a
-/// segment on record that no head installed. Its keepers are asked like any other, and the next seal goes on.
-#[tokio::test(start_paused = true)]
-async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off_the_record() {
+fn interrupted_head_write() -> (Arc<CutBeforeWrite>, crate::DatabaseLog) {
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
@@ -2881,6 +2911,49 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(71));
+    (store, log)
+}
+
+#[tokio::test(start_paused = true)]
+async fn excluding_a_failed_resume_wake_invalidates_only_its_physical_comparison() {
+    use crate::database_scope::ResumeSeat;
+
+    let (store, log) = interrupted_head_write();
+    log.create(Bytes::from_static(b"root")).await.unwrap();
+    let cold = log.observe_head().await.unwrap();
+    let pending = Bytes::from_static(b"verified resume");
+    log.begin_resume(&cold, pending.clone()).await.unwrap();
+    let selected = log.observe_head().await.unwrap();
+    let heads = log.scoped_heads().unwrap();
+    let key = logkeeper::locator::head_key(&log.db);
+    let (record, before) = logkeeper::HeadRegister::get(heads.as_ref(), &key).await.unwrap().unwrap();
+    *store.armed.lock().unwrap() = Some(key.clone());
+    assert!(log.resume_seat_at(&selected).await.is_err());
+    *store.armed.lock().unwrap() = None;
+
+    assert!(matches!(log.withdraw_unmarked_restores().await,
+        Err(Refusal::JudgeRefused { code, .. }) if code == crate::errors::RESUMING.name));
+    let (page, _) = log.departure_page(None, 1).await.unwrap();
+    let attempt = &page[0];
+    assert!(attempt.local_candidate(u64::MAX));
+    let receipt = rtdb_log_release::keeper_journaled(attempt.roster().clone());
+    assert!(log.retire_departing_orphan(attempt, &receipt, None).await.unwrap().is_some());
+    let (held, after) = logkeeper::HeadRegister::get(heads.as_ref(), &key).await.unwrap().unwrap();
+    assert_ne!(before, after);
+    assert_eq!(record, held);
+    assert_eq!(log.head().await.unwrap(), selected.head);
+    assert_eq!(log.control_annex(&selected.head).await.unwrap(), pending);
+    let ResumeSeat::Installed { head, .. } = log.resume_seat_at(&selected).await.unwrap()
+        else { panic!("the same Resume still selects its wake"); };
+    assert_ne!(head.value.segment().unwrap().id, attempt.roster().segment);
+}
+
+/// A process that ends between the record of a segment's keepers and the head swap leaves the head as it was and a
+/// segment on record that no head installed. Its keepers are asked like any other, and the next seal goes on.
+#[tokio::test(start_paused = true)]
+async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off_the_record() {
+    let (store, log) = interrupted_head_write();
+    let heads = log.scoped_heads().unwrap();
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
 
     *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
@@ -2894,7 +2967,6 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     let (page, _) = log.departure_page(None, 1).await.unwrap();
     assert!(page[0].local_candidate(u64::MAX));
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
-    let heads = tier.scoped_heads();
     let id = recorded[0].segment;
     assert!(!logkeeper::HeadRegister::excluded_genesis(heads.as_ref(), &log.db, id, cold.version).await.unwrap());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_some());

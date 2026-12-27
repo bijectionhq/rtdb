@@ -14,7 +14,8 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(KeeperInspection\\);\\s*impl OwnKeepers \\{\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*self\\.0\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\), monotonic\\.sleep\\(ABSENCE_PROBE_TIMEOUT\\)\\)\\.await\\s*\\}\\s*\\}"
+        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers \\{\\s*scope: Scope,\\s*inspection: KeeperInspection,\\s*\\}\\s*impl OwnKeepers \\{\\s*pub\\(super\\) fn new\\(scope: Scope, inspection: KeeperInspection\\) -> Self \\{\\s*Self \\{ scope, inspection \\}\\s*\\}\\s*pub\\(super\\) fn serves\\(&self, cell: &CellId, pool: &PoolId\\) -> bool \\{\\s*self\\.scope\\.cell == \\*cell && self\\.scope\\.pool == \\*pool\\s*\\}\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*self\\.inspection\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\), monotonic\\.sleep\\(ABSENCE_PROBE_TIMEOUT\\)\\)\\.await\\s*\\}\\s*\\}",
+        "inspection and release match the immutable keeper scope before comparing the duty": "self\\.own_keepers\\.as_ref\\(\\)\\.filter\\(\\|owner\\| owner\\.serves\\(&self\\.db\\.cell, &self\\.db\\.pool\\)\\)[\\s\\S]*?release_step::inspection\\(\\s*self\\.local_keepers\\(\\), db\\.same_database\\(&self\\.db\\), db\\.pool == self\\.db\\.pool,[\\s\\S]*?step::owns\\(\\s*self\\.local_keepers\\(\\), kept\\.db\\.same_database\\(&self\\.db\\), kept\\.db\\.pool == self\\.db\\.pool,"
       }
     },
     {

@@ -263,8 +263,6 @@ pub(crate) struct LogkeeperLogs {
     records: rtdb_cell_records::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
-    /// Asks the keepers of the node's own pool to release dropped segments.
-    own_keepers: Arc<dyn logkeeper::KeeperPort>,
     /// This host's wall clock against the keepers of every pool it addresses.
     wall_gap: Arc<rtdb_log::wall_gap::WallGap>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
@@ -499,7 +497,6 @@ impl LogkeeperLogs {
         let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads);
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
-        let own_keepers = keepers.port();
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -540,7 +537,6 @@ impl LogkeeperLogs {
                 Arc::clone(effects.monotonic()),
             ).with_burst_capacity(scale.burst_capacity)),
             recovery,
-            own_keepers,
             wall_gap: Arc::new(rtdb_log::wall_gap::WallGap::new(Arc::clone(effects.wall()))),
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
@@ -651,9 +647,9 @@ impl PoolLogs for LogkeeperLogs {
             Some(fence) => log.with_cell_write_fence(Arc::clone(fence)),
             None => log,
         };
-        // Only a node of a segment's own pool asks its keepers to release it.
+        // Only the local pool spends this node's append capacity.
         Ok(if own {
-            log.with_append_capacity(Arc::clone(&self.append_capacity)).with_own_keepers(Arc::clone(&self.own_keepers))
+            log.with_append_capacity(Arc::clone(&self.append_capacity))
         } else {
             log
         })

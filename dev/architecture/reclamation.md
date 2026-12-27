@@ -204,6 +204,9 @@ Root collection grants keys through the ranking of the [root retention model](..
   For ordinary orphans Logkeeper checks the public Cold or Hot head and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
   Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
   The route worker scans Cold and Hot databases independently of pool holds, up to eight databases and 32 names each per pass.
+  Every live node also scans its own served log and probe log. Neither has a route. Each runs independently with one cursor and up to 32 names per pass.
+  The node takes both addresses from the register bound to its client. A missing or terminal head stops that scan without creating or ending a log.
+  Only the ended-node worker follows the durable node inventory to settle a departed peer.
   A changed head tag or a retry interval schedules preparations and outstanding public swaps. Time grants no retirement authority.
   After journaling, a worker can withdraw an unadmitted reservation or fence a delayed public swap by advancing the physical head revision.
   Current Hot winners stay named until protected. Before exposing a private Park, RTDB protects the selected chain back to its Cold base.

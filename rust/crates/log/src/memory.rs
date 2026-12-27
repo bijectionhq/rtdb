@@ -790,7 +790,7 @@ fn open_keepers(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable, clippy::indexing_slicing, reason = "Only simulations and tests link it.")]
 mod fixture;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use fixture::{KeeperCell, WalSample, WalSyncTotals, file_key_copies};
+pub use fixture::{CutBeforeWrite, KeeperCell, WalSample, WalSyncTotals, file_key_copies};
 
 #[cfg(test)]
 mod held_read_tests {

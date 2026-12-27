@@ -9,7 +9,7 @@ use super::*;
 pub(in super::super) const CAPACITY: usize = 32;
 const MIN: usize = CAPACITY / 2;
 const MAX_DEPTH: u8 = 16;
-pub(super) const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers-page/v3\0");
+pub(super) const PAGE: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers-page/v4\0");
 
 pub(super) fn page_key(db: &DbRef, slot: u64) -> String {
     logkeeper::locator::head_annex_key(db, &format!("installed-keepers-{slot:016x}"))
@@ -99,6 +99,8 @@ impl Installation {
             }
             Origin::Closed if !matches!(self.segment, InstalledSegment::Roster(_)) => return Err(malformed()),
             Origin::Sending { expected: 0, .. } | Origin::Excluded { expected: 0 } => return Err(malformed()),
+            Origin::Private { expected, previous, protection: Protection::Next { id: next, expected: version }, .. }
+                if previous.is_none() || *next == id || *version == 0 || version >= expected => return Err(malformed()),
             Origin::Private { expected, turn, .. } if *expected == 0 || turn.len() != restore::TURN => return Err(malformed()),
             _ => {}
         }
@@ -503,7 +505,7 @@ impl Directory {
         Ok(!pools.contains_key(name))
     }
 
-    pub(super) async fn entries(
+    pub(in super::super) async fn entries(
         &self, registers: &ScopedHeadRegisters, db: &DbRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
     ) -> Result<(Vec<(Uuid, Installation)>, Option<DepartureCursor>), RegisterError> {
         let Some(root) = &self.segments else { return Ok((Vec::new(), None)); };

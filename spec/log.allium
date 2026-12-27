@@ -405,8 +405,8 @@
 -- An annex that selects a control digest uses the bounded v10 encoding instead, and its pending deadline append and lineage namespaces live in the neutral record it names.
 -- Every annex object (control, neutral, seal preparations, installed keepers) opens with a tag naming its format and version, and a reader refuses any other tag before it decodes the body.
 -- A production pool takes its immutable scoped register and writer from the same bound tier. Missing storage refuses the operation.
--- The v7 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
--- Each v3 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
+-- The v8 installation directory carries a monotone revision, roots of the segment and pool-count trees, a free list head and pending edits.
+-- Each v4 slot holds at most 32 entries. Each non-root tree node holds at least 16. One tagged change publishes both trees atomically.
 -- Before creating a key or sending genesis, Logkeeper reserves the roster under the exact head tag and comparison version.
 -- Only this reservation can become an admitted installation. A journaled withdrawal competes with admission under the same tag.
 -- Logkeeper confirms an exact withdrawal before tombstoning even an absent key to exclude a delayed create.
@@ -430,7 +430,11 @@
 -- A pool or sibling round trip retains the issuing database's private view and public maintenance restrictions.
 -- A pending restore prevents exclusion. The worker must reopen a public Cold or Hot head after reading the installation.
 -- Protect a public Hot winner before displacing it. A noncurrent public attempt needs a stale tag or a successful physical revision fence.
+-- Under a selected Cold Resume, exclusion may reopen the exact prepared wake and compare identical head bytes.
+-- Only the physical revision changes. Ordinary edits and unmarked restore withdrawal remain fenced.
 -- Before exposure protect exactly the private chain selected by the Park, following recorded predecessor identities and comparison versions to the marked base.
+-- Each call protects at most 32 installations including the tip. One directory comparison protects the batch and advances the tip's exact segment and version cursor.
+-- A partial batch leaves the same Park hidden and answers Busy. A retry resumes at that cursor. Only completion permits the exposure comparison.
 -- An unprotected private attempt requires a physical revision beyond its turn base. An annex edit, wake or move cannot erase that evidence.
 -- RTDB compares the exact admission before recording exclusion. Logkeeper reopens exclusion and checks protected references, live key identity and expected version independently.
 -- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
@@ -1280,7 +1284,7 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- Streaming answer-page release waits across a same-tenure reopen while refusing any replacement tenure, and holds the catalog read lock across minting the release (session/src/connection/attached_connection.rs answer_release).
     -- Seating verifies that the opened writer's role epoch equals the seated epoch before holding the seat, reusing a held seat requires its `SeatOccupancy` to hold its epoch (serving or recovering, writer.allium SeatLifecycleResidencyVerdict), a scoped self-seal roll requires the rolled epoch to equal the prior seat's epoch, and a pre-warmed handoff activation requires a matching database and strictly higher successor epoch matching the opened writer role (cell/src/lifecycle/seats/wake.rs, cell/src/handoff.rs).
     -- A wake, a handoff and a refreshed park run to their end once they hold the turn, though the request that asked for them is gone, so no writer is seated without a region that serves and parks it (cell/src/lifecycle/started.rs to_its_end).
-    -- A Resume runs to its end likewise from before its first write of the head, because the head admits nothing else until its last.
+    -- A Resume runs to its end likewise from before its first write of the head, because the head admits no other logical change until its last.
     -- Every other act of a caller, and the read of restore points, ends with its caller and with the caller's certificate until it holds the turn of its database, and runs to its end from there. So no turn is taken for a caller whose right has ended (cell/src/lifecycle/started.rs for_caller).
     -- Before that border the act did nothing and is refused as not done. After it only the end of the process leaves the outcome unknown. MarkMoved and DecideLossHolds take no turn, and their border is their first write (begun).
     -- A node runs at most 256 acts of callers at once, and one whose caller left keeps its place.

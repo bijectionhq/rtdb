@@ -1132,7 +1132,9 @@ impl Forks<'_> {
             base: base.version.0, working: working.version.0, parked: matches!(working.value, Head::Cold(..)),
             word: SavedRestore::word(saved.as_ref()),
         });
-        // The record is committed and parked. This attempt stands, and only its exposure is left.
+        // The record is committed and parked. Busy from a partial keeper
+        // protection batch resumes here with the same receipt and Park.
+        // Leave the attempt standing and bound each call to one exposure.
         if let Resume::Show = resume {
             return self.expose_parked_restore(log, base, working, to, scope, saved).await
                 .map_err(Anomaly::with_prior_use_unknown);

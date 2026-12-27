@@ -10,14 +10,14 @@
 //! RTDB sets the deadline and decides which duties an operator's destruction record can settle.
 //! Logkeeper alone determines whether a member answered before that deadline.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use futures::future::join_all;
 use bijection_effects::Monotonic;
-use logkeeper::{KeeperInspection, KeeperPort};
+use logkeeper::KeeperInspection;
 use logkeeper_contract::{
-    DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
-    ParkedEvidence, ReleaseAnswer, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
+    CellId, DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, PoolId, Predecessor, ReadResult, Refusal,
+    ParkedEvidence, ReleaseAnswer, RootBasis, Scope, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
 use rtdb_store::register::{Cell, Observed, RegisterKey};
 use serde::{Deserialize, Serialize};
@@ -158,16 +158,27 @@ impl Link {
     }
 }
 
-/// The keepers of a node's own pool. The handle is private and has one method, so RTDB can send them nothing else.
+/// The tier's original cell and pool remain fixed even when a caller changes a log address.
 #[derive(Clone)]
-pub(super) struct OwnKeepers(KeeperInspection);
+pub(super) struct OwnKeepers {
+    scope: Scope,
+    inspection: KeeperInspection,
+}
 
 impl OwnKeepers {
+    pub(super) fn new(scope: Scope, inspection: KeeperInspection) -> Self {
+        Self { scope, inspection }
+    }
+
+    pub(super) fn serves(&self, cell: &CellId, pool: &PoolId) -> bool {
+        self.scope.cell == *cell && self.scope.pool == *pool
+    }
+
     async fn ask_empty(
         &self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId,
         issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
     ) -> MemberAbsence {
-        self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await
+        self.inspection.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await
     }
 }
 
@@ -214,21 +225,26 @@ fn signed_answer(member: &Member, answer: MemberAbsence) -> Result<SignedDrop, O
 }
 
 impl PoolLog {
-    /// Lets this handle ask the keepers of its own pool to release dropped segments. A handle of another pool gets none.
-    pub fn with_own_keepers(mut self, port: Arc<dyn KeeperPort>) -> Self {
-        self.own_keepers = Some(OwnKeepers(KeeperInspection::new(port)));
+    /// Fixtures that build a pool without a node tier must supply their own inspection client.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn with_own_keepers(mut self, port: std::sync::Arc<dyn logkeeper::KeeperPort>) -> Self {
+        self.own_keepers = Some(OwnKeepers::new(self.scope.clone(), KeeperInspection::new(port)));
         self
     }
 }
 
 impl DatabaseLog {
+    pub(super) fn local_keepers(&self) -> Option<&OwnKeepers> {
+        self.own_keepers.as_ref().filter(|owner| owner.serves(&self.db.cell, &self.db.pool))
+    }
+
     /// Ask every member once, preserving the exact signed answers for the archived genesis.
     /// Silence, a timeout and any non-final answer leave the member owing.
     pub(crate) async fn inspect_members(
         &self, db: &DbRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
     ) -> ReadResult<Inspected> {
         let Some(keepers) = release_step::inspection(
-            self.own_keepers.as_ref(), db.same_database(&self.db), db.pool == self.db.pool,
+            self.local_keepers(), db.same_database(&self.db), db.pool == self.db.pool,
         ) else {
             return Err(Refusal::NotInScope);
         };
@@ -249,7 +265,7 @@ impl DatabaseLog {
     /// Whether this node's pool is the one that must ask the keepers of `kept`.
     pub fn owns_keepers_of(&self, kept: &SegmentKeepers) -> bool {
         step::owns(
-            self.own_keepers.as_ref(), kept.db.same_database(&self.db), kept.db.pool == self.db.pool,
+            self.local_keepers(), kept.db.same_database(&self.db), kept.db.pool == self.db.pool,
         )
     }
 

@@ -2274,6 +2274,16 @@ class LogShellTests(ShellCase):
             ("        self.store.put_if(before.key(), bytes, Condition::Matches(before.tag().clone())).await",),
         )
         for law, original, mutant in (
+            ("an admitted Resume wake can only be fenced by rechecking its preparation and stamping identical bytes",
+             "self.require_prepared_resume(&envelope, control).await.map_err(read_error)?;",
+             "self.prepare_resume_seal(&envelope, control).await.map_err(read_error)?;"),
+            ("an admitted Resume wake can only be fenced by rechecking its preparation and stamping identical bytes",
+             "self.commit_head(Replaced::unsealed(object), object.bytes().clone(), &KeepersOnRecord::nothing())",
+             "self.commit_head(Replaced::unsealed(object), bytes, &KeepersOnRecord::nothing())"),
+            ("the Park tip and a bounded predecessor batch advance under one directory comparison", "for _ in 1..pages::CAPACITY {", "loop {"),
+            ("the Park tip and a bounded predecessor batch advance under one directory comparison",
+             "if !self.save_installed(db, directory, tag).await? || cursor != Protection::Complete {",
+             "if !self.save_installed(db, directory, tag).await? {"),
             ("a pending restore is lost only under a verified certificate of its segment",
              "GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref())", "Ok::<GivenUp, Refusal>(GivenUp::by_decision(Decided(())))"),
             ("a loss gives a restore up only by Logkeeper's own rule",
@@ -2304,7 +2314,7 @@ class LogShellTests(ShellCase):
             ("only the keeper transport sends a request to a keeper",
              "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
              ("        self.port.call_member(member, request, progress).await",)),
-            ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
+            ("a head object is written over in six places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
              ("            self.commit_head(again, encoded.clone(), &on_record).await?;\n            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",)),
             ("evidence and a private restore write the head in eight places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
              ("        self.write_head(&object, published.clone()).await.map_err(read_error).map_err(crate::log_error)?;\n"

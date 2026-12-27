@@ -448,17 +448,40 @@ class ReclamationShellTests(ShellCase):
             record, ("", mark),
         )
 
+    def test_live_node_logs_retry_without_route_references_or_departure_holds(self):
+        law = "the live node retries each bound log independently through bounded local reconciliation"
+        for original in (
+            "self.progress.advance(&ledger, issued_through(self.effects)).await",
+            "self.log.node_log_databases()?.map(|database| NodeLogRounds",
+            "run_job(served, cancellation.cancelled()),",
+            "run_job(probe, cancellation.cancelled()),",
+        ):
+            self.check_rejected_replacements("route-journal", law, original, ("",))
+
     def test_every_change_of_a_keeper_or_a_key_has_one_hand(self):
         shell = "disposal-tombstone"
         law = "the handle on the keepers sends one question and nothing else"
         self.check_rejected_replacements(
-            shell, law, "pub(super) struct OwnKeepers(KeeperInspection);",
-            ("pub(super) struct OwnKeepers(pub(super) KeeperInspection);", "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);"),
+            shell, law, "    inspection: KeeperInspection,",
+            ("    pub(super) inspection: KeeperInspection,", "    inspection: Arc<dyn KeeperPort>,"),
         )
-        question = "self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await"
+        self.check_rejected_replacements(
+            shell, law, "self.scope.cell == *cell && self.scope.pool == *pool",
+            ("self.scope.cell == *cell", "self.scope.pool == *pool"),
+        )
+        for field in ("db", "kept.db"):
+            self.check_rejected_replacements(
+                shell, "inspection and release match the immutable keeper scope before comparing the duty",
+                f"self.local_keepers(), {field}.same_database", (f"self.own_keepers.as_ref(), {field}.same_database",),
+            )
+        self.check_rejected_replacements(
+            shell, "inspection and release match the immutable keeper scope before comparing the duty",
+            "owner.serves(&self.db.cell, &self.db.pool)", ("true",),
+        )
+        question = "self.inspection.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(ABSENCE_PROBE_TIMEOUT)).await"
         self.check_rejected_replacements(
             shell, law, question,
-            ("self.0.call_member(member, SegRequest::Fence { segment }, progress).await",
+            ("self.inspection.call_member(member, SegRequest::Fence { segment }, progress).await",
              question.replace("issued_by_ms", "0"),
              question.replace("monotonic.sleep(ABSENCE_PROBE_TIMEOUT)", "std::future::pending()"),
              "MemberAbsence::Silent", "MemberAbsence::Answered"),

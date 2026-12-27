@@ -2823,7 +2823,9 @@ rule RetirePoolAtTheSettledRouteTip {
     -- If a hold exhausted that allowance, the next lookahead traversal doubles it. Ordinary admission resets it.
     -- Expiry yields the slot without advancing ordinary admission. An incomplete visit cannot lift the hold.
     -- Independent bounded route-reference scans discover unadmitted reservations, unmatched public swaps and abandoned private attempts on Cold or Hot databases even before the first move.
+    -- The live node also reconciles its two route-free logs without consulting the ended-node inventory or changing node liveness.
     -- A route reference grants no release authority. These scans never lift a pool hold.
+    -- Inspection and release require the original node cell and pool. Routing a read within the domain cannot transfer either authority.
     -- Failure to discover new holds does not cancel already admitted departures.
     -- RTDB records the release in the journal and pending index before removing the installation entry.
     -- Cleanup checks the live chain, then installed-keepers, then the pending index.

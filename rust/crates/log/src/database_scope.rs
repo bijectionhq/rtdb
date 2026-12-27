@@ -697,10 +697,11 @@ pub struct PoolLog {
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
+    /// Routing address. Use [`Self::routed_to`] to change pools. Keeper authority is bound independently.
     pub scope: Scope,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
-    /// Set only on a handle of the node's own pool.
+    /// Bound to the node's original cell and pool. Rechecked against the current address.
     own_keepers: Option<OwnKeepers>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
@@ -789,6 +790,8 @@ impl PoolLog {
             HeadAuthority::Scoped(registers),
         );
         pool.view.native = Some(log);
+        pool.own_keepers = tier.keeper_inspection(&pool.scope)
+            .map(|inspection| OwnKeepers::new(pool.scope.clone(), inspection));
         Ok(pool)
     }
 
@@ -955,6 +958,31 @@ impl PoolLog {
         Ok(())
     }
 
+    /// Route reads within the domain without transferring the node's local keeper or append authority.
+    pub fn routed_to(mut self, pool: logkeeper_contract::PoolId) -> ReadResult<Self> {
+        if self.scope.pool.domain != pool.domain {
+            return Err(Refusal::NotInScope);
+        }
+        if self.scope.pool != pool {
+            self.own_keepers = None;
+            self.append_capacity = None;
+            self.scope.pool = pool;
+        }
+        Ok(self)
+    }
+
+    /// Only the two route-free logs of this handle's own bound node, never a peer's or a restore client's.
+    pub fn node_log_databases(&self) -> Option<[Uuid; 2]> {
+        let client = self.view.native.as_ref()?;
+        let logs = self.scoped_heads()?.bound_node_logs(client, client.node()).ok()?;
+        if !self.own_keepers.as_ref()?.serves(&self.scope.cell, &self.scope.pool)
+            || logs.iter().any(|db| self.scope.cell != db.cell || self.scope.pool != db.pool)
+        {
+            return None;
+        }
+        Some(logs.map(log_address::database))
+    }
+
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
@@ -968,7 +996,7 @@ impl PoolLog {
             db: log_address::db_ref(&self.scope, db),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
-            own_keepers: self.own_keepers.clone(),
+            own_keepers: self.own_keepers.as_ref().filter(|owner| owner.serves(&self.scope.cell, &self.scope.pool)).cloned(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_envelope: Arc::clone(&self.clock_envelope),
             wall_gap: self.wall_gap.clone(),
@@ -1007,10 +1035,11 @@ pub struct DatabaseLog {
     pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
+    /// Routing address. Use [`Self::routed_to`] to change pools. Keeper authority is bound independently.
     pub db: DbRef,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
-    /// Set only on a handle of the node's own pool.
+    /// Bound to the node's original cell and pool. Rechecked against the current address.
     own_keepers: Option<OwnKeepers>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The pool's X-7 clock envelope, shared by every handle of the pool.
@@ -1282,6 +1311,11 @@ impl DatabaseLog {
         PoolLog::over(monotonic, log, segment_keys, verifier, limits, scope.clone()).database(db)
     }
 
+    /// Preserve the database and view, with the same authority restrictions as pool routing.
+    pub fn routed_to(self, pool: logkeeper_contract::PoolId) -> ReadResult<Self> {
+        Ok(self.pool().routed_to(pool)?.database(self.database()))
+    }
+
     /// The pool this database lives in, through the same handle.
     pub fn pool(&self) -> PoolLog {
         PoolLog {
@@ -1295,7 +1329,7 @@ impl DatabaseLog {
             scope: self.scope(),
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
-            own_keepers: self.own_keepers.clone(),
+            own_keepers: self.local_keepers().cloned(),
             cell_write_fence: self.cell_write_fence.clone(),
             clock_envelope: Arc::clone(&self.clock_envelope),
             wall_gap: self.wall_gap.clone(),

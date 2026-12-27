@@ -211,11 +211,14 @@ Only then does it publish the initial head under the gate tag. A duplicate birth
 A public admission keeps the expected version and head tag until a seal protects the current Hot winner before replacing it.
 A journaled attempt absent from the current public head can be excluded once its tag is stale.
 If the tag still matches, the worker competes with the delayed swap by advancing just the physical head revision.
+On a Cold head selecting Resume, this comparison reopens the selected control and the exact prepared wake.
+It writes the same object bytes under the observed tag, leaving Resume selected for another wake.
+Move and private restore remain fenced, as do ordinary edits and withdrawal of an unmarked restore under Resume.
 It then compares the original row and membership before recording exclusion. A winning swap or a protected predecessor prevents exclusion.
 
-The [v7 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
+The [v8 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) holds roots for two [B+ trees](../../rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs), a free list head and pending replacements.
 One tree orders rosters by segment. The other counts installations by pool.
-Each v3 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
+Each v4 slot holds at most 32 entries. Non-root nodes have at least 16, bounding depth to 16 with 64-bit slot numbers.
 Point reads and edits follow the affected paths. A handover publishes at most 32 removals, including pool count changes.
 One tagged directory write publishes all replacement pages together.
 Readers use pending pages immediately and any writer can finish installing them before another edit.
@@ -489,8 +492,12 @@ Every additional empty replacement costs exactly one logical version and one phy
 A cancelled turn can therefore leave segment keys whose expected versions exceed the public version even after a pool move.
 Each private admission records its turn, expected working version and exact previous private segment, if any.
 Before exposure RTDB follows the parked checkpoint back to the marked Cold base, protecting only the selected segments.
-Each step checks the turn and descending version and compares the installation row. Work is linear in selected segments with constant traversal memory.
-An interruption leaves the turn private and the protection steps repeatable.
+Each exposure edits the tip and at most 31 predecessors under one directory comparison.
+Each link must name the same turn and pool at the next descending comparison version.
+The tip stores the next segment and comparison version together with protection of the rows just visited.
+A partial batch returns Busy. The writer reopens the same parked turn and retries exposure with its recorded receipt.
+A retry starts at the durable cursor. A complete tip needs no predecessor reads, even after an interrupted head write.
+Only then may the exact private head comparison expose the Park.
 A journaled, unprotected attempt can be excluded only after observing a public Cold or Hot head beyond the turn's physical base revision.
 An annex edit, wake or pool move does not invalidate this exclusion. The logical version alone decides nothing.
 Logkeeper reopens the exact exclusion and checks the public references and key envelope before retirement.
