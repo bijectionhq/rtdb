@@ -7927,19 +7927,26 @@ rust/crates/cell/src/peer/keeper_probes.rs	ask	shell	logs a failed peer exchange
 rust/crates/cell/src/peer/keeper_probes.rs	probe	shell	sends the keeper request within the dispatch budget and forwards the reply age or refusal
 rust/crates/cell/src/peer/node.rs	admit	shell	admitted (relay_admission) decides; the watch channel holds its answer
 rust/crates/cell/src/peer/node.rs	admit_adapter	shell	offered decides from the standing of the sender; the relays admit or refuse
+rust/crates/cell/src/peer/node.rs	answer	shell	Reads the standing selected by needs, routes its observation through standing_of and admitted, and logs refused dues before returning the original error.
 rust/crates/cell/src/peer/node.rs	arm_asked_dues	shell	counts the request against the share of its pool, then passes it to the seats
 rust/crates/cell/src/peer/node.rs	close	shell	closed (relay_admission) decides; the watch channel tells a change
+rust/crates/cell/src/peer/node.rs	coordinator_stands	shell	Follows coordinator for the configured image shipper and performs the published membership lookup only on CheckMembership.
+rust/crates/cell/src/peer/node.rs	dispatch	shell	Keeps the handoff guard with its verdict, passes the channel deadline to acts and reads, and forwards other peer operations to pool_operation.
 rust/crates/cell/src/peer/node.rs	drained	shell	waits until is_drained (relay_admission) holds
 rust/crates/cell/src/peer/node.rs	drop	shell	gives the relay place back; open callees: release (this file)
 rust/crates/cell/src/peer/node.rs	for_control	shell	names the refusal of a request that goes to Control
-rust/crates/cell/src/peer/node.rs	handle	shell	Dispatches the request after order_step::standing_of and admitted, or carries out node_w42_step::follower_action and analytical_refusal for read-only handlers. The authz-read-release rules bind the dispatch gates.
+rust/crates/cell/src/peer/node.rs	handle	shell	Writes the node answer or refusal before releasing its handoff guard. Read-only handlers follow follower_action and analytical_refusal.
+rust/crates/cell/src/peer/node.rs	lifecycle_act	shell	Dispatches under the channel deadline and consumes the admitted terminal seal under the same budget.
 rust/crates/cell/src/peer/node.rs	new	shell	opens the watch channel with no relayed read in flight
 rust/crates/cell/src/peer/node.rs	open_served_claims	shell	refuses a node without a served log and opens its claims
+rust/crates/cell/src/peer/node.rs	pool_operation	shell	Runs probes, maintenance and dues for the certified sender and passes the other orders to pool_service.
+rust/crates/cell/src/peer/node.rs	pool_service	shell	Forwards served claims, root notifications and pool key requests to their owners and passes recovery and Control orders on.
 rust/crates/cell/src/peer/node.rs	probe_keepers	shell	age_millis rounds the age of the probe
+rust/crates/cell/src/peer/node.rs	recovery_or_control	shell	Calls the configured recovery partner, image shipper or park owner and refuses Control orders.
 rust/crates/cell/src/peer/node.rs	refusal	shell	gives each kind of request its own refusal
 rust/crates/cell/src/peer/node.rs	release	shell	released (relay_admission) decides; the watch channel holds its answer
 rust/crates/cell/src/peer/node.rs	serve	shell	puts the relay permit on the stream and passes it to the ingress
-rust/crates/cell/src/peer/node.rs	stands	shell	Reads the roster selected by order_step::needs and follows order_step::coordinator for image requests. The authz-read-release rule checks the wiring.
+rust/crates/cell/src/peer/node.rs	stands	shell	Reads the roster selected by needs and delegates image requests to coordinator_stands.
 rust/crates/cell/src/peer/node.rs	unarmed	shell	writes one warning
 rust/crates/cell/src/peer/pool_dues.rs	ask	shell	asks the pool through ask_ranked, tells note the answer and gives it back; open callees: ask_ranked (this file), note (this file)
 rust/crates/cell/src/peer/pool_dues.rs	ask_ranked	shell	asks the peers in the order of their rank until one is done; candidate_count bounds how many

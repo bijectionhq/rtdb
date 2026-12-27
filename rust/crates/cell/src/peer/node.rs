@@ -124,14 +124,20 @@ impl NodeHandler {
             Needs::PoolNode => self.node.admits_pool_node(peer).await,
             Needs::Reader => Membership::admits_reader(records, cell, self.node.pool(), wall, peer).await,
             Needs::AskingPool => Membership::admits_published_peer(records, cell, wall, peer).await,
-            Needs::Coordinator => match coordinator(
-                self.images.as_ref().map(|images| images.admits(peer)), matches!(request, Request::ShipRecoveryImage(_)),
-            ) {
-                Coordinator::CheckMembership => Membership::admits_published_peer(records, cell, wall, peer).await,
-                Coordinator::Deny => Ok(false),
-                Coordinator::NoShipper => Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "This node ships no recovery images")),
-            },
+            Needs::Coordinator => self.coordinator_stands(request, peer).await,
             Needs::Control(seen) => self.controls.require(peer, seen).await.map(|()| true),
+        }
+    }
+
+    async fn coordinator_stands(&self, request: &Request, peer: &Certified) -> Result<bool> {
+        match coordinator(
+            self.images.as_ref().map(|images| images.admits(peer)), matches!(request, Request::ShipRecoveryImage(_)),
+        ) {
+            Coordinator::CheckMembership => Membership::admits_published_peer(
+                &self.records, self.node.seats().cell(), self.wall.as_ref(), peer,
+            ).await,
+            Coordinator::Deny => Ok(false),
+            Coordinator::NoShipper => Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "This node ships no recovery images")),
         }
     }
 }
@@ -177,126 +183,123 @@ impl Handler for NodeHandler {
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
-        let (asks, starting) = (super::asks(&request, &peer), matches!(&request, Request::OpenServedClaims));
-        let needed = needs(asks, starting, peer.scope.is_control());
-        let standing = self.stands(needed, &request, &peer).await;
-        let looked = standing_of(standing.as_ref().ok().copied());
-        if !admitted(needed, looked) {
-            let error = standing.err().unwrap_or_else(|| refusal(asks));
-            if let Request::ArmDues(asked) = &request { unarmed(&peer, asked, &error); }
-            let _ = peer::write_frame(&mut channel, &Answer::refused(&error)).await;
-            return;
-        }
-        let mut held = None;
-        let answer = match request {
-            Request::SealHandoff { db_id, handed, last_writer } => {
-                let (handed, last_writer) = (HeadVersion(handed), last_writer);
-                match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
-                    Ok((verdict, hold)) => {
-                        held = hold;
-                        Answer::Verdict(verdict)
-                    }
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::ProbeKeys(asked) => match self.node.residency().prove_keys(&asked, peer.key).await {
-                Ok(()) => Answer::KeysProved(asked),
-                Err(error) => Answer::refused(&error),
-            },
-            Request::Maintain { db, work } => {
-                let claimant = NodeId::new(peer.node.to_string());
-                match self.node.mover().maintain_here(db, &work, &claimant).await {
-                    Ok(progress) => Answer::Maintenance { progress },
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::RunScopeJob { db, due } => {
-                let claimant = NodeId::new(peer.node.to_string());
-                match self.node.mover().scope_job_here(db, &due, &claimant).await {
-                    Ok(left) => Answer::ScopeJob(left),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::ProbeKeepers => match self.probe_keepers().await {
-                Ok(age) => Answer::KeepersTook { age_millis: age },
-                Err(error) => Answer::refused(&error),
-            },
-            Request::Act(act) => {
-                let acts = self.node.acts();
-                let right = self.node.residency().right_until(channel.deadline());
-                let result = match acts.dispatch_for_caller(act, Some(&right)).await {
-                    Ok(ActDispatch::SealTerminal(seal)) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal), &right).await,
-                    Ok(ActDispatch::Completed(outcome)) => Ok(outcome),
-                    Err(error) => Err(error),
-                };
-                match result {
-                    Ok(outcome) => Answer::Acted(outcome),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::Read(read) => {
-                let right = self.node.residency().right_until(channel.deadline());
-                match self.node.acts().read_for_caller(read, &right).await {
-                    Ok(answer) => Answer::Read(answer),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::PartnerRecovery(request) => match &self.partner {
-                Some(partner) => match partner.answer(request, self.node.residency()).await {
-                    Ok(answer) => Answer::PartnerRecovery(answer),
-                    Err(error) => Answer::refused(&error),
-                },
-                None => Answer::refused(&Anomaly::from_code(
-                    rtdb_keys::errors::KEY_HOME, "This node is not its Cell's designated recovery node",
-                )),
-            },
-            Request::PoolKek(request) => {
-                match self.pool_keks.answer(self.node.pool(), request).await {
-                    Ok(answer) => Answer::PoolKek(answer),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::ShipRecoveryImage(shipment) => match &self.images {
-                Some(images) => match images.ship(&shipment).await {
-                    Ok(cut) => Answer::RecoveryImageShipped(cut),
-                    Err(error) => Answer::refused(&error),
-                },
-                None => Answer::refused(&refusal(asks)),
-            },
-            Request::RefreshParkRecovery { db, expected_version } => match self.node.residency().refresh_park_recovery(db, expected_version).await {
-                Ok(()) => Answer::Done,
-                Err(error) => Answer::refused(&error),
-            },
-            Request::RootsRotated { version } => {
-                (self.roots_rotated)(version);
-                Answer::Done
-            }
-            Request::OpenServedClaims => match self.open_served_claims().await {
-                Ok(()) => Answer::Done,
-                Err(error) => Answer::refused(&error),
-            },
-            Request::KeepServedClaim { db, segment, position } => {
-                match self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await {
-                    Ok(()) => Answer::Done,
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::ArmDues(asked) => match self.arm_asked_dues(&peer, &asked).await {
-                Ok(()) => Answer::Done,
-                Err(error) => {
-                    unarmed(&peer, &asked, &error);
-                    Answer::refused(&error)
-                }
-            },
-            Request::DisposeRegisters { .. }
-            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
-            | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {
-                Answer::refused(&refusal(asks))
-            }
+        let (answer, held) = match self.answer(request, &peer, channel.deadline()).await {
+            Ok(reply) => reply,
+            Err(error) => (Answer::Refused(error), None),
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
         drop(held);
+    }
+}
+
+impl NodeHandler {
+    async fn answer(
+        &self, request: Request, peer: &Certified, deadline: bijection_effects::Tick,
+    ) -> Result<(Answer, Option<crate::agent::residency::InUse>)> {
+        let asks = super::asks(&request, peer);
+        let starting = matches!(&request, Request::OpenServedClaims);
+        let needed = needs(asks, starting, peer.scope.is_control());
+        let standing = self.stands(needed, &request, peer).await;
+        let looked = standing_of(standing.as_ref().ok().copied());
+        if !admitted(needed, looked) {
+            let error = standing.err().unwrap_or_else(|| refusal(asks));
+            if let Request::ArmDues(asked) = &request { unarmed(peer, asked, &error); }
+            return Err(error);
+        }
+        self.dispatch(request, peer, deadline).await
+    }
+
+    async fn dispatch(
+        &self, request: Request, peer: &Certified, deadline: bijection_effects::Tick,
+    ) -> Result<(Answer, Option<crate::agent::residency::InUse>)> {
+        let answer = match request {
+            Request::SealHandoff { db_id, handed, last_writer } => {
+                let (verdict, held) = self.node.residency().seal_handoff(db_id, HeadVersion(handed), last_writer).await?;
+                return Ok((Answer::Verdict(verdict), held));
+            }
+            Request::Act(act) => self.lifecycle_act(act, deadline).await?,
+            Request::Read(read) => {
+                let right = self.node.residency().right_until(deadline);
+                Answer::Read(self.node.acts().read_for_caller(read, &right).await?)
+            }
+            Request::DisposeRegisters { .. } | Request::ClaimRoute { .. } | Request::SucceedRoute { .. }
+            | Request::AppendRoutes { .. } | Request::CreateDatabase { .. } | Request::CreatePlaced { .. }
+            | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. }
+            | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. }
+            | Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::ProbeKeepers
+            | Request::ArmDues(_) | Request::OpenServedClaims | Request::KeepServedClaim { .. }
+            | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
+            | Request::RootsRotated { .. } | Request::PoolKek(_) => self.pool_operation(request, peer).await?,
+        };
+        Ok((answer, None))
+    }
+
+    async fn lifecycle_act(&self, act: crate::lifecycle::desk::LifecycleAct, deadline: bijection_effects::Tick) -> Result<Answer> {
+        let acts = self.node.acts();
+        let right = self.node.residency().right_until(deadline);
+        let outcome = match acts.dispatch_for_caller(act, Some(&right)).await? {
+            ActDispatch::SealTerminal(seal) => acts.seal_peer_terminal(HostLifecycleRead::admitted(seal), &right).await?,
+            ActDispatch::Completed(outcome) => outcome,
+        };
+        Ok(Answer::Acted(outcome))
+    }
+
+    async fn pool_operation(&self, request: Request, peer: &Certified) -> Result<Answer> {
+        match request {
+            Request::ProbeKeys(asked) => {
+                self.node.residency().prove_keys(&asked, peer.key).await?;
+                Ok(Answer::KeysProved(asked))
+            }
+            Request::Maintain { db, work } => {
+                let claimant = NodeId::new(peer.node.to_string());
+                let progress = self.node.mover().maintain_here(db, &work, &claimant).await?;
+                Ok(Answer::Maintenance { progress })
+            }
+            Request::RunScopeJob { db, due } => {
+                let claimant = NodeId::new(peer.node.to_string());
+                self.node.mover().scope_job_here(db, &due, &claimant).await.map(Answer::ScopeJob)
+            }
+            Request::ProbeKeepers => Ok(Answer::KeepersTook { age_millis: self.probe_keepers().await? }),
+            Request::ArmDues(asked) => {
+                self.arm_asked_dues(peer, &asked).await.inspect_err(|error| unarmed(peer, &asked, error))?;
+                Ok(Answer::Done)
+            }
+            service => self.pool_service(service).await,
+        }
+    }
+
+    async fn pool_service(&self, request: Request) -> Result<Answer> {
+        match request {
+            Request::OpenServedClaims => self.open_served_claims().await?,
+            Request::KeepServedClaim { db, segment, position } => {
+                self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await?;
+            }
+            Request::RootsRotated { version } => (self.roots_rotated)(version),
+            Request::PoolKek(request) => return self.pool_keks.answer(self.node.pool(), request).await.map(Answer::PoolKek),
+            order => return self.recovery_or_control(order).await,
+        }
+        Ok(Answer::Done)
+    }
+
+    async fn recovery_or_control(&self, request: Request) -> Result<Answer> {
+        match request {
+            Request::PartnerRecovery(request) => {
+                let partner = self.partner.as_ref().ok_or_else(|| Anomaly::from_code(
+                    rtdb_keys::errors::KEY_HOME, "This node is not its Cell's designated recovery node",
+                ))?;
+                partner.answer(request, self.node.residency()).await.map(Answer::PartnerRecovery)
+            }
+            Request::ShipRecoveryImage(shipment) => {
+                let images = self.images.as_ref().ok_or_else(peer::unauthenticated)?;
+                images.ship(&shipment).await.map(Answer::RecoveryImageShipped)
+            }
+            Request::RefreshParkRecovery { db, expected_version } => {
+                self.node.residency().refresh_park_recovery(db, expected_version).await?;
+                Ok(Answer::Done)
+            }
+            // Route, register and creation orders belong to Control.
+            _ => Err(for_control()),
+        }
     }
 }
 
