@@ -313,7 +313,7 @@ class TransactionShellTests(ShellCase):
             ("enumerating publications attaches each covered entry to its own seal",
              "self.published_objects().map(PublishedRoot::root)", "self.protected().copied()"),
             ("erasure requires a covered image at the physical catalog position",
-             "if entry.object().is_some() && root.through.0 != identity.0 { return None; }", ""),
+             "if pass_step::reject_image(entry.object().is_some(), root.through.0, identity.0) { return None; }", ""),
             ("erasure requires a covered image at the physical catalog position",
              "register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)", "register.publication(identity)"),
             ("erasure requires a covered image at the physical catalog position",

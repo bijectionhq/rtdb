@@ -1694,14 +1694,13 @@ class ReclamationShellTests(ShellCase):
         shell = "reclaim-wiring"
         self.check_rejected_replacements(
             shell, "admission and sweep evidence are read from storage",
-            "let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(database).await?;",
-            ("let has_fork_staging_writers = false;",
-             "let has_fork_staging_writers = self.reclamation.fork_uploads_in_flight(other).await?;"),
+            "has_pending_child_edit: manifest.has_pending_child_edit(),",
+            ("has_pending_child_edit: false,", "has_pending_child_edit: manifest.has_live_children(),"),
         )
         for law, original, replacement in (
             ("admission and sweep evidence are read from storage",
-             "self.objects_and_claims.is_empty() && self.progress.is_empty() && self.ledger.is_empty()",
-             "self.objects_and_claims.is_empty() && self.ledger.is_empty()"),
+             "step::inventory_empty(self.objects_and_claims.len(), self.progress.len(), self.ledger.len())",
+             "step::inventory_empty(self.objects_and_claims.len(), 0, self.ledger.len())"),
             ("admission and sweep evidence are read from storage",
              "for key in admitted.into_iter().chain(stored) {", "for key in stored {"),
             ("every production removal decides through decide_object_removal over the projected coverage",

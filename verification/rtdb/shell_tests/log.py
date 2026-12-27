@@ -652,9 +652,7 @@ class LogShellTests(ShellCase):
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
-            ("if !self.fork_uploads_in_flight(database).await? {\n"
-             "            self.delete_root_register_with_leases(database).await?;"), (("if !self.fork_uploads_in_flight(database).await? {\n"
-                                                                "            "),),
+            "self.delete_root_register_with_leases(database).await?;", ("",),
         )
 
     def test_a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots(self):
