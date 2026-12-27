@@ -308,6 +308,7 @@
         "rtdb_adapter_api::typed::answer::answer_step::corpus_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::frequency_sound": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::fused_columns": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::answer::answer_step::fused_header": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::join_paired": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::local_evidence": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::ordered_only": "rust/crates/adapter-api/src/typed/answer_step.rs",
@@ -524,6 +525,12 @@
           "file": "rust/crates/adapter-api/src/evidence/audit.rs",
           "find": "Value::Point { lon, lat } => Fixed::Point(lon, lat),",
           "replace": "Value::Point { lon, lat } => Fixed::Point(lat, lon),"
+        },
+        "a_fusion_borrows_a_summary_footprint": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::fused_header",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "    !summary && components_sound(components, most)\n",
+          "replace": "    components_sound(components, most)\n"
         },
         "an_unknown_log_hold_is_admitted": {
           "function": "rtdb_adapter_api::typed::purge::purge_step::hold_slot",

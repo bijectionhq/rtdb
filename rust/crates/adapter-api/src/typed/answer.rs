@@ -143,6 +143,102 @@ pub fn columnar_answer_to_wire(
     })
 }
 
+// Preserve the variant name for every direct payload conversion in either direction.
+// Sections have a different wire shape. The extra arms also allow decoders that
+// check evidence and return a complete answer. Both matches stay exhaustive.
+macro_rules! map_answer {
+    ($value:expr, $from:ident => $to:ident, {
+        $($name:ident $fields:tt => $payload:tt,)*
+    } else {
+        $($family:ident::$case:ident $args:tt => $mapped:expr,)*
+    }) => {
+        match $value {
+            $($from::$name $fields => $to::$name $payload,)*
+            $($family::$case $args => $mapped,)*
+        }
+    };
+}
+
+fn rows_to_wire(
+    def: &TableDef, rows: &[AdapterRow], resume: Option<&rtdb_typed_model::filter::Keyset>,
+    system_from: Option<&[Option<i64>]>, footprint: impl FnOnce() -> Option<proto::ReadFootprint>, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<proto::answer::Rows, Status> {
+    let system_from = step::system_column(rows.len(), system_from)
+        .map_err(|()| invalid("row system_from count disagrees with row count"))?;
+    let extras: Vec<_> = match system_from {
+        Some(times) => {
+            rows.iter().zip(times.iter()).map(|((_, origin), &sf)| {
+                let mut extra = typed_rows::ReadExtra::of(origin, None);
+                extra.system_from = sf;
+                extra
+            }).collect()
+        }
+        None => rows.iter().map(|(_, origin)| typed_rows::ReadExtra::of(origin, None)).collect(),
+    };
+    let wire_extras = if system_from.is_some() {
+        typed_rows::ReadExtras::RowsWithSystemFrom(&extras)
+    } else {
+        typed_rows::ReadExtras::Rows(&extras)
+    };
+    Ok(proto::answer::Rows {
+        arrow_ipc: typed_rows::encode_columns(def.columns.iter(), rows.iter().map(|(row, _)| row),
+            Some(wire_extras), memory)?,
+        resume: resume.map(typed_wire::keyset_to_wire),
+        ranked_resume: None,
+        footprint: footprint(),
+        ranked_meta: None,
+    })
+}
+
+fn groups_to_wire(groups: &[Group], memory: Option<&Arc<MemoryBudget>>) -> Result<proto::answer::Groups, Status> {
+    use proto::answer::Groups;
+    Ok(match super::wire_ipc::encode_groups(groups, memory)? {
+        Some(arrow_ipc) => Groups { groups: Vec::new(), arrow_ipc },
+        None => Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect(), arrow_ipc: Bytes::new() },
+    })
+}
+
+fn fragment_to_wire(fragment: &AggregateFragment) -> proto::answer::section_page::Fragment {
+    use proto::answer::section_page::{Fragment, Group, Groups, Measure, measure::Contribution};
+    match fragment {
+        AggregateFragment::Count(count) => Fragment::Count(*count),
+        AggregateFragment::Groups(groups) => Fragment::Groups(Groups {
+            groups: groups.iter().map(|group| Group {
+                key: group.key.iter().map(typed_wire::value_to_wire).collect(),
+                measures: group.measures.iter().map(|measure| {
+                    let contribution = match measure {
+                        MeasureFragment::Value(value) => Contribution::Value(typed_wire::value_to_wire(value)),
+                        MeasureFragment::IntegerSum(sum) => Contribution::IntegerSum(sum.to_be_bytes().to_vec().into()),
+                    };
+                    Measure { contribution: Some(contribution) }
+                }).collect(),
+            }).collect(),
+        }),
+    }
+}
+
+fn joined_to_wire<D>(
+    def: &TableDef, left: &RankedPage<AdapterRow, D>, right: &[RankedPage<AdapterRow, D>], right_def: &TableDef,
+    resume: Option<&rtdb_typed_model::query::JoinCursor>, component_footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
+    memory: Option<&Arc<MemoryBudget>>,
+) -> Result<proto::answer::Joined, Status> {
+    use proto::answer::Rows;
+    // Each side's page keeps its own dependency; no join page seals a selection witness.
+    let side = |def: &TableDef, page: &RankedPage<AdapterRow, D>| Ok::<_, Status>(Rows {
+        arrow_ipc: ranked_ipc(def, page, memory)?,
+        resume: None,
+        ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+        footprint: Some(component_footprint(&page.footprint)),
+        ranked_meta: None,
+    });
+    Ok(proto::answer::Joined {
+        left: Some(side(def, left)?),
+        right: right.iter().map(|page| side(right_def, page)).collect::<Result<_, _>>()?,
+        resume: resume.map(super::encode::join_cursor_to_wire),
+        right_definition: Some(typed_wire::definition_to_wire(right_def, None)),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn encode_answer<C, D>(
     def: &TableDef,
@@ -156,110 +252,44 @@ fn encode_answer<C, D>(
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<proto::Answer, Status> {
-    use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
+    use proto::answer::{Answer as Wire, Rows, SectionPage, Total, section_page};
 
-    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed_model::filter::Keyset>, system_from: Option<&[Option<i64>]>| {
-        let system_from = step::system_column(rows.len(), system_from)
-            .map_err(|()| invalid("row system_from count disagrees with row count"))?;
-        let extras: Vec<_> = match system_from {
-            Some(times) => {
-                rows.iter().zip(times.iter()).map(|((_, origin), &sf)| {
-                    let mut extra = typed_rows::ReadExtra::of(origin, None);
-                    extra.system_from = sf;
-                    extra
-                }).collect()
-            }
-            None => rows.iter().map(|(_, origin)| typed_rows::ReadExtra::of(origin, None)).collect(),
-        };
-        let wire_extras = if system_from.is_some() {
-            typed_rows::ReadExtras::RowsWithSystemFrom(&extras)
-        } else {
-            typed_rows::ReadExtras::Rows(&extras)
-        };
-        Ok::<_, Status>(Rows {
-            arrow_ipc: typed_rows::encode_columns(def.columns.iter(), rows.iter().map(|(row, _)| row),
-                Some(wire_extras), memory)?,
-            resume: resume.map(typed_wire::keyset_to_wire),
-            ranked_resume: None,
-            footprint: section_footprint.map(&footprint),
-            ranked_meta: None,
-        })
-    };
-    let wire = match answer {
-        Answer::Rows { rows, resume } => Wire::Rows(rows_to_wire(rows, resume.as_ref(), row_system_from)?),
-        Answer::SectionRows { rows, resume } => Wire::SectionPage(SectionPage {
-            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None, None)?)),
-            resume: Some(section_cursor(resume)?),
-        }),
-        Answer::Count(count) => Wire::Count(*count),
-        Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups, memory)? {
-            Some(arrow_ipc) => Wire::Groups(Groups {
-                groups: Vec::new(),
-                arrow_ipc,
-            }),
-            None => Wire::Groups(Groups {
-                groups: groups.iter().map(typed_wire::group_to_wire).collect(),
-                arrow_ipc: Bytes::new(),
-            }),
-        },
-        Answer::SectionAggregate { fragment, resume } => {
-            let fragment = match fragment {
-                AggregateFragment::Count(count) => section_page::Fragment::Count(*count),
-                AggregateFragment::Groups(groups) => {
-                    section_page::Fragment::Groups(section_page::Groups {
-                        groups: groups
-                            .iter()
-                            .map(|group| section_page::Group {
-                                key: group.key.iter().map(typed_wire::value_to_wire).collect(),
-                                measures: group
-                                    .measures
-                                    .iter()
-                                    .map(|measure| {
-                                        use section_page::measure::Contribution;
-                                        let contribution = match measure {
-                                            MeasureFragment::Value(value) => Contribution::Value(
-                                                typed_wire::value_to_wire(value),
-                                            ),
-                                            MeasureFragment::IntegerSum(sum) => {
-                                                Contribution::IntegerSum(
-                                                    sum.to_be_bytes().to_vec().into(),
-                                                )
-                                            }
-                                        };
-                                        section_page::Measure {
-                                            contribution: Some(contribution),
-                                        }
-                                    })
-                                    .collect(),
-                            })
-                            .collect(),
-                    })
-                }
-            };
-            Wire::SectionPage(SectionPage {
-                fragment: Some(fragment),
-                resume: resume.as_ref().map(&section_cursor).transpose()?,
-            })
-        }
-        Answer::Total { count, sums } => Wire::Total(Total {
+    let row_footprint = || section_footprint.map(&footprint);
+    let wire = map_answer!(answer, Answer => Wire, {
+        Rows { rows, resume } => (rows_to_wire(def, rows, resume.as_ref(), row_system_from, row_footprint, memory)?),
+        Count(count) => (*count),
+        Groups(groups) => (groups_to_wire(groups, memory)?),
+        Total { count, sums } => (Total {
             count: Some(*count),
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec().into()).collect(),
         }),
-        Answer::Ranked(page) => Wire::Ranked(Rows {
+        Ranked(page) => (Rows {
             arrow_ipc: ranked_ipc(def, page, memory)?,
             resume: None,
             ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
-        Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
+        Nearest { page, served } => (proto::answer::Nearest {
             arrow_ipc: ranked_ipc(def, page, memory)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(footprint(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
             ranked_meta: page.meta.as_ref().map(ranked_page_meta_to_wire),
         }),
-        Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
+        Described(answer) => (typed_wire::described_to_wire(answer)),
+        Joined { left, right, right_def, resume } => (joined_to_wire(
+            def, left, right, right_def, resume.as_ref(), &component_footprint, memory,
+        )?),
+    } else {
+        Answer::SectionRows { rows, resume } => Wire::SectionPage(SectionPage {
+            fragment: Some(section_page::Fragment::Rows(rows_to_wire(def, rows, None, None, row_footprint, memory)?)),
+            resume: Some(section_cursor(resume)?),
+        }),
+        Answer::SectionAggregate { fragment, resume } => Wire::SectionPage(SectionPage {
+            fragment: Some(fragment_to_wire(fragment)),
+            resume: resume.as_ref().map(&section_cursor).transpose()?,
+        }),
         Answer::Fused { page, served, truncated, footprints } => {
             let columns = step::fused_columns(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS)
                 .ok_or_else(|| invalid("a fused answer needs 2 to 32 components, each with a report slot and a truncation flag"))?;
@@ -276,25 +306,8 @@ fn encode_answer<C, D>(
                         ..Default::default()
                     }).collect(),
             })
-        }
-        Answer::Joined { left, right, right_def, resume } => {
-            // Each side's page keeps its own dependency; no join page seals a selection witness.
-            let side = |def: &TableDef, page: &RankedPage<AdapterRow, D>| Ok::<_, Status>(Rows {
-                arrow_ipc: ranked_ipc(def, page, memory)?,
-                resume: None,
-                ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-                footprint: Some(component_footprint(&page.footprint)),
-                ranked_meta: None,
-            });
-            Wire::Joined(proto::answer::Joined {
-                left: Some(side(def, left)?),
-                right: right.iter().map(|page| side(right_def, page)).collect::<Result<_, _>>()?,
-                resume: resume.as_ref().map(super::encode::join_cursor_to_wire),
-                right_definition: Some(typed_wire::definition_to_wire(right_def, None)),
-            })
-        }
-
-    };
+        },
+    });
     Ok(proto::Answer {
         answer: Some(wire),
         recorded_answer,
@@ -325,17 +338,26 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     let summary = wire.summary_footprint.as_ref();
     let mut section_footprint = summary.map(footprint_from_wire).transpose()?;
     let mut row_system_from = None;
-    let answer = match wire
-        .answer
-        .as_ref()
-        .ok_or_else(|| invalid("missing typed answer"))?
-    {
+    let payload = wire.answer.as_ref().ok_or_else(|| invalid("missing typed answer"))?;
+    let answer = map_answer!(payload, Wire => Answer, {
+        Count(count) => (*count),
+        Groups(groups) => (aggregate_groups(groups)?),
+        Total(total) => {
+            count: total.count.ok_or_else(|| invalid("a total says how many rows it counts"))?,
+            sums: total
+                .sums
+                .iter()
+                .map(|sum| integer_sum(sum))
+                .collect::<Result<_, _>>()?,
+        },
+        Ranked(rows) => (decode_ranked(def, rows, summary)?),
+    } else {
         Wire::Described(described) => {
             if !step::local_evidence(summary.is_some(), !wire.recorded_answer.is_empty()) {
                 return Err(invalid("Describe carries schema and coverage"));
             }
             Answer::Described(typed_wire::described(described)?)
-        }
+        },
         Wire::Rows(rows) => {
             section_footprint = ordered_footprint(rows, summary)?;
             let (decoded, system_from) = ordered_rows_with_system_from(def, rows)?;
@@ -344,44 +366,16 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
                 rows: decoded,
                 resume: rows.resume.as_ref().map(typed_wire::keyset).transpose()?,
             }
-        }
+        },
         Wire::SectionPage(page) => {
             let (decoded, footprint) = section_page(def, page, summary)?;
             section_footprint = step::section_footprint(section_footprint, footprint);
             decoded
-        }
-        Wire::Count(count) => Answer::Count(*count),
-        Wire::Groups(groups) => Answer::Groups(aggregate_groups(groups)?),
-        Wire::Total(total) => Answer::Total {
-            count: total.count.ok_or_else(|| invalid("a total says how many rows it counts"))?,
-            sums: total
-                .sums
-                .iter()
-                .map(|sum| integer_sum(sum))
-                .collect::<Result<_, _>>()?,
         },
-        Wire::Ranked(rows) => {
-            if !step::local_evidence(summary.is_some(), rows.resume.is_some()) {
-                return Err(invalid("a ranked answer carries only ranked read evidence"));
-            }
-            let meta = rows
-                .ranked_meta
-                .as_ref()
-                .map(|meta| ranked_page_meta_from_wire(meta, true))
-                .transpose()?;
-            Answer::Ranked(ranked_page(
-                def,
-                &rows.arrow_ipc,
-                rows.ranked_resume.as_ref(),
-                rows.footprint.as_ref(),
-                meta,
-            )?)
-        }
         Wire::Nearest(nearest) => nearest_answer(def, nearest, summary)?,
         Wire::Joined(joined) => joined_answer(def, joined, summary)?,
         Wire::Fused(fused) => fused_answer(fused, summary)?,
-
-    };
+    });
     check_evidence(&answer, section_footprint.as_ref(), wire.count_contributors.is_some())?;
     let count_contributors = wire.count_contributors.as_ref().map(contributors_from_wire).transpose()?;
     Ok(DecodedAnswer {
@@ -393,6 +387,16 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         row_system_from,
         unwitnessed,
     })
+}
+
+fn decode_ranked(
+    def: &TableDef, rows: &proto::answer::Rows, summary: Option<&proto::ReadFootprint>,
+) -> Result<RankedPage<AdapterRow, Bytes>, Status> {
+    if !step::local_evidence(summary.is_some(), rows.resume.is_some()) {
+        return Err(invalid("a ranked answer carries only ranked read evidence"));
+    }
+    let meta = rows.ranked_meta.as_ref().map(|meta| ranked_page_meta_from_wire(meta, true)).transpose()?;
+    ranked_page(def, &rows.arrow_ipc, rows.ranked_resume.as_ref(), rows.footprint.as_ref(), meta)
 }
 
 /// The rows or partial aggregate of one section, and the footprint that its rows state themselves.
@@ -481,7 +485,7 @@ fn joined_answer(
 fn fused_answer(
     fused: &proto::answer::Fused, summary: Option<&proto::ReadFootprint>,
 ) -> Result<Answer<AdapterRow, SealedSectionCursor, Bytes>, Status> {
-    if summary.is_some() || !step::components_sound(fused.components.len(), rtdb_typed_model::query::MAX_FUSE_COMPONENTS) {
+    if !step::fused_header(summary.is_some(), fused.components.len(), rtdb_typed_model::query::MAX_FUSE_COMPONENTS) {
         return Err(invalid("a fused answer carries 2 to 32 ranked components"));
     }
     let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
@@ -915,6 +919,16 @@ mod tests {
             wire.delivered = None;
             assert!(contributor_position_from_wire(&wire).is_err());
         }
+    }
+
+    #[test]
+    fn a_fusion_rejects_summary_evidence_even_with_valid_component_counts() {
+        let most = rtdb_typed_model::query::MAX_FUSE_COMPONENTS;
+        assert!(super::step::fused_header(false, 2, most));
+        assert!(super::step::fused_header(false, most, most));
+        assert!(!super::step::fused_header(true, 2, most));
+        assert!(!super::step::fused_header(false, 1, most));
+        assert!(!super::step::fused_header(false, most + 1, most));
     }
 
     #[test]

@@ -118,9 +118,13 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("answer-guard", law, original, (mutant,))
 
     def test_typed_answer_component_columns(self):
+        forms = "Direct answer payloads keep their variant and pass the fusion header check before decoding components"
         fusion = "Fused pages check every component column before encoding hits or pairing component evidence"
         summary = "Only summary answers forward their section footprint in the summary field"
         for law, original, mutant in (
+            (forms, "$to::$name $payload", "$to::Count(0)"),
+            (forms, "fused_answer(fused, summary)?", "fused_answer(fused, None)?"),
+            (forms, "step::fused_header(summary.is_some(), fused.components.len()", "step::fused_header(false, fused.components.len()"),
             (fusion, "step::fused_columns(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS)",
              "step::fused_columns(footprints, served, truncated, usize::MAX)"),
             (fusion, ".zip(columns.truncated)", ".zip(columns.truncated.iter().rev())"),

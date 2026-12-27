@@ -225,3 +225,11 @@ pub(super) fn fused_columns<'a, F, S>(
         None
     }
 }
+
+/// Fusion carries only local evidence and has at least two components, even for an empty page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !summary && 2 <= components <= most,
+))]
+pub(super) fn fused_header(summary: bool, components: usize, most: usize) -> bool {
+    !summary && components_sound(components, most)
+}

@@ -614,16 +614,20 @@ rust/crates/adapter-api/src/typed/answer.rs	contributor_position_to_wire	shell	c
 rust/crates/adapter-api/src/typed/answer.rs	contributors_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	contributors_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	corpus_mode	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	decode_ranked	shell	Checks local_evidence and decodes ranked metadata before reading the IPC page.
 rust/crates/adapter-api/src/typed/answer.rs	encode_answer	shell	Projects answer variants, continuations and evidence through IPC and protobuf. answer_step checks row system-time and fused evidence columns before pairing.
 rust/crates/adapter-api/src/typed/answer.rs	footprint_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	fragment_to_wire	shell	Serializes section counts or groups and their typed value or signed integer contributions.
 rust/crates/adapter-api/src/typed/answer.rs	fused_answer	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	fused_hit	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	fused_origin	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	fused_rows	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	groups_to_wire	shell	Uses the IPC group encoder and carries repeated groups when the encoder returns no stream.
 rust/crates/adapter-api/src/typed/answer.rs	integer_sum	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	is_unwitnessed	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	join_side	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	joined_answer	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	joined_to_wire	shell	Serializes the left and right ranked sides with their own component footprints and the independent join continuation.
 rust/crates/adapter-api/src/typed/answer.rs	nearest_answer	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	ordered_footprint	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	ordered_rows	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
@@ -635,6 +639,7 @@ rust/crates/adapter-api/src/typed/answer.rs	ranked_ipc	shell	Typed answer codec:
 rust/crates/adapter-api/src/typed/answer.rs	ranked_page	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	ranked_page_meta_from_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	ranked_page_meta_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
+rust/crates/adapter-api/src/typed/answer.rs	rows_to_wire	shell	Pairs the system_column result with row origins before encoding Arrow IPC and the ordered continuation.
 rust/crates/adapter-api/src/typed/answer.rs	sealed_answer_to_wire	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	section_group	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	section_page	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
