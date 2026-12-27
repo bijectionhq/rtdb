@@ -1536,6 +1536,7 @@ The table says what is registered. A run record says what passed.
 | [`pole_angles`](../verus/pole_angles/area.json) | 5 | 5 | `rust/crates/geometry/src/topology/poles.rs` |
 | [`polygon_regions`](../verus/polygon_regions/area.json) | 23 | 23 | `rust/crates/geometry/src/topology/regions.rs` |
 | [`pool_envelope`](../verus/pool_envelope/area.json) | 4 | 5 | `rust/crates/keys/src/pool_lineage/envelope.rs` |
+| [`pool_lifecycle`](../verus/pool_lifecycle/area.json) | 34 | 4 | `rust/crates/domain/src/pool/envelope_step.rs`, `rust/crates/domain/src/pool/lifecycle.rs`, `rust/crates/domain/src/pool/pool_w38_step.rs` |
 | [`pool_reach`](../verus/pool_reach/area.json) | 4 | 4 | `rust/crates/cell/src/pool_reads/reach_step.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |

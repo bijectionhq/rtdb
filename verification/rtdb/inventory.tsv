@@ -2462,10 +2462,15 @@ rust/crates/domain/src/pause.rs	pause_step	verus	keep	r-w1-core	The pause of a r
 rust/crates/domain/src/pause/pause_step.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated step: the first one, then doubled up to the longest (pause_step)	design	active
 rust/crates/domain/src/placement.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	inferred	active
 rust/crates/domain/src/placement/placement_step.rs	w39_c10_steps	verus	keep	r-w1-core	W39-C10: Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image. (w39_c10_steps)	design	active
+rust/crates/domain/src/pool.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	inferred	active
 rust/crates/domain/src/pool.rs	w38_c07_steps	verus	keep	r-w1-core	W38-C07: Pure decisions for the end of a served segment, the envelope that is held of a pool, and the disposal that an ended database owes. (w38_c07_steps)	inferred	active
+rust/crates/domain/src/pool/envelope_step.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
+rust/crates/domain/src/pool/lifecycle.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
 rust/crates/domain/src/pool/need.rs	w27_c13_steps	verus	keep	r-w1-core	W27-C13: Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds. (w27_c13_steps)	inferred	active
 rust/crates/domain/src/pool/need/pool_need_step.rs	w27_c13_steps	verus	keep	r-w1-core	W27-C13: Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds. (w27_c13_steps)	design	active
+rust/crates/domain/src/pool/pool_w38_step.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
 rust/crates/domain/src/pool/pool_w38_step.rs	w38_c07_steps	verus	keep	r-w1-core	W38-C07: Pure decisions for the end of a served segment, the envelope that is held of a pool, and the disposal that an ended database owes. (w38_c07_steps)	design	active
+rust/crates/domain/src/pool/roster.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	inferred	active
 rust/crates/domain/src/pool/roster.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03: Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position. (w38_c03_steps)	inferred	active
 rust/crates/domain/src/pool/roster/roster_step.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03: Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position. (w38_c03_steps)	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	A successful delta is empty exactly when the predecessor covers the observation [spec/trust.allium]	design	active
@@ -18945,6 +18950,10 @@ verification/verus/pool_envelope/laws.rs	-	verus	keep	r-w1-core	An envelope name
 verification/verus/pool_envelope/laws.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
+verification/verus/pool_lifecycle/area.json	-	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
+verification/verus/pool_lifecycle/area.json	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
+verification/verus/pool_lifecycle/proof.rs	-	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
+verification/verus/pool_lifecycle/proof.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	design	active
 verification/verus/pool_reach/area.json	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
 verification/verus/pool_reach/area.json	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
 verification/verus/pool_reach/laws.rs	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active

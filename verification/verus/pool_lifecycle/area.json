@@ -1,0 +1,120 @@
+{
+  "summary": "Pool admission, reporting, closure and retirement follow the charter and the permanent mark. Envelope retention agrees with version replacement and only a fresh summary grants growth.",
+  "caller_sources": [
+    "rust/crates/domain/src/pool.rs",
+    "rust/crates/domain/src/pool/roster.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::envelope_step::birth_generation": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::corrects": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::envelope_usable": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::growth": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::node_limit_usable": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::replaces": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::envelope_step::summary_usable": "rust/crates/domain/src/pool/envelope_step.rs",
+    "proof::lifecycle::after_admit": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::birth_order": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::changes_report": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::charter_serves": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::close_turn": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::commissioned_stands": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::envelope_reported": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::heeds_departure": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::later_of": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::may_retire": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::page_follows": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::page_keeps_cut": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::pool_places": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::progress": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::reconciles": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::repeats": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::report": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::retire_turn": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::roster_changed": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::roster_serves": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::roster_told": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::lifecycle::stage_serves": "rust/crates/domain/src/pool/lifecycle.rs",
+    "proof::pool_w38_step::retention": "rust/crates/domain/src/pool/pool_w38_step.rs",
+    "proof::pool_w38_step::room": "rust/crates/domain/src/pool/pool_w38_step.rs",
+    "proof::drain_and_capacity_are_disjoint": "verification/verus/pool_lifecycle/proof.rs",
+    "proof::replacement_agrees_with_retention": "verification/verus/pool_lifecycle/proof.rs",
+    "proof::a_fresh_bounded_summary_caps_growth": "verification/verus/pool_lifecycle/proof.rs"
+  },
+  "controls": {
+    "a_mark_reopens_capacity": {
+      "defect": "A marked pool still being admitted advertises capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Admitting if marked => Report::Reconcile,",
+          "replace": "PoolState::Admitting if marked => Report::Envelope,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_row_blocks_repair": {
+      "defect": "A lost charter row prevents a repeated retirement request.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "None => RetireTurn::Ask,",
+          "replace": "None => RetireTurn::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "retire_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_version_replaces_the_envelope": {
+      "defect": "An offer at the held version replaces an envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn replaces(same_pool: bool, version: u64, prior: u64) -> bool {\n    same_pool && version > prior",
+          "replace": "pub(super) fn replaces(same_pool: bool, version: u64, prior: u64) -> bool {\n    same_pool && version >= prior"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_pool_grows": {
+      "defect": "A pool at its limit gains a free node.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "Some(max) => Some(if live_nodes < max { max - live_nodes } else { 0 }),",
+          "replace": "Some(max) => Some(if live_nodes < max { max - live_nodes } else { 1 }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
