@@ -138,6 +138,14 @@ pub fn union_selector_verdict(
     }
 }
 
+/// Accept the entire wire geometry, including the last byte allowed by the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if bytes@.len() <= limit { Some(bytes) } else { None },
+))]
+pub(super) fn bounded_wkb(bytes: Vec<u8>, limit: usize) -> Option<Vec<u8>> {
+    if bytes.len() <= limit { Some(bytes) } else { None }
+}
+
 /// Whether a named global key is nonempty and fits within `max_key_bytes`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

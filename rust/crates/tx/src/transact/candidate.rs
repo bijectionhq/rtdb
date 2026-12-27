@@ -1108,14 +1108,7 @@ impl<'a> Candidate<'a> {
     fn apply_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
         match change {
             Declaration::Schema(columns, primary_key) => {
-                if definition.schema.is_declared() && definition.primary_key != *primary_key {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE, "A primary key is immutable"));
-                }
-                if !primary_key.is_empty() && !rtdb_schema_vocab::primary_key::valid(primary_key, |name| {
-                    name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format::ordered_index_key::family(ty).is_some())
-                }) {
-                    return Err(Anomaly::invalid_entity_id("A primary key requires distinct ordered columns"));
-                }
+                check_declared_key(definition, columns, primary_key)?;
                 definition.primary_key.clone_from(primary_key);
                 self.declare_schema(table, definition, columns).map(|()| false)
             }
@@ -1326,6 +1319,23 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
         return Err(invalid_label());
     }
     Ok(())
+}
+
+fn check_declared_key(definition: &BranchTable, columns: &StructFields<LogicalType>, key: &[String]) -> Result<()> {
+    use candidate_step::KeyDeclaration;
+    match candidate_step::key_declaration(definition.schema.is_declared(), definition.primary_key.as_slice() == key, key.is_empty()) {
+        KeyDeclaration::Immutable => Err(Anomaly::from_code(rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE, "A primary key is immutable")),
+        KeyDeclaration::Implicit => Ok(()),
+        KeyDeclaration::CheckColumns => {
+            if rtdb_schema_vocab::primary_key::valid(key, |name| {
+                name != "_id" && columns.get(name).is_some_and(|ty| rtdb_format::ordered_index_key::family(ty).is_some())
+            }) {
+                Ok(())
+            } else {
+                Err(Anomaly::invalid_entity_id("A primary key requires distinct ordered columns"))
+            }
+        }
+    }
 }
 
 fn validate_primary_key(definition: &BranchTable, cells: &StructFields<Value>, id: &EntityId) -> Result<()> {

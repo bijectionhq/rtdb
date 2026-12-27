@@ -314,12 +314,12 @@ fn spatial_filter(column: &str, area: &rtdb_typed_model::query::SpatialArea) -> 
 
 fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_typed_model::query::SpatialRelation> {
     proto::filter::spatial::SpatialRelation::try_from(relation.unwrap_or_default())
-        .map(spatial_relation_said).map_err(|_| malformed("unknown spatial relation"))
+        .map(spatial_relation_said).map_err(|_| invalid("unknown spatial relation"))
 }
 
 fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
     use proto::filter::spatial::Area;
-    use rtdb_typed_model::query::SpatialArea;
+    use rtdb_typed_model::query::{MAX_WKB_BYTES, SpatialArea};
     let coordinate = |value| required(value, "a spatial coordinate").map(F64);
     let radius = |value| required(value, "a spatial radius").map(F64);
     let area = match required(spatial.area, "a spatial area")? {
@@ -331,15 +331,15 @@ fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
         },
         Area::Near(n) => SpatialArea::Near { lon: coordinate(n.lon)?, lat: coordinate(n.lat)?, radius_m: radius(n.radius_m)? },
         Area::NearGeometry(n) => {
-            if n.wkb.len() > rtdb_typed_model::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial origin WKB")); }
-            SpatialArea::NearGeometry { wkb: n.wkb, radius_m: n.radius_m.map(F64) }
+            let wkb = known(typed_step::bounded_wkb(n.wkb, MAX_WKB_BYTES), "oversized spatial origin WKB")?;
+            SpatialArea::NearGeometry { wkb, radius_m: n.radius_m.map(F64) }
         }
         Area::Intersects(i) => {
-            if i.wkb.len() > rtdb_typed_model::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial region WKB")); }
+            let wkb = known(typed_step::bounded_wkb(i.wkb, MAX_WKB_BYTES), "oversized spatial region WKB")?;
             let relation = spatial_relation_of(i.relation)?;
             let distance_m = i.distance_m.map(F64);
-            relation.check_distance(distance_m).map_err(malformed)?;
-            SpatialArea::Intersects { wkb: i.wkb, relation, distance_m }
+            relation.check_distance(distance_m).map_err(invalid)?;
+            SpatialArea::Intersects { wkb, relation, distance_m }
         }
         Area::Knn(k) => SpatialArea::Knn { lon: coordinate(k.lon)?, lat: coordinate(k.lat)? },
     };

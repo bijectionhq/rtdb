@@ -97989,6 +97989,7 @@
         "rtdb_tx::family::typed_step::folded_expiry_header_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::folded_expiry_key_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
+        "rtdb_tx::family::typed_step::bounded_wkb": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::index_options_consistent": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::kept_group_valid": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::family::typed_step::membership_group_conflicts_ordered": "rust/crates/tx/src/family/typed_step.rs",
@@ -98563,6 +98564,7 @@
         "rtdb_tx::transact::candidate_step::column_name_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::drop_index_removed": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::dropped_redeclare_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::key_declaration": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::grouped_constraint_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::index_key_value_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -98980,6 +98982,12 @@
           "find": "    removed_primary || removed_side\n}",
           "replace": "    removed_primary\n}"
         },
+        "candidate_step_key_declaration_breaks_postcondition": {
+          "function": "rtdb_tx::transact::candidate_step::key_declaration",
+          "file": "rust/crates/tx/src/transact/candidate_step.rs",
+          "find": "if declared && !same { KeyDeclaration::Immutable }",
+          "replace": "if declared && !same && !empty { KeyDeclaration::Immutable }"
+        },
         "candidate_step_dropped_redeclare_allowed_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::dropped_redeclare_allowed",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -99309,6 +99317,12 @@
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "find": "    place_matches && id_len >= 1 && id_len <= max_key_bytes && strictly_ascending\n}",
           "replace": "    place_matches && id_len >= 1 && id_len <= max_key_bytes\n}"
+        },
+        "family_typed_step_bounded_wkb_breaks_postcondition": {
+          "function": "rtdb_tx::family::typed_step::bounded_wkb",
+          "file": "rust/crates/tx/src/family/typed_step.rs",
+          "find": "if bytes.len() <= limit { Some(bytes) } else { None }",
+          "replace": "if bytes.len() < limit { Some(bytes) } else { None }"
         },
         "family_typed_step_global_key_len_valid_breaks_postcondition": {
           "function": "rtdb_tx::family::typed_step::global_key_len_valid",

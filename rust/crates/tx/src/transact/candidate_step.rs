@@ -8,6 +8,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A declared key is immutable even when the replacement would omit every column.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum KeyDeclaration {
+    Immutable,
+    Implicit,
+    CheckColumns,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Immutable <==> declared && !same,
+        out is Implicit <==> (!declared || same) && empty,
+        out is CheckColumns <==> (!declared || same) && !empty,
+))]
+pub(super) fn key_declaration(declared: bool, same: bool, empty: bool) -> KeyDeclaration {
+    if declared && !same { KeyDeclaration::Immutable }
+    else if empty { KeyDeclaration::Implicit }
+    else { KeyDeclaration::CheckColumns }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn removing_a_declared_key_is_a_change_before_column_validation() {
+    assert_eq!(key_declaration(true, false, true), KeyDeclaration::Immutable);
+    assert_eq!(key_declaration(true, false, false), KeyDeclaration::Immutable);
+    assert_eq!(key_declaration(true, true, true), KeyDeclaration::Implicit);
+    assert_eq!(key_declaration(false, false, true), KeyDeclaration::Implicit);
+    assert_eq!(key_declaration(true, true, false), KeyDeclaration::CheckColumns);
+    assert_eq!(key_declaration(false, false, false), KeyDeclaration::CheckColumns);
+}
+
 /// Decision for fixing a table's placement class.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

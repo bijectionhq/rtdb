@@ -33845,7 +33845,7 @@ rust/crates/tx/src/family/typed.rs	row	shell	thin typed wire-codec shell delegat
 rust/crates/tx/src/family/typed.rs	row_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	set_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	spatial_filter	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	spatial_filter_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
+rust/crates/tx/src/family/typed.rs	spatial_filter_of	shell	Decodes the required coordinates and column, applies bounded_wkb to both geometry forms and checks the distance against the decoded relation.
 rust/crates/tx/src/family/typed.rs	spatial_relation	shell	names the wire tag of each spatial relation
 rust/crates/tx/src/family/typed.rs	spatial_relation_of	shell	refuses a tag that names no relation; spatial_relation_said names the others
 rust/crates/tx/src/family/typed.rs	spatial_relation_said	shell	names the spatial relation of each wire tag
@@ -34765,7 +34765,7 @@ rust/crates/tx/src/transact/candidate.rs	addressed	shell	thin candidate declarat
 rust/crates/tx/src/transact/candidate.rs	admit_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	admit_put_cells	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	affect_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate.rs	apply_declaration	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	apply_declaration	shell	Dispatches each declaration to its handler and checks the primary key before installing a schema.
 rust/crates/tx/src/transact/candidate.rs	apply_policy_declaration	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	apply_side_index_action	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
@@ -34773,6 +34773,7 @@ rust/crates/tx/src/transact/candidate.rs	authorize_write	shell	thin candidate de
 rust/crates/tx/src/transact/candidate.rs	build_kept_counts	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	check_adapter_put_visibility	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	check_constraints	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	check_declared_key	shell	Maps key_declaration to the immutable-key refusal, implicit key or distinct ordered column validation through primary_key::valid.
 rust/crates/tx/src/transact/candidate.rs	check_place_vacant	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	check_put_row_visibility	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	check_staged_side_definition	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
