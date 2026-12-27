@@ -785,7 +785,7 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "one deadline covers both scans and every verification read",
-                "tokio::time::timeout(crate::timing::ACT_TIMEOUT, async {\n            let register = self.revocations();",
+                "self.store.space().within(crate::timing::ACT_TIMEOUT, async {\n            let register = self.revocations();",
                 ("(async {\n            let register = self.revocations();",),
             ),
             (
@@ -816,8 +816,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "current actor admission checks membership and the current terminal row for the exact principal",
-                "revocations_step::may_act(member, snapshot.get(&principal).is_some())",
-                ("revocations_step::may_act(true, snapshot.get(&principal).is_some())", "revocations_step::may_act(member, false)"),
+                "revocations_step::may_act(principal.is_some(), revoked)",
+                ("revocations_step::may_act(true, revoked)", "revocations_step::may_act(principal.is_some(), false)"),
             ),
             (
                 "the snapshot draws its canonical principal order from the fold key",
@@ -885,7 +885,7 @@ class ControlPlaneShellTests(ShellCase):
             (
                 "the register assembly starts with its supplied store and a fresh observation guard",
                 "shared, revocation_observations: Arc::default(),",
-                ("shared: SharedRegisters::in_memory(), revocation_observations: Arc::default(),",),
+                ("shared: RegisterStore::in_memory(), revocation_observations: Arc::default(),",),
             ),
             (
                 "all Control facades from one register assembly share accepted observations",
@@ -1163,7 +1163,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the register checks the root snapshot before both encoding and admission",
              "if !valid_snapshot(incarnation, &roots) {", "if false {"),
             ("root admission receives the exact incarnation and checked set",
-             "incarnation.as_u128(), roots.valid(), roots.version(), roots.roots().len()",
+             "incarnation.as_u128(), roots.valid(), roots.version(), usize::from(roots.issuer().is_some())",
              "incarnation.as_u128(), roots.valid(), roots.version(), 0"),
             ("root admission receives the exact incarnation and checked set",
              "roots.valid(), roots.version()", "true, roots.version()"),
