@@ -1,8 +1,37 @@
 {
-  "summary": "History register charge, selected count, maximum survivor count and account/class admission.",
-  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "laws"],
+  "summary": "History pin identity, cursor order, settlement, renewal, register charge and admission by account and class.",
+  "caller_sources": ["rust/crates/history/src/history_pin.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "policy", "--verify-module", "history_pin_follow_step", "--verify-module", "history_pin_order_step", "--verify-module", "laws"],
   "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
+    "proof::policy::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinClass::from_limit": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinClass::limit": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinClass::number": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinClass::of_number": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinLimits::of": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinSettling::names": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::PinSettling::places_for": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::SettlesOn::number": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::SettlesOn::of_number": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::acknowledges": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::first_end": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::first_to_hold": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::fits_window": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::is_feed_hold": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::keeps_account": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::longer": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::merge_closed_until": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::owns_hold": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::reads_on": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::renewed": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::renewed_arming": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::same_arming": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::same_instant": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::same_version": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::settle_pin": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::supersedes": "rust/crates/history/src/history_pin/policy.rs",
+    "proof::policy::within_arm_fence": "rust/crates/history/src/history_pin/policy.rs",
     "proof::production::charged": "rust/crates/history/src/pin_charge.rs",
     "proof::production::count_step": "rust/crates/history/src/pin_charge.rs",
     "proof::production::surviving": "rust/crates/history/src/pin_charge.rs",
@@ -21,6 +50,161 @@
     "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "pin_a_class_number_is_read_as_another": {
+      "defect": "A class number is read as another.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "2 => Some(Self::Durable)", "replace": "2 => Some(Self::System)"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "of_number", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_cursor_goes_back": {
+      "defect": "A cursor goes back.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "(Some(from), Some(to)) => from <= to,", "replace": "(Some(_), Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "reads_on", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_cursor_window_outlasts_its_history": {
+      "defect": "A cursor window outlasts its history.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(if left.0 < right.0 { left } else { right })", "replace": "Some(if left.0 < right.0 { right } else { left })"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "first_end", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_durable_limit_names_the_system_class": {
+      "defect": "A durable limit names the system class.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "LimitKind::PinDurable => Some(Self::Durable)", "replace": "LimitKind::PinDurable => Some(Self::System)"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "from_limit", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_late_placement_arms_a_held_pin": {
+      "defect": "A late placement arms a held pin.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "(None, Some(arm)) if matches!(arm.on, SettlesOn::Commit) => asked,", "replace": "(None, Some(_)) => asked,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "renewed_arming", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_later_acknowledgement_is_taken_as_known": {
+      "defect": "A later acknowledgement is taken as known.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(current) => requested.0 <= current,", "replace": "Some(current) => requested.0 >= current,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "covers_acknowledgement", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_longer_hold_is_not_recorded": {
+      "defect": "A longer hold is not recorded.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "    if until.0 > held.expires.0 { return Some(until); }\n", "replace": "    if until.0 > held.expires.0 { return None; }\n"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "longer", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_new_enrollment_ends_sooner": {
+      "defect": "A new enrollment ends sooner.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "later && reads_on(held, pin) && held.expires.0 <= pin.expires.0", "replace": "later && reads_on(held, pin)"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "supersedes", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_pin_changes_its_request": {
+      "defect": "A pin changes its request.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(first) => same_arming(first, asked),", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "owns_hold", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_pin_outlasts_the_greatest_window": {
+      "defect": "A pin outlasts the greatest window.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(length) => length <= most, None => false", "replace": "Some(length) => length <= most, None => true"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "fits_window", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_placement_is_freed_by_any_answer": {
+      "defect": "A placement is freed by any answer.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "self.names(request) && matches!(self.on, SettlesOn::Refusal)", "replace": "self.names(request)"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "places_for", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_read_pin_has_another_number": {
+      "defect": "A read pin has another number.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "            Self::Read => 1,", "replace": "            Self::Read => 3,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "number", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_read_pin_is_limited_as_durable": {
+      "defect": "A read pin is limited as durable.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "            Self::Read => LimitKind::PinRead,", "replace": "            Self::Read => LimitKind::PinDurable,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "limit", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_receipt_number_is_read_as_another": {
+      "defect": "A receipt number is read as another.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "2 => Some(Self::Commit)", "replace": "2 => Some(Self::Refusal)"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "of_number", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_refusal_has_the_number_of_a_commit": {
+      "defect": "A refusal has the number of a commit.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "            Self::Refusal => 1,", "replace": "            Self::Refusal => 2,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "number", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_refused_placement_keeps_its_pin": {
+      "defect": "A refused placement keeps its pin.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,\n        (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) =>", "replace": "        (SettlesOn::Commit, true) => None,\n        (SettlesOn::Refusal, _) | (SettlesOn::Commit, false) =>"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "settle_pin", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_release_owns_a_pin_that_is_gone": {
+      "defect": "A release owns a pin that is gone.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "None => matches!(asked.on, SettlesOn::Refusal),", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "owns_hold", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_renewal_changes_the_quota": {
+      "defect": "A renewal changes the quota.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "    named && held.quota == asked.quota\n", "replace": "    named\n"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "keeps_account", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_renewal_ends_the_hold_sooner": {
+      "defect": "A renewal ends the hold sooner.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "expires: if held.expires.0 < pin.expires.0 { pin.expires } else { held.expires },", "replace": "expires: pin.expires,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "renewed", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_renewal_takes_another_cut": {
+      "defect": "A renewal takes another cut.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "let one = held.time.0 == pin.time.0 && same_version", "replace": "let one = same_version"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "renewed", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_repeat_close_ends_a_tombstone_sooner": {
+      "defect": "A repeat close ends a tombstone sooner.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(if a.0 < b.0 { b } else { a })", "replace": "Some(if a.0 < b.0 { a } else { b })"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "merge_closed_until", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_settled_pin_leaves_its_account": {
+      "defect": "A settled pin leaves its account.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "=> Some(HistoryPinState { settling: None, ..pin }),", "replace": "=> Some(HistoryPinState { settling: None, account: None, ..pin }),"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "settle_pin", "category": "postcondition not satisfied"}]
+    },
+    "pin_a_system_pin_takes_the_slots_of_the_application": {
+      "defect": "A system pin takes the slots of the application.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.read,\n            PinClass::Durable => self.durable,\n            PinClass::System => self.system,", "replace": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.read,\n            PinClass::Durable => self.durable,\n            PinClass::System => self.durable,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "of", "category": "postcondition not satisfied"}]
+    },
+    "pin_an_acknowledgement_makes_the_hold_longer": {
+      "defect": "An acknowledgement makes the hold longer.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": " && held.expires.0 == pin.expires.0\n", "replace": "\n"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "acknowledges", "category": "postcondition not satisfied"}]
+    },
+    "pin_an_attempt_outlasts_the_fence": {
+      "defect": "An attempt outlasts the fence.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "Some(before) => before.0 <= settling.fence.0, None => false", "replace": "Some(before) => before.0 <= settling.fence.0, None => true"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "within_arm_fence", "category": "postcondition not satisfied"}]
+    },
+    "pin_another_cursor_renews_the_hold": {
+      "defect": "Another cursor renews the hold.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "same_version(held.after, Some(after)) && held.class", "replace": "held.after.is_some() && held.class"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "is_feed_hold", "category": "postcondition not satisfied"}]
+    },
+    "pin_every_arming_names_the_request": {
+      "defect": "Every arming names the request.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        let same = self.request == *request;\n", "replace": "        let _ = request;\n        let same = true;\n"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "names", "category": "postcondition not satisfied"}]
+    },
+    "pin_the_youngest_pin_is_named": {
+      "defect": "The youngest pin is named.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }", "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "first_to_hold", "category": "postcondition not satisfied"}]
+    },
+    "pin_two_different_instants_count_as_one": {
+      "defect": "Two different instants count as one.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        (Some(left), Some(right)) => left.0 == right.0,", "replace": "        (Some(_), Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "same_instant", "category": "postcondition not satisfied"}]
+    },
+    "pin_two_different_versions_count_as_one": {
+      "defect": "Two different versions count as one.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": "        (Some(left), Some(right)) => left == right,", "replace": "        (Some(_), Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "same_version", "category": "postcondition not satisfied"}]
+    },
+    "pin_two_fences_are_one_arming": {
+      "defect": "Two fences are one arming.",
+      "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": " && left.fence.0 == right.fence.0", "replace": ""}],
+      "expect": [{"file": "rust/crates/history/src/history_pin/policy.rs", "function": "same_arming", "category": "postcondition not satisfied"}]
+    },
     "a_refused_end_is_named_again": {
       "defect": "The refusal of a pin names the end that the witness has reached, so the next request is refused too.",
       "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if passed < i64::MAX { passed + 1 } else { passed }","replace":"passed"}],

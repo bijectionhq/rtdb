@@ -4897,6 +4897,7 @@ rust/crates/history/src/feed_coverage.rs	w29_c02_steps	verus	keep	r-w1-core	W29-
 rust/crates/history/src/feed_coverage.rs	w29_c06_steps	verus	keep	r-w1-core	W29-C06: Pure decisions for feed coverage, fork discards, binding tables, the seals of a writer burst and the pages of the adapter change feed. (w29_c06_steps)	inferred	active
 rust/crates/history/src/feed_coverage/decision.rs	w29_c06_steps	verus	keep	r-w1-core	W29-C06: Pure decisions for feed coverage, fork discards, binding tables, the seals of a writer burst and the pages of the adapter change feed. (w29_c06_steps)	design	active
 rust/crates/history/src/feed_coverage_step.rs	w29_c02_steps	verus	keep	r-w1-core	W29-C02: Pure decisions of feed route probes, times of day in lists, erase receipts and PostgreSQL output cells. (w29_c02_steps)	design	active
+rust/crates/history/src/history_pin.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	inferred	active
 rust/crates/history/src/history_pin.rs	w11_awmhc_steps	verus	keep	r-w1-core	W11E-AWMHC-1..8: pure Verus state machines for cow-tree (lib), adapter-services (hosted, interests, status), history (history_pin), writer (publication, speculation), and maintenance (job) (w11_awmhc_steps)	inferred	active
 rust/crates/history/src/history_pin.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	inferred	active
 rust/crates/history/src/history_pin.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	inferred	active
@@ -4904,8 +4905,11 @@ rust/crates/history/src/history_pin.rs	w16_c01_steps	verus	keep	r-w1-core	W16-C0
 rust/crates/history/src/history_pin.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	inferred	active
 rust/crates/history/src/history_pin.rs	w18_c01_steps	verus	keep	r-w1-core	W18-C01: Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal. (w18_c01_steps)	inferred	active
 rust/crates/history/src/history_pin.rs	w29_c15_steps	verus	keep	r-w1-core	W29-C15: Pure decisions for the ends of refused pin fences, the halving of geodesic motions and the count of versions read. (w29_c15_steps)	inferred	active
+rust/crates/history/src/history_pin/policy.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/history/src/history_pin_bound_step.rs	w14_c01_steps	verus	keep	r-w1-core	W14-C01: Pure decisions for pin bounds, program lowering, census rows, erased images, drains and typed answers. (w14_c01_steps)	design	active
+rust/crates/history/src/history_pin_follow_step.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/history/src/history_pin_follow_step.rs	w18_c01_steps	verus	keep	r-w1-core	W18-C01: Pure decisions for pin records, metric export, place occupancy, Cell orders, sealed ranges and unit removal. (w18_c01_steps)	design	active
+rust/crates/history/src/history_pin_order_step.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/history/src/history_pin_order_step.rs	w15_c01_steps	verus	keep	r-w1-core	W15-C01: Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints. (w15_c01_steps)	design	active
 rust/crates/history/src/history_pin_rule_step.rs	w17_c01_steps	verus	keep	r-w1-core	W17-C01: Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes. (w17_c01_steps)	design	active
 rust/crates/history/src/history_pin_slot_step.rs	w16_c01_steps	verus	keep	r-w1-core	W16-C01: Pure decisions for pin slots and hold names, grant roots, authority cuts, adapter submissions, prefix evidence and replayed records. (w16_c01_steps)	design	active
@@ -10747,6 +10751,7 @@ rust/crates/value/src/coord/line.rs	numbers	verus	keep	r-w1-core	One arithmetic 
 rust/crates/value/src/coord/line.rs	owed_end	verus	keep	r-w1-core	Shared input of owed_end: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	own_cut	verus	keep	r-w2-fold	Distinct physical and logical positions on an own cut	design	active
 rust/crates/value/src/coord/line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
+rust/crates/value/src/coord/line.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/value/src/coord/line.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
 rust/crates/value/src/coord/line.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	design	active
 rust/crates/value/src/coord/line.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
@@ -10861,6 +10866,7 @@ rust/crates/value/src/error/kind.rs	analytical_admission	verus	keep	r-w11-adapte
 rust/crates/value/src/error/kind.rs	anomaly_kind	verus	keep	r-w1-core	The category, effect, retry advice and limit of a refusal kind agree with each other (RTDB.Core.Outcome)	design	active
 rust/crates/value/src/error/kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/value/src/error/kind.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
+rust/crates/value/src/error/kind.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/value/src/error/kind.rs	publication_told	verus	keep	r-w1-core	Which failures of a publication leave its outcome open: a caller hears that nothing was applied only when that is known (publication_told)	design	active
 rust/crates/value/src/error/kind.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/kind.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
@@ -11422,6 +11428,7 @@ rust/crates/value/src/outcome.rs	error_codes	verus	keep	r-w1-core	When two error
 rust/crates/value/src/outcome.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 rust/crates/value/src/outcome.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-services]	design	active
 rust/crates/value/src/outcome.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active
+rust/crates/value/src/outcome.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/value/src/outcome.rs	publication_told	verus	keep	r-w1-core	Which failures of a publication leave its outcome open: a caller hears that nothing was applied only when that is known (publication_told)	design	active
 rust/crates/value/src/outcome.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/outcome.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
@@ -11662,6 +11669,7 @@ rust/crates/value/src/timestamp.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.Fi
 rust/crates/value/src/timestamp.rs	page_instants	verus	keep	r-w2-fold	Shared input of page_instants: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	page_times	verus	keep	r-w2-fold	Shared input of page_times: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	patch_timeline	verus	keep	r-w4-query	Shared input of patch_timeline: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/value/src/timestamp.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/value/src/timestamp.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
 rust/crates/value/src/timestamp.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active

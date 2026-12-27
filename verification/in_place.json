@@ -54294,26 +54294,26 @@
         "rtdb_history::feed_coverage::feed_coverage_step::takes_turns": "rust/crates/history/src/feed_coverage_step.rs",
         "rtdb_history::feed_coverage::feed_coverage_step::tenth": "rust/crates/history/src/feed_coverage_step.rs",
         "rtdb_history::feed_coverage::feed_coverage_step::told": "rust/crates/history/src/feed_coverage_step.rs",
-        "rtdb_history::history_pin::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::HistoryPinState::holds": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinClass::from_limit": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinClass::limit": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinClass::number": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinClass::of_number": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinLimits::of": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinSettling::names": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinSettling::places_for": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::SettlesOn::number": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::SettlesOn::of_number": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::acknowledges": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::HistoryPinState::holds": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::PinClass::from_limit": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinClass::limit": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinClass::number": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinClass::of_number": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinLimits::of": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinSettling::names": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::PinSettling::places_for": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::SettlesOn::number": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::SettlesOn::of_number": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::acknowledges": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::charged": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::charges": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::closed_pin_holds": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::cursor_asks": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::enroll": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::first_end": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::first_to_hold": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::fits_window": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::first_end": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::first_to_hold": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::fits_window": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::history_pin_bound_step::bounded_window": "rust/crates/history/src/history_pin_bound_step.rs",
         "rtdb_history::history_pin::history_pin_bound_step::earlier_fence": "rust/crates/history/src/history_pin_bound_step.rs",
         "rtdb_history::history_pin::history_pin_follow_step::is_first_record": "rust/crates/history/src/history_pin_follow_step.rs",
@@ -54336,24 +54336,24 @@
         "rtdb_history::history_pin::history_pin_w29_step::earliest_end": "rust/crates/history/src/history_pin_w29_step.rs",
         "rtdb_history::history_pin::history_pin_w29_step::extends_fence": "rust/crates/history/src/history_pin_w29_step.rs",
         "rtdb_history::history_pin::history_pin_w29_step::outlasts": "rust/crates/history/src/history_pin_w29_step.rs",
-        "rtdb_history::history_pin::is_feed_hold": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::is_feed_hold": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::is_paid_by": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::keeps_account": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::longer": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::merge_closed_until": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::owns_hold": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::keeps_account": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::longer": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::merge_closed_until": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::owns_hold": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::past_fence": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::place": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::reads_on": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::renewed": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::renewed_arming": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::same_arming": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::same_instant": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::same_version": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::settle_pin": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::supersedes": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::reads_on": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::renewed": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::renewed_arming": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::same_arming": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::same_instant": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::same_version": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::settle_pin": "rust/crates/history/src/history_pin/policy.rs",
+        "rtdb_history::history_pin::policy::supersedes": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::take_slot": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::within_arm_fence": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::history_pin::policy::within_arm_fence": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin_step::closed_eviction_prefers_first": "rust/crates/history/src/history_pin_step.rs",
         "rtdb_history::history_pin_step::closed_pin_rejects_held": "rust/crates/history/src/history_pin_step.rs",
         "rtdb_history::history_pin_step::closed_pins_prune_needed": "rust/crates/history/src/history_pin_step.rs",
@@ -54579,8 +54579,8 @@
           "replace": "Fate::Lost(_) | Fate::Ended(_) | Fate::Refused => true,"
         },
         "a_class_number_is_read_as_another": {
-          "function": "rtdb_history::history_pin::PinClass::of_number",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinClass::of_number",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "2 => Some(Self::Durable)",
           "replace": "2 => Some(Self::System)"
         },
@@ -54591,8 +54591,8 @@
           "replace": "Self::Created { .. } => None,"
         },
         "a_cursor_goes_back": {
-          "function": "rtdb_history::history_pin::reads_on",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::reads_on",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "(Some(from), Some(to)) => from <= to,",
           "replace": "(Some(_), Some(_)) => true,"
         },
@@ -54609,8 +54609,8 @@
           "replace": ""
         },
         "a_cursor_window_outlasts_its_history": {
-          "function": "rtdb_history::history_pin::first_end",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::first_end",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(if left.0 < right.0 { left } else { right })",
           "replace": "Some(if left.0 < right.0 { right } else { left })"
         },
@@ -54633,8 +54633,8 @@
           "replace": "            Timer::FirstExpiry => self,\n"
         },
         "a_durable_limit_names_the_system_class": {
-          "function": "rtdb_history::history_pin::PinClass::from_limit",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinClass::from_limit",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "LimitKind::PinDurable => Some(Self::Durable)",
           "replace": "LimitKind::PinDurable => Some(Self::System)"
         },
@@ -54687,14 +54687,14 @@
           "replace": "let last = n;"
         },
         "a_late_placement_arms_a_held_pin": {
-          "function": "rtdb_history::history_pin::renewed_arming",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::renewed_arming",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "(None, Some(arm)) if matches!(arm.on, SettlesOn::Commit) => asked,",
           "replace": "(None, Some(_)) => asked,"
         },
         "a_later_acknowledgement_is_taken_as_known": {
-          "function": "rtdb_history::history_pin::HistoryPinState::covers_acknowledgement",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::HistoryPinState::covers_acknowledgement",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(current) => requested.0 <= current,",
           "replace": "Some(current) => requested.0 >= current,"
         },
@@ -54717,8 +54717,8 @@
           "replace": "marker: self.cap.0 }\n    }"
         },
         "a_longer_hold_is_not_recorded": {
-          "function": "rtdb_history::history_pin::longer",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::longer",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "    if until.0 > held.expires.0 { return Some(until); }\n",
           "replace": "    if until.0 > held.expires.0 { return None; }\n"
         },
@@ -54747,19 +54747,19 @@
           "replace": "    let Some(new) = renewed(held, pin) else { return Ok(pin) };"
         },
         "a_new_enrollment_ends_sooner": {
-          "function": "rtdb_history::history_pin::supersedes",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::supersedes",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "later && reads_on(held, pin) && held.expires.0 <= pin.expires.0",
           "replace": "later && reads_on(held, pin)"
         },
         "a_pin_changes_its_request": {
-          "function": "rtdb_history::history_pin::owns_hold",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::owns_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(first) => same_arming(first, asked),",
           "replace": "Some(_) => true,"
         },
         "a_pin_holds_past_its_end": {
-          "function": "rtdb_history::history_pin::HistoryPinState::holds",
+          "function": "rtdb_history::history_pin::policy::HistoryPinState::holds",
           "file": "rust/crates/history/src/history_pin.rs",
           "find": "!rtdb_domain::lapse::lapsed(self.expires, witnessed_lo)",
           "replace": "{ let _ = witnessed_lo; true }"
@@ -54771,8 +54771,8 @@
           "replace": "true, charged(pin, asking, witnessed));\n        next"
         },
         "a_pin_outlasts_the_greatest_window": {
-          "function": "rtdb_history::history_pin::fits_window",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::fits_window",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(length) => length <= most, None => false",
           "replace": "Some(length) => length <= most, None => true"
         },
@@ -54789,8 +54789,8 @@
           "replace": "matches!(held.on, SettlesOn::Commit)"
         },
         "a_placement_is_freed_by_any_answer": {
-          "function": "rtdb_history::history_pin::PinSettling::places_for",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinSettling::places_for",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "self.names(request) && matches!(self.on, SettlesOn::Refusal)",
           "replace": "self.names(request)"
         },
@@ -54801,26 +54801,26 @@
           "replace": "let same = computed == *root || size == 1;"
         },
         "a_read_pin_has_another_number": {
-          "function": "rtdb_history::history_pin::PinClass::number",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinClass::number",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "            Self::Read => 1,",
           "replace": "            Self::Read => 3,"
         },
         "a_read_pin_is_limited_as_durable": {
-          "function": "rtdb_history::history_pin::PinClass::limit",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinClass::limit",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "            Self::Read => LimitKind::PinRead,",
           "replace": "            Self::Read => LimitKind::PinDurable,"
         },
         "a_receipt_number_is_read_as_another": {
-          "function": "rtdb_history::history_pin::SettlesOn::of_number",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::SettlesOn::of_number",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "2 => Some(Self::Commit)",
           "replace": "2 => Some(Self::Refusal)"
         },
         "a_refusal_has_the_number_of_a_commit": {
-          "function": "rtdb_history::history_pin::SettlesOn::number",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::SettlesOn::number",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "            Self::Refusal => 1,",
           "replace": "            Self::Refusal => 2,"
         },
@@ -54831,8 +54831,8 @@
           "replace": "Anomaly::from_code(crate::errors::INVALID_RESTORE, message)"
         },
         "a_refused_placement_keeps_its_pin": {
-          "function": "rtdb_history::history_pin::settle_pin",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::settle_pin",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "        (SettlesOn::Refusal, false) | (SettlesOn::Commit, true) => None,\n        (SettlesOn::Refusal, true) | (SettlesOn::Commit, false) =>",
           "replace": "        (SettlesOn::Commit, true) => None,\n        (SettlesOn::Refusal, _) | (SettlesOn::Commit, false) =>"
         },
@@ -54843,20 +54843,20 @@
           "replace": "    Anomaly::from_code(crate::errors::INVALID_BIRTH, message)\n"
         },
         "a_release_owns_a_pin_that_is_gone": {
-          "function": "rtdb_history::history_pin::owns_hold",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::owns_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "None => matches!(asked.on, SettlesOn::Refusal),",
           "replace": "None => true,"
         },
         "a_renewal_changes_the_quota": {
-          "function": "rtdb_history::history_pin::keeps_account",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::keeps_account",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "    named && held.quota == asked.quota\n",
           "replace": "    named\n"
         },
         "a_renewal_ends_the_hold_sooner": {
-          "function": "rtdb_history::history_pin::renewed",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::renewed",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "expires: if held.expires.0 < pin.expires.0 { pin.expires } else { held.expires },",
           "replace": "expires: pin.expires,"
         },
@@ -54867,14 +54867,14 @@
           "replace": "if true { Ok(new) }"
         },
         "a_renewal_takes_another_cut": {
-          "function": "rtdb_history::history_pin::renewed",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::renewed",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "let one = held.time.0 == pin.time.0 && same_version",
           "replace": "let one = same_version"
         },
         "a_repeat_close_ends_a_tombstone_sooner": {
-          "function": "rtdb_history::history_pin::merge_closed_until",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::merge_closed_until",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(if a.0 < b.0 { b } else { a })",
           "replace": "Some(if a.0 < b.0 { a } else { b })"
         },
@@ -54927,16 +54927,16 @@
           "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "a_settled_pin_leaves_its_account": {
-          "function": "rtdb_history::history_pin::settle_pin",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::settle_pin",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "=> Some(HistoryPinState { settling: None, ..pin }),",
           "replace": "=> Some(HistoryPinState { settling: None, account: None, ..pin }),"
         },
         "a_system_pin_takes_the_slots_of_the_application": {
-          "function": "rtdb_history::history_pin::PinLimits::of",
-          "file": "rust/crates/history/src/history_pin.rs",
-          "find": "            PinClass::System => self.system,\n        }\n    }\n}\n\n/// The live occupancy",
-          "replace": "            PinClass::System => self.durable,\n        }\n    }\n}\n\n/// The live occupancy"
+          "function": "rtdb_history::history_pin::policy::PinLimits::of",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
+          "find": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.read,\n            PinClass::Durable => self.durable,\n            PinClass::System => self.system,",
+          "replace": "pub const fn of(self, class: PinClass) -> usize {\n        match class {\n            PinClass::Read => self.read,\n            PinClass::Durable => self.durable,\n            PinClass::System => self.durable,"
         },
         "a_tombstone_never_ends": {
           "function": "rtdb_history::history_pin::closed_pin_holds",
@@ -54951,8 +54951,8 @@
           "replace": "start + 1))"
         },
         "an_acknowledgement_makes_the_hold_longer": {
-          "function": "rtdb_history::history_pin::acknowledges",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::acknowledges",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": " && held.expires.0 == pin.expires.0\n",
           "replace": "\n"
         },
@@ -54975,8 +54975,8 @@
           "replace": "{ let _ = (settling, witnessed_lo); false }"
         },
         "an_attempt_outlasts_the_fence": {
-          "function": "rtdb_history::history_pin::within_arm_fence",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::within_arm_fence",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(before) => before.0 <= settling.fence.0, None => false",
           "replace": "Some(before) => before.0 <= settling.fence.0, None => true"
         },
@@ -55017,8 +55017,8 @@
           "replace": "            let named = held.id[0] == id[0];\n"
         },
         "another_cursor_renews_the_hold": {
-          "function": "rtdb_history::history_pin::is_feed_hold",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::is_feed_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "same_version(held.after, Some(after)) && held.class",
           "replace": "held.after.is_some() && held.class"
         },
@@ -55107,8 +55107,8 @@
           "replace": "true"
         },
         "every_arming_names_the_request": {
-          "function": "rtdb_history::history_pin::PinSettling::names",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::PinSettling::names",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "        let same = self.request == *request;\n",
           "replace": "        let _ = request;\n        let same = true;\n"
         },
@@ -55197,26 +55197,26 @@
           "replace": "let hash = (*node)(r, l);"
         },
         "the_youngest_pin_is_named": {
-          "function": "rtdb_history::history_pin::first_to_hold",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::first_to_hold",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "(one.0 == held.0 && one.1.0 < held.1.0) { first = next; }",
           "replace": "(one.0 == held.0 && one.1.0 > held.1.0) { first = next; }"
         },
         "two_different_instants_count_as_one": {
-          "function": "rtdb_history::history_pin::same_instant",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::same_instant",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "        (Some(left), Some(right)) => left.0 == right.0,",
           "replace": "        (Some(_), Some(_)) => true,"
         },
         "two_different_versions_count_as_one": {
-          "function": "rtdb_history::history_pin::same_version",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::same_version",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "        (Some(left), Some(right)) => left == right,",
           "replace": "        (Some(_), Some(_)) => true,"
         },
         "two_fences_are_one_arming": {
-          "function": "rtdb_history::history_pin::same_arming",
-          "file": "rust/crates/history/src/history_pin.rs",
+          "function": "rtdb_history::history_pin::policy::same_arming",
+          "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": " && left.fence.0 == right.fence.0",
           "replace": ""
         },

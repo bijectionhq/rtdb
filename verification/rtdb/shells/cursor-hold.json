@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/history_pin.rs"
+        "rust/crates/history/src/history_pin.rs",
+        "rust/crates/history/src/history_pin/policy.rs"
       ],
       "require": {
         "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(pin\\.after != Some\\(0\\)\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
