@@ -2,9 +2,7 @@
   "crates": {
     "rust/crates/adapter-api": {
       "areas_only": [
-        "rust/crates/adapter-api/src/carried.rs",
-        "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-        "rust/crates/adapter-api/src/evidence/member_read_step.rs"
+        "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -54527,8 +54525,6 @@
         "rtdb_history::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
       },
       "areas_only": [
-        "rust/crates/history/src/fork_filter_step.rs",
-        "rust/crates/history/src/fork_scope/fork_scope_step.rs",
         "rust/crates/history/src/lineage/audience/layout.rs",
         "rust/crates/history/src/lineage/restore_fields.rs"
       ],
