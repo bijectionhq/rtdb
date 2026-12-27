@@ -35,7 +35,6 @@ flatbuffers = "=25.12.19"
 bytes.workspace = true
 base64.workspace = true
 uuid.workspace = true
-lz4_flex.workspace = true
 zstd.workspace = true
 prost.workspace = true
 prost-types.workspace = true

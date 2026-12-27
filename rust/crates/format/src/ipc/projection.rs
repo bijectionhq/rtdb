@@ -660,7 +660,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use rtdb_arrow_ipc::{compression::CompressionCodec, writer::CompressionContext};
 
     use arrow_array::Int64Array;
     use arrow_schema::Field;
@@ -779,9 +779,8 @@ mod tests {
             Field::new("omitted", DataType::Int64, false),
             Field::new("_iid", DataType::Int64, false),
         ]));
-        let mut encoder = lz4_flex::frame::FrameEncoder::new(Vec::new());
-        encoder.write_all(&19_i64.to_le_bytes()).unwrap();
-        let frame = encoder.finish().unwrap();
+        let mut frame = Vec::new();
+        CompressionCodec::Lz4Frame.compress(&19_i64.to_le_bytes(), &mut frame, &mut CompressionContext::default()).unwrap();
         for declared in [-1_i64, 8, 7] {
             let mut bytes = Vec::from(1_i64.to_le_bytes());
             bytes.extend(declared.to_le_bytes());

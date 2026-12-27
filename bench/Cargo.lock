@@ -4121,7 +4121,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "flatbuffers",
- "lz4_flex",
  "parquet",
  "prost",
  "prost-build",

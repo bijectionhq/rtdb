@@ -46,11 +46,11 @@
 #![warn(missing_docs)]
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+pub mod compression;
 pub mod convert;
 pub mod reader;
 pub mod writer;
 
-mod compression;
 mod type_rules;
 
 #[cfg(test)]

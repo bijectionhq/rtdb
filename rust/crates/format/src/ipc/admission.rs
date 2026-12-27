@@ -1,11 +1,12 @@
 //! Arrow IPC layout inspection, memory admission bounds, and stream admission.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
+use rtdb_arrow_ipc::compression::Lz4Blocks;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{FundedBatch, FundedColumn, ipc::message_place::{body_place, metadata_place}};
 use rtdb_value::error::Result;
@@ -547,13 +548,12 @@ pub(super) enum Lz4FrameError {
 }
 
 pub(super) fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(), Lz4FrameError> {
-    let mut decoder = lz4_flex::frame::FrameDecoder::new(bytes);
+    let mut blocks = Lz4Blocks::new(bytes);
     let mut decoded = 0usize;
     loop {
-        let block = decoder.fill_buf().map_err(Lz4FrameError::Read)?.len();
+        let block = blocks.next_length().map_err(Lz4FrameError::Read)?;
         if block == 0 { break; }
         decoded = decoded_after(decoded, block, expected).ok_or(Lz4FrameError::Oversize)?;
-        decoder.consume(block);
     }
     if decoded != expected { return Err(Lz4FrameError::Short); }
     Ok(())

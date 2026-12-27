@@ -15,6 +15,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+//! The codecs of compressed Arrow buffers.
+
 use crate::CompressionType;
 use arrow_buffer::Buffer;
 use arrow_schema::ArrowError;
@@ -110,7 +112,9 @@ impl std::fmt::Debug for DecompressionContext {
 /// Represents compressing a ipc stream using a particular compression algorithm
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompressionCodec {
+    /// The LZ4 frame format.
     Lz4Frame,
+    /// Zstandard.
     Zstd,
 }
 
@@ -212,9 +216,9 @@ impl CompressionCodec {
         Ok(buffer)
     }
 
-    /// Compress the data in input buffer and write to output buffer
-    /// using the specified compression
-    fn compress(
+    /// Compress the data in input buffer and append it to output buffer
+    /// using the specified compression, without the length that precedes it in a message
+    pub fn compress(
         &self,
         input: &[u8],
         output: &mut Vec<u8>,
@@ -223,6 +227,22 @@ impl CompressionCodec {
         match self {
             CompressionCodec::Lz4Frame => compress_lz4(input, output),
             CompressionCodec::Zstd => compress_zstd(input, output, context),
+        }
+    }
+
+    /// RTDB: Decompresses `input`, which no length precedes, into the room that the caller reserved in `output`.
+    /// An LZ4 frame stops at `limit` bytes, and Zstandard at the capacity of `output`. The caller compares the length it
+    /// gets with the length it was told.
+    pub fn decompress_into_room(
+        &self,
+        input: &[u8],
+        output: &mut Vec<u8>,
+        limit: u64,
+        context: &mut DecompressionContext,
+    ) -> Result<(), ArrowError> {
+        match self {
+            CompressionCodec::Lz4Frame => read_lz4(input, output, limit),
+            CompressionCodec::Zstd => read_zstd(input, output, context),
         }
     }
 
@@ -282,12 +302,42 @@ fn compress_lz4(_input: &[u8], _output: &mut Vec<u8>) -> Result<(), ArrowError> 
 
 #[cfg(feature = "lz4")]
 fn decompress_lz4(input: &[u8], decompressed_size: usize) -> Result<Vec<u8>, ArrowError> {
-    use std::io::Read;
     // RTDB: the stated size makes no more room than its content justifies. One byte past it shows a frame that holds more.
     let mut output = Vec::with_capacity(decompressed_size.min(justified_room(input)));
     let limit = (decompressed_size as u64).saturating_add(1);
-    lz4_flex::frame::FrameDecoder::new(input).take(limit).read_to_end(&mut output)?;
+    read_lz4(input, &mut output, limit)?;
     Ok(output)
+}
+
+#[cfg(feature = "lz4")]
+fn read_lz4(input: &[u8], output: &mut Vec<u8>, limit: u64) -> Result<(), ArrowError> {
+    use std::io::Read;
+    lz4_flex::frame::FrameDecoder::new(input).take(limit).read_to_end(output)?;
+    Ok(())
+}
+
+/// RTDB: the blocks of one LZ4 frame, decoded one after another into the memory of the decoder alone. It measures a frame
+/// before anything makes room for its content.
+#[cfg(feature = "lz4")]
+pub struct Lz4Blocks<'a> {
+    decoder: lz4_flex::frame::FrameDecoder<&'a [u8]>,
+    held: usize,
+}
+
+#[cfg(feature = "lz4")]
+impl<'a> Lz4Blocks<'a> {
+    /// The blocks of `frame`.
+    pub fn new(frame: &'a [u8]) -> Self {
+        Self { decoder: lz4_flex::frame::FrameDecoder::new(frame), held: 0 }
+    }
+
+    /// Decodes the next block and gives its length, which is zero only at the end of the frame.
+    pub fn next_length(&mut self) -> std::io::Result<usize> {
+        use std::io::BufRead;
+        self.decoder.consume(std::mem::take(&mut self.held));
+        self.held = self.decoder.fill_buf()?.len();
+        Ok(self.held)
+    }
 }
 
 #[cfg(feature = "lz4")]
@@ -318,6 +368,14 @@ fn decompress_lz4_into(input: &[u8], output: &mut [u8]) -> Result<(), ArrowError
 #[cfg(not(feature = "lz4"))]
 #[allow(clippy::ptr_arg)]
 fn decompress_lz4(_input: &[u8], _decompressed_size: usize) -> Result<Vec<u8>, ArrowError> {
+    Err(ArrowError::InvalidArgumentError(
+        "lz4 IPC decompression requires the lz4 feature".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "lz4"))]
+#[allow(clippy::ptr_arg)]
+fn read_lz4(_input: &[u8], _output: &mut Vec<u8>, _limit: u64) -> Result<(), ArrowError> {
     Err(ArrowError::InvalidArgumentError(
         "lz4 IPC decompression requires the lz4 feature".to_string(),
     ))
@@ -371,6 +429,12 @@ fn decompress_zstd(
 }
 
 #[cfg(feature = "zstd")]
+fn read_zstd(input: &[u8], output: &mut Vec<u8>, context: &mut DecompressionContext) -> Result<(), ArrowError> {
+    context.zstd_decompressor().decompress_to_buffer(input, output)?;
+    Ok(())
+}
+
+#[cfg(feature = "zstd")]
 fn decompress_zstd_into(
     input: &[u8],
     output: &mut [u8],
@@ -395,6 +459,14 @@ fn decompress_zstd(
     _decompressed_size: usize,
     _context: &mut DecompressionContext,
 ) -> Result<Vec<u8>, ArrowError> {
+    Err(ArrowError::InvalidArgumentError(
+        "zstd IPC decompression requires the zstd feature".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "zstd"))]
+#[allow(clippy::ptr_arg)]
+fn read_zstd(_input: &[u8], _output: &mut Vec<u8>, _context: &mut DecompressionContext) -> Result<(), ArrowError> {
     Err(ArrowError::InvalidArgumentError(
         "zstd IPC decompression requires the zstd feature".to_string(),
     ))
@@ -490,6 +562,37 @@ mod tests {
             codec.compress(&zeros, &mut packed, &mut Default::default()).unwrap();
             let read = codec.decompress_to_buffer(&arrow_buffer::Buffer::from(packed), &mut Default::default(), None).unwrap();
             assert_eq!(read.as_slice(), zeros);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "lz4")]
+    fn the_blocks_of_a_frame_sum_to_its_content() {
+        let content: Vec<u8> = (0..300_000u32).map(|byte| (byte % 251) as u8).collect();
+        let mut frame = Vec::new();
+        super::CompressionCodec::Lz4Frame.compress(&content, &mut frame, &mut Default::default()).unwrap();
+        let mut blocks = super::Lz4Blocks::new(&frame);
+        let mut total = 0;
+        loop {
+            let block = blocks.next_length().unwrap();
+            if block == 0 { break; }
+            total += block;
+        }
+        assert_eq!(total, content.len());
+        assert_eq!(blocks.next_length().unwrap(), 0);
+        let mut cut = super::Lz4Blocks::new(&frame[..frame.len() / 2]);
+        assert!((0..frame.len()).any(|_| cut.next_length().is_err()));
+    }
+
+    #[test]
+    #[cfg(all(feature = "lz4", feature = "zstd"))]
+    fn a_codec_reads_into_the_reserved_room() {
+        for codec in [super::CompressionCodec::Lz4Frame, super::CompressionCodec::Zstd] {
+            let mut packed = Vec::new();
+            codec.compress(b"validity", &mut packed, &mut Default::default()).unwrap();
+            let mut room = Vec::with_capacity(8);
+            codec.decompress_into_room(&packed, &mut room, 9, &mut Default::default()).unwrap();
+            assert_eq!(room, b"validity");
         }
     }
 

@@ -1,5 +1,5 @@
-use std::{borrow::Cow, io::Read};
-use rtdb_arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
+use std::borrow::Cow;
+use rtdb_arrow_ipc::{MetadataVersion, RecordBatch, compression::{CompressionCodec, DecompressionContext}};
 use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
 use super::{
@@ -115,18 +115,11 @@ impl NullCounts<'_> {
                 // The file states this length, so a length that no memory can hold must refuse the file.
                 let mut decoded = Vec::new();
                 decoded.try_reserve_exact(expected).map_err(invalid)?;
-                match compression.codec() {
-                    CompressionType::LZ4_FRAME => {
-                        let limit = validity::probe_limit(u64::try_from(expected).map_err(invalid)?)
-                            .ok_or_else(|| invalid("Arrow validity length overflow"))?;
-                        let mut decoder = lz4_flex::frame::FrameDecoder::new(packed).take(limit);
-                        decoder.read_to_end(&mut decoded).map_err(invalid)?;
-                    }
-                    CompressionType::ZSTD => {
-                        zstd::bulk::Decompressor::new().and_then(|mut decoder| decoder.decompress_to_buffer(packed, &mut decoded)).map_err(invalid)?;
-                    }
-                    _ => return Err(invalid("Unknown Arrow validity compression codec")),
-                }
+                let codec = CompressionCodec::try_from(compression.codec())
+                    .map_err(|_| invalid("Unknown Arrow validity compression codec"))?;
+                let limit = validity::probe_limit(u64::try_from(expected).map_err(invalid)?)
+                    .ok_or_else(|| invalid("Arrow validity length overflow"))?;
+                codec.decompress_into_room(packed, &mut decoded, limit, &mut DecompressionContext::default()).map_err(invalid)?;
                 if !validity::decoded_exact(expected, decoded.len()) { return Err(invalid("Arrow validity differs from its declared buffer length")); }
                 Cow::Owned(decoded)
             }
