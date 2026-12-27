@@ -147,17 +147,6 @@ rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	pac
 rust/crates/adapter-api/src/evidence/database_end.rs	stated_about	shell	checks the signature with the supplied slot then applies in_scope and names_birth to the signed subject
 rust/crates/adapter-api/src/evidence/database_end.rs	verify_end_stated_by_pool	shell	passes the authenticated statement challenge and timestamp to Asked::judge after stated_about
 rust/crates/adapter-api/src/evidence/database_end.rs	verify_kept_end_statement	shell	wraps only the statement authenticated by stated_about for the retained signer slot
-rust/crates/adapter-api/src/evidence/edep.rs	admit	shell	passes the wire observation to observed at the supplied cut and uses opened and seen for the log
-rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	applies admit at page_position and checks every footprint against the page
-rust/crates/adapter-api/src/evidence/edep.rs	admit_refused	shell	admit opens evidence only at the cut returned by refusal_cut
-rust/crates/adapter-api/src/evidence/edep.rs	admitted_edep	shell	projects protobuf carriers into admit, admit_refused or admit_page, and applies certificate_of, owner_progress and newest on change pages
-rust/crates/adapter-api/src/evidence/edep.rs	encode	shell	applies has_wire_form and maps the stated version or negative horizon to its matching protobuf arm
-rust/crates/adapter-api/src/evidence/edep.rs	encode_refused	shell	forwards the version to encode only when refusal_cut returns a cut
-rust/crates/adapter-api/src/evidence/edep.rs	flawed	shell	renders each custody flaw as a diagnostic under the same certificate refusal
-rust/crates/adapter-api/src/evidence/edep.rs	invalid	shell	attaches the supplied diagnostic to CERTIFICATE_INVALID through Anomaly::from_code
-rust/crates/adapter-api/src/evidence/edep.rs	named	shell	projects the position of each supplied cut after told_cut admits it
-rust/crates/adapter-api/src/evidence/edep.rs	of	shell	maps the only cut certificate opening arm to SingleLog and an absent opening to the typed certificate refusal
-rust/crates/adapter-api/src/evidence/edep.rs	position	shell	asks looked_to for the position of a non-spanning reply and maps its typed refusal
 rust/crates/adapter-api/src/evidence/failover.rs	decode_database	shell	names the end of a database, one for one
 rust/crates/adapter-api/src/evidence/failover.rs	decode_failover	shell	reads each field with id, digest or generation
 rust/crates/adapter-api/src/evidence/failover.rs	digest	shell	reads thirty-two bytes
@@ -219,15 +208,6 @@ rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the named a
 rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the account
 rust/crates/adapter-api/src/evidence/mod.rs	cbor	shell	hands a fresh CBOR writer to the caller once and returns the complete byte buffer
 rust/crates/adapter-api/src/evidence/pool_signer.rs	of_roots	shell	Filters the named roots, follows select before decoding and hands the single key to PoolSignerSlot.
-rust/crates/adapter-api/src/evidence/purge.rs	archived_digest	shell	passes the receipt without its retirement to content_digest; open callees: content_digest (this file)
-rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads borrowed fields after is_seal and owns the names only after read_seal accepts the final digest and exhaustion
-rust/crates/adapter-api/src/evidence/purge.rs	encode_cbor	shell	writes the four fields of seal_form under the array length from seal_items
-rust/crates/adapter-api/src/evidence/purge.rs	put_bytes	shell	feeds the length word and its bytes to the receipt digest
-rust/crates/adapter-api/src/evidence/purge.rs	put_optional	shell	feeds the optional_time tag and timestamp bytes to the digest
-rust/crates/adapter-api/src/evidence/purge.rs	receipt_digest	shell	passes the receipt with its retirement to content_digest; open callees: content_digest (this file)
-rust/crates/adapter-api/src/evidence/purge.rs	seal	shell	binds the computed receipt digest to the pool signer and saves the signature
-rust/crates/adapter-api/src/evidence/purge.rs	verify	shell	delegates to verify_accepting with the default assurance policy
-rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies the signature and passes the exact activation, receipt image and requested assurance to signed_receipt and check.
 rust/crates/adapter-api/src/evidence/read_selection.rs	decode_cbor	shell	Reads the activation, cell, pool and fixed digest between is_seal and finish_seal.
 rust/crates/adapter-api/src/evidence/read_selection.rs	digest	shell	Checks selection_cut and hashes the original query digest, framed cut and framed certificate with only the selection seal cleared
 rust/crates/adapter-api/src/evidence/read_selection.rs	encode_cbor	shell	Writes the four signed fields in order under seal_items.
@@ -815,39 +795,6 @@ rust/crates/adapter-api/src/typed/outcome.rs	cancelled	shell	maps the fields of 
 rust/crates/adapter-api/src/typed/outcome.rs	edited	shell	maps the fields of a deadline edit; a missing outcome is refused
 rust/crates/adapter-api/src/typed/outcome.rs	fixed	shell	converts bytes into an array of the width that the caller asks for
 rust/crates/adapter-api/src/typed/outcome.rs	minimum	shell	maps the wire arm of a deadline minimum; an unspecified or unknown one is refused
-rust/crates/adapter-api/src/typed/purge.rs	admit_wire	shell	decodes once and delegates physical admission to PurgeEvidence::report_at
-rust/crates/adapter-api/src/typed/purge.rs	archived_digest	shell	delegates the original receipt identity to the purge evidence codec
-rust/crates/adapter-api/src/typed/purge.rs	assurance_from_wire	shell	maps the wire value of an erasure assurance; an unknown one is refused
-rust/crates/adapter-api/src/typed/purge.rs	assurance_to_wire	shell	names the erasure assurance on the wire
-rust/crates/adapter-api/src/typed/purge.rs	discharge_from_wire	shell	maps each wire discharge to its variant
-rust/crates/adapter-api/src/typed/purge.rs	discharge_to_wire	shell	names each discharge on the wire
-rust/crates/adapter-api/src/typed/purge.rs	evidence_from_wire	shell	decodes each part of the evidence and passes on its refusal
-rust/crates/adapter-api/src/typed/purge.rs	family_from_wire	shell	purge_step::leads_family decides; decodes the databases
-rust/crates/adapter-api/src/typed/purge.rs	from_wire	shell	decodes the cut and the evidence, and refuses a receipt that does not stand
-rust/crates/adapter-api/src/typed/purge.rs	held_frames	shell	Looks up the hold reason at the contracted hold_slot and refuses unassigned wire numbers.
-rust/crates/adapter-api/src/typed/purge.rs	hold_reason	shell	names each typed hold reason with its corresponding protobuf variant
-rust/crates/adapter-api/src/typed/purge.rs	invalid_hold	shell	names the refusal of a log hold
-rust/crates/adapter-api/src/typed/purge.rs	invalid_receipt	shell	names the refusal of a receipt
-rust/crates/adapter-api/src/typed/purge.rs	invalid_settlement	shell	names the refusal of a settlement
-rust/crates/adapter-api/src/typed/purge.rs	invalid_surface	shell	names the refusal of a surface
-rust/crates/adapter-api/src/typed/purge.rs	kept_total_from_wire	shell	decodes the identity of a kept total
-rust/crates/adapter-api/src/typed/purge.rs	kept_total_to_wire	shell	copies the identity of a kept total
-rust/crates/adapter-api/src/typed/purge.rs	kept_totals	shell	borrows the admitted native identities
-rust/crates/adapter-api/src/typed/purge.rs	log_hold_from_wire	shell	decodes one hold and refuses a database that the receipt does not name
-rust/crates/adapter-api/src/typed/purge.rs	log_hold_to_wire	shell	copies one log hold
-rust/crates/adapter-api/src/typed/purge.rs	log_holds_from_wire	shell	purge_step::log_is_held and purge_step::holds_admitted decide; decodes each hold
-rust/crates/adapter-api/src/typed/purge.rs	lost_region_from_wire	shell	decodes one lost region
-rust/crates/adapter-api/src/typed/purge.rs	lost_region_to_wire	shell	copies one lost region
-rust/crates/adapter-api/src/typed/purge.rs	member_from_wire	shell	purge_step::member_fits decides; decodes the discharge of one database
-rust/crates/adapter-api/src/typed/purge.rs	receipt_bytes	shell	converts bytes into an array of the width that the field has
-rust/crates/adapter-api/src/typed/purge.rs	retirement_from_wire	shell	decodes the retirement digest for native admission
-rust/crates/adapter-api/src/typed/purge.rs	settlement_from_wire	shell	shredded_positions and DurableSettlement::settles decide; refuses members that are out of order
-rust/crates/adapter-api/src/typed/purge.rs	settlement_to_wire	shell	copies the members of a settlement and its shredded positions
-rust/crates/adapter-api/src/typed/purge.rs	stored_surface	shell	Looks up the surface at the contracted surface_slot and refuses reserved and unassigned wire numbers.
-rust/crates/adapter-api/src/typed/purge.rs	surface_from_wire	shell	decodes one surface line; an unknown surface or a missing status is refused
-rust/crates/adapter-api/src/typed/purge.rs	surface_kind	shell	names each typed store surface with its corresponding protobuf variant
-rust/crates/adapter-api/src/typed/purge.rs	surface_to_wire	shell	copies one surface line, and names its state on the wire
-rust/crates/adapter-api/src/typed/purge.rs	to_wire	shell	copies the fields of a purge outcome into its receipt
 rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	step::selector, covers_cut and answers_each decide; names each refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	admitted_definitions	shell	takes the definition of each table in the order of first use
 rust/crates/adapter-api/src/typed/read_admission.rs	answer	shell	runs the checks of one slot in their order and names each refusal
