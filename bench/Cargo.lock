@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-kms"
-version = "1.133.0"
+version = "1.137.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4b7155f6147d4f78cb4600e142de8cf390818f3b49d12d7a815f08e9cd24577"
+checksum = "16e101694d94c30d74974de7f2a1e3776cd06355f7f12007234a2809bae8d250"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
