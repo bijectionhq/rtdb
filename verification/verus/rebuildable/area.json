@@ -1,5 +1,5 @@
 {
-  "summary": "The permit for a recorded snapshot source preserves the database supplied to its constructor and exposes that same database to the caller.",
+  "summary": "The permit exists exactly when the snapshot source lookup returned a record. Its constructor and accessor preserve the requested database.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/cell/src/lifecycle/acts.rs",
@@ -39,8 +39,42 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "find": "fn recorded(db: Db) -> Rebuildable { Rebuildable { db } }",
-          "replace": "fn recorded(db: Db) -> Rebuildable { Rebuildable { db: Db(0) } }"
+          "find": "Some(_) => Some(Rebuildable { db }),",
+          "replace": "Some(_) => Some(Rebuildable { db: Db(0) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_record_supplies_source": {
+      "defect": "An absent record supplies a snapshot source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "        None => None,",
+          "replace": "        None => Some(Rebuildable { db }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "function": "recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_source_is_lost": {
+      "defect": "A recorded database has no snapshot source.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "        Some(_) => Some(Rebuildable { db }),",
+          "replace": "        Some(_) => None,"
         }
       ],
       "expect": [

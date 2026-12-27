@@ -919,7 +919,7 @@ impl ControlRecords {
     }
 
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<Rebuildable> {
-        self.named(cell, db).await?.map(|_| rebuildable::recorded(db)).ok_or_else(|| unrecorded_birth(db))
+        rebuildable::recorded(db, self.named(cell, db).await?).ok_or_else(|| unrecorded_birth(db))
     }
 
     pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {

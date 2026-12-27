@@ -29,5 +29,14 @@ impl Rebuildable {
     pub fn db(&self) -> Db { self.db }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.database() == db))]
-pub(super) fn recorded(db: Db) -> Rebuildable { Rebuildable { db } }
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> record is Some,
+        out matches Some(source) ==> source.database() == db,
+))]
+pub(super) fn recorded<T>(db: Db, record: Option<T>) -> Option<Rebuildable> {
+    match record {
+        Some(_) => Some(Rebuildable { db }),
+        None => None,
+    }
+}

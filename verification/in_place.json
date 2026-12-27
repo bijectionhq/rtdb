@@ -121546,8 +121546,8 @@
         "recorded_source_excludes_its_database": {
           "function": "rtdb_cell_registers::records::rebuildable::recorded",
           "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
-          "find": "ensures out.database() == db",
-          "replace": "ensures out.database() != db"
+          "find": "source.database() == db",
+          "replace": "source.database() != db"
         },
         "a_bound_name_is_taken": {
           "function": "rtdb_cell_registers::records::names::create_step::create_over",
@@ -122004,6 +122004,18 @@
           "file": "rust/crates/cell-registers/src/records/kek_order_step.rs",
           "find": "if replaced == u32::MAX { None } else { Some(replaced + 1) }",
           "replace": "if replaced == u32::MAX { None } else { Some(replaced) }"
+        },
+        "rebuildable_missing_record_supplies_source": {
+          "function": "rtdb_cell_registers::records::rebuildable::recorded",
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "        None => None,",
+          "replace": "        None => Some(Rebuildable { db }),"
+        },
+        "rebuildable_recorded_source_is_lost": {
+          "function": "rtdb_cell_registers::records::rebuildable::recorded",
+          "file": "rust/crates/cell-registers/src/records/rebuildable.rs",
+          "find": "        Some(_) => Some(Rebuildable { db }),",
+          "replace": "        Some(_) => None,"
         },
         "records_step_birth_block_ignores_unborn": {
           "function": "rtdb_cell_registers::records::records_step::birth_blocked_by_recorded_end",
