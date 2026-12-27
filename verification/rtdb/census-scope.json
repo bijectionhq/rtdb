@@ -210,15 +210,15 @@
   "schedule": {
     "rust/crates/wire/src/whole_stream.rs::poll": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/wire/src/whole_stream.rs::a_service_takes_a_request_for_whole_only_where_its_client_ended_it"
+      "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::a_service_takes_a_request_for_whole_only_where_its_client_ended_it"
     },
     "rust/crates/wire/src/whole_stream.rs::poll_frame": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/wire/src/whole_stream.rs::a_client_takes_an_answer_for_whole_only_after_its_status"
+      "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::a_client_takes_an_answer_for_whole_only_after_its_status"
     },
     "rust/crates/wire/src/whole_stream.rs::poll_ready": {
       "model": "AdapterServerConcurrency",
-      "test": "rust/crates/wire/src/whole_stream.rs::an_answer_that_is_its_status_alone_ends_with_its_head"
+      "test": "rust/crates/adapter-api/src/whole_stream_tests.rs::an_answer_that_is_its_status_alone_ends_with_its_head"
     },
     "rust/crates/adapter-server/src/admin/root_admin.rs::poll_flush": {
       "model": "AdapterServerConcurrency",
@@ -803,7 +803,7 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/attached.rs::a_departed_reopen_cannot_end_the_replacements_wait"
     },
-    "rust/crates/database/src/delivery/egress.rs::check": {
+    "rust/crates/delivery/src/egress.rs::check": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/delivery/egress.rs::one_streams_lapsed_answer_leaves_another_stream_of_its_connection_open"
     },
