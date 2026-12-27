@@ -14,6 +14,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EmissionMode {
     ArrowFields,
     Execution,
@@ -58,6 +59,7 @@ impl WindowKeyLayout {
 
 /// Physical planner proof that a window's input is already sorted by its `(partition_by, order_by)` prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WindowInputOrder {
     pub keys: Vec<(usize, WindowKeyLayout)>,
 }
@@ -236,12 +238,14 @@ impl JoinBuildReason {
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PhysicalNode {
     relation: Arc<Relation>,
     shape: Shape,
 }
 
 #[derive(Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Shape {
     Scan(ScanPath),
     Filter {

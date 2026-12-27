@@ -226,8 +226,7 @@ def places(root: Path, crate: str, entry: dict) -> dict[str, dict[str, str]]:
     whole = in_place_gates.Crate(root, crate, package, entry)
     found: dict[str, dict[str, str]] = {}
     for file in sorted(set(entry["required"].values()) & whole.files.keys()):
-        named = lines_of(whole.files[file], lambda function: whole.name(
-            file, function.key.rpartition("::")[0], function.key.rpartition("::")[2]))
+        named = lines_of(whole.files[file], lambda function: whole.name(file, *whole.binding(function)))
         kept = {str(line): name for name, line in sorted(named.items(), key=lambda row: row[1])
                 if entry["required"].get(name) == file}
         if kept:

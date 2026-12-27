@@ -103,6 +103,14 @@ impl Field for {ty} {{
         with self.assertRaisesRegex(ValueError, "invalid impl binding"):
             self.gaps()
 
+    def test_inline_modules_distinguish_free_functions_with_the_same_name(self):
+        step = "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))] fn step() -> bool { true }"
+        self.write(RULE, f"{step}\nmod outer {{ pub mod inner {{ {step} }} }}\n")
+        self.entry["required"] = {"small::rule::step": RULE}
+        (gap,) = self.gaps()
+        self.assertEqual((gap.name, gap.text), ("small::rule::outer::inner::step", RULE))
+        self.assertEqual(self.completed(), [])
+
     def test_a_method_stands_under_the_module_of_its_type(self):
         self.write(RULE, WHOLE + f"{gates.MODULE}\nmod step;\n")
         self.write(STEP, "impl Room {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]\n    fn yes() -> bool { true }\n}\n")

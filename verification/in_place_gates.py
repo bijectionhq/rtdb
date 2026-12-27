@@ -69,6 +69,7 @@ class Crate:
                         if named := re.fullmatch(r'#\[path = "([^"]+)"\]', text):
                             target = posixpath.normpath(posixpath.join(posixpath.dirname(file), named[1]))
                             self.homes[target] = (file, source.word(at + 1))
+        self.inline: dict[str, list[tuple[int, int, str]]] = {}
         self.modules: dict[str, tuple[str, int, bool]] = {}  # A file's module to its `mod` line, and whether that opts in.
         for file, source in self.files.items():
             for at, word in enumerate(source.words):
@@ -79,6 +80,8 @@ class Crate:
                         source.word(at - 1) == ")" and source.word(at - 2) == "crate"
                     ):
                         self.private_types.setdefault(name, set()).add(file)
+                elif word == "mod" and source.word(at + 2) == "{" and at + 2 in source.pairs:
+                    self.inline.setdefault(file, []).append((at + 2, source.pairs[at + 2], source.word(at + 1).removeprefix("r#")))
                 elif word == "mod" and source.word(at + 2) == ";":
                     above = [folder for folder in (self.module(file), source.word(at + 1)) if folder]
                     marked = "verifier::verify" in " ".join(text for _, text in attributes(source, at))
@@ -107,6 +110,14 @@ class Crate:
     def opted_in(self, module: str) -> bool:
         parts = module.split("::")
         return any(self.modules.get("::".join(parts[:count]), ("", 0, False))[2] for count in range(1, len(parts) + 1))
+
+    def binding(self, function: mutants.Function) -> tuple[str, str]:
+        """Free functions belong to their enclosing modules. Methods follow their type."""
+        owner, _, name = function.key.rpartition("::")
+        if owner:
+            return owner, name
+        modules = [module for start, end, module in self.inline.get(function.file, ()) if start < function.opening < end]
+        return "", "::".join([*modules, name])
 
     def name(self, file: str, owner: str, function: str) -> str | None:
         """How Verus names the function: a method stands under the module that defines its type."""
@@ -195,12 +206,17 @@ def gaps(root: Path, crate: str, library: str, entry: dict) -> list[Gap]:
             continue
         module = whole.module(file)
         contracts = set()
+        area = asked.get(file, set())
+        matched = set()
         for function in source.functions():
             owner, _, name = function.key.rpartition("::")
             head = source.render(function.first, function.opening)
             if "verus_spec(" in head and 'not(feature = "verus")' not in head.partition("verus_spec(")[0]:
-                contracts.add((owner, name))
-        contracts |= asked.get(file, set())
+                contracts.add(whole.binding(function))
+            if (owner, name) in area:
+                matched.add((owner, name))
+                contracts.add(whole.binding(function))
+        contracts |= area - matched
         if not contracts and not (module and whole.opted_in(module)):
             continue
         whole_file = file not in entry.get("in_part", ())
