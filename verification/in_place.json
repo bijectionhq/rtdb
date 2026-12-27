@@ -142242,41 +142242,6 @@
           "replace": "        Opening::Checkpoint(None) | Opening::Segment => true,\n"
         }
       }
-    },
-    "rust/crates/attachment": {
-      "in_part": [
-        "rust/crates/attachment/src/timer.rs"
-      ],
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/cell-due": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/delivery": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/derivation": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/dues": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/fork-staging": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/row-deadlines": {
-      "required": {},
-      "controls": {}
-    },
-    "rust/crates/row-deadline-store": {
-      "required": {},
-      "controls": {}
     }
   }
 }
