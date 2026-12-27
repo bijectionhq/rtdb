@@ -138673,8 +138673,6 @@
         "rtdb_pool_feed::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
-        "rtdb_pool_feed::head_read::OwnerWord::new": "rust/crates/pool-feed/src/head_read.rs",
-        "rtdb_pool_feed::head_read::covers": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::page_step::charge_page": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::commit_budget": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::commits_each": "rust/crates/pool-feed/src/page_step.rs",

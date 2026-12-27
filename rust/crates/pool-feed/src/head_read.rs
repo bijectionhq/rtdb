@@ -22,7 +22,7 @@ pub struct FeedPoint {
 }
 
 /// The last point a head read saw that the follower had not been given.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadReads {
     seen: Option<FeedPoint>,
@@ -52,7 +52,7 @@ struct Sweep {
 }
 
 /// The reads of every followed head, taken together. Times are Unix microseconds.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadSweeps {
     /// What the last sweep that found nothing missing showed.
@@ -109,12 +109,6 @@ impl FeedPoint {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl Default for HeadReads {
-    fn default() -> Self { Self::new() }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeadReads {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.seen() is None, !out.missed()))]
@@ -159,12 +153,6 @@ impl HeadReads {
         self.seen = Some(read);
         true
     }
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl Default for HeadSweeps {
-    fn default() -> Self { Self::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

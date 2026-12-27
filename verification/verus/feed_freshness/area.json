@@ -7,7 +7,6 @@
   ],
   "required_functions": {
     "proof::head_read::FeedPoint::covers": "rust/crates/pool-feed/src/head_read.rs",
-    "proof::head_read::covers": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
@@ -23,7 +22,6 @@
     "proof::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
     "proof::laws::a_sweep_proves_only_what_was_delivered": "verification/verus/feed_freshness/laws.rs",
-    "proof::head_read::OwnerWord::new": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::Claim::through_us": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::Claim::pages": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",

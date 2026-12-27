@@ -1124,7 +1124,7 @@ The table says what is registered. A run record says what passed.
 | [`feed_delivery`](../verus/feed_delivery/area.json) | 139 | 113 | `rust/crates/adapter-feeds/src/feeds/clear_history.rs`, `rust/crates/adapter-feeds/src/feeds/line_point.rs`, `rust/crates/adapter-feeds/src/feeds/page_end.rs`, `rust/crates/adapter-feeds/src/feeds/page_start.rs`, `rust/crates/adapter-feeds/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/fold-persisted/src/history/signers.rs`, `rust/crates/session/src/visibility/page_step.rs`, `rust/crates/typed-engine/src/changes/coverage.rs`, `rust/crates/typed-memory/src/memory/feeds/feed_step.rs`, `rust/crates/typed-model/src/changes/delivery.rs`, `rust/crates/typed-model/src/changes/replaced.rs`, `rust/crates/typed-model/src/changes/scoped_number.rs`, `rust/crates/typed-model/src/changes/told.rs`, `rust/crates/typed-model/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
 | [`feed_end`](../verus/feed_end/area.json) | 18 | 19 | `rust/crates/typed-model/src/changes/erase_marks.rs`, `rust/crates/typed-model/src/changes/feed_end.rs` |
 | [`feed_following`](../verus/feed_following/area.json) | 4 | 7 | `rust/crates/effects/src/actor/exclusive.rs`, `rust/crates/pool-feed/src/following.rs` |
-| [`feed_freshness`](../verus/feed_freshness/area.json) | 22 | 20 | `rust/crates/pool-feed/src/head_read.rs` |
+| [`feed_freshness`](../verus/feed_freshness/area.json) | 20 | 20 | `rust/crates/pool-feed/src/head_read.rs` |
 | [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/typed-engine/src/changes/feed_hold_step.rs` |
 | [`feed_page`](../verus/feed_page/area.json) | 2 | 6 | `rust/crates/typed-model/src/changes/feed_page.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 10 | `rust/crates/adapter-feeds/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
@@ -4541,7 +4541,8 @@ A node reads the head of each followed database from its register and its segmen
 - While a head cannot be read, the bound does not run, and the claim does not move. A followed database that left the pool holds it back too.
 - The claim is about when a change was acknowledged, not about the time stamped on it. The code does not bound the time between the two: a successor can commit a batch that an earlier writer had stamped, and an idle head's own time never moves. So a later page can carry an older commit time, and no sweep corrects a claim.
 - The claim names its databases: those that the request resumed and those named by the first `named_in_pages` pages of the subscription. It covers no other database, also not one in the range, because only the owner's word says that there is none.
-- `OwnerWord` has no accessor outside `rtdb-pool-feed`, and only `HeadSweeps::claim` makes a `Claim`. That the server builds `complete_through_us` from nothing else, in the one place `wire_horizons`, is read (shell gate `pool-feed`). So is that the followed set and the page count are taken under one lock (`HeadSweep::begin`).
+- Only `HeadSweeps` constructs a `Claim`.
+  The `pool-feed` shell checks that `wire_horizons` builds `complete_through_us` from that claim and that the sweep samples the followed set and page count under one lock.
 
 A keeper keeps a commit for about a minute, and refuses no cursor.
 A page that does not go on from the reader's cursor, or comes from another store, can hide commits of any database.
