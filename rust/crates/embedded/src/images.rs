@@ -14,7 +14,7 @@ use rtdb_value::coord::Version;
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use crate::site::{Files, STAGED, Session};
+use crate::site::{Files, Session};
 
 const ROOT: &str = ".root";
 const IMAGE: &str = ".image";
@@ -114,6 +114,8 @@ impl Images {
 
     pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
 
+    pub(crate) fn guard(&self) -> io::Result<Session> { self.files.guard_images() }
+
     /// Freeze the predecessor files while takeover is excluded. Never scan
     /// again after publishing the successor or retiring its log segments.
     pub(crate) fn retirement(&self, root: &Root, turn: &Session) -> io::Result<Retirement> {
@@ -122,7 +124,7 @@ impl Images {
         let mut images = Vec::new();
         for name in self.files.names()? {
             if kept.contains(&name) { continue; }
-            let file = name.strip_suffix(STAGED).unwrap_or(&name);
+            let file = self.files.publication_name(&name);
             let (id, entries) = if let Some(id) = file.strip_suffix(ROOT) {
                 (id, &mut roots)
             } else if let Some(id) = file.strip_suffix(IMAGE) {

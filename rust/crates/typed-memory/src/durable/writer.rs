@@ -508,7 +508,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
 
     pub(super) fn recover_with<T: Recovery>(
         checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
-        now: impl FnOnce() -> Timestamp,
+        repair: impl FnOnce(&mut Self, Vec<Version>) -> Result<Option<(Transition, Installed)>, T::Error>,
         replay: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<Stamp, T::Error>) -> Result<Log<F>, T::Error>,
     ) -> Result<Self, T::Error> {
         // Only erases already clean in the checkpoint can be discharged by
@@ -540,7 +540,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         };
         // A recovery repair is itself a committed decision. A host that
         // tracks WAL coverage must observe that extra stationary record too.
-        if let Some((transition, installed)) = writer.record_barrier(retired, now)? {
+        if let Some((transition, installed)) = repair(&mut writer, retired)? {
             target.project(writer.database(), transition, installed, &[])?;
         }
         Ok(writer)

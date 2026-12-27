@@ -23,7 +23,7 @@ Every barrier has one of four outcomes.
 | Held | Every decision up to the tip is durable |
 | Refused | Nothing of the barrier is in the log, and nothing of it ever will be |
 | Unknown | The writer stops, and the claim names what a later opening has to settle |
-| Lost | The log certifies that it lost the append |
+| DeclaredLoss | The database ended by declared loss. The certificate identifies a durable point. Coverage says whether it reaches the claimed positions. Neither value establishes whether this packet landed. |
 
 RTDB constructs a [claim](../../rust/crates/history/src/decision_log.rs) from the batch before sending it.
 The last record's commitment binds the decision header, including the version and stationary ordinal.
@@ -44,14 +44,15 @@ The database and log coordinate these parts.
 | Part | Job |
 | --- | --- |
 | `session.lock` | Tells a second opening at once that the database is open |
-| `images.lock` | Serializes creation, takeover and checkpoint image changes through retirement |
+| `images.lock` | Shared from head validation through reply delivery, exclusive during creation, takeover and checkpoint changes through retirement |
 | Head register | Decides who may write, and every live answer asks it first |
 | Keeper lock | Keeps two processes from the keeper's files |
 
-A lost session lock costs an answer and never a decision.
+A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
 The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
-RTDB chooses their names and publication order. The disk supplies the fault and crash behavior.
+RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
+Local keeper stores and RTDB's image directory both require full sync on Apple platforms.
 
 ## Composition and admission
 
@@ -63,6 +64,11 @@ Before appending, the writer counts the next full checkpoint through the native 
 Only the lengths of identical immutable history entries can be reused across admissions.
 The installation contributes a bound for all its metadata after replay and at each new projection, including any growth possible during collection.
 A rotation freezes the bound with the snapshot and refuses a larger host encoding.
+An installed session returns the held checkpoint expectation from `finish_rotation` or no expectation for an abandoned encoding.
+`RotationError` distinguishes a capacity refusal, a failed publication, a failed removal receipt and failed delivery.
+Receipt and delivery failures preserve the held checkpoint. Recovery can separately report a failed receipt repair.
+Pass `uncertain()`'s expectation to `Installation::recover_and_settle`. Its callback runs after replay and host admission, before repair can write a new receipt.
+The callback reports physical settlement even if opening subsequently fails. It grants no right to serve a logical answer.
 The framed decision and the complete checkpoint must each fit the keeper object limit.
 A standalone decision fits one append of the log, which is less than an image.
 Capacity refusal leaves the writer live and settles any previously witnessed clock separately.

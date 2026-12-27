@@ -3,7 +3,7 @@
 //! | Path | Holds |
 //! |---|---|
 //! | `session.lock` | a lock for as long as the database is open |
-//! | `images.lock` | excludes takeover during image publication and retirement |
+//! | `images.lock` | shared during reply delivery, exclusive during takeover and image replacement |
 //! | `creating` | nothing, and only until the creation is complete |
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
@@ -21,7 +21,7 @@ const IMAGE_LOCK: &str = "images.lock";
 pub(crate) const CREATING: &str = "creating";
 const LOG: &str = "log";
 pub(crate) const IMAGES: &str = "images";
-pub(crate) const STAGED: &str = ".tmp";
+const STAGED: &str = ".tmp";
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +44,13 @@ pub(crate) type Session = Arc<dyn Send + Sync>;
 pub(crate) trait Files: Send + Sync {
     /// Simulated files already have exclusive ownership for the entire session.
     fn lock_images(&self) -> io::Result<Session> { Ok(Arc::new(())) }
+    fn guard_images(&self) -> io::Result<Session> { Ok(Arc::new(())) }
     /// The bytes and the name are durable when this returns.
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
     fn get(&self, name: &str) -> io::Result<Vec<u8>>;
     fn names(&self) -> io::Result<Vec<String>>;
+    /// Only the directory backend exposes unfinished files to retirement.
+    fn publication_name<'a>(&self, name: &'a str) -> &'a str { name }
     /// The name is gone for good when this returns.
     fn remove(&self, name: &str) -> io::Result<()>;
 }
@@ -125,7 +128,11 @@ fn private_file() -> OpenOptions {
 
 fn lock(path: &Path) -> io::Result<Session> {
     let file: File = private_file().open(path)?;
-    match file.try_lock() {
+    locked(file.try_lock(), file)
+}
+
+fn locked(result: Result<(), TryLockError>, file: File) -> io::Result<Session> {
+    match result {
         Ok(()) => Ok(Arc::new(file)),
         Err(TryLockError::WouldBlock) => Err(AlreadyOpen.into()),
         Err(TryLockError::Error(error)) => Err(error),
@@ -187,7 +194,14 @@ fn directory(path: PathBuf, session: Session, image_turn: Session) -> Site {
 struct ImageDirectory(PathBuf);
 
 impl Files for ImageDirectory {
+    fn publication_name<'a>(&self, name: &'a str) -> &'a str { name.strip_suffix(STAGED).unwrap_or(name) }
+
     fn lock_images(&self) -> io::Result<Session> { lock(&self.0.with_file_name(IMAGE_LOCK)) }
+
+    fn guard_images(&self) -> io::Result<Session> {
+        let file = File::open(self.0.with_file_name(IMAGE_LOCK))?;
+        locked(file.try_lock_shared(), file)
+    }
 
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let mut options = private_file();

@@ -116,7 +116,9 @@ Without `domainStorage`, only an in-memory database issues tokens, under a volat
 `eraseLedgerBytes` (256 MiB, or a quarter of the node's execution memory where that is less) is the memory that the erases of one database may fill, and at most half of the execution memory.
 Above it a new erase is refused as `rtdb/overloaded-erase`, whose text states the bytes to set.
 The bound in force at an erase's commit is stamped into its receipt and ledger entry; changing the setting later never moves a promised deadline.
-`RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
+`RTDB_APPLE_SYNC` selects the Apple sync policy for RTDB's configured filesystem providers.
+Absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
+Embedded images and local Logkeeper journals retain full sync independently of this setting.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
 After preparing replay for a database, the benchmark build logs that scope's reserved bytes and the node's execution total.
 The build and append traces share the upload timer's origin for producer dispatch, root lookup, publication admission, the end of publication, and the handoffs into and out of the durable append.

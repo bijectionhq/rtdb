@@ -5,7 +5,7 @@ use logkeeper::NodePorts;
 use logkeeper_local::InstallationId;
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, DecisionLog, LostClaim, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, Settled, Tip},
     history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -109,8 +109,8 @@ pub enum SubmitError {
     /// Nobody knows whether the decision is durable, and this handle stopped. Open the database again, and then ask with
     /// [`EmbeddedDatabase::settle`] or submit the same request once more.
     Unknown(Box<Claim>),
-    /// The log supplied a loss certificate, including its coverage.
-    Lost(Box<LostClaim>),
+    /// The database ended by declared loss. Coverage alone cannot settle this submission.
+    DeclaredLoss(DeclaredLoss),
     /// A fresh barrier, if present, succeeded. A retry or a stationary
     /// answer may have needed no new barrier. No logical reply is released.
     Withheld {
@@ -129,7 +129,7 @@ impl From<SubmissionFailure> for SubmitError {
             SubmissionFailure::TooLarge => Self::TooLarge,
             SubmissionFailure::Refused(reason) => Self::Refused(reason),
             SubmissionFailure::Unknown(claim) => Self::Unknown(claim),
-            SubmissionFailure::Lost(loss) => Self::Lost(loss),
+            SubmissionFailure::DeclaredLoss(loss) => Self::DeclaredLoss(loss),
             SubmissionFailure::Withheld { held, delivery } => Self::Withheld { held, delivery, interrupted: None },
             SubmissionFailure::Storage(error) => Self::Storage(error),
         }
@@ -143,7 +143,7 @@ impl fmt::Display for SubmitError {
             Self::TooLarge => formatter.write_str("the database has no room for the submission"),
             Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
             Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
-            Self::Lost(_) => formatter.write_str("the log certified loss"),
+            Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
             Self::Withheld { held: Some(tip), delivery, .. } => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
             Self::Withheld { held: None, delivery, .. } => write!(formatter, "reply withheld without a new decision: {delivery}"),
             Self::Storage(error) => fmt::Display::fmt(error, formatter),
@@ -156,7 +156,8 @@ impl std::error::Error for SubmitError {
         match self {
             Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
             Self::Refused(reason) => Some(reason),
-            Self::Reserved | Self::TooLarge | Self::Lost(_) | Self::Unknown(_) => None,
+            Self::DeclaredLoss(loss) => Some(loss),
+            Self::Reserved | Self::TooLarge | Self::Unknown(_) => None,
         }
     }
 }

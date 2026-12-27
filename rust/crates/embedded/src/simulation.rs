@@ -3,7 +3,7 @@ use std::{io, sync::Arc};
 
 use logkeeper_local::LocalMemory;
 
-use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, STAGED, Session, Site};
+use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, Session, Site};
 
 // The host mount is flat. An empty file stands for the images directory, even if it loses every image.
 const IMAGE_PREFIX: &str = "images-";
@@ -24,8 +24,7 @@ impl Simulation {
 
     pub(crate) fn present(&self) -> io::Result<bool> {
         let names = self.0.disk().host_files()?;
-        let staged = format!("{CREATING}{STAGED}");
-        Ok(!names.iter().any(|name| name == CREATING) && names.iter().any(|name| name != &staged))
+        Ok(!names.is_empty() && !names.iter().any(|name| name == CREATING))
     }
 
     pub(crate) fn created(&self) -> io::Result<()> { self.0.disk().remove_host_file(CREATING) }
@@ -33,6 +32,7 @@ impl Simulation {
     pub(crate) fn create(&self) -> io::Result<Site> {
         let disk = self.0.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
+        disk.recover_host_files(&session)?;
         if self.present()? { return Err(io::ErrorKind::AlreadyExists.into()); }
         let interrupted = disk.host_files()?.iter().any(|name| name == CREATING);
         disk.put_host_file(CREATING, &[])?;
@@ -47,10 +47,10 @@ impl Simulation {
     pub(crate) fn open(&self) -> io::Result<Site> {
         let disk = self.0.disk();
         let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
+        disk.recover_host_files(&session)?;
         if !self.present()? || !disk.host_files()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
-        disk.sync_host_directory()?;
         Ok(self.site(session))
     }
 

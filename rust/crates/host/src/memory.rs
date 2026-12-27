@@ -682,26 +682,32 @@ impl MemoryMedia {
         Ok(ids)
     }
 
+    #[allow(clippy::expect_used, reason = "The simulation uses one fixed storage domain.")]
+    fn fault_target(db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> String {
+        let domain = logkeeper_contract::DomainId::new(MEMORY_DOMAIN).expect("fixed memory domain");
+        logkeeper_proto::segment_key_object(&domain, db, segment)
+    }
+
     /// Keep the walked predecessor available across paged live sweeps.
     /// Only conditional writes fail. Reads and all protection checks still run.
     pub fn hold_primary(&self, segment: &logkeeper_contract::SegmentRef) {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(segment.db().db, segment.id));
+        let path = Self::fault_target(segment.db().db, segment.id);
         self.primary.faults.lock().insert(path, Default::default());
     }
 
     pub fn release_primary(&self, segment: &logkeeper_contract::SegmentRef) -> bool {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(segment.db().db, segment.id));
+        let path = Self::fault_target(segment.db().db, segment.id);
         self.primary.faults.lock().remove(&path).is_some()
     }
 
     pub(crate) fn block_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db, segment));
+        let path = Self::fault_target(db, segment);
         self.recovery.faults.lock().insert(path, Default::default());
     }
 
     /// Restore availability only. A later follow still has to write the tombstone.
     pub fn resume_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> bool {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db, segment));
+        let path = Self::fault_target(db, segment);
         self.recovery.faults.lock().get_mut(&path)
             .is_some_and(|writes| !std::mem::replace(&mut writes.available, true))
     }
@@ -711,7 +717,7 @@ impl MemoryMedia {
     pub fn resume_secondary_losing_reply(
         &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
     ) -> Option<tokio::sync::oneshot::Receiver<()>> {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db, segment));
+        let path = Self::fault_target(db, segment);
         let mut faults = self.recovery.faults.lock();
         let writes = faults.get_mut(&path)?;
         if writes.available { return None; }
@@ -723,7 +729,7 @@ impl MemoryMedia {
 
     /// First polls, returned Busy errors and successful conditional writes since the fault was armed.
     pub fn secondary_writes(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> Option<(u64, u64, u64)> {
-        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db, segment));
+        let path = Self::fault_target(db, segment);
         self.recovery.faults.lock().get(&path).map(|writes| (writes.polled, writes.busy, writes.stored))
     }
 }

@@ -869,7 +869,8 @@ A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
 The standalone writer holds the decision log's answer guard through delivery of each live answer.
-The embedded log checks the selected head and keeps the session lock alive for the lifetime of the guard.
+The embedded log takes the image lock in shared mode before checking the selected head and holds both locks through delivery.
+Takeover and checkpoint retirement require the image lock exclusively, even if the session file disappears.
 Turns that can publish release their admission guard before exclusive log work and reacquire it for delivery, including on cached retries, refusals and maintenance that made no changes.
 The writer updates a caller's cursor pin only under that final guard.
 If another writer has taken over at delivery, the operation fails even when a decision already reached storage.

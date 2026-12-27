@@ -33,7 +33,7 @@ mod checkpoint;
 pub mod archive;
 pub mod transitions;
 pub mod decisions;
-pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, Rotation};
+pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, ReceiptFailure, Rotation, RotationError};
 pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Position, Settlement};
 use checkpoint::{Opening, Restored};
 mod writer;

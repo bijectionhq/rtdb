@@ -71,18 +71,21 @@
 -- Independently opened copies share no mutable histories or obligations.
 -- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
 -- A session lock refuses a second opening at once. The head register alone decides which opening may write, and every live answer asks it first.
--- Every standalone live reply holds a writer guard through delivery, including a refusal, cached retry, settlement or stationary maintenance result.
+-- Every standalone live reply takes shared image ownership before head validation through delivery, including a refusal, cached retry, settlement or stationary maintenance result.
 -- Exclusive turns reacquire the guard before changing caller-owned cursor state or returning an answer.
 -- A standalone log takes whole decisions. Each has a kind, the tip before it and the tip behind it: a sequence, a version and a stationary ordinal.
 -- The signed header of each frame states the kind and the ordinal. A stationary frame is no evidence that its version was committed.
 -- The first frame of each segment names the tip that the segment goes on from.
--- A barrier is held, refused for good, unknown or certified as lost. An unknown outcome stops the writer and leaves a claim that a later opening settles.
+-- A barrier is held, refused for good, unknown or superseded by declared database loss. Coverage of positions alone gives no verdict on the packet.
+-- An unknown outcome stops the writer and leaves a claim that a later opening settles.
 -- A standalone claim binds the originating database, the physical expectation and the last decision commitment before send.
 -- Admitted settlement checks that commitment in the returned packet and checks the sequence against the segment opening and final position.
 -- A withheld live answer preserves the fresh held tip when present and any intervening maintenance failure. A missing fresh tip cannot exclude a retry.
 -- Creation, takeover and checkpoint publication exclude one another through image cleanup even when the session lock is lost.
 -- The checkpoint rechecks writer ownership inside that interval. Only captured predecessor and abandoned image files may be removed.
 -- Simulated creation markers, images and roots share the keeper disk's fault and crash history while remaining RTDB-owned files.
+-- Logkeeper settles staged host publications under the host lock before creation or reopen and exposes only published names.
+-- A registered rotation retains a held checkpoint when receipt publication or delivery fails. Settlement after replay precedes receipt repair.
 -- A standalone checkpoint makes the image and its root durable, selects them in the head register, retires the keys of the covered segments, drops the segments and waits for the signed removal, in this order.
 -- The next opening completes an interrupted checkpoint before it answers.
 -- A standalone database is limited to the image size that its host set, 256 MiB by default and never more than 1 GiB. A decision that adds to a larger image is refused before it is appended.
@@ -672,7 +675,7 @@ entity PublicationReceipt {
 -- A fresh keyring lease, including one issued for a publication assignment, starts before the key home read and admits the reply only before the lease ends.
 -- Each node bounds its generation master, keyring, lineage key, and pool KEK caches and evicts expired key material.
 -- An operator can replace the pool KEK that wraps segment keys (rule PoolKekRotationNamesWhatItReplaces), and segment keys created before keep the KEK they were wrapped under.
--- The shared two-bucket key home settles revisions and tombstones; Logkeeper owns its segment keys.
+-- Logkeeper owns segment locators, the merged two-bucket cursor and tombstone reconciliation. RTDB supplies the domain, database and segment identities.
 -- Companion key destruction uses conditional tombstone writes on the same AWS object port and retries from fresh evidence after contention.
 -- A lineage pool key read may fall back to the recovery bucket when the primary reports a retryable Busy disposition.
 -- A creator needs the primary, and a definite refusal is propagated.

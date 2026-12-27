@@ -162,16 +162,14 @@ impl KeeperWrites {
     }
 }
 
-struct SegmentKeyHome(Arc<keyhome::KeyHome>);
+struct SegmentKeyHome(keyhome::SegmentRetirements);
 
 impl SegmentKeyReconciliation for SegmentKeyHome {
     fn reconcile(
         &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
     ) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
         Box::pin(async move {
-            // This is the pinned Logkeeper locator. The wrapping pool can change after Move.
-            let path = keyhome::seg_path(db, segment);
-            match self.0.follow_retirement(&path).await {
+            match self.0.follow(db, segment).await {
                 Ok(true) => KeyTombstone::Retired,
                 Ok(false) | Err(_) => KeyTombstone::Pending,
             }
@@ -181,18 +179,8 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
     fn unretired(
         &self, db: logkeeper_contract::DbId,
     ) -> logkeeper_contract::BoxFuture<'_, Result<Vec<logkeeper_contract::SegmentId>>> {
-        use logkeeper_contract::Refusal;
-
         Box::pin(async move {
-            let prefix = keyhome::seg_prefix(db);
-            let paths = self.0.unretired(&prefix).await.map_err(|error| rtdb_log::log_error(match error {
-                keyhome::Error::Denied { operation, object } => Refusal::StorageDenied { operation, object },
-                _ => Refusal::Unreachable,
-            }))?;
-            paths.iter().map(|path| {
-                keyhome::parse_canonical_segment_name(&prefix, path)
-                    .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
-            }).collect()
+            self.0.unretired(db).await.map_err(|error| rtdb_log::log_error(page_refusal(error)))
         })
     }
 
@@ -203,19 +191,9 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
         limit: usize,
     ) -> logkeeper_contract::BoxFuture<'_, Result<UnretiredSegmentPage>> {
         Box::pin(async move {
-            let prefix = keyhome::seg_prefix(db);
-            let after_path = after.map(|segment| keyhome::seg_path(db, segment));
-            let page = self
-                .0
-                .unretired_page(&prefix, after_path.as_deref(), limit)
+            let (segments, next_after) = self.0.unretired_page(db, after, limit)
                 .await
                 .map_err(|error| rtdb_log::log_error(page_refusal(error)))?;
-            let parse_seg = |path: &str| {
-                keyhome::parse_canonical_segment_name(&prefix, path)
-                    .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
-            };
-            let segments = page.paths.iter().map(|path| parse_seg(path)).collect::<Result<Vec<_>>>()?;
-            let next_after = page.next_after.as_deref().map(parse_seg).transpose()?;
             Ok(UnretiredSegmentPage { segments, next_after })
         })
     }
@@ -494,6 +472,8 @@ impl LogkeeperLogs {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let (cell, own) = placement(identity, storage_domain)?;
+        let retirements = key_home.segment_retirements(&own.domain)
+            .map_err(|error| rtdb_log::log_error(page_refusal(error)))?;
         let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads);
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
@@ -526,7 +506,7 @@ impl LogkeeperLogs {
             cell_id: cell,
             limits,
             verifier,
-            segment_key_reconciliation: Arc::new(SegmentKeyHome(key_home)),
+            segment_key_reconciliation: Arc::new(SegmentKeyHome(retirements)),
             parent_roots,
             #[cfg(test)]
             head_objects: heads,

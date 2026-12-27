@@ -142,7 +142,7 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     assert!(owed >= 2, "the release worker saw both logs before the node was forgotten");
     assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
     let ledger = CollectionRecords::new(job.store.as_ref());
-    let keys = SegmentKeyHome(home);
+    let keys = SegmentKeyHome(home.segment_retirements(&job.own_log.scope.pool.domain).unwrap());
     for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
         assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
         let database = Uuid::from_u128(db.0);

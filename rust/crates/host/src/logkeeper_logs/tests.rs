@@ -58,7 +58,7 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     assert!(matches!(keys.get(&target, first).await, Err(SegmentKeyError::Corrupt(_))));
     assert!(matches!(keys.get(&foreign, first).await, Err(SegmentKeyError::Invalid(_))));
 
-    let path = format!("db/{:032x}/seg/{:032x}", source.db.0, first.0);
+    let path = logkeeper_proto::segment_key_path(source.db, first);
     let stored = home.read(&path).await.unwrap().unwrap();
     let mut legacy = stored.payload().to_vec();
     assert_eq!(legacy[0], 5);
@@ -84,15 +84,17 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
     let segment = SegmentId(2);
     keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
-    let path = format!("db/{:032x}/seg/{:032x}", db.db.0, segment.0);
-    let stored = format!("keys/{}/{path}", logkeeper_testkit::TEST_DOMAIN);
+    let path = logkeeper_proto::segment_key_path(db.db, segment);
+    let stored = logkeeper_proto::segment_key_object(&db.pool.domain, db.db, segment);
     let live = recovery.get(&stored).await.unwrap().unwrap().0;
 
     recovery.faults.lock().insert(stored.clone(), Default::default());
     assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
-    let port = SegmentKeyHome(home.clone());
+    let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
+    assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
+    assert_eq!(port.unretired_page(db.db, None, 1).await.unwrap().segments, vec![segment]);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
     let (lose, mut lost) = tokio::sync::oneshot::channel();
@@ -104,6 +106,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
         writes.available = true;
     }
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    assert!(port.unretired(db.db).await.unwrap().is_empty());
     lost.try_recv().unwrap();
     assert_eq!(recovery.faults.lock()[&stored].stored, 1);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
@@ -111,7 +114,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     // Lose the answer before the journal CAS. A new process has neither
     // a local puncture nor the original wrapping pool in its request.
     let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
-    let retry = SegmentKeyHome(restarted);
+    let retry = SegmentKeyHome(restarted.segment_retirements(&db.pool.domain).unwrap());
     recovery.faults.lock().insert(stored.clone(), Default::default());
     assert_eq!(retry.reconcile(DbId(99), segment).await, KeyTombstone::Pending);
     assert_eq!(retry.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
@@ -136,22 +139,10 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
     assert!(matches!(reopened.get(&db, segment).await,
         Err(SegmentKeyError::Corrupt(message)) if message.contains("missing pool KEK")));
 
-    let port = SegmentKeyHome(home.clone());
+    let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
     assert_eq!(port.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
-    assert!(home.read(&format!("db/{:032x}/seg/{:032x}", db.db.0, segment.0)).await.unwrap().is_some());
-}
-
-#[tokio::test]
-async fn neither_sweep_can_redirect_an_unretired_alias_to_a_tombstoned_key() {
-    let home = test_key_home().await;
-    let db = logkeeper_contract::DbId(7);
-    let canonical = keyhome::seg_path(db, logkeeper_contract::SegmentId(10));
-    home.commit(&canonical, keyhome::Change::Retire).await.unwrap();
-    home.commit(&canonical.replace('a', "A"), keyhome::Change::Create(b"other")).await.unwrap();
-    let port = SegmentKeyHome(home);
-    assert!(port.unretired(db).await.is_err());
-    assert!(port.unretired_page(db, None, 2).await.is_err());
+    assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
 }
 
 pub(super) async fn test_key_home() -> Arc<keyhome::KeyHome> {

@@ -70,6 +70,25 @@ fn a_database_is_open_once_and_only_its_own_key_opens_it() {
 }
 
 #[test]
+fn live_replies_exclude_takeover_after_the_session_file_disappears() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let (cut, first) = database.guard_cut().unwrap();
+    fs::remove_file(path.join("session.lock")).unwrap();
+    let (_, second) = database.guard_cut().unwrap();
+    let reopen = || EmbeddedDatabase::open_local(&path, existing(config()));
+    assert!(matches!(reopen(), Err(OpenError::AlreadyOpen)));
+    assert_eq!(database.checkpoint().unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
+    drop((database, first));
+    assert!(matches!(reopen(), Err(OpenError::AlreadyOpen)));
+    drop(second);
+    let mut successor = reopen().unwrap();
+    assert_eq!(successor.cut().unwrap(), cut);
+    successor.checkpoint().unwrap();
+}
+
+#[test]
 fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
@@ -81,6 +100,27 @@ fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
     assert!(first.confirm_clock(Timestamp(START)).is_err());
     assert!(first.fire().is_err());
     assert!(second.checkpoint_due().is_ok());
+}
+
+#[test]
+fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
+    use logkeeper_contract::{FenceCertificate, LossCertificate, LossEvidence, LostClaim, SegmentId};
+    use rtdb_typed_memory::durable::SubmissionFailure;
+
+    // Transport the evidence through both error layers. Logkeeper owns verification.
+    let certificate = LossCertificate {
+        segment: SegmentId(7), round: 3, members: vec![],
+        evidence: LossEvidence { keepers: vec![], statement: Default::default() },
+        fences: FenceCertificate { replies: vec![] },
+    };
+    for covered in [true, false] {
+        let evidence = Box::new(LostClaim { certificate: certificate.clone(), covered });
+        let error = SubmitError::from(SubmissionFailure::DeclaredLoss(evidence.into()));
+        let SubmitError::DeclaredLoss(loss) = error else { panic!("missing database loss") };
+        assert_eq!(loss.certificate(), &certificate);
+        assert_eq!(loss.covers_positions(), covered);
+        assert!(loss.to_string().contains("append outcome undetermined"));
+    }
 }
 
 #[test]

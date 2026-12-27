@@ -5,8 +5,7 @@
 //! has to be settled. The writer above is passive, and the host supplies the log.
 use std::{fmt, io, sync::Arc};
 
-pub use logkeeper_contract::LostClaim;
-use logkeeper_contract::{AppendExpectation, Lsn, PlainBatch, Record, SegmentRef};
+use logkeeper_contract::{AppendExpectation, LossCertificate, LostClaim, Lsn, PlainBatch, Record, SegmentRef};
 use rtdb_value::coord::Version;
 
 use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalPlace}};
@@ -132,6 +131,32 @@ impl Claim {
     }
 }
 
+/// A terminal database loss supersedes earlier evidence. Coverage describes
+/// positions only. It cannot say whether this packet was ever admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredLoss(Box<LostClaim>);
+
+impl From<Box<LostClaim>> for DeclaredLoss {
+    fn from(loss: Box<LostClaim>) -> Self { Self(loss) }
+}
+
+impl DeclaredLoss {
+    pub fn certificate(&self) -> &LossCertificate { &self.0.certificate }
+
+    /// The durable point reaches the last claimed position. This does not
+    /// guarantee a readable restart image or establish the packet identity.
+    pub fn covers_positions(&self) -> bool { self.0.covered }
+}
+
+impl fmt::Display for DeclaredLoss {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let coverage = if self.covers_positions() { "covers" } else { "falls short of" };
+        write!(out, "declared database loss, durable point {coverage} the claimed positions, append outcome undetermined")
+    }
+}
+
+impl std::error::Error for DeclaredLoss {}
+
 /// What the log says of one barrier. No other value exists, so a timeout is never a failure.
 #[derive(Debug)]
 pub enum Settled {
@@ -141,8 +166,8 @@ pub enum Settled {
     Refused(Refusal),
     /// The writer stops. A new opening fixes the outcome, and [`DecisionLog::settle`] then tells it.
     Unknown(Box<Claim>),
-    /// The log lost the append, and says so with a certificate.
-    Lost(Box<LostClaim>),
+    /// The database ended by declared loss. No individual append verdict follows.
+    DeclaredLoss(DeclaredLoss),
 }
 
 pub type Replay<'a> = dyn FnMut(Decision<'_>) -> io::Result<()> + 'a;

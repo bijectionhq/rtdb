@@ -8,7 +8,7 @@ use logkeeper_durable::segment;
 use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, Decision, DecisionLog, LostClaim, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, Settled, Tip},
     frame_header::DecisionKind, history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -49,7 +49,7 @@ pub struct KeeperMedium(pub(super) Box<dyn Journal>);
 #[derive(Debug)]
 pub(super) struct AppendFailure {
     pub(super) decisions: Vec<DecisionOutcome>,
-    source: CommitError,
+    pub(super) source: CommitError,
 }
 
 impl std::fmt::Display for AppendFailure {
@@ -102,7 +102,8 @@ pub enum SubmissionFailure {
     TooLarge,
     Refused(LogRefusal),
     Unknown(Box<Claim>),
-    Lost(Box<LostClaim>),
+    /// A declared database loss leaves this packet's admission undetermined.
+    DeclaredLoss(DeclaredLoss),
     /// Delivery failed after the turn. Only a fresh barrier contributes a tip.
     /// A retry of an earlier decision may therefore have no new tip.
     Withheld { held: Option<Tip>, delivery: io::Error },
@@ -115,7 +116,7 @@ impl std::fmt::Display for SubmissionFailure {
             Self::TooLarge => std::fmt::Display::fmt(&Capacity, out),
             Self::Refused(reason) => std::fmt::Display::fmt(reason, out),
             Self::Unknown(_) => out.write_str("reopen to settle the uncertain append"),
-            Self::Lost(_) => out.write_str("the log certified loss"),
+            Self::DeclaredLoss(loss) => std::fmt::Display::fmt(loss, out),
             Self::Withheld { held: Some(tip), delivery } => write!(out, "decision {} held, delivery failed: {delivery}", tip.sequence),
             Self::Withheld { held: None, delivery } => write!(out, "reply withheld without a new decision: {delivery}"),
             Self::Storage(error) => std::fmt::Display::fmt(error, out),
@@ -128,7 +129,8 @@ impl std::error::Error for SubmissionFailure {
         match self {
             Self::Refused(reason) => Some(reason),
             Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
-            Self::TooLarge | Self::Unknown(_) | Self::Lost(_) => None,
+            Self::DeclaredLoss(loss) => Some(loss),
+            Self::TooLarge | Self::Unknown(_) => None,
         }
     }
 }
@@ -213,7 +215,7 @@ impl Medium for LogMedium {
             }
             Settled::Refused(refusal) => Err(SubmissionFailure::Refused(refusal).into()),
             Settled::Unknown(claim) => Err(SubmissionFailure::Unknown(claim).into()),
-            Settled::Lost(claim) => Err(SubmissionFailure::Lost(claim).into()),
+            Settled::DeclaredLoss(loss) => Err(SubmissionFailure::DeclaredLoss(loss).into()),
         }
     }
 }
@@ -241,10 +243,17 @@ impl Medium for KeeperMedium {
 pub(super) fn restore<T: Recovery, D>(
     keeper: Box<dyn Journal>, sequence: u64, database: MemoryDatabase, destination: D,
     target: &mut T, now: impl FnOnce() -> Timestamp,
-) -> Result<DurableSession<KeeperMedium, D>, T::Error> {
+    before_repair: impl FnOnce(&dyn Journal) -> io::Result<()>,
+) -> Result<DurableSession<KeeperMedium, D>, T::Error>
+where T::Error: From<super::RotationError> {
     let at = keeper.root().0;
     require!(at == sequence, "checkpoint ordinal mismatch");
-    DurableSession::recover_with(at, database, destination, target, now, |apply| {
+    DurableSession::<KeeperMedium, D>::recover_with(at, database, destination, target, |writer, retired| {
+        before_repair(writer.log.file.0.as_ref())?;
+        writer.record_barrier(retired, now).map_err(|error| {
+            super::RotationError::Repair { through: at, error: error.into() }.into()
+        })
+    }, |apply| {
         let mut body = Vec::new();
         let mut failed = None;
         let result = keeper.replay(&mut |ordinal, raw| {
@@ -278,7 +287,9 @@ fn recover(
         root.sequence == restored.sequence && root.version == restored.database.cut().basis.version(),
         "checkpoint tip mismatch"
     );
-    DurableSession::recover_with(root.sequence, restored.database, (), target, now, |apply| {
+    DurableSession::<LogMedium>::recover_with(root.sequence, restored.database, (), target, |writer, retired| {
+        writer.record_barrier(retired, now)
+    }, |apply| {
         let mut body = Vec::new();
         let mut tip = root;
         log.replay(&mut |decision| {

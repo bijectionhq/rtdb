@@ -409,19 +409,28 @@ impl EmbeddedLog {
         }
         Ok(())
     }
+
+    /// The caller already excludes takeover, either for a reply or for a checkpoint.
+    fn require_current(&self) -> io::Result<()> {
+        let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
+        let db = self.db.clone();
+        let head = self.client.run(move |log| async move { log.head(&db).await })?.map_err(io::Error::other)?;
+        match head.map(|head| head.value) {
+            Some(Head::Hot { segment, .. }) if segment == tenure.writer.segment().id => Ok(()),
+            _ => Err(io::Error::other(Refusal::Superseded)),
+        }
+    }
 }
 
 impl DecisionLog for EmbeddedLog {
     fn incarnation(&self) -> [u8; 16] { self.root.incarnation }
 
     fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>> {
-        let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
-        let db = self.db.clone();
-        let head = self.client.run(move |log| async move { log.head(&db).await })?.map_err(io::Error::other)?;
-        match head.map(|head| head.value) {
-            Some(Head::Hot { segment, .. }) if segment == tenure.writer.segment().id => Ok(self.session.clone()),
-            _ => Err(io::Error::other(Refusal::Superseded)),
-        }
+        // Lock before reading the head. Even if the session file is replaced,
+        // a successor must wait for the last outstanding reply to leave.
+        let delivery = self.images.guard()?;
+        self.require_current()?;
+        Ok(Arc::new((self.session.clone(), delivery)))
     }
 
     fn root(&self) -> (Tip, &[u8]) { (self.root_tip, &self.image) }
@@ -470,7 +479,7 @@ impl DecisionLog for EmbeddedLog {
             }
             AppendSettlement::Excluded { .. } => Settled::Refused(Refusal::Excluded),
             AppendSettlement::Undecided => Settled::Unknown(Box::new(claim.clone())),
-            AppendSettlement::Lost(lost) => Settled::Lost(lost),
+            AppendSettlement::Lost(loss) => Settled::DeclaredLoss(loss.into()),
         })
     }
 
@@ -487,7 +496,7 @@ impl DecisionLog for EmbeddedLog {
         // A successor may already own the head if the session lock was lost.
         // Recheck under the same exclusion used by creation and takeover.
         let turn = self.images.lock()?;
-        let _current = self.answer_guard()?;
+        self.require_current()?;
         let tenure = self.tenure.take().ok_or_else(Self::stopped)?;
         let through = before(tenure.next)?;
         let root = self.images.write(&self.root, self.tip, image)?;
@@ -549,6 +558,22 @@ mod tests {
 
     fn reopen(path: &std::path::Path) -> io::Result<EmbeddedLog> {
         Ok(open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log)
+    }
+
+    #[test]
+    fn a_log_reply_excludes_direct_checkpoint_until_delivery() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let mut log = new_log(&path)?;
+        let answer = log.answer_guard()?;
+        std::fs::remove_file(path.join("session.lock"))?;
+        assert_eq!(log.checkpoint(b"blocked").unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(log.root().1, b"birth");
+        drop(answer);
+        log.checkpoint(b"held")?;
+        drop(log);
+        assert_eq!(reopen(&path)?.root().1, b"held");
+        Ok(())
     }
 
     #[test]
