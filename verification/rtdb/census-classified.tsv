@@ -22628,374 +22628,6 @@ rust/crates/lang/src/value_ops.rs	sql_eq_in_timezone	shell	thin value-ops wrappe
 rust/crates/lang/src/value_ops.rs	sql_eq_list_views	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	sql_eq_values	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	timestamp_micros	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/lineage/src/birth_records.rs	checked_statement	shell	checks the statement against the configured Control
-rust/crates/lineage/src/birth_records.rs	database_destroyed	shell	asks the key home for the recorded founder retirement
-rust/crates/lineage/src/birth_records.rs	decode	shell	decodes the stored birth and reconstructs its UUID
-rust/crates/lineage/src/birth_records.rs	destroy_last_member	shell	releases the member lease and retires the founder slot
-rust/crates/lineage/src/birth_records.rs	destruction_record	shell	constructs the destruction register path
-rust/crates/lineage/src/birth_records.rs	encode	shell	serializes the family birth variant
-rust/crates/lineage/src/birth_records.rs	family	shell	reads the founder and the replacement record of a database
-rust/crates/lineage/src/birth_records.rs	family_root	shell	projects root_founder from the decoded birth variant
-rust/crates/lineage/src/birth_records.rs	forget_birth	shell	releases a descendant lease before deleting its birth record
-rust/crates/lineage/src/birth_records.rs	founder	shell	projects the founder that both forms of a birth record hold
-rust/crates/lineage/src/birth_records.rs	has_birth	shell	maps fresh object presence and missing errors to a boolean
-rust/crates/lineage/src/birth_records.rs	inherit_birth	shell	records the replacement set and import edge before writing the birth
-rust/crates/lineage/src/birth_records.rs	lineage_of	shell	resolves a recorded founder or returns the unresolved lineage error
-rust/crates/lineage/src/birth_records.rs	origin	shell	maps root identity and membership to the family origin
-rust/crates/lineage/src/birth_records.rs	read_birth	shell	decodes a fresh birth or reports absence
-rust/crates/lineage/src/birth_records.rs	read_replaced	shell	reads and decodes the nonempty replacement record
-rust/crates/lineage/src/birth_records.rs	record	shell	locates the database birth register
-rust/crates/lineage/src/birth_records.rs	record_key	shell	returns the birth object key
-rust/crates/lineage/src/birth_records.rs	record_region_destruction	shell	checks region membership and holds before recording the signed statement
-rust/crates/lineage/src/birth_records.rs	recovery_binding	shell	frames the named or absent bucket using recovery_format
-rust/crates/lineage/src/birth_records.rs	recovery_record	shell	constructs the family recovery register path
-rust/crates/lineage/src/birth_records.rs	region_destruction	shell	checks loss identity and verifies the recorded signature
-rust/crates/lineage/src/birth_records.rs	rejoin_birth	shell	requires existing region evidence before reopening a foreign root
-rust/crates/lineage/src/birth_records.rs	replaced_record	shell	constructs the replaced-region register path
-rust/crates/lineage/src/birth_records.rs	replaced_regions	shell	enforces region evidence on an imported root
-rust/crates/lineage/src/birth_records.rs	require_family_medium	shell	checks the mounted recovery binding against the stored commission
-rust/crates/lineage/src/birth_records.rs	require_foreign	shell	checks founder locality and rejects conflicting prior births
-rust/crates/lineage/src/birth_records.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
-rust/crates/lineage/src/birth_records.rs	unnamed_region	shell	constructs the missing region error
-rust/crates/lineage/src/birth_records.rs	write_birth	shell	selects root or inherited founder using starts_family
-rust/crates/lineage/src/birth_records.rs	write_family	shell	commissions a new root or reopens its medium before publishing birth
-rust/crates/lineage/src/lineage.rs	acquire_filtered_copy	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	add_underway_recorded_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	admit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	advance_family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	answer_child_change	shell	translates the outcome of change_end
-rust/crates/lineage/src/lineage.rs	answer_ended_parent	shell	translates the outcome of ended_parent_outcome
-rust/crates/lineage/src/lineage.rs	apply_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	as_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	begin_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	begin_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_admitted	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_cuts	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_path	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
-rust/crates/lineage/src/lineage.rs	birth_root_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_root_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_told	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	birth_undecided	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	births_without_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	borrows_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	cancel	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	chain_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	change_child	shell	repeats an attempt under the backoff of the store until it has an answer
-rust/crates/lineage/src/lineage.rs	child_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	child_edit_act	shell	performs the store call of each act of child_edit_run
-rust/crates/lineage/src/lineage.rs	child_entry	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	child_link_act	shell	performs the store calls of the acts that only a link has
-rust/crates/lineage/src/lineage.rs	children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	children_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	close_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	close_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	close_to_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	close_to_readers	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	collect_family_page_members	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	confirm_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	confirm_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	contains	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	continues	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	cross	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	decide	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	decide_child_edit_end	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	decode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	default	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/fork_retention.rs)
-rust/crates/lineage/src/lineage.rs	disposing_children	shell	passes the call to indexed
-rust/crates/lineage/src/lineage.rs	drop_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	edge_blocks_closed_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	edge_key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	edges	shell	takes the edges of the manifest
-rust/crates/lineage/src/lineage.rs	edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	encode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	enter_import	shell	passes the call to custody::register
-rust/crates/lineage/src/lineage.rs	exists	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	family_edges_cursor	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	family_edges_incomplete	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	fence_forks	shell	passes the floor to custody::fence, which decides
-rust/crates/lineage/src/lineage.rs	finish_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	forget_child	shell	passes the call to change_child; open callees: change_child (this file)
-rust/crates/lineage/src/lineage.rs	forget_ended_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	forget_unborn	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	fork	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	fork_at	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	fork_pin_moved	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	forked_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	forks_of_closed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	founds_family	shell	reads the birth record of a child where asks_founder asks for it
-rust/crates/lineage/src/lineage.rs	fresh_uuid	shell	draws one id
-rust/crates/lineage/src/lineage.rs	has_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	has_live_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	has_owner_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	has_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	hold_disposing_child	shell	registers the child and then writes its entry
-rust/crates/lineage/src/lineage.rs	incoming_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	incoming_birth_catalog	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	incoming_birth_unrecorded_flags	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	indexed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	indexed_with_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_closed_and_free	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_current	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_expired_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_founder	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_live_birth_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	is_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	join_lost	shell	follows the declared loss of a register; chain::loss decides
-rust/crates/lineage/src/lineage.rs	join_successors	shell	reads the register of each listed successor; records_loss and chain::loss decide
-rust/crates/lineage/src/lineage.rs	joins	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	leads_to	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	lineage	shell	one read; decode decides what the bytes hold; open callees: decode (this file)
-rust/crates/lineage/src/lineage.rs	links_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	live_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	live_birth_catalogs	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	live_birth_catalogs_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	loss_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	malformed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	member_seen	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	membership	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	names_fork	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	open_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	open_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	open_loss_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	opens_no_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	parent_conflict	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	pinned	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	probe_register_lost	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	probe_secondary_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	promise_child_edit	shell	swaps in the register that promises an edit and finishes it
-rust/crates/lineage/src/lineage.rs	reach_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	read	shell	one tagged read of the manifest
-rust/crates/lineage/src/lineage.rs	read_beside_loss	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	read_child_edit	shell	reads the register and compares its pending edit
-rust/crates/lineage/src/lineage.rs	record_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	record_expired_edge_outcome	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	record_loss	shell	passes the parent to record_parent; open callees: record_parent (this file)
-rust/crates/lineage/src/lineage.rs	recorded_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	recorded_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	recorded_parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	reference_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	refuse_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	release_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	release_disposing_child	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage.rs	remove	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	require	shell	passes a database whose register or walk answers for its birth, and else reads its birth record
-rust/crates/lineage/src/lineage.rs	require_birth_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	require_birth_record	shell	reads the birth record and the origin of a database and refuses one that is not accounted for
-rust/crates/lineage/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/fork_retention.rs)
-rust/crates/lineage/src/lineage.rs	require_recorded	shell	Descent::require decides over the recorded manifest; open callees: require (this file)
-rust/crates/lineage/src/lineage.rs	root_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	run_child_edit_act	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	settle_birth	shell	reads the registers of a birth and records its settlement; Membership decides
-rust/crates/lineage/src/lineage.rs	settle_child_change	shell	reads the register again and deletes the entries of the child where takes_entries says so
-rust/crates/lineage/src/lineage.rs	settle_child_edit	shell	finishes the edit that the manifest names, if there is one; open callees: finish_child_edit (this file)
-rust/crates/lineage/src/lineage.rs	settle_expired_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	settle_one_expired_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	spend	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	spend_unheld	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	stands_without_a_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	start_child_link	shell	reads the index and the register of a child and admits its source; may_link and Membership decide
-rust/crates/lineage/src/lineage.rs	start_child_unlink	shell	reads the index and the register of a child; is_moot_unlink and Membership decide
-rust/crates/lineage/src/lineage.rs	still_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	swap	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	through_losses	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	try_child_change	shell	reads the register of the parent and hands it to the step that its change calls for
-rust/crates/lineage/src/lineage.rs	unfinished_birth_on	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	unlinked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	unrecorded	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	valid_time	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	walk_losses	shell	reads each database of the walk once and follows its losses; chain decides
-rust/crates/lineage/src/lineage.rs	with_ancestors	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	withdraw_birth_root	shell	passes the call to delete_birth_root
-rust/crates/lineage/src/lineage.rs	withdraw_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	written_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/lineage/src/lineage.rs	written_register	shell	reads and decodes one register
-rust/crates/lineage/src/lineage/body.rs	child_id	shell	assembles the validated hexadecimal pairs in network byte order
-rust/crates/lineage/src/lineage/body.rs	edit_of	shell	rebuilds the UUIDs and parent of a pending edit
-rust/crates/lineage/src/lineage/body.rs	parent	shell	encodes the source root and fork variant of a parent
-rust/crates/lineage/src/lineage/body.rs	parent_of	shell	reconstructs parent metadata and borrowed roots
-rust/crates/lineage/src/lineage/body.rs	pending	shell	maps a child edit to the stored link or unlink representation
-rust/crates/lineage/src/lineage/body.rs	read	shell	reconstructs the manifest from the checked stored body
-rust/crates/lineage/src/lineage/body.rs	time	shell	encodes optional microseconds in the stored time variant
-rust/crates/lineage/src/lineage/body.rs	time_of	shell	decodes the optional stored time
-rust/crates/lineage/src/lineage/body.rs	written	shell	converts manifest fields and delegates validation to the stored body
-rust/crates/lineage/src/lineage/fork_fence.rs	admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	advance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	check_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	check_non_commit_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	close_ungranted	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	commit_slot_cas	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	current	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	delete_lease	shell	one delete of the lease; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/lineage/src/lineage/fork_fence.rs	drop_issuer_waiters	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	fence_draining	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	fenced	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	finish_restore_party_edit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	follow_ticket	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	grant	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	has_published_mark	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	hold_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	hold_gated	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	hold_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	identity	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	instance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	is_create	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	is_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	is_of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	is_restore	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	is_sound	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	issuer_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	issuer_hold_instances	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	lease_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	left_by	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	meets	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	open_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	open_hold_queue_or_push	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	open_hold_standing_or_admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	open_publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	overtake	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	own_wait_version	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	part	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	phase	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	previous_writer	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	publish_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	read	shell	reads the record under its key through read_fence_record
-rust/crates/lineage/src/lineage/fork_fence.rs	read_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	read_for_update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	record_cas_conflict	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	release_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	release_published	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	release_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	release_spent_lease	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	restore_fence_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	retire_slot	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	retire_slot_leases	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	seal_capture	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	settles	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	slot_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	stamp_slot_write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	stands	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	supersede_own_holds	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	take_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	write_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence.rs	written_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	acknowledge	shell	one publication; gate_step::settles_more decides
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	admits_restore	shell	one refusal under an open instance
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	answered_lease	shell	opens a lease without an answer again
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	classify	shell	passes the frames on
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	current	shell	compares the age of the view and the state of the lease
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	drop	shell	raises the sent extent and the last send
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	fence_poll	shell	passes the two bounds to next_pause
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	gate_error	shell	maps the turn of an error to its refusal
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	gating	shell	joins the units of the standing fences; gate_step::stops_all decides on removed publications
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	handed_over	shell	puts the holds on the record of their issuer, and reads that record where it takes no more
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	has_unsettled_tail	shell	two reads; gate_step::is_unsettled decides
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	held	shell	one projection of the stand
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	idle_deadline	shell	adds the interval to the last send; gate_step::is_due decides
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	judge_ended	shell	parts the instances by issuer; is_judged decides which issuers are judged
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	judge_instances	shell	joins what each instance and the record still gate
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	judged	shell	drained and gates decide; maps their answer
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	keep_recorded	shell	adds the recorded holds that the slot lost
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	lacks_one_of	shell	compares the identities of two views
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	lease	shell	projects the stand for gate_step
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	long_standing	shell	tells one fence once; gate_step::is_told_now decides
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	opening	shell	compares the epochs and counts the sequence of the next lease
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	recovery_due	shell	subscribes once to the channel
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	replace_lease	shell	one conditional write of the lease
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	sent_through	shell	one atomic load
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
-rust/crates/lineage/src/lineage/fork_fence/gate.rs	unsent	shell	forgets the reserved extent
-rust/crates/lineage/src/lineage/fork_retention.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/fork_retention.rs	block	shell	builds the ordinal register key
-rust/crates/lineage/src/lineage/fork_retention.rs	bounded_scope	shell	takes one family after another until none is pending
-rust/crates/lineage/src/lineage/fork_retention.rs	charge	shell	yields and replenishes the read allowance at the turn boundary
-rust/crates/lineage/src/lineage/fork_retention.rs	encode	shell	frames the stored page and copies child identities
-rust/crates/lineage/src/lineage/fork_retention.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/fork_retention.rs	head	shell	builds the parent head register key
-rust/crates/lineage/src/lineage/fork_retention.rs	note_children	shell	stamps each child of a page and refuses one that is named twice or passes the capacity
-rust/crates/lineage/src/lineage/fork_retention.rs	open	shell	decodes a page and checks its owner and shape before constructing identities
-rust/crates/lineage/src/lineage/fork_retention.rs	predecessor	shell	loads the preceding ordinal and checks its digest, floor and fullness
-rust/crates/lineage/src/lineage/fork_retention.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
-rust/crates/lineage/src/lineage/fork_retention.rs	require_cut	shell	checks the stored admission floor and reports a retired cut
-rust/crates/lineage/src/lineage/fork_retention.rs	scope	shell	calls bounded discovery with the closure capacity
-rust/crates/lineage/src/lineage/fork_retention.rs	settled	shell	reads each head again and refuses a walk that one of them changed
-rust/crates/lineage/src/lineage/fork_retention.rs	visit_pages	shell	reads the pages of one family back to its first
-rust/crates/lineage/src/lineage/lost_mark.rs	incident_key	shell	Builds the register key from the database UUID.
-rust/crates/lineage/src/lineage/lost_mark.rs	of	shell	Reads an incident and checks the stored database against the request.
-rust/crates/lineage/src/lineage/lost_mark.rs	record	shell	Consults the previous unresolved record before writing a reportable incident.
-rust/crates/lineage/src/lineage/lost_mark.rs	repeats	shell	Projects the stored writer and erase evidence into the repeat decision.
-rust/crates/lineage/src/lineage/lost_mark.rs	unsettled_silence	shell	Projects the outcome and silent position into the visibility decision.
-rust/crates/lineage/src/lineage/owed_erase.rs	covers	shell	Uses the coverage hint before checking the remaining relative set inclusion
-rust/crates/lineage/src/lineage/owed_erase.rs	flagged	shell	Walks the ancestor index and combines keyed records and inherited incidents through owed_erase_step
-rust/crates/lineage/src/lineage/owed_erase.rs	fmt	shell	Formats counts in place of sensitive row and unit identifiers
-rust/crates/lineage/src/lineage/owed_erase.rs	incident_key	shell	Builds the lineage register key for the database incident
-rust/crates/lineage/src/lineage/owed_erase.rs	of	shell	Reads the incident under the database key and checks its owner
-rust/crates/lineage/src/lineage/owed_erase.rs	read_at	shell	Reads the stored record and applies the verified owner and absence checks
-rust/crates/lineage/src/lineage/owed_erase.rs	record	shell	Persists every relative flag before writing the incident
-rust/crates/lineage/src/lineage/settled_children.rs	children_to_judge	shell	takes each named successor once
-rust/crates/lineage/src/lineage/settled_children.rs	judge_children	shell	standing decides for each successor
-rust/crates/lineage/src/lineage/split_history.rs	incident_key	shell	Formats the database, segment and two fixed-width position fields as the lineage register key.
-rust/crates/lineage/src/lineage/split_history.rs	of	shell	Reads the optional framed record and rejects an identity mismatch through identifies.
-rust/crates/lineage/src/lineage/split_history.rs	record	shell	Serializes the evidence and forwards the framed record to create at the incident key.
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	decide	shell	releases decides whether a ruling releases; a record that is decided stays, another is marked, emptied and stored under its tag
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	encoded	shell	serialises and frames the record; unconfirmed_holds_step::fits decides the size
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	full	shell	names the error of a record that is too long
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	hand_over	shell	Reads the tagged record, receives each instance and retries a conflicting write only when grew reports new holds.
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	is_over	shell	the verified hold_over decides; open callees: says (this file)
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	kept	shell	filters the holds by is_over; open callees: is_over (this file)
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	leaves_slot	shell	the verified leaves_slot decides; open callees: says (this file)
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	lost_requests	shell	projects the request ids that the record keeps and whether it could be read
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	missing	shell	names the error of a missing record
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	of	shell	reads the record and drops its tag; open callees: read (this file)
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	open	shell	creates the first record; one that stands is kept
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	read	shell	reads the record through the store; unconfirmed_holds_step::is_foreign decides whether it is of another database
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	receive	shell	Looks up the identity and applies handoff to append a released or retained hold with its publication mark.
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	record_key	shell	formats the register key of the database
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	says	shell	looks the instance up and copies the two marks
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	seen	shell	reads the tag and then the record; a missing or damaged record is answered as failed and any other error is passed on
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	stored	shell	replaces under the tag or creates, and answers whether the store wrote
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	unstated	shell	the record of a database that said nothing: told, not decided, no holds
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	waiting	shell	counts the distinct requests and the distinct units of the kept holds
-rust/crates/lineage/src/lineage/unconfirmed_holds.rs	waits	shell	asks whether a hold is kept; unconfirmed_holds_step::waits decides
-rust/crates/lineage/src/lineage/unread.rs	collect_flags	shell	reads each child entry and inserts only a checked record
-rust/crates/lineage/src/lineage/unread.rs	covers	shell	passes the relative subset and each observed range to the coverage checks
-rust/crates/lineage/src/lineage/unread.rs	flagged	shell	collects indexed flags and inherited incidents by database
-rust/crates/lineage/src/lineage/unread.rs	incident_key	shell	formats the disposal register key for one database
-rust/crates/lineage/src/lineage/unread.rs	of	shell	reads the incident and checks the database named by the record
-rust/crates/lineage/src/lineage/unread.rs	read_record	shell	fetches a tagged value and decodes the checked frame
-rust/crates/lineage/src/lineage/unread.rs	record	shell	writes all promised relative flags before the incident
-rust/crates/lineage/src/lineage/unread.rs	rests_on_a_statement	shell	checks destroyed store counts only for stored-nowhere evidence
-rust/crates/lineage/src/lineage/unread.rs	write	shell	stores one disposal record with its format and key
-rust/crates/lineage/src/lineage/unread.rs	write_record	shell	frames the record and issues a create or conditional replacement only for a changed value
 rust/crates/local-log/src/client.rs	alone	shell	builds the runtime of a simulated log with the hook of its host
 rust/crates/local-log/src/client.rs	clock	shell	reads the signed time and the withheld one
 rust/crates/local-log/src/client.rs	close	shell	yields the keeper; the next opening asks for it where that fails
@@ -40286,6 +39918,37 @@ rust/crates/unit-store/src/artefact_io/staging.rs	read	shell	passes the call to 
 rust/crates/unit-store/src/artefact_io/staging.rs	replace	shell	opens one file as a replaced one
 rust/crates/unit-store/src/artefact_io/staging.rs	seek	shell	passes the call to the file
 rust/crates/unit-store/src/artefact_io/staging.rs	write	shell	passes the call to the file
+rust/crates/unit-store/src/birth_records.rs	checked_statement	shell	checks the statement against the configured Control
+rust/crates/unit-store/src/birth_records.rs	database_destroyed	shell	asks the key home for the recorded founder retirement
+rust/crates/unit-store/src/birth_records.rs	decode	shell	decodes the stored birth and reconstructs its UUID
+rust/crates/unit-store/src/birth_records.rs	destroy_last_member	shell	releases the member lease and retires the founder slot
+rust/crates/unit-store/src/birth_records.rs	destruction_record	shell	constructs the destruction register path
+rust/crates/unit-store/src/birth_records.rs	encode	shell	serializes the family birth variant
+rust/crates/unit-store/src/birth_records.rs	family	shell	reads the founder and the replacement record of a database
+rust/crates/unit-store/src/birth_records.rs	family_root	shell	projects root_founder from the decoded birth variant
+rust/crates/unit-store/src/birth_records.rs	forget_birth	shell	releases a descendant lease before deleting its birth record
+rust/crates/unit-store/src/birth_records.rs	founder	shell	projects the founder that both forms of a birth record hold
+rust/crates/unit-store/src/birth_records.rs	has_birth	shell	maps fresh object presence and missing errors to a boolean
+rust/crates/unit-store/src/birth_records.rs	inherit_birth	shell	records the replacement set and import edge before writing the birth
+rust/crates/unit-store/src/birth_records.rs	lineage_of	shell	resolves a recorded founder or returns the unresolved lineage error
+rust/crates/unit-store/src/birth_records.rs	origin	shell	maps root identity and membership to the family origin
+rust/crates/unit-store/src/birth_records.rs	read_birth	shell	decodes a fresh birth or reports absence
+rust/crates/unit-store/src/birth_records.rs	read_replaced	shell	reads and decodes the nonempty replacement record
+rust/crates/unit-store/src/birth_records.rs	record	shell	locates the database birth register
+rust/crates/unit-store/src/birth_records.rs	record_key	shell	returns the birth object key
+rust/crates/unit-store/src/birth_records.rs	record_region_destruction	shell	checks region membership and holds before recording the signed statement
+rust/crates/unit-store/src/birth_records.rs	recovery_binding	shell	frames the named or absent bucket using recovery_format
+rust/crates/unit-store/src/birth_records.rs	recovery_record	shell	constructs the family recovery register path
+rust/crates/unit-store/src/birth_records.rs	region_destruction	shell	checks loss identity and verifies the recorded signature
+rust/crates/unit-store/src/birth_records.rs	rejoin_birth	shell	requires existing region evidence before reopening a foreign root
+rust/crates/unit-store/src/birth_records.rs	replaced_record	shell	constructs the replaced-region register path
+rust/crates/unit-store/src/birth_records.rs	replaced_regions	shell	enforces region evidence on an imported root
+rust/crates/unit-store/src/birth_records.rs	require_family_medium	shell	checks the mounted recovery binding against the stored commission
+rust/crates/unit-store/src/birth_records.rs	require_foreign	shell	checks founder locality and rejects conflicting prior births
+rust/crates/unit-store/src/birth_records.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
+rust/crates/unit-store/src/birth_records.rs	unnamed_region	shell	constructs the missing region error
+rust/crates/unit-store/src/birth_records.rs	write_birth	shell	selects root or inherited founder using starts_family
+rust/crates/unit-store/src/birth_records.rs	write_family	shell	commissions a new root or reopens its medium before publishing birth
 rust/crates/unit-store/src/cache.rs	admits	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
 rust/crates/unit-store/src/cache.rs	as_ref	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
 rust/crates/unit-store/src/cache.rs	as_slice	shell	thin orchestration/IO shell delegating pure decisions to cache_step and verified kernels
@@ -40445,6 +40108,335 @@ rust/crates/unit-store/src/layout.rs	nonnegative	shell	Translates an absent stor
 rust/crates/unit-store/src/layout.rs	partitioned	shell	Maps partition and position checks to the existing typed anomalies and constructs the validated root.
 rust/crates/unit-store/src/layout.rs	storage_root	shell	Renders the validated partition root and propagates invalid storage positions.
 rust/crates/unit-store/src/layout.rs	under_prefix	shell	Formats the provider prefix only when its byte length warrants a separator.
+rust/crates/unit-store/src/lineage.rs	admit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	advance_family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	answer_child_change	shell	translates the outcome of change_end
+rust/crates/unit-store/src/lineage.rs	answer_ended_parent	shell	translates the outcome of ended_parent_outcome
+rust/crates/unit-store/src/lineage.rs	apply_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	begin_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	begin_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_admitted	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_cuts	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_path	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
+rust/crates/unit-store/src/lineage.rs	birth_root_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_root_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_told	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_undecided	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	births_without_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	borrows_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	cancel	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	chain_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	change_child	shell	repeats an attempt under the backoff of the store until it has an answer
+rust/crates/unit-store/src/lineage.rs	child_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	child_edit_act	shell	performs the store call of each act of child_edit_run
+rust/crates/unit-store/src/lineage.rs	child_entry	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	child_link_act	shell	performs the store calls of the acts that only a link has
+rust/crates/unit-store/src/lineage.rs	children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	children_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	close_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	close_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	close_to_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	close_to_readers	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	collect_family_page_members	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	confirm_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	confirm_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	contains	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	continues	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	cross	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	decide	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	decide_child_edit_end	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	decode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	default	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	delete_birth_root	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/unit-store/src/lineage.rs	delete_child_entries	shell	two deletes of the child's entries; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/unit-store/src/lineage.rs	descendants	shell	passes the call to custody::scope; open callees: scope (lineage/src/lineage/fork_retention.rs)
+rust/crates/unit-store/src/lineage.rs	disposing_children	shell	passes the call to indexed
+rust/crates/unit-store/src/lineage.rs	drop_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	edge_blocks_closed_forks	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	edge_key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	edges	shell	takes the edges of the manifest
+rust/crates/unit-store/src/lineage.rs	edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	encode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	enter_import	shell	passes the call to custody::register
+rust/crates/unit-store/src/lineage.rs	exists	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	family_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	family_edges_cursor	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	family_edges_incomplete	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	fence_forks	shell	passes the floor to custody::fence, which decides
+rust/crates/unit-store/src/lineage.rs	finish_child_edit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	forget_child	shell	passes the call to change_child; open callees: change_child (this file)
+rust/crates/unit-store/src/lineage.rs	forget_ended_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	forget_unborn	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	fork_pin_moved	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	forked_from	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	forks_of_closed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	founds_family	shell	reads the birth record of a child where asks_founder asks for it
+rust/crates/unit-store/src/lineage.rs	fresh_uuid	shell	draws one id
+rust/crates/unit-store/src/lineage.rs	has_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	has_live_children	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	has_owner_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	has_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	hold_disposing_child	shell	registers the child and then writes its entry
+rust/crates/unit-store/src/lineage.rs	incoming_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	incoming_birth_catalog	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	incoming_birth_unrecorded_flags	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	indexed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	indexed_with_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_closed_and_free	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_current	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_expired_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_founder	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_live_birth_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	is_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	join_lost	shell	follows the declared loss of a register; chain::loss decides
+rust/crates/unit-store/src/lineage.rs	join_successors	shell	reads the register of each listed successor; records_loss and chain::loss decide
+rust/crates/unit-store/src/lineage.rs	joins	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	key	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	leads_to	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	lineage	shell	one read; decode decides what the bytes hold; open callees: decode (this file)
+rust/crates/unit-store/src/lineage.rs	links_of	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	live_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	live_birth_catalogs	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	live_birth_catalogs_page	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	loss_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	malformed	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	member_seen	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	membership	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	names_fork	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	open_birth_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	open_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	open_loss_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	opens_no_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	parent_conflict	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	pinned	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	probe_register_lost	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	probe_secondary_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	promise_child_edit	shell	swaps in the register that promises an edit and finishes it
+rust/crates/unit-store/src/lineage.rs	reach_limit	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	read	shell	one tagged read of the manifest
+rust/crates/unit-store/src/lineage.rs	read_beside_loss	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	read_child_edit	shell	reads the register and compares its pending edit
+rust/crates/unit-store/src/lineage.rs	record_child	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	record_expired_edge_outcome	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	record_loss	shell	passes the parent to record_parent; open callees: record_parent (this file)
+rust/crates/unit-store/src/lineage.rs	recorded_links	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	recorded_parent	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	reference_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	refuse_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	release_birth_root	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	release_disposing_child	shell	one delete of the entry; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/unit-store/src/lineage.rs	remove	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	require	shell	passes a database whose register or walk answers for its birth, and else reads its birth record
+rust/crates/unit-store/src/lineage.rs	require_birth_open	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	require_birth_record	shell	reads the birth record and the origin of a database and refuses one that is not accounted for
+rust/crates/unit-store/src/lineage.rs	require_fork_cut	shell	custody::require_cut decides; open callees: require_cut (lineage/src/lineage/fork_retention.rs)
+rust/crates/unit-store/src/lineage.rs	require_recorded	shell	Descent::require decides over the recorded manifest; open callees: require (this file)
+rust/crates/unit-store/src/lineage.rs	root_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	run_child_edit_act	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	settle_birth	shell	reads the registers of a birth and records its settlement; Membership decides
+rust/crates/unit-store/src/lineage.rs	settle_child_change	shell	reads the register again and deletes the entries of the child where takes_entries says so
+rust/crates/unit-store/src/lineage.rs	settle_child_edit	shell	finishes the edit that the manifest names, if there is one; open callees: finish_child_edit (this file)
+rust/crates/unit-store/src/lineage.rs	settle_expired_edges	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	settle_one_expired_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	spend	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	spend_unheld	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	stands_without_a_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	start_child_link	shell	reads the index and the register of a child and admits its source; may_link and Membership decide
+rust/crates/unit-store/src/lineage.rs	start_child_unlink	shell	reads the index and the register of a child; is_moot_unlink and Membership decide
+rust/crates/unit-store/src/lineage.rs	still_linked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	swap	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	through_losses	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	try_child_change	shell	reads the register of the parent and hands it to the step that its change calls for
+rust/crates/unit-store/src/lineage.rs	unfinished_birth_on	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	unlinked	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	unrecorded	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	walk_losses	shell	reads each database of the walk once and follows its losses; chain decides
+rust/crates/unit-store/src/lineage.rs	with_ancestors	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	withdraw_birth_root	shell	passes the call to delete_birth_root
+rust/crates/unit-store/src/lineage.rs	withdraw_edge	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	written_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	written_register	shell	reads and decodes one register
+rust/crates/unit-store/src/lineage/body.rs	child_id	shell	assembles the validated hexadecimal pairs in network byte order
+rust/crates/unit-store/src/lineage/body.rs	edit_of	shell	rebuilds the UUIDs and parent of a pending edit
+rust/crates/unit-store/src/lineage/body.rs	parent	shell	encodes the source root and fork variant of a parent
+rust/crates/unit-store/src/lineage/body.rs	parent_of	shell	reconstructs parent metadata and borrowed roots
+rust/crates/unit-store/src/lineage/body.rs	pending	shell	maps a child edit to the stored link or unlink representation
+rust/crates/unit-store/src/lineage/body.rs	read	shell	reconstructs the manifest from the checked stored body
+rust/crates/unit-store/src/lineage/body.rs	time	shell	encodes optional microseconds in the stored time variant
+rust/crates/unit-store/src/lineage/body.rs	time_of	shell	decodes the optional stored time
+rust/crates/unit-store/src/lineage/body.rs	written	shell	converts manifest fields and delegates validation to the stored body
+rust/crates/unit-store/src/lineage/fork_fence.rs	admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	advance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	check_non_commit_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	close_ungranted	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	commit_slot_cas	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	current	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	delete_lease	shell	one delete of the lease; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/unit-store/src/lineage/fork_fence.rs	drop_issuer_waiters	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	fence_draining	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	fenced	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	finish_restore_party_edit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	follow_ticket	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	grant	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	has_published_mark	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	hold_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	hold_gated	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	hold_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	identity	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	instance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	is_create	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	is_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	is_of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	is_restore	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	is_sound	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_hold_instances	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	lease_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	left_by	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	meets	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	open_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	open_hold_queue_or_push	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	open_hold_standing_or_admit	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	open_publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	overtake	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	own_wait_version	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	part	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	phase	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	previous_writer	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	publication	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	publish_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	read	shell	reads the record under its key through read_fence_record
+rust/crates/unit-store/src/lineage/fork_fence.rs	read_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	read_for_update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	record_cas_conflict	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	release_ended	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	release_published	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	release_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	release_spent_lease	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	restore_fence_busy	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	retire_slot	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	retire_slot_leases	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	seal_capture	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	settles	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	slot_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	stamp_slot_write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	stands	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	supersede_own_holds	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	take_restore_party	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	update	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	write	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	write_fence_record	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	written_units	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	acknowledge	shell	one publication; gate_step::settles_more decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	admits_restore	shell	one refusal under an open instance
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	answered_lease	shell	opens a lease without an answer again
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check	shell	repeats the renewal until the view is current; its parts decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	check_marks	shell	compares each written unit with the closures behind its mark
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	classify	shell	passes the frames on
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	current	shell	compares the age of the view and the state of the lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	descendant	shell	builds the gate; gate_step::is_gated decides whether there is one
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	drop	shell	raises the sent extent and the last send
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	fence_poll	shell	passes the two bounds to next_pause
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	flags_publication	shell	reads whether an issuer flagged the member
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	gate_error	shell	maps the turn of an error to its refusal
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	gating	shell	joins the units of the standing fences; gate_step::stops_all decides on removed publications
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	handed_over	shell	puts the holds on the record of their issuer, and reads that record where it takes no more
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	has_unsettled_tail	shell	two reads; gate_step::is_unsettled decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	held	shell	one projection of the stand
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	idle_deadline	shell	adds the interval to the last send; gate_step::is_due decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judge_ended	shell	parts the instances by issuer; is_judged decides which issuers are judged
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judge_instances	shell	joins what each instance and the record still gate
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	judged	shell	drained and gates decide; maps their answer
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	keep_recorded	shell	adds the recorded holds that the slot lost
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	lacks_one_of	shell	compares the identities of two views
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	lease	shell	projects the stand for gate_step
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	long_standing	shell	tells one fence once; gate_step::is_told_now decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	open_lease	shell	repeats one conditional write of the lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	opening	shell	compares the epochs and counts the sequence of the next lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	owed_marks	shell	collects the marks of removed publications; is_still_published and owed_mark decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	publish_view	shell	writes the lease where it does not state the generation
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	read_marks	shell	reads each mark in order; keeps_closures decides whether its closures are read again
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	recovery_due	shell	subscribes once to the channel
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	renew_held	shell	reads the slot, then the marks, and stores the view; must_open and wakes_recovery decide
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	replace_lease	shell	one conditional write of the lease
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	seen	shell	keeps the time at which an instance was first seen
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	sent_through	shell	one atomic load
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	still_draining	shell	reads whether an issuer flagged the member; drained decides
+rust/crates/unit-store/src/lineage/fork_fence/gate.rs	unsent	shell	forgets the reserved extent
+rust/crates/unit-store/src/lineage/fork_retention.rs	admit	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/unit-store/src/lineage/fork_retention.rs	block	shell	builds the ordinal register key
+rust/crates/unit-store/src/lineage/fork_retention.rs	bounded_scope	shell	takes one family after another until none is pending
+rust/crates/unit-store/src/lineage/fork_retention.rs	charge	shell	yields and replenishes the read allowance at the turn boundary
+rust/crates/unit-store/src/lineage/fork_retention.rs	encode	shell	frames the stored page and copies child identities
+rust/crates/unit-store/src/lineage/fork_retention.rs	fence	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/unit-store/src/lineage/fork_retention.rs	head	shell	builds the parent head register key
+rust/crates/unit-store/src/lineage/fork_retention.rs	note_children	shell	stamps each child of a page and refuses one that is named twice or passes the capacity
+rust/crates/unit-store/src/lineage/fork_retention.rs	open	shell	decodes a page and checks its owner and shape before constructing identities
+rust/crates/unit-store/src/lineage/fork_retention.rs	predecessor	shell	loads the preceding ordinal and checks its digest, floor and fullness
+rust/crates/unit-store/src/lineage/fork_retention.rs	register	shell	passes the edit to update, which decides; open callees: update (this file)
+rust/crates/unit-store/src/lineage/fork_retention.rs	require_cut	shell	checks the stored admission floor and reports a retired cut
+rust/crates/unit-store/src/lineage/fork_retention.rs	scope	shell	calls bounded discovery with the closure capacity
+rust/crates/unit-store/src/lineage/fork_retention.rs	settled	shell	reads each head again and refuses a walk that one of them changed
+rust/crates/unit-store/src/lineage/fork_retention.rs	visit_pages	shell	reads the pages of one family back to its first
+rust/crates/unit-store/src/lineage/lost_mark.rs	incident_key	shell	Builds the register key from the database UUID.
+rust/crates/unit-store/src/lineage/lost_mark.rs	of	shell	Reads an incident and checks the stored database against the request.
+rust/crates/unit-store/src/lineage/lost_mark.rs	record	shell	Consults the previous unresolved record before writing a reportable incident.
+rust/crates/unit-store/src/lineage/lost_mark.rs	repeats	shell	Projects the stored writer and erase evidence into the repeat decision.
+rust/crates/unit-store/src/lineage/lost_mark.rs	unsettled_silence	shell	Projects the outcome and silent position into the visibility decision.
+rust/crates/unit-store/src/lineage/owed_erase.rs	covers	shell	Uses the coverage hint before checking the remaining relative set inclusion
+rust/crates/unit-store/src/lineage/owed_erase.rs	flagged	shell	Walks the ancestor index and combines keyed records and inherited incidents through owed_erase_step
+rust/crates/unit-store/src/lineage/owed_erase.rs	fmt	shell	Formats counts in place of sensitive row and unit identifiers
+rust/crates/unit-store/src/lineage/owed_erase.rs	incident_key	shell	Builds the lineage register key for the database incident
+rust/crates/unit-store/src/lineage/owed_erase.rs	of	shell	Reads the incident under the database key and checks its owner
+rust/crates/unit-store/src/lineage/owed_erase.rs	read_at	shell	Reads the stored record and applies the verified owner and absence checks
+rust/crates/unit-store/src/lineage/owed_erase.rs	record	shell	Persists every relative flag before writing the incident
+rust/crates/unit-store/src/lineage/settled_children.rs	children_to_judge	shell	takes each named successor once
+rust/crates/unit-store/src/lineage/settled_children.rs	judge_children	shell	standing decides for each successor
+rust/crates/unit-store/src/lineage/split_history.rs	incident_key	shell	Formats the database, segment and two fixed-width position fields as the lineage register key.
+rust/crates/unit-store/src/lineage/split_history.rs	of	shell	Reads the optional framed record and rejects an identity mismatch through identifies.
+rust/crates/unit-store/src/lineage/split_history.rs	record	shell	Serializes the evidence and forwards the framed record to create at the incident key.
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	decide	shell	releases decides whether a ruling releases; a record that is decided stays, another is marked, emptied and stored under its tag
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	encoded	shell	serialises and frames the record; unconfirmed_holds_step::fits decides the size
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	full	shell	names the error of a record that is too long
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	hand_over	shell	Reads the tagged record, receives each instance and retries a conflicting write only when grew reports new holds.
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	is_over	shell	the verified hold_over decides; open callees: says (this file)
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	kept	shell	filters the holds by is_over; open callees: is_over (this file)
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	leaves_slot	shell	the verified leaves_slot decides; open callees: says (this file)
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	lost_requests	shell	projects the request ids that the record keeps and whether it could be read
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	missing	shell	names the error of a missing record
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	of	shell	reads the record and drops its tag; open callees: read (this file)
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	open	shell	creates the first record; one that stands is kept
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	read	shell	reads the record through the store; unconfirmed_holds_step::is_foreign decides whether it is of another database
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	receive	shell	Looks up the identity and applies handoff to append a released or retained hold with its publication mark.
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	record_key	shell	formats the register key of the database
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	says	shell	looks the instance up and copies the two marks
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	seen	shell	reads the tag and then the record; a missing or damaged record is answered as failed and any other error is passed on
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	stored	shell	replaces under the tag or creates, and answers whether the store wrote
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	unstated	shell	the record of a database that said nothing: told, not decided, no holds
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	waiting	shell	counts the distinct requests and the distinct units of the kept holds
+rust/crates/unit-store/src/lineage/unconfirmed_holds.rs	waits	shell	asks whether a hold is kept; unconfirmed_holds_step::waits decides
+rust/crates/unit-store/src/lineage/unread.rs	collect_flags	shell	reads each child entry and inserts only a checked record
+rust/crates/unit-store/src/lineage/unread.rs	covers	shell	passes the relative subset and each observed range to the coverage checks
+rust/crates/unit-store/src/lineage/unread.rs	flagged	shell	collects indexed flags and inherited incidents by database
+rust/crates/unit-store/src/lineage/unread.rs	incident_key	shell	formats the disposal register key for one database
+rust/crates/unit-store/src/lineage/unread.rs	of	shell	reads the incident and checks the database named by the record
+rust/crates/unit-store/src/lineage/unread.rs	read_record	shell	fetches a tagged value and decodes the checked frame
+rust/crates/unit-store/src/lineage/unread.rs	record	shell	writes all promised relative flags before the incident
+rust/crates/unit-store/src/lineage/unread.rs	rests_on_a_statement	shell	checks destroyed store counts only for stored-nowhere evidence
+rust/crates/unit-store/src/lineage/unread.rs	write	shell	stores one disposal record with its format and key
+rust/crates/unit-store/src/lineage/unread.rs	write_record	shell	frames the record and issues a create or conditional replacement only for a changed value
 rust/crates/unit-store/src/memory.rs	default	shell	gives back what new answers
 rust/crates/unit-store/src/memory.rs	new	shell	opens a new memory leaf and a writer over it
 rust/crates/unit-store/src/memory.rs	publisher	shell	leaves the publication database to the default rule
