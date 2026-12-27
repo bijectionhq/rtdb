@@ -113,7 +113,7 @@ struct NodeLog {
 
 pub(super) fn random<const N: usize>(entropy: &dyn Entropy) -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    entropy.fill_bytes(&mut bytes).map_err(rtdb_effects::entropy_failed)?;
+    entropy.fill_bytes(&mut bytes).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(bytes)
 }
 

@@ -78,7 +78,7 @@ use rtdb_store::register::Pool;
 use rtdb_value::error::Result;
 
 fn fresh_uuid(entropy: &dyn logkeeper_effects::Entropy) -> Result<uuid::Uuid> {
-    rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+    rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
 }
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of

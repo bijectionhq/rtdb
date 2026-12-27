@@ -95,7 +95,7 @@ pub struct AzurePorts {
 
 impl AzurePorts {
     fn run_id(&self) -> Result<Uuid> {
-        Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map_err(rtdb_effects::entropy_failed)?))
+        Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map_err(|_| rtdb_value::errors::entropy_failed())?))
     }
 }
 

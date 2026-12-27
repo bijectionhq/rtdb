@@ -11289,3 +11289,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(storage): own closed-unit reads and time root fetches through the store (unverified)**
   Owes `cargo test --locked -p rtdb-erase-ledger`, `cargo test --locked -p rtdb-fold-persisted durable_roots` and `cargo test --locked -p rtdb-effects task`. Check cancellation, joined misses, retry and timeout on a paused clock, and the reclamation and root-read shells.
+
+- **refactor(entropy): separate simulation scope and failure values from the runtime (unverified)**
+  Owes `cargo test --locked -p rtdb-buggify -p rtdb-effects -p rtdb-crypto -p rtdb-seal -p rtdb-token-issuer -p rtdb-record-payload`, DST guards, host-effects mutants and proof remapping for entropy_message.

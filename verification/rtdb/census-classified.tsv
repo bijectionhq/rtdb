@@ -11521,7 +11521,6 @@ rust/crates/effects/src/deterministic.rs	handle	shell	thin deterministic fault-i
 rust/crates/effects/src/deterministic.rs	heal_all	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	heal_call	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	heal_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	is_thread_entropy_active	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	match_call_dynamic	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	match_call_static	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	match_stream_dynamic	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -11545,7 +11544,7 @@ rust/crates/effects/src/deterministic.rs	sweep_stage	shell	thin deterministic fa
 rust/crates/effects/src/deterministic.rs	through_suspend	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	try_chunks	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	try_complements	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	try_fill_thread_entropy	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/buggify/src/determinism.rs	try_fill_thread_entropy	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_epoch	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_gray_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -11553,7 +11552,7 @@ rust/crates/effects/src/deterministic.rs	with_host_sockets	shell	thin determinis
 rust/crates/effects/src/deterministic.rs	with_on_park	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	yield_now	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/entropy.rs	fill_random_bytes	shell	fills through the active simulation stream or requires a successful system entropy read
-rust/crates/effects/src/entropy.rs	is_deterministic_thread	shell	reads the active thread scope in simulation and reports false in host builds
+rust/crates/buggify/src/determinism.rs	is_deterministic_thread	shell	reads the active thread scope in simulation and reports false in host builds
 rust/crates/effects/src/entropy.rs	random_uuid_bytes	shell	fills one buffer through fill_random_bytes and leaves version and variant bits to uuid_v4
 rust/crates/effects/src/entropy.rs	uuid_from	shell	fills the bytes once; uuid_v4 sets the version; open callees: fill_bytes (effects/src/deterministic.rs)
 rust/crates/effects/src/guidance.rs	__sanitizer_cov_trace_pc_guard	shell	thin guidance wrapper delegating AFL bucketing, deduper, extremity, corpus, and JSON guard decisions to guidance_step
@@ -11630,7 +11629,7 @@ rust/crates/effects/src/lib.rs	certificate_cutoff	shell	host-effects checks the 
 rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runtime
 rust/crates/effects/src/lib.rs	deadline_tick	shell	the deadline uses the wall and monotonic ports of the same host
 rust/crates/effects/src/lib.rs	elapsed	shell	elapsed samples the suspend counter before the tick and forwards both readings
-rust/crates/effects/src/lib.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
+rust/crates/value/src/errors.rs	entropy_failed	shell	host-effects checks the error code and the entropy_message text source
 rust/crates/effects/src/lib.rs	now	shell	the start samples the tick before the suspend counter
 rust/crates/effects/src/lib.rs	query_instant	shell	host-effects checks that both query_parts results reach the instant constructor
 rust/crates/effects/src/lib.rs	task_stopped	shell	host-effects checks that only the panic flag reaches stop_message

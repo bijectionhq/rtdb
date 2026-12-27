@@ -242,7 +242,7 @@ impl MemoryMedia {
             )?),
         };
         let mut kms_key = [0; 32];
-        effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
+        effects.entropy().fill_bytes(&mut kms_key).map_err(|_| rtdb_value::errors::entropy_failed())?;
         #[cfg(feature = "sim")]
         let recovery = Arc::new(rtdb_cell::recovery_key_bucket::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("log-secondary"), faults: Default::default(),
@@ -468,7 +468,7 @@ impl MemoryMedia {
         let (subject, identity) = match &self.authority {
             Authority::Local(ca) => {
                 let mut node = [0; 16];
-                self.effects.entropy().fill_bytes(&mut node).map_err(rtdb_effects::entropy_failed)?;
+                self.effects.entropy().fill_bytes(&mut node).map_err(|_| rtdb_value::errors::entropy_failed())?;
                 let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
                 let subject = local_subject(node, scope, role, self.key_home.domain())?;
                 let identity = NodeIdentity::obtain(&ca.caller(subject.clone()), ca.trust(), now).await?;
@@ -708,14 +708,14 @@ impl MemoryMedia {
     ) -> Result<Vec<logkeeper_contract::SegmentId>> {
         use logkeeper_contract::SegmentKeys as _;
         let mut name = [0; 16];
-        self.effects.entropy().fill_bytes(&mut name).map_err(rtdb_effects::entropy_failed)?;
+        self.effects.entropy().fill_bytes(&mut name).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let keys = self.log_keys.segment_keys().await?;
         let mut ids = Vec::new();
         for index in 0..=rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
             name[15] = u8::try_from(index).expect("one follow budget fits in a byte");
             let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
             let mut key = [0; 32];
-            self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
+            self.effects.entropy().fill_bytes(&mut key).map_err(|_| rtdb_value::errors::entropy_failed())?;
             keys.create(log, segment, version, &keyhome::Key32::new(key)).await
                 .map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
             ids.push(segment);

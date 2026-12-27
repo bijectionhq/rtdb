@@ -8,24 +8,11 @@ use self::layout::uuid_v4;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
 
-/// Returns `true` when executing inside a [`crate::deterministic::DeterministicEffects::block_on`]
-/// thread scope.
-pub fn is_deterministic_thread() -> bool {
-    #[cfg(any(test, feature = "deterministic"))]
-    {
-        crate::deterministic::is_thread_entropy_active()
-    }
-    #[cfg(not(any(test, feature = "deterministic")))]
-    {
-        false
-    }
-}
-
 /// Fills `dest` using the active deterministic simulation thread's seeded entropy when running
 /// inside [`crate::deterministic::DeterministicEffects::block_on`], or the host CSPRNG otherwise.
 pub fn fill_random_bytes(dest: &mut [u8]) {
     #[cfg(any(test, feature = "deterministic"))]
-    if crate::deterministic::try_fill_thread_entropy(dest) {
+    if rtdb_buggify::determinism::try_fill_thread_entropy(dest) {
         return;
     }
     #[allow(clippy::expect_used, reason = "An identifier made from a buffer that was not filled would be given twice, so the caller must stop.")]

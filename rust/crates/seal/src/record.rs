@@ -45,7 +45,7 @@ impl Record {
             NonceMode::Derived => header.push(MODE_DERIVED),
             NonceMode::Random(entropy) => {
                 let mut nonce = [0u8; NONCE_BYTES];
-                entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
+                entropy.fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
                 header.push(MODE_RANDOM);
                 header.extend_from_slice(&nonce);
             }

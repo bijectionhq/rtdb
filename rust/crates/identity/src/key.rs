@@ -34,7 +34,7 @@ impl NodeKey {
     /// deterministic Ed25519 keypair from seeded thread entropy so every node identity, certificate,
     /// signature, and `SegmentId` replays bit-for-bit identically.
     pub fn generate() -> Result<Self> {
-        match key_w41_step::source(rtdb_effects::entropy::is_deterministic_thread()) {
+        match key_w41_step::source(rtdb_buggify::determinism::is_deterministic_thread()) {
             key_w41_step::Source::Seeded => {
                 let mut seed = Zeroizing::new([0u8; 32]);
                 rtdb_effects::entropy::fill_random_bytes(&mut *seed);

@@ -10,7 +10,7 @@ use aws_lc_rs::{
     digest::{Context, SHA256},
     error::Unspecified,
 };
-use rtdb_effects::entropy::is_deterministic_thread;
+use rtdb_buggify::determinism::is_deterministic_thread;
 use zeroize::Zeroizing;
 
 use crate::symmetric::SIV_TAG_BYTES;

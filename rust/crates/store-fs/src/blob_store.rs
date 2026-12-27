@@ -137,7 +137,7 @@ impl FsBlobStore {
 
 /// A name that no other object or stage has.
 fn drawn(entropy: &dyn Entropy) -> Result<Uuid> {
-    Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?))
+    Ok(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?))
 }
 
 async fn canonical_root(config: &FsConfig, io: &IoRegion) -> Result<PathBuf> {

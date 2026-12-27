@@ -352,7 +352,7 @@ impl SimulatedKeepers {
             Arc::clone(effects.entropy()),
             |_| {
                 let mut seed = [0; 32];
-                effects.entropy().fill_bytes(&mut seed).map_err(rtdb_effects::entropy_failed)?;
+                effects.entropy().fill_bytes(&mut seed).map_err(|_| rtdb_value::errors::entropy_failed())?;
                 let signer = Signer::from_seed(&seed);
                 seed.fill(0);
                 Ok(signer)

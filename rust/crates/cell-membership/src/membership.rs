@@ -1478,7 +1478,7 @@ pub async fn run_cell(
     membership: &Membership, registers: &Registers, client: &MembershipClient, wall: &dyn WallClock,
     entropy: &dyn logkeeper_effects::Entropy, cancellation: CancellationToken,
 ) -> Result<()> {
-    let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?).to_string();
+    let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?).to_string();
     let reader = CellReader { membership, registers, client, wall, reader, pools: Mutex::default() };
     let reader = &reader;
     let timers = (interval(DISCOVER_EVERY), interval(Duration::from_millis(100)), interval(POLL_EVERY));

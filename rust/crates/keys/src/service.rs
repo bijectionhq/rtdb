@@ -20,7 +20,7 @@ pub type DataKey = Zeroizing<[u8; 32]>;
 
 pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
-    entropy.fill_bytes(&mut *key).map_err(rtdb_effects::entropy_failed)?;
+    entropy.fill_bytes(&mut *key).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(key)
 }
 

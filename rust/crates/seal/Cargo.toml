@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-format/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -18,7 +18,6 @@ logkeeper-effects.workspace = true
 rtdb-format = { path = "../format", default-features = false }
 bytes.workspace = true
 rtdb-crypto.workspace = true
-rtdb-effects.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 subtle.workspace = true

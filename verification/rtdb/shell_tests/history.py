@@ -2906,7 +2906,7 @@ class HistoryShellTests(ShellCase):
              "RecordPayload::new(plaintext, self.keys.entropy().as_ref())",
              "RecordPayload::new(plaintext, rtdb_effects::system::entropy().as_ref())"),
             ("the writer prefixes plaintext with a fresh salt",
-             "entropy.fill_bytes(&mut *salt).map_err(rtdb_effects::entropy_failed)?;", ""),
+             "entropy.fill_bytes(&mut *salt).map_err(|_| rtdb_value::errors::entropy_failed())?;", ""),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "RecordPayload::with_salt(&opening.salt, plain)", "self.payload(plain)?"),
             ("the staged filter and birth record seal under the same leaf and carry the same salt",

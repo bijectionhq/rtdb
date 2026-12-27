@@ -32,7 +32,7 @@ pub struct FlightSessionKeyring {
 impl FlightSessionKeyring {
     pub fn new(keyring: Arc<SessionStateKeyring>, entropy: &dyn Entropy) -> Result<Self, Anomaly> {
         let mut key = Zeroizing::new([0u8; 32]);
-        entropy.fill_bytes(&mut *key).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut *key).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self { keyring, credential_key: Arc::new(HmacSha256::new(key.as_slice())) })
     }
 

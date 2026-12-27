@@ -8,7 +8,8 @@ use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Versio
 use logkeeper_effects::Monotonic;
 use rand_core::{OsRng, RngCore};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{HeldSince, entropy::{fill_random_bytes, is_deterministic_thread}};
+use rtdb_effects::{HeldSince, entropy::fill_random_bytes};
+use rtdb_buggify::determinism::is_deterministic_thread;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

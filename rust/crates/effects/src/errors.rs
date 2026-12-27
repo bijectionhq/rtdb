@@ -6,10 +6,6 @@ pub const DETERMINISTIC_RUNTIME: Code = Code::new(
     "rtdb.effects/deterministic-runtime",
     Kind::Fault(FaultKind::Internal),
 );
-pub const ENTROPY: Code = Code::new(
-    "rtdb.effects/entropy",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const THREAD_CPU: Code = Code::new(
     "rtdb.effects/thread-cpu",
     Kind::Fault(FaultKind::Internal),

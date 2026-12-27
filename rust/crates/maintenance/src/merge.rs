@@ -1249,6 +1249,6 @@ mod tests;
 
 fn fresh_unit_salt(store: &UnitStore) -> Result<[u8; 32]> {
     let mut salt = [0; 32];
-    store.keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+    store.keys().entropy().fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(salt)
 }

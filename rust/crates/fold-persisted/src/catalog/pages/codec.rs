@@ -22,7 +22,7 @@ impl TopSalt {
 
     pub(super) fn draw(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
         let mut salt = Self::MISSING;
-        entropy.fill_bytes(&mut salt.0).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut salt.0).map_err(|_| rtdb_value::errors::entropy_failed())?;
         salt.require()
     }
 

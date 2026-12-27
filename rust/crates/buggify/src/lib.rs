@@ -117,3 +117,5 @@ mod tests {
         assert_eq!(fault_sites::known().contains_key("test.site"), is_compiled());
     }
 }
+
+pub mod determinism;

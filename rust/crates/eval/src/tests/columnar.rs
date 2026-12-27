@@ -118,7 +118,7 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
         _: &LogicalType,
         ctx: &EvalContext<'_>,
     ) -> rtdb_value::error::Result<rtdb_columnar::ChargedColumn> {
-        ctx.entropy.expect("a columnar test gives an entropy port").fill_bytes(&mut [0]).map_err(rtdb_effects::entropy_failed)?;
+        ctx.entropy.expect("a columnar test gives an entropy port").fill_bytes(&mut [0]).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let array = arrow_array::Int64Array::from_iter_values(std::iter::repeat_n(42, rows));
         rtdb_columnar::ChargedColumn::built(Arc::new(array), ctx.budget)
     }
@@ -173,7 +173,7 @@ fn run_const_retries_a_failed_column_kernel_on_next_reach() {
     assert_eq!(entropy.0.load(Ordering::Relaxed), 0);
     assert_eq!(
         run.eval_batch(&batch, &ctx).unwrap_err().code,
-        rtdb_effects::errors::ENTROPY
+        rtdb_value::errors::ENTROPY
     );
     for _ in 0..2 {
         assert_eq!(

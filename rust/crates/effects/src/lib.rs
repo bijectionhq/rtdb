@@ -155,11 +155,6 @@ pub fn query_instant(wall: WallTime) -> QueryInstant {
     QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
 }
 
-/// The anomaly an unreadable entropy source (`logkeeper_effects::EntropyFailed`) raises in RTDB.
-pub fn entropy_failed(_: logkeeper_effects::EntropyFailed) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(errors::ENTROPY, effects_step::entropy_message())
-}
-
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
 /// row, a key or a statement, so a refusal or a log line takes this text and never that one. The panic hook prints where
 /// the panic happened.

@@ -455,7 +455,7 @@ fn require_capacity(memory: &MemoryBudget, options: &NodeOptions) -> Result<()> 
 /// A keyring with one new secret.
 fn session_keyring_from(entropy: &Arc<dyn logkeeper_effects::Entropy>) -> Result<Arc<crate::portable::SessionStateKeyring>> {
     let mut secret = [0; 32];
-    entropy.fill_bytes(&mut secret).map_err(rtdb_effects::entropy_failed)?;
+    entropy.fill_bytes(&mut secret).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(Arc::new(crate::portable::SessionStateKeyring::new(crate::portable::SessionStateKey::new(1, secret))))
 }
 

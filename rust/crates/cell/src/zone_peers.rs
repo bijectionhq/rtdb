@@ -52,7 +52,7 @@ pub fn cache_lifetime(root: &Path, entropy: &dyn logkeeper_effects::Entropy) -> 
         }
         step::Lifetime::Create => {}
     }
-    let bytes = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
+    let bytes = rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?;
     let id = NodeId::new(Uuid::from_bytes(bytes))?;
     let staged = root.join(format!("{CACHE_LIFETIME}.tmp"));
     step::published(id, keep_lifetime(&staged, &path, id)).map_err(io)

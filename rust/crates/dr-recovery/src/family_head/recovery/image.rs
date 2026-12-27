@@ -77,7 +77,7 @@ impl ImageSalt {
 
     pub fn draw(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
         let mut salt = [0; 32];
-        entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Self::checked(salt).ok_or_else(|| fault("A recovery image object has no salt"))
     }
 

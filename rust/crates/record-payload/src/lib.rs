@@ -33,7 +33,7 @@ pub struct RecordPayload(Zeroizing<Vec<u8>>);
 impl RecordPayload {
     fn new(plaintext: &[u8], entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
-        entropy.fill_bytes(&mut *salt).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut *salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self::with_salt(&salt, plaintext))
     }
 

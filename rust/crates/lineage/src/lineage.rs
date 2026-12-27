@@ -387,7 +387,7 @@ fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
 }
 
 fn fresh_uuid(entropy: &dyn logkeeper_effects::Entropy) -> Result<Uuid> {
-    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
 }
 
 fn encode(entropy: &dyn logkeeper_effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
@@ -2201,7 +2201,7 @@ mod tests {
         impl Entropy for Refuse {
             fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
         }
-        assert_eq!(encode(&Refuse, &Lineage::default()).unwrap_err().code, rtdb_effects::errors::ENTROPY);
+        assert_eq!(encode(&Refuse, &Lineage::default()).unwrap_err().code, rtdb_value::errors::ENTROPY);
     }
 
     const FORK: Birth = Birth::Fork { at: 7, as_of: None };

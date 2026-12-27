@@ -340,7 +340,7 @@ impl WriterCore {
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, until).await?;
         // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
         let mut salt = [0; 32];
-        self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let mut prepared = if staged_units.is_empty() {
             crate::publication::PreparedStagePart::new(body, salt)
         } else {

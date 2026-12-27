@@ -38,7 +38,7 @@ impl Authentication {
     /// An identifier that nobody can guess.
     pub(crate) fn unguessable(&self) -> Result<Uuid, Status> {
         rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map(Uuid::from_bytes)
-            .map_err(|failed| rtdb_wire::grpc::anomaly(rtdb_effects::entropy_failed(failed)))
+            .map_err(|_| rtdb_wire::grpc::anomaly(rtdb_value::errors::entropy_failed()))
     }
 
     pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {

@@ -47,7 +47,7 @@ impl<S: KeySource> KeyMaterial<S> {
 
     pub fn random(entropy: &dyn Entropy) -> Result<Self> {
         let mut bytes = Zeroizing::new([0u8; 32]);
-        entropy.fill_bytes(&mut *bytes).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut *bytes).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self::from_zeroizing(bytes))
     }
 

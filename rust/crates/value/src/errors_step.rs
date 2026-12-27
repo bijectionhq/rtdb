@@ -34,3 +34,10 @@ pub(crate) fn by_refusal<T>(refusal: Refusal, overflow: T, above_signed: T, outs
         Refusal::Overflow => overflow,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == "Could not draw random bytes from the entropy source"@,
+))]
+pub(super) fn entropy_message() -> &'static str {
+    "Could not draw random bytes from the entropy source"
+}

@@ -348,7 +348,7 @@ impl SpeculativeHead {
     pub fn new(
         durable: TransactState, erasures: Arc<LineageErasures>, max_in_flight: usize, entropy: &dyn logkeeper_effects::Entropy,
     ) -> Result<Self> {
-        let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
+        let incarnation = rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self {
             durable,
             in_flight: order::Queue::new(),

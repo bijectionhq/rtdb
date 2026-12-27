@@ -97,7 +97,7 @@ impl<'a> Place<'a> {
         }
         let mut key = Zeroizing::new([0; 32]);
         rtdb_effects::system::entropy().fill_bytes(key.as_mut_slice())
-            .map_err(rtdb_effects::entropy_failed)?;
+            .map_err(|_| rtdb_value::errors::entropy_failed())?;
         let wrapped = keys.wrap(&self.host, &self.context(), &key)?;
         self.publish(&wrapped).map_err(|error| storage(&error))?;
         Ok(key)

@@ -31,7 +31,7 @@ pub async fn placed_principal(role: PlacedRole) -> Arc<Principal> {
     };
     let grants = [("*".into(), PolicyGrant::rights(rights))].into();
     let auth = fixture_auth("rtdb", grants, &MemoryBudget::new(1 << 20)).await;
-    if !rtdb_effects::entropy::is_deterministic_thread() {
+    if !rtdb_buggify::determinism::is_deterministic_thread() {
         return admit("rtdb", &auth).await;
     }
     if let Some(principal) = cache.get() {
@@ -53,7 +53,7 @@ async fn fixture_auth(user: &str, mut grants: BTreeMap<String, PolicyGrant>, mem
 async fn admit(user: &str, auth: &Authenticator) -> Arc<Principal> {
     // Only the fixed local fixture account has a process-wide password proof.
     // Open admission on every seed for its entropy draw and apply the caller's own grants and budget.
-    if user == "rtdb" && rtdb_effects::entropy::is_deterministic_thread() {
+    if user == "rtdb" && rtdb_buggify::determinism::is_deterministic_thread() {
         static PROOF: std::sync::OnceLock<rtdb_auth::ProvedAccount> = std::sync::OnceLock::new();
         // Concurrent cold misses run independently. A cache miss must neither wait on
         // another paused runtime nor consume a cooperative turn from this seed.

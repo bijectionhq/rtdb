@@ -120,7 +120,7 @@ impl MetricsExporter {
                     continue;
                 }
             };
-            let random = effects.entropy().draw_u64().map_err(rtdb_effects::entropy_failed)?;
+            let random = effects.entropy().draw_u64().map_err(|_| rtdb_value::errors::entropy_failed())?;
             let delay = Duration::from_millis(export_step::first_delay_ms(random));
             publishers.push(Publisher { value, next: monotonic.now().saturating_add(delay), busy: false, last_published_step: 0 });
         }

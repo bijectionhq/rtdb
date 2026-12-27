@@ -155,7 +155,7 @@ impl EphemeralCustody {
         let mut nonce = [0; 32];
         let (purge, random) = nonce.split_at_mut(8);
         purge.copy_from_slice(&generation.to_be_bytes());
-        self.entropy.fill_bytes(random).map_err(rtdb_effects::entropy_failed)?;
+        self.entropy.fill_bytes(random).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(match self.inner.leases.reserve(key, nonce).await? {
             CreateOutcome::Created(tag) => Some(tag),
             CreateOutcome::Occupied => self.inner.leases.resume(key, nonce, &self.read_ctx.current()).await?,

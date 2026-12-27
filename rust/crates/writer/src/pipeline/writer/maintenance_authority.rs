@@ -43,7 +43,7 @@ impl WriterHandle {
     pub async fn expire_index_stage(&self, nomination: IndexStageExpiry) -> Result<Receipt> {
         let Role::Writer(epoch) = self.status().role else { return Err(no_writer()); };
         let mut attempt = [0; 32];
-        self.buffers.object_store().keys().entropy().fill_bytes(&mut attempt).map_err(rtdb_effects::entropy_failed)?;
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut attempt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let permit = MaintenancePermit::mint(self.database_id(), epoch.0,
             |log| Submit::expire_index_stage(log, nomination, attempt));
         self.call_after_cut(|reply| AfterCutControl::ExpireIndexStage { permit, reply }).await
@@ -58,7 +58,7 @@ impl WriterCore {
         let history = self.history_window()?;
         let lower = self.keeper_time().await?.lower();
         let mut nonce = [0; 32];
-        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
+        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
         rtdb_typed::submit::maintenance_key(Timestamp(lower.0), history, nonce)
     }
 

@@ -395,7 +395,7 @@ impl TokenIssuer {
         let database_id = *self.database_id.as_bytes();
         if !of_reader(&basis.database_id(), &database_id) { return Err(QueryClaim::invalid()); }
         let mut nonce = [0; 16];
-        entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
+        entropy.fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
         let claim = Zeroizing::new(image(&stored::ScopedClaim {
             basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
         }));

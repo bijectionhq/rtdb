@@ -97,7 +97,7 @@ impl NativeCall {
             .reserve(session_service_step::request_charge(request_bytes))
             .map_err(rtdb_wire::grpc::anomaly)?;
         let owner = rtdb_effects::entropy::uuid_from(node.entropy().as_ref())
-            .map_err(|failed| rtdb_wire::grpc::anomaly(rtdb_effects::entropy_failed(failed)))?;
+            .map_err(|_| rtdb_wire::grpc::anomaly(rtdb_value::errors::entropy_failed()))?;
         let caller = Arc::new(Caller {
             owner: CallerOwner::Authenticated(Uuid::from_bytes(owner)),
             principal: Arc::clone(admitted.principal()),

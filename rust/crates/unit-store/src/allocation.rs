@@ -32,7 +32,7 @@ impl crate::unit_store::UnitStore {
 
 impl ObjectAllocator {
     fn fresh(entropy: &dyn logkeeper_effects::Entropy) -> Result<Self> {
-        let id = rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?;
+        let id = rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self { database_id: Uuid::from_bytes(id), next: AtomicU64::new(0) })
     }
 

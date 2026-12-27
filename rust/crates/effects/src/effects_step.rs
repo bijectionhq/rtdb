@@ -87,13 +87,6 @@ pub(super) fn panic_text(literal: Option<&'static str>) -> &'static str {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == "Could not draw random bytes from the entropy source"@,
-))]
-pub(super) fn entropy_message() -> &'static str {
-    "Could not draw random bytes from the entropy source"
-}
-
 /// A wait interrupted by a turn starts a new timer only under the each-turn policy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (waiting > 0 && (!first_only || !acquired)),

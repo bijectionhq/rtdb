@@ -167,7 +167,7 @@ impl MembershipAgent {
             wall,
             pool,
             node,
-            instance: uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed)?),
+            instance: uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?),
             zone,
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),

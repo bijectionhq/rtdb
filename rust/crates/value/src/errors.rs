@@ -127,3 +127,13 @@ impl From<crate::coercion::Refusal> for crate::error::Anomaly {
         ))
     }
 }
+
+pub const ENTROPY: Code = Code::new(
+    "rtdb.effects/entropy",
+    Kind::Fault(FaultKind::Internal),
+);
+
+/// An entropy source could not supply the requested bytes.
+pub fn entropy_failed() -> crate::error::Anomaly {
+    crate::error::Anomaly::from_code(ENTROPY, errors_step::entropy_message())
+}

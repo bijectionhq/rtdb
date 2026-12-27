@@ -328,7 +328,7 @@ impl Mover {
             head: observed.head.version.0,
             segment: uuid::Uuid::from_u128(seat.segment.0),
             successor: successor.writer(),
-            asked: rtdb_effects::entropy::uuid_from(self.residency.entropy()).map_err(rtdb_effects::entropy_failed)?,
+            asked: rtdb_effects::entropy::uuid_from(self.residency.entropy()).map_err(|_| rtdb_value::errors::entropy_failed())?,
         };
         match self.dialer.request_writer_peer(&successor, &Request::ProbeKeys(question.clone()), budget).await? {
             Answer::KeysProved(answered) if answered == question => Ok(KeyProof { db_id, seat, successor }),

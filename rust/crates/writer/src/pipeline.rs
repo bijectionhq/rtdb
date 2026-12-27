@@ -1143,7 +1143,7 @@ fn bind_decision(
 ) -> Result<Option<rtdb_typed::submit::decision::Binding>> {
     let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];
-    entropy.fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+    entropy.fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
     Ok(Some(rtdb_typed::submit::decision::Binding { salt, request }))
 }
 

@@ -81,7 +81,7 @@ impl SeatKeeper {
 
     async fn born(&self) -> Result<Won> {
         let entropy = self.storage.entropy.as_ref();
-        let statement = BirthStatement::new(random(entropy)?).ok_or_else(|| rtdb_effects::entropy_failed(logkeeper_effects::EntropyFailed))?;
+        let statement = BirthStatement::new(random(entropy)?).ok_or_else(|| rtdb_value::errors::entropy_failed())?;
         let cold = ColdImage::empty(DEFAULT_HISTORY_WINDOW, statement.over(Audience::Open, AudienceSalt::new(random(entropy)?)))?;
         durable_roots::put_birth_root(self.storage.opener.store(), self.storage.database, &cold, None).await?;
         let log = self.storage.pool.database(self.storage.database);

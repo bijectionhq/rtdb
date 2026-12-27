@@ -1437,51 +1437,6 @@ impl Entropy for SeededEntropy {
 const THREAD_ENTROPY_COMPONENT: u64 = 0xE470_0000_0000_0002;
 
 #[cfg(any(test, feature = "deterministic"))]
-thread_local! {
-    static THREAD_ENTROPY: std::cell::RefCell<Option<Arc<SeededEntropy>>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(any(test, feature = "deterministic"))]
-pub(crate) fn is_thread_entropy_active() -> bool {
-    THREAD_ENTROPY.with(|cell| cell.borrow().is_some())
-}
-
-#[cfg(any(test, feature = "deterministic"))]
-pub(crate) fn try_fill_thread_entropy(dest: &mut [u8]) -> bool {
-    THREAD_ENTROPY.with(|cell| {
-        let borrow = cell.borrow();
-        let Some(entropy) = borrow.as_ref() else {
-            return false;
-        };
-        let _ = entropy.fill_bytes(dest);
-        true
-    })
-}
-
-#[cfg(any(test, feature = "deterministic"))]
-struct ThreadEntropyGuard {
-    previous: Option<Arc<SeededEntropy>>,
-}
-
-#[cfg(any(test, feature = "deterministic"))]
-impl ThreadEntropyGuard {
-    fn enter(entropy: Arc<SeededEntropy>) -> Self {
-        let previous = THREAD_ENTROPY.with(|cell| cell.borrow_mut().replace(entropy));
-        Self { previous }
-    }
-}
-
-#[cfg(any(test, feature = "deterministic"))]
-impl Drop for ThreadEntropyGuard {
-    fn drop(&mut self) {
-        let previous = self.previous.take();
-        THREAD_ENTROPY.with(|cell| {
-            *cell.borrow_mut() = previous;
-        });
-    }
-}
-
-#[cfg(any(test, feature = "deterministic"))]
 /// Whether tasks of a deterministic runtime may open sockets of the host.
 enum Sockets {
     Refused,
@@ -1653,8 +1608,10 @@ impl DeterministicEffects {
     }
 
     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
-        let _entropy_guard = ThreadEntropyGuard::enter(Arc::clone(&self.thread_entropy));
-        self.runtime.block_on(future)
+        let entropy = Arc::clone(&self.thread_entropy);
+        rtdb_buggify::determinism::with_entropy(move |dest| {
+            let _ = entropy.fill_bytes(dest);
+        }, || self.runtime.block_on(future))
     }
 }
 

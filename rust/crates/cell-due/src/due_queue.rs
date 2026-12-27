@@ -867,7 +867,7 @@ impl DueRegisters<'_> {
     }
 
     fn next_generation(&self) -> Result<uuid::Uuid> {
-        rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
+        rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
     }
 
     /// Arms a due of this pool. One that follows its database has another way in, [`DueStore::arm_database_dues`], and is
@@ -2465,7 +2465,7 @@ mod tests {
         let next = timers.retime(&work, 20, 30, Attempt::Retry { now: 20 }).await.unwrap().unwrap().work;
         assert_eq!(next.generation.as_bytes()[0], 2);
         let error = timers.retime(&next, 30, 40, Attempt::Retry { now: 30 }).await.err().unwrap();
-        assert_eq!(error.code, rtdb_effects::errors::ENTROPY);
+        assert_eq!(error.code, rtdb_value::errors::ENTROPY);
         assert!(timers.current(&next).await.unwrap());
     }
 

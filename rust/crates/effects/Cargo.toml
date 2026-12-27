@@ -10,11 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-deterministic = ["tokio/test-util"]
+deterministic = ["tokio/test-util", "rtdb-buggify/deterministic"]
 sancov = []
 verus = ["logkeeper-effects/verus", "logkeeper-law/verus", "rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-buggify.workspace = true
 logkeeper-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
 logkeeper-law.workspace = true
@@ -25,6 +26,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
+rtdb-buggify = { workspace = true, features = ["deterministic"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [lints]

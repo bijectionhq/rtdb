@@ -1031,7 +1031,7 @@ class WriterShellTests(ShellCase):
             ("maintenance identities expire within history and at most one minute after the lower bound",
              "history.min(std::time::Duration::from_secs(60))", "history"),
             ("the retry key of a page is drawn, bounded by the keeper's time and says nothing of the page",
-             "        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;\n", ""),
+             "        self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;\n", ""),
             ("every page of rows is ordered under such a key",
              "Submit::sweep(log, key, entries)", "Submit::sweep(log, RetryIdentity::perpetual(entries[0].key.as_slice()).unwrap(), entries)"),
             ("checking a maintenance permit or rejecting a public command precedes lookup",
