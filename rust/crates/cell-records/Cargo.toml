@@ -15,6 +15,7 @@ test-fixtures = []
 verus = [
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
+    "logkeeper-proto/verus",
     "rtdb-attachment/verus",
     "rtdb-blob/verus",
     "rtdb-domain/verus",
@@ -35,8 +36,8 @@ async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper.workspace = true
 logkeeper-contract.workspace = true
+logkeeper-proto.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
 rtdb-blob.workspace = true
@@ -69,7 +70,6 @@ protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-blob = { workspace = true, features = ["test-support"] }
-logkeeper-testkit.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["test-util"] }
 

@@ -1,7 +1,7 @@
 //! Reads the immutable feed key from the cell's birth record.
 
-use logkeeper::RegisterError;
 use logkeeper_contract::BoxFuture;
+use logkeeper_proto::RegisterError;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, UnavailableKind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

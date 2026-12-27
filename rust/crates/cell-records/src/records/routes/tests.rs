@@ -1226,6 +1226,7 @@ async fn an_id_that_an_import_holds_takes_no_other_birth() {
 
 #[tokio::test]
 async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the_current_one() {
+    use logkeeper_contract::{GroupId, OwnerGroup, ScopeId};
     use rtdb_log::physical::{DurablePoint, EMPTY_CHAIN, EndCause, Head, HeadVersion, Lsn, SealedCut, Versioned};
 
     let (records, cell) = records();
@@ -1233,7 +1234,7 @@ async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the
     let database = db(9);
     let cut = SealedCut { through: Lsn(0), chain: EMPTY_CHAIN, opaque_root_digest: [0; 32] };
     let head_in = |pool: &str, ended: bool| Versioned {
-        owner: logkeeper_testkit::test_group(pool),
+        owner: GroupId::new(ScopeId::new("domain").unwrap(), OwnerGroup::new(pool).unwrap()),
         version: HeadVersion(9),
         annex: Default::default(),
         value: if ended {
