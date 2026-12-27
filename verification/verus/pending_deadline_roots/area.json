@@ -14,7 +14,9 @@
     "proof::laws::a_committed_group_survives_the_loss": "verification/verus/pending_deadline_roots/laws.rs",
     "proof::laws::another_group_reserves_nothing": "verification/verus/pending_deadline_roots/laws.rs",
     "proof::pending::nameable": "rust/crates/log/src/deadline/pending.rs",
-    "proof::pending::stands": "rust/crates/log/src/deadline/pending.rs"
+    "proof::pending::stands": "rust/crates/log/src/deadline/pending.rs",
+    "proof::pending::reserved_commitment": "rust/crates/log/src/deadline/pending.rs",
+    "proof::pending::within_end": "rust/crates/log/src/deadline/pending.rs"
   },
   "controls": {
     "another_group_brings_in_the_reserved_roots": {
@@ -200,6 +202,40 @@
         {
           "file": "rust/crates/log/src/deadline/pending.rs",
           "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_first_record_of_pair": {
+      "defect": "Uses a record commitment for a reservation containing two records.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "if count == 1 { record } else { root }\n}",
+          "replace": "if count == 1 || count == 2 { record } else { root }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "reserved_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_unbounded_end": {
+      "defect": "Rejects a last position when no end limit is set.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "match end { Some(limit) => last <= limit, None => true }\n}",
+          "replace": "match end { Some(limit) => last <= limit, None => false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "within_end",
           "category": "postcondition not satisfied"
         }
       ]

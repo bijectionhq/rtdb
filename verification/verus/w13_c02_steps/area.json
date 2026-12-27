@@ -78,7 +78,9 @@
     "proof::laws::proof_bounds": "verification/verus/w13_c02_steps/laws.rs",
     "proof::laws::job_reply_coordinates": "verification/verus/w13_c02_steps/laws.rs",
     "proof::failure_step::unjudged_reason": "rust/crates/maintenance/src/failure/failure_step.rs",
-    "proof::failure_step::RemovalState::throttled": "rust/crates/maintenance/src/failure/failure_step.rs"
+    "proof::failure_step::RemovalState::throttled": "rust/crates/maintenance/src/failure/failure_step.rs",
+    "proof::signed_time_step::clock_floor": "rust/crates/log/src/signed_time/signed_time_step.rs",
+    "proof::signed_time_step::lower_or_min": "rust/crates/log/src/signed_time/signed_time_step.rs"
   },
   "controls": {
     "w13_c02_time_step_interval_ordered": {
@@ -1063,6 +1065,40 @@
         {
           "file": "rust/crates/maintenance/src/failure/failure_step.rs",
           "function": "throttled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_invalid_clock_bounds": {
+      "defect": "Uses supplied clock bounds even when validation failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "if valid { bounds } else { default }\n}",
+          "replace": "bounds\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "clock_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_authenticated_lower_bound": {
+      "defect": "Resets an authenticated lower bound to the minimum timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "find": "match authenticated { Some(at) => at, None => i64::MIN }\n}",
+          "replace": "i64::MIN\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/signed_time_step.rs",
+          "function": "lower_or_min",
           "category": "postcondition not satisfied"
         }
       ]

@@ -26,7 +26,9 @@
     "proof::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::laws::looked": "verification/verus/shipped_copy/laws.rs",
-    "proof::laws::a_retired_name_takes_no_copy": "verification/verus/shipped_copy/laws.rs"
+    "proof::laws::a_retired_name_takes_no_copy": "verification/verus/shipped_copy/laws.rs",
+    "proof::ship_step::prior_unknown": "rust/crates/log/src/recovery_history/ship_step.rs",
+    "proof::ship_step::retired_through": "rust/crates/log/src/recovery_history/ship_step.rs"
   },
   "controls": {
     "a_full_segment_is_rejected": {
@@ -160,6 +162,40 @@
         {
           "file": "verification/verus/shipped_copy/laws.rs",
           "function": "a_retired_name_takes_no_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_prior_ambiguity": {
+      "defect": "Treats an ambiguous prior copy as known unless it is also uncertain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "uncertain || ambiguous\n}",
+          "replace": "uncertain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "prior_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_retirement_base": {
+      "defect": "Counts retired records from zero even when the window starts at a nonzero base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "base as u128 + (window as u128 + 1) * RETIRE_RECORDS as u128 - 1",
+          "replace": "(window as u128 + 1) * RETIRE_RECORDS as u128 - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "function": "retired_through",
           "category": "postcondition not satisfied"
         }
       ]

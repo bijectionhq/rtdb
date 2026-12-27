@@ -104,6 +104,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "admit_multiple_operations": {
+      "defect": "Classifies an unguarded batch as a standalone operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "find": "operations == 1 && guards == 0 && !within\n}",
+          "replace": "guards == 0 && !within\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "function": "is_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_guards_on_erase": {
+      "defect": "Reports only the cut for guarded erasures.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "find": "guards == 0 && cancelled == 0 && only_erases\n}",
+          "replace": "cancelled == 0 && only_erases\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/submit/page.rs",
+          "function": "tells_only_its_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
