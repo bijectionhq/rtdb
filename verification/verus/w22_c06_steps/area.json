@@ -88,7 +88,13 @@
     "proof::secret_step::scalar": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::engine_root": "rust/crates/deploy-config/src/secret_step.rs",
     "proof::secret_step::is_authn": "rust/crates/deploy-config/src/secret_step.rs",
-    "proof::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs"
+    "proof::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::from_entry": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::tag_expectation": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::key_expectation": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::forbidden_tag": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::from_tagged": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::named": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
     "w22_c06_envelope_records_fit": {
@@ -835,6 +841,108 @@
         {
           "file": "rust/crates/deploy-config/src/secret_step.rs",
           "function": "secret_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_keyed_secret": {
+      "defect": "Discards a valid keyed secret reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Some((Some(key), value)) => match keyed_source(key) {\n            Some(source) => Some((source, value)),",
+          "replace": "Some((Some(key), value)) => match keyed_source(key) {\n            Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "from_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_tag_requests_variable": {
+      "defect": "Asks for a variable name on a file tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Source::File => \"!File expects a file path\",",
+          "replace": "Source::File => \"!Env expects a variable name\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "tag_expectation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "env_key_requests_file": {
+      "defect": "Asks for a file path on an environment key.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Source::Env => \"SecretRef env expects a variable name\",",
+          "replace": "Source::Env => \"SecretRef file expects a file path\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "key_expectation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_file_tag": {
+      "defect": "Forbids only environment tags and permits a file tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "tagged_source(tag).is_some()",
+          "replace": "matches!(tagged_source(tag), Some(Source::Env))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "forbidden_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_tagged_secret_as_file": {
+      "defect": "Routes an environment tag to the file source.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "match tagged_source(tag) {\n        Some(source) => Some((source, value)),",
+          "replace": "match tagged_source(tag) {\n        Some(_) => Some((Source::File, value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "from_tagged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_empty_secret_name": {
+      "defect": "Accepts a scalar with an empty secret name.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Some((text, length)) if names_something(length) => Some((source, text)),",
+          "replace": "Some((text, _)) => Some((source, text)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "named",
           "category": "postcondition not satisfied"
         }
       ]

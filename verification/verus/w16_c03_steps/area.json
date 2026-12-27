@@ -77,7 +77,8 @@
     "proof::ast_step::single_binding": "rust/crates/xtql/src/ast_step.rs",
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs",
     "proof::net_step::io_after_poll": "rust/crates/net/src/net_step.rs",
-    "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
+    "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs",
+    "proof::admission_step::birth_attempt": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs"
   },
   "controls": {
     "second_short_offer_discards_tail": {
@@ -1097,6 +1098,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "function": "remove_unfinished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_birth_for_stale_request": {
+      "defect": "Treats an old request as a first birth attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "let first = fresh && !continued;",
+          "replace": "let first = !continued;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "birth_attempt",
           "category": "postcondition not satisfied"
         }
       ]

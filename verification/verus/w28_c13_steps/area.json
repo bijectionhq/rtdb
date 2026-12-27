@@ -37,7 +37,10 @@
     "proof::laws::adjoining_parts_have_the_room_of_the_whole": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
-    "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs"
+    "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs",
+    "proof::page_step::charge_page": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::stationary": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::hot_point": "rust/crates/cell/src/pool_feed/page_step.rs"
   },
   "controls": {
     "w28_c13_page_page_budget": {
@@ -359,6 +362,57 @@
         {
           "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "settle_before_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refuse_exact_page_budget": {
+      "defect": "Rejects a page that consumes exactly the remaining budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "examined < entries || examined > remaining",
+          "replace": "examined < entries || examined >= remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "function": "charge_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sample_expired_replay": {
+      "defect": "Samples a replay that examined nothing instead of reporting expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "else if replay { Stationary::Expired }",
+          "replace": "else if replay { Stationary::Sample }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "function": "stationary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_hot_point_past_cut": {
+      "defect": "Accepts a point beyond the requested cut on the same chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }",
+          "replace": "if last < through { Some(false) } else if same_chain { Some(true) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "function": "hot_point",
           "category": "postcondition not satisfied"
         }
       ]
