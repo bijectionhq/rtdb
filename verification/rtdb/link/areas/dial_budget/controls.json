@@ -1,21 +1,21 @@
 [
   {
     "name": "bracket_is_data",
-    "file": "rust/crates/net/src/net_step.rs",
+    "file": "rust/crates/domain/src/endpoint_step.rs",
     "find": "byte == 47 || byte == 58 || (byte == 91 || byte == 93)",
     "replace": "byte == 47 || byte == 58 || byte == 93",
     "theorem": "link_reserved_spec"
   },
   {
     "name": "skip_first_host_byte",
-    "file": "rust/crates/net/src/net_step.rs",
+    "file": "rust/crates/domain/src/endpoint_step.rs",
     "find": "0 <= i < host.len() ==> !reserved_spec(host[i])",
     "replace": "0 < i < host.len() ==> !reserved_spec(host[i])",
     "theorem": "link_names_endpoint_spec"
   },
   {
     "name": "allow_ephemeral_dial",
-    "file": "rust/crates/net/src/net_step.rs",
+    "file": "rust/crates/domain/src/endpoint_step.rs",
     "find": "port != 0 && host.len() > 0",
     "replace": "port >= 0 && host.len() > 0",
     "theorem": "link_names_endpoint_spec"
