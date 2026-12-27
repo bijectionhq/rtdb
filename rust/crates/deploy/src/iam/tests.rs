@@ -517,7 +517,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_node", "member_worker"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "log_bucket", "member_follower", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
@@ -701,11 +701,11 @@ fn control_can_list_and_read_the_physical_heads() {
 #[test]
 fn each_roots_terraform_template_is_its_rendered_policy() {
     for root in Root::ALL {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join(root.template_file());
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join(Root::TEMPLATE_FILE);
         let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert_eq!(
             checked_in, terraform_template(root),
-            "regenerate with `rtdb iam-policy {} > {}/{}`", root.as_str(), root.module(), root.template_file(),
+            "regenerate with `rtdb iam-policy {} > {}/{}`", root.as_str(), root.module(), Root::TEMPLATE_FILE,
         );
     }
 }

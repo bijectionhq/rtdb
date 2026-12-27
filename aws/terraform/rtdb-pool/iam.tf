@@ -26,7 +26,7 @@ locals {
     node_execution = aws_iam_role_policy.member_node_secret[*].policy
   }
   inline_policy_bytes = { for role, policies in local.inline_policies : role => sum(concat([0], [for policy in policies : length(policy)])) }
-  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
+  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.generated.json.tftpl", {
     registers     = var.cell.registers_arn
     log_registers = var.cell.log_registers_arn
     cell          = local.cell

@@ -133,7 +133,7 @@ An OIDC grant is keyed by the verified subject of the configured issuer.
 
 Each task role carries the cell's storage grants for its process role (`cell.grants`), which name the storage domain and never a pool, and the statements scoped to its own pool:
 
-* its registers, rendered by `rtdb iam-policy pool` into `registers-policy.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
+* its registers, rendered by `rtdb iam-policy pool` into `registers-policy.generated.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
 * its pool's due signing keys, `due-signing/v1/<cell>/<pool>/`, in both key buckets;
 * its pool's session-state key, `session-state/v1/<cell>/<pool>/`, which the first node stages create-only and every node and follower opens.
 

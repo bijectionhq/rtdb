@@ -28,7 +28,8 @@
     {"Sid": "WorkerPoolSelfDelete", "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}, "Condition": {"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}},
     {"Sid": "WorkerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}},
     {"Sid": "WorkerRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
-    {"Sid": "WorkerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/pool/${pool}/self/*"])}}}}
+    {"Sid": "WorkerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(["registers/rtdb/pool/${pool}/self/*"])}}}},
+    {"Sid": "WorkerReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${registers}/registers/rtdb/pool/${pool}/pool-create/rtdb-cell/pool-domain/domain"], ["${registers}/registers/rtdb/domain/${domain}/domain-mutable/rtdb-cell/domain-media/names"]))}}
   ],
   "follower": [
     {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*"])}},
@@ -43,6 +44,6 @@
     {"Sid": "FollowerRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
     {"Sid": "FollowerKeeperHeadsAndHints", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(concat(["${log_registers}/head/${domain}/*"], ["${log_registers}/hint/${cell}/*"]))}},
     {"Sid": "FollowerKeeperSidecarsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/keepers/${domain}/*"])}},
-    {"Sid": "FollowerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/${pool}/*"], ["registers/rtdb/cell/${cell}/cell-create/*"], ["registers/rtdb/cell/${cell}/cell-mutable/*"], ["registers/rtdb/cell/${cell}/cell-admin/*"], ["registers/rtdb/cell/${cell}/cell-trust-create/*"], ["registers/rtdb/domain/${domain}/*"]))}}}}
+    {"Sid": "FollowerBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/rtdb/pool/${pool}/*"], ["registers/rtdb/cell/${cell}/cell-create/*"], ["registers/rtdb/cell/${cell}/cell-mutable/*"], ["registers/rtdb/cell/${cell}/cell-admin/*"], ["registers/rtdb/domain/${domain}/*"]))}}}}
   ]
 }

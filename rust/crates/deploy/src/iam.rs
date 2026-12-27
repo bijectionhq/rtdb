@@ -417,6 +417,8 @@ pub enum Root {
 
 impl Root {
     pub const ALL: [Self; 2] = [Self::Cell, Self::Pool];
+    /// The template's name in each root's module.
+    pub const TEMPLATE_FILE: &'static str = "registers-policy.generated.json.tftpl";
 
     /// The name `rtdb iam-policy` takes.
     pub const fn as_str(self) -> &'static str {
@@ -443,13 +445,6 @@ impl Root {
         match self {
             Self::Cell => "aws/terraform/rtdb-cell",
             Self::Pool => "aws/terraform/rtdb-pool",
-        }
-    }
-
-    pub const fn template_file(self) -> &'static str {
-        match self {
-            Self::Cell => "registers-policy.generated.json.tftpl",
-            Self::Pool => "registers-policy.json.tftpl",
         }
     }
 }

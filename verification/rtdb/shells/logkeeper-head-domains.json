@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "aws/terraform/rtdb-pool/registers-policy.json.tftpl"
+        "aws/terraform/rtdb-pool/registers-policy.generated.json.tftpl"
       ],
       "require": {
         "the rendered pool swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{log_registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
