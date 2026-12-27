@@ -105149,6 +105149,8 @@
         "rtdb_tx::transact::adapter_resolve::witness::witness_step::own_commit": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_step::unconflicted": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_step::unplaced_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_step.rs",
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::before_expiry": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+        "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::redefined": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::changed_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::clock_rows": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
         "rtdb_tx::transact::adapter_resolve::witness::witness_w34_step::asks_every_place": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
@@ -105639,6 +105641,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_before_expiry": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::before_expiry",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "match expiry { None => true, Some(end) => now < end }\n}",
+          "replace": "match expiry { None => true, Some(end) => now <= end }\n}"
+        },
+        "tx_redefined": {
+          "function": "rtdb_tx::transact::adapter_resolve::witness::witness_w33_step::redefined",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "    data && witnessed != current\n}",
+          "replace": "    witnessed != current\n}"
+        },
         "tx_table_placement": {
           "function": "rtdb_tx::transact::adapter_resolve::lowering::lowering_w35_step::table_placement",
           "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",

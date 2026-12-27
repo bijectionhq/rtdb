@@ -255,10 +255,12 @@ fn captured_basis(
     })
 }
 
+type ReplayRequest<'a> = Option<(&'a super::answer_replay::AnswerReplays, &'a (Vec<u8>, rtdb_value::hash::Digest))>;
+
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
     scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp,
-    replay: Option<(&super::answer_replay::AnswerReplays, &(Vec<u8>, rtdb_value::hash::Digest))>,
+    replay: ReplayRequest<'_>,
 ) -> Result<WitnessCheck> {
     if view.head.check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version()).is_err() {
         return Ok(WitnessCheck::Invalid);
@@ -274,53 +276,85 @@ pub(super) fn answer_changed(
     if matches!(query.shape, rtdb_typed_model::query::Shape::InstantSeries { .. }) {
         return series_changed(view, definitions, answer, scope, time, first);
     }
-    if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
+    if witness_w33_step::before_expiry(first.is_some(), expiry.map(|end| end.0), answer.clock_at_ordering(time).0) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
-    let conflict = |changed: bool| WitnessCheck::Checked {
-        first: changed_at(changed, view.cut.basis.version().0).map(Version), expiry: None,
-    };
-    let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
-    if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let mut memberships = answer.witness().footprint().memberships().peekable();
-    let members = if memberships.peek().is_some() {
-        let mut members = query.predicate.places.clone();
-        let mut registry_rows = BTreeMap::new();
-        let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
-        for membership in memberships {
-            let table = &membership.section.table;
-            let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict(true)); };
-            let Some(registry) = definitions.get(&name) else { return Ok(conflict(true)); };
-            let rows = match registry_rows.entry((name.clone(), membership.place.clone())) {
-                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    let registry_predicate = Predicate {
-                        table: name, places: BTreeSet::from([membership.place.clone()]),
-                        families: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
-                    };
-                    slot.insert(sought_rows(view, registry, &registry_predicate)?)
-                }
-            };
-            let label = view.meta().visibility(table).map(|visibility| visibility.column.as_str());
-            let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
-            let Ok(places) = registry_replay.take_members(
-                &registry.def, generation, membership, rows.iter(), scope.for_table(label.is_some()), label,
-            ) else { return Ok(conflict(true)); };
-            members.extend(places);
+    let comparison = AnswerComparison { view, answer, scope, time, access, label };
+    comparison.recheck(definitions, replay)
+}
+
+/// The scopes and assigned clock of one comparison, shared by registry, signed and row replay.
+#[derive(Clone, Copy)]
+struct AnswerComparison<'a, 'v> {
+    view: &'a View<'v>,
+    answer: &'a RecordedAnswer,
+    scope: &'a rtdb_domain::scope::ScopeFilter,
+    time: Timestamp,
+    access: RowAccess<'a>,
+    label: Option<&'a str>,
+}
+
+enum Membership {
+    Conflict,
+    Current(Option<BTreeSet<Vec<u8>>>),
+}
+
+impl AnswerComparison<'_, '_> {
+    fn recheck(self, definitions: &BTreeMap<TableName, Defined>, replay: ReplayRequest<'_>) -> Result<WitnessCheck> {
+        let Self { answer, access, label, .. } = self;
+        let query = answer.query();
+        let table = &query.predicate.table;
+        let Some(defined) = definitions.get(table) else { return Ok(self.verdict(true)); };
+        if query.check(&defined.def).is_err() { return Ok(self.verdict(true)); }
+        let Membership::Current(members) = self.current_members(definitions)? else { return Ok(self.verdict(true)); };
+        if answer.replays_sections(&defined.def, access, label) {
+            self.compare_signed(defined, members, replay)
+        } else {
+            self.compare_rows(defined, members)
         }
-        Some(members)
-    } else {
-        None
-    };
-    if answer.replays_sections(&defined.def, access, label) {
+    }
+
+    fn current_members(self, definitions: &BTreeMap<TableName, Defined>) -> Result<Membership> {
+        let Self { view, answer, scope, .. } = self;
+        let query = answer.query();
+        let mut memberships = answer.witness().footprint().memberships().peekable();
+        let members = if memberships.peek().is_some() {
+            let mut members = query.predicate.places.clone();
+            let mut registry_rows = BTreeMap::new();
+            let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
+            for membership in memberships {
+                let table = &membership.section.table;
+                let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(Membership::Conflict); };
+                let Some(registry) = definitions.get(&name) else { return Ok(Membership::Conflict); };
+                let rows = registry_place_rows(view, registry, name, &membership.place, &mut registry_rows)?;
+                let label = view.meta().visibility(table).map(|visibility| visibility.column.as_str());
+                let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
+                let Ok(places) = registry_replay.take_members(
+                    &registry.def, generation, membership, rows.iter(), scope.for_table(label.is_some()), label,
+                ) else { return Ok(Membership::Conflict); };
+                members.extend(places);
+            }
+            Some(members)
+        } else {
+            None
+        };
+        Ok(Membership::Current(members))
+    }
+
+    fn compare_signed(
+        self, defined: &Defined, members: Option<BTreeSet<Vec<u8>>>, replay: ReplayRequest<'_>,
+    ) -> Result<WitnessCheck> {
+        let Self { view, answer, scope, time, label, .. } = self;
+        let query = answer.query();
+        let table = &query.predicate.table;
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
         let data = table.table_ref();
         let generation = view.meta().table(&data).map_or(0, |definition| definition.generation);
         // An ordered page of a table that was defined again is compared by its rows.
         if answer.requires_local_signed_replay()
-            && answer.witness().footprint().sections().any(|key| key.table == data && key.generation != generation)
+            && answer.witness().footprint().sections().any(|key| witness_w33_step::redefined(key.table == data, key.generation, generation))
         {
-            return Ok(conflict(true));
+            return Ok(self.verdict(true));
         }
         let places = match members {
             Some(places) => places,
@@ -335,27 +369,42 @@ pub(super) fn answer_changed(
             places,
             scope: scope.clone(), visibility: label.map(str::to_owned),
         })?;
-        return Ok(conflict(!agrees));
+        Ok(self.verdict(!agrees))
     }
-    let mut selection = query.predicate.clone();
-    if answer.reads_ordered_candidates(&defined.def, access, label) {
-        selection.filter = None;
+
+    fn compare_rows(self, defined: &Defined, members: Option<BTreeSet<Vec<u8>>>) -> Result<WitnessCheck> {
+        let Self { view, answer, time, access, label, .. } = self;
+        let query = answer.query();
+        let mut selection = query.predicate.clone();
+        if answer.reads_ordered_candidates(&defined.def, access, label) {
+            selection.filter = None;
+        }
+        let seek = |selection: &Predicate| {
+            rows::sought_versions(view, defined, selection, |event| {
+                let position = super::answer_replay::committed_position(event)?;
+                let version = rtdb_fold_persisted::index::derive::version_of(event);
+                Ok((Version(position), version.ordinal))
+            })
+        };
+        let rows = match &members {
+            Some(places) => match selection.at(places.clone()) {
+                Some(selection) => seek(&selection)?,
+                None => Vec::new(),
+            },
+            None => seek(&selection)?,
+        };
+        if matches!(query.shape, rtdb_typed_model::query::Shape::Total { .. }) {
+            return self.compare_total(defined, &rows, members);
+        }
+        Ok(self.verdict(!answer.agrees(&defined.def, rows.iter().map(|(row, position)| (row, *position)), time, access, label)?))
     }
-    let seek = |selection: &Predicate| {
-        rows::sought_versions(view, defined, selection, |event| {
-            let position = super::answer_replay::committed_position(event)?;
-            let version = rtdb_fold_persisted::index::derive::version_of(event);
-            Ok((Version(position), version.ordinal))
-        })
-    };
-    let rows = match &members {
-        Some(places) => match selection.at(places.clone()) {
-            Some(selection) => seek(&selection)?,
-            None => Vec::new(),
-        },
-        None => seek(&selection)?,
-    };
-    if matches!(query.shape, rtdb_typed_model::query::Shape::Total { .. }) {
+
+    fn compare_total(
+        self, defined: &Defined, rows: &[(typed::Row, (Version, u64))], members: Option<BTreeSet<Vec<u8>>>,
+    ) -> Result<WitnessCheck> {
+        let Self { view, answer, time, access, label, .. } = self;
+        let query = answer.query();
+        let table = &query.predicate.table;
         let through = (view.cut.system_time, view.cut.basis.position());
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
         let agrees = answer.agrees_total(defined, generation, rows.iter().map(|(row, _)| row), members.as_ref(), time, access, label, |section, admitted, valid_until| {
@@ -379,9 +428,30 @@ pub(super) fn answer_changed(
                 },
             )
         })?;
-        return Ok(conflict(!agrees));
+        Ok(self.verdict(!agrees))
     }
-    Ok(conflict(!answer.agrees(&defined.def, rows.iter().map(|(row, position)| (row, *position)), time, access, label)?))
+
+    fn verdict(self, changed: bool) -> WitnessCheck {
+        WitnessCheck::Checked {
+            first: changed_at(changed, self.view.cut.basis.version().0).map(Version), expiry: None,
+        }
+    }
+}
+
+fn registry_place_rows<'a>(
+    view: &View<'_>, registry: &Defined, name: TableName, place: &[u8],
+    registry_rows: &'a mut BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+) -> Result<&'a [typed::Row]> {
+    Ok(match registry_rows.entry((name.clone(), place.to_vec())) {
+        std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            let registry_predicate = Predicate {
+                table: name, places: BTreeSet::from([place.to_vec()]),
+                families: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
+            };
+            slot.insert(sought_rows(view, registry, &registry_predicate)?)
+        }
+    })
 }
 
 /// Judges the answer of an instant series, which is selected again over the whole manifest. `first` is what its witness saw change.

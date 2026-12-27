@@ -35337,8 +35337,13 @@ rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_stage_rights	shell
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	require_staging_units_open	shell	Requests all marker reads and projects closed_reference into the first typed binding or unit refusal. The staged-publication shell pins binding priority and both error paths.
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staged_guard_reads	shell	requests the definition registry for the first guard round
 rust/crates/tx/src/transact/adapter_resolve/staged.rs	staging_unit_reads	shell	derives marker IIDs under the held lineage and emits the distinct read plan
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	answer_changed	shell	Check erasure and witness evidence, pass series to series_changed and recheck other answers when the witness clock or staged rows require it.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	captured_basis	shell	replays the visible members of each registry for the capture, under adapter-judge-step
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	commit_images	shell	pushes the slice that a commit put, and each older image that prior_images shows it ended
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	compare_rows	shell	Read versioned candidates over the current places and route them to the recorded row or total comparison.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	compare_signed	shell	Check data generation with redefined and submit the observation over current places to signed replay at the assigned clock.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	compare_total	shell	Supply the recorded total comparison with current versioned rows and admitted erased and grouped carries from the same head.
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	current_members	shell	Collect current places from scoped registry replay, propagating missing definitions and rejected membership evidence as conflicts.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	definition_changes	shell	filters the versions of one definition by event_after
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	entry_erases	shell	filters the ledger entries of a row by ledger_erase_after; witness_step::own_commit names their commits
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks the head for the position of one erase; open callees: erase_on_history (fold-persisted/src/meta/fold_meta.rs)
@@ -35364,7 +35369,9 @@ rust/crates/tx/src/transact/adapter_resolve/witness.rs	membership_commits	shell	
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	merge_witness_parts	shell	joins the maps of all parts up to witness_line::is_judged
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	named_cells	shell	places each place that a closed predicate names
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	pinned_rows	shell	the row id of each key that a predicate pins
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	recheck	shell	Resolve the definition and membership before routing to the signed or row comparison selected by the recorded answer.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	registry_histories	shell	reads the rows of each registry place at the basis of a guard
+rust/crates/tx/src/transact/adapter_resolve/witness.rs	registry_place_rows	shell	Cache one registry read per table and place for the membership ranges of this answer.
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	require_witness_through	shell	refuses a witness above the judged cut, or one without parts
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	routes	shell	compares the scope of a router with each learned section
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	row_images	shell	walks the versions of a row, newest first, and passes each later commit to commit_images; witness_step::commit_at places it

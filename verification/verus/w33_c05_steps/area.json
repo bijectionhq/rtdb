@@ -35,6 +35,8 @@
     "proof::box_relation_w33_step::boxes_meet": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
     "proof::box_relation_w33_step::covered_by_latitude": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
     "proof::box_relation_w33_step::part_holds": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+    "proof::witness_w33_step::before_expiry": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+    "proof::witness_w33_step::redefined": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::changed_at": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::witness_w33_step::clock_rows": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
     "proof::laws::a_walk_over_runs_ends": "verification/verus/w33_c05_steps/laws.rs",
@@ -48,6 +50,40 @@
     "proof::adapter_changes_w33_step::slice_end": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs"
   },
   "controls": {
+    "tx_before_expiry": {
+      "defect": "An answer remains current at its first expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "match expiry { None => true, Some(end) => now < end }\n}",
+          "replace": "match expiry { None => true, Some(end) => now <= end }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "function": "before_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_redefined": {
+      "defect": "A different table invalidates signed replay of the data table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "find": "    data && witnessed != current\n}",
+          "replace": "    witnessed != current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs",
+          "function": "redefined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w33_c05_finish_typed": {
       "defect": "Text length counts as text.",
       "mutate": [
