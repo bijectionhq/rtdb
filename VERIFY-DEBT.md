@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(s3): classify invalid caller preconditions as unsent (unverified)
+  Run `cargo test --locked -p rtdb-s3 conditional` and `cargo test --locked -p rtdb-s3 invalid_preconditions` and check that all three operations issue zero requests on local refusal.
+
 - refactor(host): accept only checked engine mappings (unverified)
   Run `cargo test --locked -p rtdb-host --test config`, `cargo test --locked -p rtdb-host --test runtime`, `cargo test --locked -p rtdb-host --test spill_limit`, `cargo test --locked -p rtdb-host --test shared_memory` and `cargo test --locked -p rtdb-deploy config`.
   Reconcile the retired bounded YAML proof area and qualify node, worker and ingress fixtures with resolved secrets and rejected non-secret tags.

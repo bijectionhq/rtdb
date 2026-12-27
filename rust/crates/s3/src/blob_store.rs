@@ -299,7 +299,7 @@ impl S3BlobStore {
         &self, key: &ObjectKey, known: Option<&Tag>, ctx: &ReadContext,
     ) -> Result<TaggedObject> {
         let physical = self.physical_key(key)?;
-        let known = known.map(|tag| require_strong_etag(key, Some(&tag.0))).transpose()?;
+        let known = known.map(conditional_etag).transpose()?;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key = key.clone();
@@ -1013,6 +1013,13 @@ impl<'a> NativeVersion<'a> {
     }
 }
 
+fn conditional_etag(tag: &Tag) -> Result<Tag> {
+    strong_entity_tag(Some(&tag.0))
+        .filter(|value| value != "*" && value.bytes().all(|b| b.is_ascii_graphic() && b != b','))
+        .map(Tag)
+        .ok_or_else(|| Error::Unsent("S3 preconditions require one strong ETag".into()))
+}
+
 fn require_strong_etag(key: &ObjectKey, raw: Option<&str>) -> Result<Tag> {
     strong_entity_tag(raw)
         .filter(|tag| tag != "*")
@@ -1052,7 +1059,7 @@ impl BlobStore for S3BlobStore {
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         let physical = self.physical_key(key)?;
-        let tag = require_strong_etag(key, Some(&tag.0))?;
+        let tag = conditional_etag(tag)?;
         let key = key.clone();
         let client = self.client.clone();
         let bucket = self.bucket.clone();
@@ -1070,7 +1077,7 @@ impl BlobStore for S3BlobStore {
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         let physical = self.physical_key(key)?;
-        let tag = require_strong_etag(key, Some(&tag.0))?;
+        let tag = conditional_etag(tag)?;
         let key = key.clone();
         let client = self.client.clone();
         let bucket = self.bucket.clone();
@@ -2579,6 +2586,17 @@ mod tests {
         }
         assert_eq!(write_condition_status(&failed(412, "PreconditionFailed", &[])), Some(412));
         assert!(matches!(map_write_error(&key, failed(403, "AccessDenied", &[("age", "1")])), Error::PermissionDenied { .. }));
+    }
+
+    #[test]
+    fn invalid_preconditions_are_unsent_and_invalid_responses_are_remote() {
+        let key = ObjectKey::new("conditional").unwrap();
+        for raw in ["", "*", "W/\"weak\"", "w/\"weak\"", " leading"] {
+            assert!(matches!(conditional_etag(&Tag(raw.into())), Err(Error::Unsent(_))));
+            assert!(matches!(require_strong_etag(&key, Some(raw)), Err(Error::Remote { .. })));
+        }
+        let held = Tag("\"held\"".into());
+        assert_eq!(conditional_etag(&held).unwrap(), held);
     }
 
     #[test]

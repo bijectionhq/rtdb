@@ -1,4 +1,6 @@
 -- allium: 3
+-- An invalid caller ETag is refused before a conditional request is sent.
+-- An invalid ETag received in a successful response remains a remote failure.
 -- The published family member carries durable continuity from the store incarnation, scope, root, member and birth.
 -- Registration precedes publication. Failed visits remain pending. Acknowledgements cover one head and closure set only.
 -- An attached derivation checkpoints native dependencies and opaque bytes together. Its exact predecessor can be retired to a tombstone without serving the image.
