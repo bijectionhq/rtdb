@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use rtdb_value::{
-    logical::{LogicalType, ScalarType, TimeUnit},
+    logical::{LogicalType, ScalarType},
     value::Value,
 };
 
@@ -29,22 +29,7 @@ impl EmissionMode {
     }
 }
 
-/// Planned physical key layout for window input-order reuse.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum WindowKeyLayout {
-    Null,
-    I8,
-    I16,
-    I32,
-    I64,
-    F32,
-    F64,
-    Bool,
-    Utf8,
-    Timestamp(TimeUnit, bool),
-}
+pub use projection_step::WindowKeyLayout;
 
 impl WindowKeyLayout {
     pub fn bind(logical: &LogicalType) -> Option<Self> {
@@ -288,223 +273,7 @@ pub type PhysicalOperator<'a> = physical_step::Operator<
 
 /// The operator borrows its logical arguments and takes strategy data only from the matching physical shape.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod projection_step {
-    use super::{ScalarType, WindowKeyLayout as Layout};
-    use crate::physical_step::Operator;
-    use crate::relation::relation_node::{MaterializedBinding, RelationNode as Node};
-    use std::sync::Arc;
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-    pub(super) enum Lowering<S, E, I, K> {
-        Scan(S),
-        Filter(E),
-        Window(I, K),
-        Join,
-        Leaf,
-        Unary,
-        Binary,
-    }
-
-    /// Ordinary shapes follow the full input walk, including both edges of a lexical binding.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match node {
-            Node::Scan(scan) => out == Lowering::Scan(scan),
-            Node::Filter { predicate, .. } => out == Lowering::Filter(predicate),
-            Node::Window { partition_by, order_by, .. } => out == Lowering::Window(partition_by, order_by),
-            Node::Join { .. } => out is Join,
-            _ => match out {
-                Lowering::Leaf => node.inputs().len() == 0,
-                Lowering::Unary => node.inputs().len() == 1,
-                Lowering::Binary => node.inputs().len() == 2,
-                _ => false,
-            },
-        },
-    ))]
-    pub(super) fn shape_step<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(
-        node: &Node<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
-    ) -> Lowering<&S, &E, &Vec<I>, &Vec<K>> {
-        use crate::node_walk::ChildInputs;
-        match node {
-            Node::Scan(scan) => Lowering::Scan(scan),
-            Node::Filter { predicate, .. } => Lowering::Filter(predicate),
-            Node::Window { partition_by, order_by, .. } => Lowering::Window(partition_by, order_by),
-            Node::Join { .. } => Lowering::Join,
-            _ => match node.child_inputs() {
-                ChildInputs::Leaf => Lowering::Leaf,
-                ChildInputs::One(_) => Lowering::Unary,
-                ChildInputs::Pair(_, _) => Lowering::Binary,
-            },
-        }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match *scalar {
-            ScalarType::I8 => Some(Layout::I8),
-            ScalarType::I16 => Some(Layout::I16),
-            ScalarType::I32 => Some(Layout::I32),
-            ScalarType::I64 => Some(Layout::I64),
-            ScalarType::F32 => Some(Layout::F32),
-            ScalarType::F64 => Some(Layout::F64),
-            ScalarType::Bool => Some(Layout::Bool),
-            ScalarType::Utf8 => Some(Layout::Utf8),
-            ScalarType::Timestamp { unit, timezone } => Some(Layout::Timestamp(unit, timezone is Some)),
-            _ => None,
-        },
-    ))]
-    pub(super) fn layout_step(scalar: &ScalarType) -> Option<Layout> {
-        Some(match scalar {
-            ScalarType::I8 => Layout::I8,
-            ScalarType::I16 => Layout::I16,
-            ScalarType::I32 => Layout::I32,
-            ScalarType::I64 => Layout::I64,
-            ScalarType::F32 => Layout::F32,
-            ScalarType::F64 => Layout::F64,
-            ScalarType::Bool => Layout::Bool,
-            ScalarType::Utf8 => Layout::Utf8,
-            ScalarType::Timestamp { unit, timezone } => Layout::Timestamp(*unit, timezone.is_some()),
-            _ => return None,
-        })
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-    pub(super) enum Planned<T, H, F, W, J> {
-        Plain,
-        Scan(T, H),
-        Filter(F),
-        Window(W),
-        Join(J),
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match (node, planned) {
-            (Node::Scan(scan), Planned::Scan(source, path)) =>
-                out == Some(Operator::Scan { scan, source, path }),
-            (Node::Values { rows }, Planned::Plain) =>
-                out == Some(Operator::Values { rows }),
-            (Node::LiteralPages { pages }, Planned::Plain) =>
-                out == Some(Operator::LiteralPages { pages }),
-            (Node::ArrowLiteralPages { pages }, Planned::Plain) =>
-                out == Some(Operator::ArrowLiteralPages { pages }),
-            (Node::List { expr, element, page_rows }, Planned::Plain) =>
-                out == Some(Operator::List { expr, element, page_rows: *page_rows }),
-            (Node::ColumnTable { expr, element }, Planned::Plain) =>
-                out == Some(Operator::ColumnTable { expr, element }),
-            (Node::Ordinality { field, scope, .. }, Planned::Plain) =>
-                out == Some(Operator::Ordinality { field, scope: *scope }),
-            (Node::Project { expressions, .. }, Planned::Plain) =>
-                out == Some(Operator::Project { expressions }),
-            (Node::Extend { expressions, .. }, Planned::Plain) =>
-                out == Some(Operator::Extend { expressions }),
-            (Node::Rename { prefix, expressions, .. }, Planned::Plain) =>
-                out matches Some(Operator::Rename { prefix: text, expressions: fields })
-                    && text@ == prefix@ && fields == expressions,
-            (Node::Let { binding, .. }, Planned::Plain) =>
-                out == Some(Operator::Let { binding }),
-            (Node::Reference { binding }, Planned::Plain) =>
-                out == Some(Operator::Reference { binding }),
-            (Node::Filter { predicate, .. }, Planned::Filter(row_number_limit)) =>
-                out == Some(Operator::Filter { predicate, row_number_limit }),
-            (Node::Join { kind, condition, .. }, Planned::Join(evidence)) =>
-                out == Some(Operator::Join { kind: *kind, condition, evidence }),
-            (Node::Apply { arguments, kind, output, .. }, Planned::Plain) =>
-                out == Some(Operator::Apply { arguments, kind: *kind, output }),
-            (Node::Mark { arguments, condition, comparison, output, .. }, Planned::Plain) =>
-                out == Some(Operator::Mark { arguments, condition, comparison, output }),
-            (Node::Aggregate { groups, aggregates, .. }, Planned::Plain) =>
-                out == Some(Operator::Aggregate { groups, aggregates }),
-            (Node::Window { partition_by, order_by, expressions, .. }, Planned::Window(input_order)) =>
-                out == Some(Operator::Window { partition_by, order_by, expressions, input_order }),
-            (Node::Sort { order_by, .. }, Planned::Plain) =>
-                out == Some(Operator::Sort { order_by }),
-            (Node::SortLimit { order_by, offset, fetch, .. }, Planned::Plain) =>
-                out == Some(Operator::SortLimit { order_by, offset, fetch }),
-            (Node::Limit { offset, fetch, .. }, Planned::Plain) =>
-                out == Some(Operator::Limit { offset, fetch }),
-            (Node::Distinct { .. }, Planned::Plain) =>
-                out == Some(Operator::Distinct),
-            (Node::Set { operator, all, .. }, Planned::Plain) =>
-                out == Some(Operator::Set { operator: *operator, all: *all }),
-            (Node::Unnest { expr, element, ordinality, outer, .. }, Planned::Plain) =>
-                out == Some(Operator::Unnest { expr, element, ordinality, outer: *outer }),
-            (Node::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, Planned::Plain) =>
-                out == Some(Operator::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to, }),
-            (Node::Effect { dispatch, args, output, .. }, Planned::Plain) =>
-                out == Some(Operator::Effect { dispatch, args, output }),
-            _ => out is None,
-        },
-    ))]
-    pub(super) fn operator_step<
-        'a, R, E, F, P: Copy, O: Copy, S, N, J: Copy, A: Copy, G, I: Copy, K, W, U: Copy, B: Copy, D, L,
-        Source, Path, Limit, Order, Evidence,
-    >(
-        node: &'a Node<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
-        planned: Planned<Source, Path, Limit, Order, Evidence>,
-    ) -> Option<Operator<
-        &'a Vec<Vec<E>>, &'a Vec<Vec<Vec<E>>>, &'a L, &'a E, &'a F, Option<P>, O, &'a S, Source, Path,
-        &'a Vec<N>, &'a str, &'a Arc<MaterializedBinding<R>>, Limit, J, &'a Option<E>, Evidence,
-        &'a Vec<(usize, E)>, A, &'a Option<F>, &'a Vec<G>, &'a Vec<I>, &'a Vec<K>, &'a Vec<W>, Order,
-        U, I, B, &'a D, &'a Vec<E>,
-    >> {
-        use Operator as Op;
-        match (node, planned) {
-            (Node::Scan(scan), Planned::Scan(source, path)) =>
-                Some(Op::Scan { scan, source, path }),
-            (Node::Values { rows }, Planned::Plain) =>
-                Some(Op::Values { rows }),
-            (Node::LiteralPages { pages }, Planned::Plain) =>
-                Some(Op::LiteralPages { pages }),
-            (Node::ArrowLiteralPages { pages }, Planned::Plain) =>
-                Some(Op::ArrowLiteralPages { pages }),
-            (Node::List { expr, element, page_rows }, Planned::Plain) =>
-                Some(Op::List { expr, element, page_rows: *page_rows }),
-            (Node::ColumnTable { expr, element }, Planned::Plain) =>
-                Some(Op::ColumnTable { expr, element }),
-            (Node::Ordinality { field, scope, .. }, Planned::Plain) =>
-                Some(Op::Ordinality { field, scope: *scope }),
-            (Node::Project { expressions, .. }, Planned::Plain) =>
-                Some(Op::Project { expressions }),
-            (Node::Extend { expressions, .. }, Planned::Plain) =>
-                Some(Op::Extend { expressions }),
-            (Node::Rename { prefix, expressions, .. }, Planned::Plain) =>
-                Some(Op::Rename { prefix: prefix.as_str(), expressions }),
-            (Node::Let { binding, .. }, Planned::Plain) =>
-                Some(Op::Let { binding }),
-            (Node::Reference { binding }, Planned::Plain) =>
-                Some(Op::Reference { binding }),
-            (Node::Filter { predicate, .. }, Planned::Filter(row_number_limit)) =>
-                Some(Op::Filter { predicate, row_number_limit }),
-            (Node::Join { kind, condition, .. }, Planned::Join(evidence)) =>
-                Some(Op::Join { kind: *kind, condition, evidence }),
-            (Node::Apply { arguments, kind, output, .. }, Planned::Plain) =>
-                Some(Op::Apply { arguments, kind: *kind, output }),
-            (Node::Mark { arguments, condition, comparison, output, .. }, Planned::Plain) =>
-                Some(Op::Mark { arguments, condition, comparison, output }),
-            (Node::Aggregate { groups, aggregates, .. }, Planned::Plain) =>
-                Some(Op::Aggregate { groups, aggregates }),
-            (Node::Window { partition_by, order_by, expressions, .. }, Planned::Window(input_order)) =>
-                Some(Op::Window { partition_by, order_by, expressions, input_order }),
-            (Node::Sort { order_by, .. }, Planned::Plain) =>
-                Some(Op::Sort { order_by }),
-            (Node::SortLimit { order_by, offset, fetch, .. }, Planned::Plain) =>
-                Some(Op::SortLimit { order_by, offset, fetch }),
-            (Node::Limit { offset, fetch, .. }, Planned::Plain) =>
-                Some(Op::Limit { offset, fetch }),
-            (Node::Distinct { .. }, Planned::Plain) =>
-                Some(Op::Distinct),
-            (Node::Set { operator, all, .. }, Planned::Plain) =>
-                Some(Op::Set { operator: *operator, all: *all }),
-            (Node::Unnest { expr, element, ordinality, outer, .. }, Planned::Plain) =>
-                Some(Op::Unnest { expr, element, ordinality, outer: *outer }),
-            (Node::PatchGaps { iid, valid_from, valid_to, document, from, to, .. }, Planned::Plain) =>
-                Some(Op::PatchGaps { iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to, }),
-            (Node::Effect { dispatch, args, output, .. }, Planned::Plain) =>
-                Some(Op::Effect { dispatch, args, output }),
-            _ => None,
-        }
-    }
-}
+mod projection_step;
 
 impl PhysicalNode {
     pub fn lower(relation: Arc<Relation>) -> Arc<Self> {
@@ -593,7 +362,7 @@ impl PhysicalOperator<'_> {
 mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
-    use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
     #[test]
     fn operator_names_preserve_join_kind_and_distinguish_partial_sorts() {

@@ -6,37 +6,7 @@ use crate::rules_step::{Mapped, highest_column};
 use rtdb_value::error::Result;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod edges {
-    use crate::node_walk::ChildInputs;
-    use crate::rules_step::{Mapped, changed_child, changed_pair};
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match inputs {
-            ChildInputs::Leaf => out is None,
-            ChildInputs::One(input) => out == if input.reused { None } else { Some(ChildInputs::One(input.child)) },
-            ChildInputs::Pair(left, right) => out == if left.reused && right.reused {
-                None
-            } else {
-                Some(ChildInputs::Pair(left.child, right.child))
-            },
-        },
-    ))]
-    pub(super) fn changed_inputs_step<T>(inputs: ChildInputs<Mapped<T>>) -> Option<ChildInputs<T>> {
-        match inputs {
-            ChildInputs::Leaf => None,
-            ChildInputs::One(input) => match changed_child(input) {
-                Some(child) => Some(ChildInputs::One(child)),
-                None => None,
-            },
-            ChildInputs::Pair(left, right) => match changed_pair(left, right) {
-                Some((first, second)) => Some(ChildInputs::Pair(first, second)),
-                None => None,
-            },
-        }
-    }
-}
+mod edges;
 
 /// The relation over the inputs that `f` gives, which have the columns of the old ones.
 pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {

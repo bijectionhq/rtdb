@@ -6543,11 +6543,14 @@ rust/crates/plan/src/patch.rs	plan_parameters	verus	keep	r-w4-query	Lower exact 
 rust/crates/plan/src/patch.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	inferred	active
 rust/crates/plan/src/patch_step.rs	plan_parameters	verus	keep	r-w4-query	Select representable dates, floor signed epoch nanoseconds, and use end of time only for the default upper bound (plan_parameters)	design	active
 rust/crates/plan/src/patch_step.rs	w22_c19_steps	verus	keep	r-w4-query	PATCH dates and defaults with a signed second and fraction round trip (w22_c19_steps)	design	active
+rust/crates/plan/src/physical.rs	node_walk	verus	keep	r-w4-query	Lower the children in written order and supply the matching strategy for each borrowed operator.	design	active
 rust/crates/plan/src/physical.rs	number_bound	verus	keep	r-w4-query	RTDB.Query.Aggregates.rowNumber: a test on the row number keeps the first rows of a partition, and a heap needs the entire numeric order and replayable input, NUMBER-BOUND-1	design	active
 rust/crates/plan/src/physical.rs	plan_access	verus	keep	r-w4-query	Scan path selection gives an attached index claim precedence over a point restriction (plan_access)	design	active
 rust/crates/plan/src/physical.rs	sorted_prefix	verus	keep	r-w4-query	RTDB.Query.Semantics.Same .sequence: a window reads its rows in the order that it asks for, SORTED-PREFIX-1	design	active
 rust/crates/plan/src/physical.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	inferred	active
 rust/crates/plan/src/physical.rs	w20_c05_steps	verus	keep	r-w1-core	W20-C05: Pure decisions for physical plans, the operator listener, array calls, data answers, the expiry entries of erased rows and text scorers. (w20_c05_steps)	inferred	active
+rust/crates/plan/src/physical/projection_step.rs	node_walk	verus	keep	r-w4-query	Preserve input arity, operator arguments and scalar key layouts when lowering a logical node.	design	active
+rust/crates/plan/src/physical_step.rs	node_walk	verus	keep	r-w4-query	The lowering targets the physical operator that supplies its label and schema.	design	active
 rust/crates/plan/src/physical_step.rs	number_bound	verus	keep	r-w4-query	Require a complete numeric order and replayable input for a physical row-number limit (number_bound)	design	active
 rust/crates/plan/src/physical_step.rs	w19_c16_steps	verus	keep	r-w1-core	W19-C16: Buffer sampling, physical planning, lost erases, index routing, runtime selection and move settlement. (w19_c16_steps)	design	active
 rust/crates/plan/src/physical_step.rs	w20_c05_steps	verus	keep	r-w4-query	Window order sources and slots, scan replay, projection inheritance and recursive lowering stack growth (w20_c05_steps)	design	active
@@ -6569,6 +6572,7 @@ rust/crates/plan/src/rewrite.rs	counter	verus	keep	r-w1-core	A counter goes up b
 rust/crates/plan/src/rewrite.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/rewrite.rs	w10_plsx_steps	verus	keep	r-w4-query	Rebuild only a changed parent, keep the order of its inputs and bound fresh identifiers by every column seen.	design	active
 rust/crates/plan/src/rewrite.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	inferred	active
+rust/crates/plan/src/rewrite/edges.rs	node_walk	verus	keep	r-w4-query	Rebuild only a changed edge set and retain both children in their original positions.	design	active
 rust/crates/plan/src/row_estimate.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
 rust/crates/plan/src/row_need.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
 rust/crates/plan/src/row_need.rs	row_need	verus	keep	r-w4-query	RTDB.Query.Semantics Needed, Enough, slice (a_dropped_limit_is_enough, distinct_is_dropped, a_sort_is_dropped, fused_bounds) and RTDB.Query.Aggregates.scanned_count for COUNT over presence (row_need).	design	active
@@ -6606,6 +6610,7 @@ rust/crates/plan/src/rules/equalities/equality_step.rs	w21_c08_steps	verus	keep	
 rust/crates/plan/src/rules/membership.rs	plan_access	verus	keep	r-w4-query	Bound selection expansion and determine row and place claim coverage (plan_access)	design	active
 rust/crates/plan/src/rules/membership.rs	tests_beneath	verus	keep	r-w4-query	Split only stable candidates, retain infallible cells in the residual mark and trace a direct or copied _id through its needle (tests_beneath).	design	active
 rust/crates/plan/src/rules/presence.rs	row_need	verus	keep	r-w4-query	RTDB.Query.Aggregates.projected_count_source and scanned_count preserve the source identity and values needed by COUNT and scan predicates (row_need).	design	active
+rust/crates/plan/src/rules_step.rs	node_walk	verus	keep	r-w4-query	Mapped children retain their pointer reuse decisions and left-to-right order.	design	active
 rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/plan/src/rules_step.rs	w24_c03_steps	verus	keep	r-w4-query	A rewritten parent preserves both mapped children in order and the largest column ID is independent of traversal order (w24_c03_steps).	design	active
 rust/crates/plan/src/selection_step.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
@@ -11500,6 +11505,7 @@ rust/crates/value/src/logical/logical_step.rs	w13_c07_steps	verus	keep	r-w1-core
 rust/crates/value/src/logical/scalar_type.rs	aggregate_types	verus	keep	r-w4-query	AGGREGATE-TYPES-1: an aggregate over flat cells reads cells of its argument type, and an integer sum is narrowed once (aggregate_types)	design	active
 rust/crates/value/src/logical/scalar_type.rs	equal_columns	verus	keep	r-w4-query	The scalar types compared by the equality rules.	design	active
 rust/crates/value/src/logical/scalar_type.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/logical/scalar_type.rs	node_walk	verus	keep	r-w4-query	The window layout reads the stored scalar width and timestamp zone.	design	active
 rust/crates/value/src/logical/scalar_type.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/logical/scalar_type.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active
 rust/crates/value/src/logical/scalar_type.rs	tests_beneath	verus	keep	r-w4-query	The scalar domains admitted for point equalities in a membership test.	design	active
@@ -11519,6 +11525,7 @@ rust/crates/value/src/logical/time_unit.rs	equal_columns	verus	keep	r-w4-query	T
 rust/crates/value/src/logical/time_unit.rs	exact_ticks	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
 rust/crates/value/src/logical/time_unit.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 rust/crates/value/src/logical/time_unit.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
+rust/crates/value/src/logical/time_unit.rs	node_walk	verus	keep	r-w4-query	A timestamp window key retains the scalar time unit.	design	active
 rust/crates/value/src/logical/time_unit.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/value/src/logical/time_unit.rs	operator_type	verus	keep	r-w4-query	Planner and row give an operator the same type, and no moved time loses a tick (operator_type)	design	active
 rust/crates/value/src/logical/time_unit.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	design	active

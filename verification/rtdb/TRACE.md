@@ -1378,7 +1378,7 @@ The table says what is registered. A run record says what passed.
 | [`native_page_cut`](../verus/native_page_cut/area.json) | 3 | 5 | `rust/crates/native-api/src/grpc/query/page_cut.rs` |
 | [`nearest_integer`](../verus/nearest_integer/area.json) | 2 | 3 | `rust/crates/scalar/src/nearest_integer.rs` |
 | [`node_reach`](../verus/node_reach/area.json) | 5 | 6 | `rust/crates/log/src/node_heads/reach.rs` |
-| [`node_walk`](../verus/node_walk/area.json) | 8 | 14 | `rust/crates/plan/src/node_walk.rs`, `rust/crates/plan/src/relation/relation_node.rs` |
+| [`node_walk`](../verus/node_walk/area.json) | 12 | 18 | `rust/crates/plan/src/node_walk.rs`, `rust/crates/plan/src/physical/projection_step.rs`, `rust/crates/plan/src/relation/relation_node.rs`, `rust/crates/plan/src/rewrite/edges.rs` |
 | [`number_bound`](../verus/number_bound/area.json) | 8 | 15 | `rust/crates/plan/src/number_bound.rs`, `rust/crates/plan/src/physical_step.rs` |
 | [`numbered_edit`](../verus/numbered_edit/area.json) | 3 | 4 | `rust/crates/store/src/register/numbered_edit.rs` |
 | [`numbers`](../verus/numbers/area.json) | 27 | 27 | `rust/crates/value/src/coord/line.rs`, `rust/crates/value/src/counter.rs`, `rust/crates/value/src/stretch.rs`, `rust/crates/value/src/timestamp.rs` |

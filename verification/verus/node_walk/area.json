@@ -1,6 +1,7 @@
 {
-  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order. A join borrows probe statistics from a scan only through filters, projections, extensions and renames.",
+  "summary": "Relation projects the written input arcs of its operator. Their occurrence counts strictly decrease along each edge. Pushing them preserves pending siblings and puts the first child on top, so the stack walk visits the entire relation in order. A join borrows probe statistics from a scan only through filters, projections, extensions and renames. A rewrite preserves mapped edge order, and physical lowering preserves arity, operator arguments and window key widths.",
   "caller_sources": [
+    "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
     "rust/crates/plan/src/rewrite.rs"
@@ -11,6 +12,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
+    "proof::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
+    "proof::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
     "proof::relation_node::probe_scan": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
@@ -21,6 +26,26 @@
     "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs"
   },
   "controls": {
+    "plan_rewrite_swaps_mapped_edges": {
+      "defect": "Rebuilding a binary operator exchanges the mapped left and right children.",
+      "mutate": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "find": "Some((first, second)) => Some(ChildInputs::Pair(first, second)),", "replace": "Some((first, second)) => Some(ChildInputs::Pair(second, first)),"}],
+      "expect": [{"file": "rust/crates/plan/src/rewrite/edges.rs", "function": "changed_inputs_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_lowering_loses_second_child": {
+      "defect": "Lowering a binary relation with no special strategy discards its second input.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "ChildInputs::Pair(_, _) => Lowering::Binary,", "replace": "ChildInputs::Pair(_, _) => Lowering::Unary,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "shape_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_projection_replaces_extend": {
+      "defect": "An extension loses its inherited columns by becoming a projection.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "Some(Op::Extend { expressions })", "replace": "Some(Op::Project { expressions })"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "operator_step", "category": "postcondition not satisfied"}]
+    },
+    "physical_window_key_truncates_i64": {
+      "defect": "A 64-bit window key is assigned a 32-bit layout.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "ScalarType::I64 => Layout::I64,", "replace": "ScalarType::I64 => Layout::I32,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "layout_step", "category": "postcondition not satisfied"}]
+    },
     "probe_loses_scan": {
       "defect": "A scan cannot supply its own IID and Bloom statistics.",
       "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "RelationNode::Scan(scan) => return Some(scan),", "replace": "RelationNode::Scan(_) => return None,"}],

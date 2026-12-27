@@ -74227,9 +74227,9 @@
         "rtdb_plan::patch::patch_step::clock": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::patch::patch_step::date_literal": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::patch::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
-        "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical.rs",
-        "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical.rs",
-        "rtdb_plan::physical::projection_step::shape_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
+        "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
+        "rtdb_plan::physical::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::is_whole_sort": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::label_step": "rust/crates/plan/src/physical_step.rs",
@@ -74273,7 +74273,7 @@
         "rtdb_plan::relation_step::set_widths_match": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::window_expressions_nonempty": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
-        "rtdb_plan::rewrite::edges::changed_inputs_step": "rust/crates/plan/src/rewrite.rs",
+        "rtdb_plan::rewrite::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::joined_rows": "rust/crates/plan/src/row_estimate.rs",
@@ -74840,7 +74840,7 @@
         },
         "physical_lowering_loses_second_child": {
           "function": "rtdb_plan::physical::projection_step::shape_step",
-          "file": "rust/crates/plan/src/physical.rs",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
           "find": "ChildInputs::Pair(_, _) => Lowering::Binary,",
           "replace": "ChildInputs::Pair(_, _) => Lowering::Unary,"
         },
@@ -74852,13 +74852,13 @@
         },
         "physical_projection_replaces_extend": {
           "function": "rtdb_plan::physical::projection_step::operator_step",
-          "file": "rust/crates/plan/src/physical.rs",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
           "find": "Some(Op::Extend { expressions })",
           "replace": "Some(Op::Project { expressions })"
         },
         "physical_window_key_truncates_i64": {
           "function": "rtdb_plan::physical::projection_step::layout_step",
-          "file": "rust/crates/plan/src/physical.rs",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
           "find": "ScalarType::I64 => Layout::I64,",
           "replace": "ScalarType::I64 => Layout::I32,"
         },
@@ -75327,7 +75327,7 @@
         },
         "plan_rewrite_swaps_mapped_edges": {
           "function": "rtdb_plan::rewrite::edges::changed_inputs_step",
-          "file": "rust/crates/plan/src/rewrite.rs",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
           "find": "Some((first, second)) => Some(ChildInputs::Pair(first, second)),",
           "replace": "Some((first, second)) => Some(ChildInputs::Pair(second, first)),"
         },
