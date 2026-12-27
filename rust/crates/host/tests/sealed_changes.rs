@@ -411,7 +411,7 @@ impl ParkedOwner {
             SuspensionCut { head_position: fence, cut_version: rtdb_value::coord::Version(fence), head_version: observed.head.version.0 + 1, time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest },
             None,
         ).unwrap();
-        log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
+        log.compare_control_annex(observed.into_head(), standing.encode().unwrap()).await.unwrap();
         fence
     }
 
@@ -423,7 +423,7 @@ impl ParkedOwner {
         let observed = log.observe_head().await.unwrap();
         let retired_through = observed.writer_epoch.0;
         let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None, unbound: false };
-        log.compare_control_annex(observed.head, serving.encode().unwrap()).await.unwrap();
+        log.compare_control_annex(observed.into_head(), serving.encode().unwrap()).await.unwrap();
         retired_through
     }
 

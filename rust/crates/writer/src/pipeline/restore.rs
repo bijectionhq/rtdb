@@ -1141,7 +1141,7 @@ impl Forks<'_> {
                 crate::errors::RESTORE_EVIDENCE, "The head does not show the restore that this key recorded; a new order needs a new key",
             ));
         }
-        Ok((observed.head, saved.into_rewind()))
+        Ok((observed.into_head(), saved.into_rewind()))
     }
 
     /// A restore whose claim is held, from its working head to its exposure. Once the record is committed, every error says

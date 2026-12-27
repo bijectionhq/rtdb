@@ -18,7 +18,7 @@ use rtdb_pool_feed::{
     HeadSweeps, PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
 use bijection_effects::{Monotonic, WallClock};
-use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadObservation};
+use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
@@ -724,7 +724,7 @@ fn ended_kind(end: FeedEndKind) -> proto::pool_watch_lifecycle::Kind {
 }
 
 pub(super) fn wire_head(
-    observed: &HeadObservation, db: &DbRef, id: &Bytes,
+    observed: &HeadProjection, db: &DbRef, id: &Bytes,
 ) -> Reply<proto::PoolWatchHead> {
     use proto::{
         pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split},
@@ -819,7 +819,7 @@ async fn advance_cursor(
     id: &Bytes,
     state: &mut proto::PoolWatchDatabaseCursor,
 ) -> Reply<Option<proto::PoolWatchHead>> {
-    let observed = HeadObservation::from_parts(
+    let observed = HeadProjection::from_parts(
         Versioned {
             pool: change.db.pool.clone(),
             value: change.head.clone(),
@@ -884,7 +884,7 @@ fn links_head(
     verifier: &PoolFeedVerifier,
     db: &DbRef,
     state: &proto::PoolWatchDatabaseCursor,
-    observed: &HeadObservation,
+    observed: &HeadProjection,
     is_lost: bool,
     head: &proto::PoolWatchHead,
 ) -> Reply<bool> {
@@ -917,6 +917,10 @@ pub(super) async fn seal_step(
             pool_watch_step::EvidenceFailure::Incomplete => incomplete(),
             pool_watch_step::EvidenceFailure::Forward => refusal(&rtdb_log::log_error(error)),
         })
+}
+
+fn destination_name(name: &str) -> Reply<logkeeper_contract::PoolName> {
+    rtdb_log::log_address::data_pool(name).ok_or_else(incomplete)
 }
 
 pub(super) fn cursor_head(
@@ -957,7 +961,7 @@ pub(super) fn cursor_head(
         }),
         WireHead::Ended(ended) => {
             let destination = |dest: &proto::pool_watch_ended::Destination| -> Reply<(PoolId, DbId)> {
-                let pool = PoolId::new(db.pool.domain.clone(), logkeeper_contract::PoolName::new(dest.pool.as_str()).ok_or_else(incomplete)?);
+                let pool = PoolId::new(db.pool.domain.clone(), destination_name(&dest.pool)?);
                 let id = u128_of(&dest.database_id).map(DbId).ok_or_else(incomplete)?;
                 Ok((pool, id))
             };
@@ -994,7 +998,7 @@ pub(super) fn cursor_head(
                         .map(|successor| {
                             let child = successor.child.as_ref().ok_or_else(incomplete)?;
                             let id = u128_of(&child.database_id).map(DbId).ok_or_else(incomplete)?;
-                            let pool = PoolId::new(db.pool.domain.clone(), logkeeper_contract::PoolName::new(successor.pool.as_str()).ok_or_else(incomplete)?);
+                            let pool = PoolId::new(db.pool.domain.clone(), destination_name(&successor.pool)?);
                             let digest = child.filter_digest.as_ref().try_into().map_err(|_| incomplete())?;
                             Ok((DbRef { cell: db.cell.clone(), pool, db: id }, digest))
                         })
@@ -1021,7 +1025,7 @@ pub(super) fn cursor_head(
         _ => return Err(incomplete()),
     };
     let version = HeadVersion(last.version);
-    let head = HeadObservation::from_parts(
+    let head = HeadProjection::from_parts(
         Versioned { value, version, pool: db.pool.clone(), annex: Bytes::new() },
         rtdb_value::coord::WriterEpoch(coordinates.writer_epoch),
         version,
@@ -1144,6 +1148,14 @@ mod subscription;
 #[cfg(test)]
 mod page_changes_tests {
     use super::*;
+
+    #[test]
+    fn cursor_destinations_require_a_data_pool() {
+        for name in [rtdb_identity::CONTROL_POOL, rtdb_identity::INGRESS_POOL, rtdb_identity::KEEPERS_POOL] {
+            assert!(destination_name(name).is_err());
+        }
+        assert_eq!(destination_name("orders").unwrap().as_str(), "orders");
+    }
 
     #[test]
     fn keeper_scope_denials_use_the_existing_forbidden_refusal() {

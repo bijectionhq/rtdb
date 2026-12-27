@@ -1053,7 +1053,7 @@ impl RawKeeper {
         use logkeeper_contract::{PoolName, Role, Zone};
         let role = match pool {
             PoolName::KEEPERS => Role::Keeper(Zone::new("use1-az1").unwrap()),
-            PoolName::CONTROL | PoolName::INGRESS => {
+            rtdb_identity::CONTROL_POOL | rtdb_identity::INGRESS_POOL => {
                 return Err(Anomaly::from_code(POOL_2, "a control or ingress certificate reaches no keeper"));
             }
             _ if writes => Role::Writer(fixture_pool_id(pool)?),
@@ -1071,6 +1071,7 @@ impl RawKeeper {
 }
 
 fn fixture_pool_id(pool: &str) -> Result<PoolId> {
+    rtdb_cell_records::pool_name::data_pool(pool)?;
     let name = logkeeper_contract::PoolName::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
     Ok(PoolId::new(DomainId::new(DOMAIN).unwrap(), name))
 }

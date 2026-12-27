@@ -161,6 +161,42 @@ fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
 }
 
 #[tokio::test]
+async fn pool_clocks_survive_reopening_and_follow_the_address_on_a_move() {
+    use logkeeper_contract::ClockBounds;
+
+    let keepers = MemoryKeepers::new(6, 3, 1000);
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let peer = logkeeper_testkit::test_pool("peer");
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let limits = crate::CellLimits::from_quiet_ms(1000, 64 << 20, 1 << 20);
+    let scope = Scope { cell: cell.clone(), pool: pool.clone() };
+    let fixture = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), limits, scope);
+    let open = |pool| crate::PoolLog::for_node(
+        &tier, limits, Scope { cell: cell.clone(), pool }, fixture.claims().clone(),
+    ).unwrap();
+    let id = uuid::Uuid::from_u128(51);
+    let policy = ClockBounds { max_rate_ppm: 1_000, ..ClockBounds::DEFAULT };
+    let signed = ClockBounds { max_rate_ppm: 3_000, ..ClockBounds::DEFAULT };
+    let first = open(pool.clone()).database(id);
+    let second = open(pool.clone());
+    first.widen_policy_floor(policy);
+    first.observe_clock_bounds(signed);
+    assert_eq!(second.policy_floor(), policy);
+    assert_eq!(second.fleet_clock_bounds(), signed);
+    let moved = first.routed_to(peer.clone()).unwrap();
+    assert_eq!(moved.policy_floor(), ClockBounds::DEFAULT);
+    assert_eq!(moved.authenticated_clock_bounds(), None);
+    assert_eq!(moved.wall_rate(), signed.max_rate_ppm);
+    let other = ClockBounds { max_rate_ppm: 2_000, ..ClockBounds::DEFAULT };
+    moved.observe_clock_bounds(other);
+    assert_eq!(second.routed_to(peer.clone()).unwrap().fleet_clock_bounds(), other);
+    drop(moved);
+    assert_eq!(open(pool.clone()).database(id).authenticated_clock_bounds(), Some(signed));
+    assert_eq!(open(peer).database(id).routed_to(pool).unwrap().policy_floor(), policy);
+}
+
+#[tokio::test]
 async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let cell = CellId::new("cell").unwrap();
@@ -293,7 +329,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
         log.clone(), log.clone(), served.clone(), keepers.identities(), log.monotonic().clone(), logkeeper_contract::ClockBounds::DEFAULT,
     );
     let claim = uuid::Uuid::from_u128(52);
-    ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), logkeeper_contract::ServedClaim { position: Lsn(3) })
+    ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), crate::served::ServedClaim { position: Lsn(3) })
         .await.unwrap();
     tokio::time::advance(Q * 2).await;
     assert_eq!(ledger().open().await.unwrap(), vec![claim]);
@@ -342,7 +378,8 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
 #[tokio::test(start_paused = true)]
 async fn a_boundary_without_a_member_certificate_writes_nothing() {
     use logkeeper::locator::head_key;
-    use logkeeper_contract::{Birth, Lsn, ObjectOperation, SealEnvelope, ServedClaim, SegmentId};
+    use logkeeper_contract::{Birth, Lsn, ObjectOperation, SealEnvelope, SegmentId};
+    use crate::served::ServedClaim;
 
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
@@ -354,7 +391,7 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
             keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
         );
         let heads: Arc<dyn Objects> = registers.clone();
-        let (boundary, heads) = if guarded { crate::keeper::read_only(boundary, heads) } else { (boundary, heads) };
+        let boundary = if guarded { crate::keeper::read_only(boundary) } else { boundary };
         LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
             Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
@@ -384,7 +421,34 @@ async fn a_boundary_without_a_member_certificate_writes_nothing() {
     let refused = log.seal(SealEnvelope::new(&db, created.version, next.clone())).await;
     assert!(refused.is_err(), "a reader's seal yields no writer");
     assert_eq!(registers.get(&head_key(&db)).await.unwrap().unwrap().0, before);
-    assert!(matches!(member.seal(SealEnvelope::new(&db, created.version, next)).await.unwrap(), Sealed::Hot { .. }));
+    let Sealed::Hot { writer, .. } = member.seal(SealEnvelope::new(&db, created.version, next)).await.unwrap()
+        else { panic!("expected a writer at birth"); };
+    let segment = writer.segment().id;
+    let read = log.segment_keys();
+    assert!(read.get(&db, segment).await.is_ok());
+    assert_eq!(
+        read.observe_retirement(&db.pool.domain, db.db, segment).await.unwrap(),
+        logkeeper_contract::SegmentKeyRetirement::Present,
+    );
+    assert!(reader.keeper_inspection(&Scope { cell, pool }).is_none());
+    assert!(matches!(log.start_retirements(), Err(Refusal::NotInScope)));
+    assert!(matches!(log.wake_retirements(&db), Err(Refusal::NotInScope)));
+    assert!(matches!(log.probe_keys(&db, segment).await, Err(WriteError::Definite(Refusal::NotInScope))));
+    assert!(matches!(
+        read.create(&db, SegmentId(91), created.version, &logkeeper_contract::Key32::new([2; 32])).await,
+        Err(logkeeper_contract::SegmentKeyError::Denied { operation: ObjectOperation::Put, .. }),
+    ));
+    assert!(matches!(
+        read.follow_retirement(&db.pool.domain, db.db, segment).await,
+        Err(logkeeper_contract::SegmentKeyObservationError::Denied { operation: ObjectOperation::Put, .. }),
+    ));
+    assert!(read.retirement_inventory(&db.pool.domain).unwrap().is_none());
+    assert!(read.list(db.db).await.is_err());
+    assert!(read.inspect_live(db.db, segment).await.is_err());
+    assert!(matches!(
+        member.segment_keys().get(&db, SegmentId(91)).await,
+        Err(logkeeper_contract::SegmentKeyError::NotFound),
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -457,6 +521,35 @@ async fn keeper_move_freezes_head_writes_at_both_pools_and_preserves_the_cut() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn observation_binds_the_original_register_and_hot_database() {
+    use logkeeper_contract::Lsn;
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let open = |tier: &LogTier| crate::PoolLog::new(
+        tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT,
+        Scope { cell: cell.clone(), pool: pool.clone() },
+    ).with_scoped_heads(tier.scoped_heads());
+    let first = open(&tier(&keepers, &cell, &pool, &cell));
+    let other = open(&tier(&keepers, &cell, &pool, &cell));
+    let id = uuid::Uuid::from_u128(71);
+    let source = first.database(id);
+    let foreign = first.database(uuid::Uuid::from_u128(72));
+    let parallel = other.database(id);
+    let cold = source.create(Bytes::from_static(b"root")).await.unwrap();
+    let _writer = source.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap();
+    let observed = source.observe_head().await.unwrap();
+    source.check_head(&observed.head.value).unwrap();
+    assert_eq!(foreign.check_head(&observed.head.value), Err(Refusal::InvalidBasis));
+    assert!(matches!(foreign.segment_holding_from(&observed.head.value, Lsn(1)).await, Err(Refusal::InvalidBasis)));
+    for consumer in [&foreign, &parallel] {
+        assert_eq!(consumer.latest_seal_from(&observed).await, Err(Refusal::InvalidBasis));
+        assert!(matches!(consumer.seal_holding_from(&observed, Lsn(1)).await, Err(Refusal::InvalidBasis)));
+        assert!(consumer.observed_frame(&observed, Lsn(1)).await.is_err());
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_through_the_hot_seal() {
     let cell = CellId::new("cell").unwrap();
     let pool = logkeeper_testkit::test_pool("pool");
@@ -471,11 +564,11 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
     let mut edited = log.observe_head().await.unwrap();
     for field in 0..5 {
         match field {
-            0 => edited.writer_epoch.0 += 1,
-            1 => edited.last_seal.0 += 1,
-            2 => edited.cut = crate::scoped_head::RecordedCut::parked(Some(1), [1; 32]),
-            3 => edited.head.annex = Bytes::from_static(b"edited"),
-            _ => edited.head.version.0 += 1,
+            0 => edited.edit_projection().writer_epoch.0 += 1,
+            1 => edited.edit_projection().last_seal.0 += 1,
+            2 => edited.edit_projection().cut = crate::scoped_head::RecordedCut::parked(Some(1), [1; 32]),
+            3 => edited.edit_projection().head.annex = Bytes::from_static(b"edited"),
+            _ => edited.edit_projection().head.version.0 += 1,
         }
         assert_eq!(log.begin_resume(&edited, pending.clone()).await, Err(WriteError::Definite(Refusal::InvalidBasis)));
         edited = log.observe_head().await.unwrap();
@@ -2488,7 +2581,7 @@ async fn a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced
     let (log, segment, _writer) = serving_database(&keepers, 61).await;
     let other = log.sibling(uuid::Uuid::from_u128(62));
     assert!(matches!(other.fence(&segment).await, Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotInScope))));
-    let before = log.observe_head().await.unwrap().head;
+    let before = log.observe_head().await.unwrap().into_head();
     assert_eq!(log.quorum_fence(&segment).await, Ok(crate::QuorumFenced::Unknown), "an open segment is never certified");
     assert_eq!(log.observe_head().await.unwrap().head, before, "an unknown round fences nothing");
     let fenced = log.fence(&segment).await.unwrap();

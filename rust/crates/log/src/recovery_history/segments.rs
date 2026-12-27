@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bytes::{BufMut, Bytes, BytesMut};
+use futures::{StreamExt, TryStreamExt};
 use logkeeper::{FencedExport, KeeperInspection, KeeperPort};
 use logkeeper_contract::{DbRef, Digest32, EvidenceVerifier, FenceCertificate, Lsn, Predecessor, Refusal, SegmentId, SegmentRef};
 use rtdb_blob::ObjectKey;
@@ -11,6 +12,10 @@ use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, Supply, may_ship}}
 // Only this publication certifies that Logkeeper also checked every plain
 // commitment. Keep the same object names so retirement fences every writer.
 const SEGMENT_TAG: &[u8] = b"rtdb/recovery-segment/v2\0";
+
+/// Bound both the slots and the number of simultaneous provider calls per segment.
+const RETIRE_CHUNKS: u64 = 64;
+const RETIRE_RECORDS: u64 = RETIRE_CHUNKS * CHUNK_RECORDS;
 
 /// A passive shipper over verified ciphertext and the cell's recovery history bucket.
 #[derive(Clone)]
@@ -90,16 +95,37 @@ impl SegmentShipper {
         Ok(())
     }
 
-    /// The drop journal supplies the same extent after a crash. Tombstone every slot, including
-    /// the manifest, before reporting deletion of the regional copy.
-    pub(crate) async fn retire(&self, db: &DbRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<()> {
-        let ranges = chunks(base, end)?;
+    /// One window of the exact journal extent. A prefix marker is itself an irreversible empty
+    /// tombstone, published only after every chunk through that boundary has acknowledged deletion.
+    /// No marker is needed for the final window, whose receipt is the settled journal row.
+    pub(crate) async fn retire(&self, db: &DbRef, id: SegmentId, base: Lsn, end: Lsn) -> Result<bool> {
+        let span = ship_step::extent(base.0, end.0, crate::seal_pack::MAX_RECORDS)
+            .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
         let keys = SegmentKeys::new(db, id);
         self.history.retire(&keys.manifest()?).await?;
-        for (first, _) in ranges {
-            self.history.retire(&keys.chunk(first)?).await?;
+        if span.len() == 0 { return Ok(true); }
+
+        // Every marker implies all its predecessors. At most ten probes even for a full segment.
+        let last = (span.len() - 1) / RETIRE_RECORDS;
+        let (mut window, mut high) = (0, last);
+        while window < high {
+            let mid = window + (high - window) / 2;
+            match self.history.read(&keys.retired_prefix(base, end, mid)?).await {
+                Err(rtdb_blob::error::Error::ErasedUnderView) => window = mid + 1,
+                Ok(None) => high = mid,
+                Ok(Some(_)) => return Err(crate::log_error(Refusal::Corrupted)),
+                Err(error) => return Err(error.into()),
+            }
         }
-        Ok(())
+        let first = Lsn(base.0 + window * RETIRE_RECORDS);
+        let work = chunks(first, end)?.take(RETIRE_CHUNKS as usize);
+        futures::stream::iter(work).map(|(start, _)| {
+            let key = keys.chunk(start);
+            async move { self.history.retire(&key?).await }
+        }).buffered(4).try_collect::<Vec<_>>().await?;
+        if window == last { return Ok(true); }
+        self.history.retire(&keys.retired_prefix(base, end, window)?).await?;
+        Ok(false)
     }
 }
 
@@ -124,6 +150,11 @@ impl SegmentKeys {
 
     fn manifest(&self) -> rtdb_blob::error::Result<ObjectKey> {
         ObjectKey::new(format!("{}/manifest", self.0))
+    }
+
+    fn retired_prefix(&self, base: Lsn, end: Lsn, window: u64) -> rtdb_blob::error::Result<ObjectKey> {
+        let through = base.0 + ((window + 1) * RETIRE_RECORDS - 1);
+        ObjectKey::new(format!("{}/retired/{:016x}-{:016x}/{through:016x}", self.0, base.0, end.0))
     }
 
     fn chunk(&self, first: Lsn) -> rtdb_blob::error::Result<ObjectKey> {

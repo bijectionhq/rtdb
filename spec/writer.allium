@@ -1369,6 +1369,8 @@ rule FlushOnBytesOrAge {
 -- Replaying that record suppresses a duplicate opening, but its pending cut still blocks Own until publication.
 -- The writer report and current grant remain separate service conditions (RTDB.System.Multi.NativeSegment).
 -- After birth handling, an empty segment continuing a sealed segment owes its boundary cut before service.
+-- The masking scan preserves each keeper refusal through the log adapter.
+-- A successful page that withholds the next record leaves the boundary pending.
 -- A fork whose earlier opening sealed a segment and wrote nothing writes its genesis as the first record of the next segment, which then owes no boundary cut.
 -- Any other empty segment may take its first ordinary write or must order one bare Beacon before a direct, background or parking checkpoint.
 -- No current-head checkpoint bypasses an owed or pending cut.

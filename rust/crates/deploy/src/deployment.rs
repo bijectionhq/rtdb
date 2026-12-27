@@ -33,8 +33,7 @@ pub enum Deployment {
 pub struct Cloud {
     /// The cell CA's anchors, PEM. They decide who may connect, and they certify evidence of any time.
     pub trust: PathBuf,
-    /// The CAs that the cell no longer trusts to connect, whose evidence it still retains. It must be empty for now
-    /// ([`no_retired_ca`]), so a former CA stays in `trust`.
+    /// The CAs that the cell no longer trusts to connect, whose evidence it still retains.
     #[serde(default)]
     pub retired_trust: Vec<RetiredCa>,
     #[serde(with = "serde_yaml::with::singleton_map")]
@@ -103,17 +102,6 @@ fn own_buckets(roles: &[(&str, &str)]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Refuses a list that names a CA. The log client judges kept evidence apart from the reply that it just asked for, so
-/// it could take the list. The keepers of the cell check kept evidence too, and nothing gives them the same list: none of
-/// them would accept what this one is for.
-fn no_retired_ca(field: &str, retired: &[RetiredCa]) -> Result<()> {
-    if retired.is_empty() { return Ok(()); }
-    Err(invalid(format!(
-        "{field} must be empty: the cell's keepers do not have the same list yet. Keep the former CA in the \
-         trust bundle. If its key leaked, stop its issuer and close the network path and the bucket access"
-    )))
 }
 
 /// The anchors of each retired CA, with its retirement.
@@ -189,8 +177,7 @@ pub struct RecoveryPartner {
     pub reader_role_arn: String,
     /// The source Cell's CA anchors, PEM, which its keepers' writer tenure evidence chains to.
     pub source_trust_pem: String,
-    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold. It must be empty for
-    /// now, as the source's own list must.
+    /// The CAs that the source Cell has retired, whose tenure evidence its witness may still hold.
     #[serde(default)]
     pub source_retired_trust: Vec<RetiredCa>,
 }
@@ -213,7 +200,7 @@ impl RecoveryPartner {
         if !step::another_cell(self.source_domain == cloud.domain, self.source_witness.table == cloud.recovery_witness.table) {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
-        no_retired_ca("recoveryPartner.sourceRetiredTrust", &self.source_retired_trust)?;
+        retired_anchors(&self.source_retired_trust)?;
         self.source_witness.validate()
     }
 }
@@ -486,7 +473,7 @@ impl Cloud {
     fn validate(&self) -> Result<()> {
         self.objects.validate()?;
         own_buckets(&self.bucket_roles())?;
-        no_retired_ca("deployment.cloud.retiredTrust", &self.retired_trust)?;
+        retired_anchors(&self.retired_trust)?;
         self.recovery_witness.validate()?;
         if let Some(shipping) = &self.recovery_shipping {
             shipping.validate()?;

@@ -145,6 +145,7 @@ pub enum Placement {
 
 /// Process-level keeper boundary carried in `rtdb-host::Providers`; the host builds [`LogTier`] from it.
 pub enum KeeperBoundary {
+    Reader(super::read_only::Reader),
     Standard { port: Arc<dyn KeeperPort>, placement: Placement },
     LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory> },
 }
@@ -157,6 +158,7 @@ impl KeeperBoundary {
     /// The authenticated client of this boundary, for the requests that Logkeeper's log does not send itself.
     pub(crate) fn port(&self) -> Arc<dyn KeeperPort> {
         match self {
+            Self::Reader(reader) => Arc::clone(&reader.port),
             Self::Standard { port, .. } => Arc::clone(port),
             Self::LocalSingleKeeper { identity, directory } => Arc::new(logkeeper::TransportPort::new(
                 logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone()),
@@ -166,6 +168,7 @@ impl KeeperBoundary {
 
     pub fn key(&self) -> KeyDigest {
         match self {
+            Self::Reader(reader) => reader.port.key(),
             Self::Standard { port, .. } => port.key(),
             Self::LocalSingleKeeper { identity, .. } => identity.caller().key,
         }
@@ -173,9 +176,18 @@ impl KeeperBoundary {
 
     /// How the keepers of this boundary replicate. A local identity is refused unless it certifies exactly this scope.
     fn replication_in(&self, cell: &CellId, pool: &PoolId) -> Result<Replication, TierRefusal> {
-        let Self::LocalSingleKeeper { identity, .. } = self else { return Ok(Replication::Standard) };
-        let caller = identity.caller();
-        if !tier_w33_step::is_own_scope(caller.cell == *cell, caller.pool() == Some(pool)) {
+        let (local_cell, local_pool) = match self {
+            Self::Standard { .. } => return Ok(Replication::Standard),
+            Self::Reader(reader) => {
+                let Some(local) = &reader.local else { return Ok(Replication::Standard) };
+                (&local.cell, local.pool.as_ref())
+            }
+            Self::LocalSingleKeeper { identity, .. } => {
+                let caller = identity.caller();
+                (&caller.cell, caller.pool())
+            }
+        };
+        if !tier_w33_step::is_own_scope(local_cell == cell, local_pool == Some(pool)) {
             return Err(TierRefusal::LocalScope);
         }
         Ok(Replication::LocalSingleKeeper)
@@ -184,6 +196,7 @@ impl KeeperBoundary {
     /// The verifier for RTDB's checks over this boundary's client evidence.
     pub fn verifier(&self, standard: Arc<dyn EvidenceVerifier>) -> Arc<dyn EvidenceVerifier> {
         match self {
+            Self::Reader(reader) => reader.local.as_ref().map_or(standard, |local| Arc::clone(&local.verifier)),
             Self::Standard { .. } => standard,
             Self::LocalSingleKeeper { identity, .. } => {
                 Arc::new(LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier())))
@@ -195,7 +208,7 @@ impl KeeperBoundary {
 /// Passive: one authenticated client and its scoped head-register adapter.
 pub struct LogTier {
     keepers: KeeperBoundary,
-    inspection: logkeeper::KeeperInspection,
+    inspection: Option<logkeeper::KeeperInspection>,
     registers: Arc<ScopedHeadRegisters>,
     root_time: Option<RootTime>,
     cell: CellId,
@@ -209,6 +222,7 @@ pub struct LogTier {
     /// The effects every client of this tier is constructed with.
     ports: NodePorts,
     client: Mutex<Option<Arc<Log>>>,
+    pub(crate) clocks: Arc<crate::database_scope::PoolClocks>,
 }
 
 /// The Logkeeper client's effects drawn from a node's `effects`: its entropy and its wall clock.
@@ -246,18 +260,28 @@ impl LogTier {
         }
         config.validate().map_err(TierRefusal::Config)?;
         let replication = keepers.replication_in(&cell, &pool)?;
+        let (inspection, registers, segment_keys) = match &keepers {
+            KeeperBoundary::Reader(_) =>
+                (None, super::read_only::for_reader(registers), super::read_keys::for_reader(segment_keys)),
+            KeeperBoundary::Standard { .. } | KeeperBoundary::LocalSingleKeeper { .. } =>
+                (Some(logkeeper::KeeperInspection::new(keepers.port())), registers, segment_keys),
+        };
         let mut registers = ScopedHeadRegisters::new(registers);
         registers.replication = replication;
         Ok(Self {
-            inspection: logkeeper::KeeperInspection::new(keepers.port()),
+            inspection,
             keepers, registers: Arc::new(registers), cell, pool, config, verifier, segment_keys, roots,
-            root_time: None, ports, client: Mutex::default(),
+            root_time: None, ports, client: Mutex::default(), clocks: Arc::default(),
         })
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
     pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
         let directory = tier_step::refresh_source(match &self.keepers {
+            KeeperBoundary::Reader(reader) => match &reader.placement {
+                Placement::Hints(directory) => Some(directory),
+                Placement::Static(_) => None,
+            },
             KeeperBoundary::Standard { placement: Placement::Hints(directory), .. }
             | KeeperBoundary::LocalSingleKeeper { directory, .. } => Some(directory),
             KeeperBoundary::Standard { placement: Placement::Static(_), .. } => None,
@@ -284,7 +308,8 @@ impl LogTier {
     }
 
     pub(crate) fn keeper_inspection(&self, scope: &Scope) -> Option<logkeeper::KeeperInspection> {
-        tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| self.inspection.clone())
+        let inspection = self.inspection.as_ref()?;
+        tier_w33_step::is_own_scope(self.cell == scope.cell, self.pool == scope.pool).then(|| inspection.clone())
     }
 
     /// Host jobs over this tier use the same timeline as its client.
@@ -301,18 +326,27 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
+        let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
+            let keepers = KeeperSet::new(tier_step::initial_members(match placement {
+                Placement::Static(members) => Some(members.clone()),
+                Placement::Hints(_) => None,
+            }));
+            Log::new(
+                Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+                self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
+                self.ports.clone(),
+            )
+        };
         let client = match &self.keepers {
-            KeeperBoundary::Standard { port, placement } => {
-                let keepers = KeeperSet::new(tier_step::initial_members(match placement {
-                    Placement::Static(members) => Some(members.clone()),
-                    Placement::Hints(_) => None,
-                }));
-                Log::new(
-                    Arc::clone(port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
-                    self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
-                    self.ports.clone(),
-                )
-            }
+            KeeperBoundary::Reader(reader) => match &reader.local {
+                None => standard(&reader.port, &reader.placement),
+                Some(local) => Log::new_in_process(
+                    Arc::clone(&reader.port), self.registers.clone(), Arc::clone(&self.segment_keys),
+                    KeeperSet::new(Vec::new()), self.cell.clone(), self.pool.clone(), self.config.clone(),
+                    Arc::clone(&local.verifier), Arc::clone(&self.roots), self.ports.clone(),
+                ),
+            }.map(Log::without_maintenance),
+            KeeperBoundary::Standard { port, placement } => standard(port, placement),
             KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
                 identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
                 KeeperSet::new(Vec::new()), self.config.clone(), Arc::clone(&self.roots), self.ports.clone(),

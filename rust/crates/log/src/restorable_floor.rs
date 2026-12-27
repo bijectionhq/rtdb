@@ -82,7 +82,8 @@ impl DatabaseLog {
     pub async fn compare_hot_retention(
         &self, observed: HeadObservation, floor: RestorableFloor, at: Lsn, trim: Option<&DeadlineTrim>,
     ) -> WriteResult<Versioned<Head>> {
-        let head = observed.head;
+        observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref))?;
+        let head = observed.into_head();
         self.check_head(&head.value)?;
         self.require_not_moving(&head).await?;
         if !matches!(&head.value, Head::Hot { .. }) { return Err(Refusal::NotWriter.into()); }
@@ -154,7 +155,8 @@ impl DatabaseLog {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
-            let head = observed.head;
+            observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref))?;
+            let head = observed.head.clone();
             self.require_not_moving(&head).await?;
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.

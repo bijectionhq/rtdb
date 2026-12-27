@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use logkeeper_contract::{KeeperId, Member, PoolName, SegmentGenesis, StoreIncarnation, Zone};
+use logkeeper_contract::{KeeperId, Member, SegmentGenesis, StoreIncarnation, Zone};
 
 use super::*;
 use super::annex_records::{read_tagged_json, tagged_json};
@@ -201,7 +201,7 @@ impl InstalledRoster {
 
     fn keepers(self, db: &DbRef, segment: Uuid) -> Option<SegmentKeepers> {
         let (mut db, issued_by_ms) = (db.clone(), self.issued_ms);
-        db.pool.name = PoolName::new(self.pool)?;
+        db.pool.name = crate::log_address::data_pool(self.pool)?;
         let members = self.members.into_iter().map(|member| Some(Member {
             keeper: KeeperId(member.keeper.as_u128()), zone: Zone::new(member.zone)?,
             store: StoreIncarnation(member.store.as_u128()),
@@ -769,7 +769,7 @@ mod tests {
         assert!(registers.installed_keepers(&db).await.is_err(), "an object that is gone is not an empty set");
         registers.provision_installed_keepers(&db).await.unwrap();
         let mut moved = db.clone();
-        moved.pool.name = PoolName::new("p2").unwrap();
+        moved.pool.name = crate::log_address::data_pool("p2").unwrap();
         for (id, pool) in [(7, "p1"), (8, "p2")] {
             insert(&registers, &db, id, pool).await;
         }
@@ -865,7 +865,7 @@ mod tests {
         assert!(registers.installations_clear(&db).await.unwrap());
         assert_eq!(counted.counts.take()["annex_get"], 2, "directory and pool leaf");
         let mut moved = db.clone();
-        moved.pool.name = PoolName::new("p2").unwrap();
+        moved.pool.name = crate::log_address::data_pool("p2").unwrap();
         assert!(!registers.installations_clear(&moved).await.unwrap());
         let left = registers.installed_keepers(&db).await.unwrap();
         assert_eq!(left.len(), 1);

@@ -6,13 +6,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a bounded segment-drop retry window must evict its highest-ranked entry as overflow.
+/// Whether a segment journal page fits its requested bound.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WindowDecision {
     Keep,
-    PopOverflow,
+    Oversized,
 }
 
 /// Whether a live predecessor check rejects the extent, admits a log-beginning extent, or consults the journal.
@@ -72,14 +72,14 @@ pub(crate) enum BelowLostStep {
     Drop,
 }
 
-/// Decides whether inserting a candidate into the retry window exceeded `cap`.
+/// Refuse an oversized page before reading or following any row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    WindowDecision::PopOverflow => window_len > cap,
+    WindowDecision::Oversized => window_len > cap,
     WindowDecision::Keep => window_len <= cap,
 }))]
 pub(crate) fn window_overflow(window_len: usize, cap: usize) -> WindowDecision {
     if window_len > cap {
-        WindowDecision::PopOverflow
+        WindowDecision::Oversized
     } else {
         WindowDecision::Keep
     }
@@ -87,10 +87,10 @@ pub(crate) fn window_overflow(window_len: usize, cap: usize) -> WindowDecision {
 
 /// Decides whether `finish_segment_drops` should persist the cursor at the end of a bounded retry window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (overflow_pending != 0usize && has_last),
+    out <==> (resumed || more),
 ))]
-pub(crate) fn should_advance_drop_cursor(overflow_pending: usize, has_last: bool) -> bool {
-    overflow_pending != 0 && has_last
+pub(crate) fn should_advance_drop_cursor(resumed: bool, more: bool) -> bool {
+    resumed || more
 }
 
 /// Decides whether a segment's own fenced extent is consistent and begins the log before checking its predecessor.

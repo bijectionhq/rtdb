@@ -750,8 +750,8 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 /// The process's incident feed for `db` (`rtdb_log::served::Revocations::raised`, the one sink), as
 /// `storage_law::revocations` reads it.
 /// The node's incident feed for `db`: the Fold of its served log (`rtdb_log::served::Revocations::raised`, Lean
-/// `Logkeeper.Served`). A checked read owes the served log a `Revoked` record; the node's settler appends it, and so does
-/// this read first (a record appended twice raises once, `Logkeeper.Served.revoked_stays`).
+/// `RTDB.Log.Served`). A checked read owes the served log a `Revoked` record; the node's settler appends it, and so does
+/// this read first (a record appended twice raises once, `RTDB.Log.Served.revoked_stays`).
 async fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
     let revocations = node.log().claims().own().expect("a pool node keeps its own served log");
     revocations.settle_owed(node.log().segments().as_ref()).await.unwrap();
@@ -1734,7 +1734,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
 
     let claimed = second.log().database(db.0).observe_head().await.unwrap();
-    let Head::Hot { segment: s2, writer, genesis } = claimed.head.value else { panic!("the claim sealed a Hot head") };
+    let Head::Hot { segment: s2, writer, ref genesis } = claimed.head.value else { panic!("the claim sealed a Hot head") };
     assert_eq!(writer, second.writer_key());
     let version = claimed.last_seal;
     let revisions = cell.head_cases(db);
@@ -1932,9 +1932,10 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     assert_eq!(before.head.version.0, handed.version);
 
     let standing = rtdb_cell_records::standing::Standing::read_live(&log, &before.head).await.unwrap();
-    let revised = log.compare_control_annex(before.head, standing.encode().unwrap()).await.unwrap();
+    let writer_epoch = before.writer_epoch;
+    let revised = log.compare_control_annex(before.into_head(), standing.encode().unwrap()).await.unwrap();
     assert!(revised.version.0 > handed.version);
-    assert_eq!(log.observe_head().await.unwrap().writer_epoch, before.writer_epoch);
+    assert_eq!(log.observe_head().await.unwrap().writer_epoch, writer_epoch);
 
     let expected = HeadVersion(handed.version);
     let error = second.agent().residency().seal_handoff(
@@ -1955,7 +1956,7 @@ async fn quarantined(node: &Node, db: Db) -> (logkeeper_contract::Versioned<Head
     use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent};
 
     let log = node.log().database(db.0);
-    let judged = log.observe_head().await.unwrap().head;
+    let judged = log.observe_head().await.unwrap().into_head();
     let marked = Standing::read_live(&log, &judged).await.unwrap()
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [7; 32], verified_through: None })).unwrap();
     let after = log.compare_control_annex(judged.clone(), marked.encode().unwrap()).await.unwrap();

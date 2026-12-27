@@ -77,10 +77,28 @@ pub(super) enum SendKind {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum DeleteProof {
+pub enum DeleteProof {
     Resend,
     Absent,
     Superseded,
+}
+
+/// A successful read-back supplies no comparison for absence, or the
+/// exact (tag, write identity) comparison for a present object.
+/// A failed read supplies no settlement at all.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match predecessor {
+        None => DeleteProof::Absent,
+        Some(true) => DeleteProof::Resend,
+        Some(false) => DeleteProof::Superseded,
+    }
+))]
+pub(super) fn settle_tagged_delete(predecessor: Option<bool>) -> DeleteProof {
+    match predecessor {
+        None => DeleteProof::Absent,
+        Some(true) => DeleteProof::Resend,
+        Some(false) => DeleteProof::Superseded,
+    }
 }
 
 /// What a reading that found `S` says of a tagged delete without an answer.

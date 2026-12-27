@@ -272,13 +272,13 @@
         }
       ]
     },
-    "window_overflow_evicts_at_cap": {
-      "defect": "The retry window evicts an entry when exactly at capacity.",
+    "window_overflow_refuses_at_cap": {
+      "defect": "The retry window refuses a page exactly at capacity.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    if window_len > cap {\n        WindowDecision::PopOverflow\n    } else {\n        WindowDecision::Keep\n    }",
-          "replace": "    if window_len >= cap {\n        WindowDecision::PopOverflow\n    } else {\n        WindowDecision::Keep\n    }"
+          "find": "    if window_len > cap {\n        WindowDecision::Oversized\n    } else {\n        WindowDecision::Keep\n    }",
+          "replace": "    if window_len >= cap {\n        WindowDecision::Oversized\n    } else {\n        WindowDecision::Keep\n    }"
         }
       ],
       "expect": [
@@ -289,13 +289,13 @@
         }
       ]
     },
-    "advance_drop_cursor_without_overflow": {
-      "defect": "The segment-drop cursor advances even when no overflow occurred.",
+    "leave_drop_cursor_at_last_page": {
+      "defect": "The segment-drop cursor never wraps after the final page.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn should_advance_drop_cursor(overflow_pending: usize, has_last: bool) -> bool {\n    overflow_pending != 0 && has_last\n}",
-          "replace": "pub(crate) fn should_advance_drop_cursor(overflow_pending: usize, has_last: bool) -> bool {\n    has_last\n}"
+          "find": "pub(crate) fn should_advance_drop_cursor(resumed: bool, more: bool) -> bool {\n    resumed || more\n}",
+          "replace": "pub(crate) fn should_advance_drop_cursor(resumed: bool, more: bool) -> bool {\n    more\n}"
         }
       ],
       "expect": [

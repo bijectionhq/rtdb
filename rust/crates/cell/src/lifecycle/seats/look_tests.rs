@@ -83,7 +83,7 @@ impl Simulated {
     /// An open that stops between its seal and its first record.
     async fn stopped_open(&self) -> Result<u64> {
         self.settled(async || {
-            let hot = self.log.observe_head().await.unwrap().head;
+            let hot = self.log.observe_head().await.unwrap().into_head();
             let standing = Standing::read_live(&self.log, &hot).await?;
             self.seats.seal_unopened(DB, hot.version.0, absent(&hot), &standing).await
         }).await
@@ -100,7 +100,7 @@ impl Simulated {
 
     async fn open(&self) -> Result<SealOutcome> {
         self.settled(async || {
-            let hot = self.log.observe_head().await.unwrap().head;
+            let hot = self.log.observe_head().await.unwrap().into_head();
             let standing = Standing::read_live(&self.log, &hot).await?;
             self.seats.seat(DB, hot.version.0, absent(&hot), 0, &standing, &mut KeptLook::default()).await
         }).await
@@ -114,7 +114,7 @@ impl Simulated {
 
     /// Every seal above `acknowledged` is refused as `code` with the head as it is, for as long as an empty copy expires.
     async fn assert_kept(&self, acknowledged: Lsn, code: rtdb_value::error::Code) {
-        let before = self.log.observe_head().await.unwrap().head;
+        let before = self.log.observe_head().await.unwrap().into_head();
         let opened = self.open().await;
         if !EMPTY_COPY_EXPIRES { return self.assert_opened(opened, acknowledged); }
         assert_eq!(opened.err().expect("the way down is gone").code, code);
@@ -187,7 +187,7 @@ fn a_seat_that_waits_for_silence_looks_once_at_the_same_head() {
     simulate(0x15a9, async |mut database| {
         let taken = Arc::new(AtomicI64::new(0));
         database.seats = seats(&database.cell, Counted { databases: TestDatabases::of(&database.cell), taken: Arc::clone(&taken) });
-        let hot = database.log.observe_head().await.unwrap().head;
+        let hot = database.log.observe_head().await.unwrap().into_head();
         let standing = Standing::read_live(&database.log, &hot).await.unwrap();
         let mut kept = KeptLook::default();
         let mut waits = 0;
@@ -246,7 +246,7 @@ async fn a_build_that_cannot_read_the_schemas_leaves_the_head_to_another_node() 
     let older = OpenerInterpreters { head: &OlderBuild, ..OpenerInterpreters::aligned() };
     let seats = seats(&cell, TestDatabases::of(&cell).with_interpreters(older));
     let log = cell.logs().observer(DB.0);
-    let before = log.observe_head().await.unwrap().head;
+    let before = log.observe_head().await.unwrap().into_head();
     let standing = Standing::read_live(&log, &before).await.unwrap();
     let refused = seats.seat(DB, before.version.0, absent(&before), 0, &standing, &mut KeptLook::default()).await.err().expect("the build reads no schema");
     assert_eq!(refused.code, rtdb_value::errors::BEHIND_SCHEMA, "{refused}");

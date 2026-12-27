@@ -368,7 +368,7 @@ impl LocalPreWarmTarget {
         let read_log = self.log.database(db.0);
         let observed = read_log.observe_head().await.map_err(|e| PreWarmAbort::Failed(log_error(e)))?;
         let predecessor_epoch = observed.writer_epoch.0;
-        let head = observed.head;
+        let head = observed.into_head();
         if head.pool != read_log.db.pool {
             return Err(PreWarmAbort::Failed(log_error(logkeeper_contract::Refusal::NotInScope)));
         }

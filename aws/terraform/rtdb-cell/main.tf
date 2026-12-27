@@ -33,6 +33,13 @@ locals {
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
   })
 
+  # Keepers take Unix milliseconds. Preserve the same inclusive instant in
+  # RTDB's RFC 3339 field, including the fraction that timeadd omits.
+  retirement_times = {
+    for ms in toset([for ca in concat(var.retired_ca_pem, try(var.recovery_source.retired_ca_pem, [])) : ca.retired_at_ms]) :
+    tostring(ms) => format("%s.%03dZ", trimsuffix(timeadd("1970-01-01T00:00:00Z", format("%ds", floor(ms / 1000))), "Z"), ms % 1000)
+  }
+
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
   # bucket, the keepers' zones and `q`, the storage domain's media, its recovery shipping and designated recovery pool
   # and a partner Cell's source (recovery_node.tf), and the nodes' CloudWatch destination.
@@ -41,7 +48,7 @@ locals {
     deployment:
       cloud:
         trust: trust.pem
-        %{if length(var.retired_ca_pem) > 0}retiredTrust: ${jsonencode([for ca in var.retired_ca_pem : { caPem = ca.pem, retiredAt = ca.retired_at }])}
+        %{if length(var.retired_ca_pem) > 0}retiredTrust: ${jsonencode([for ca in var.retired_ca_pem : { caPem = ca.pem, retiredAt = local.retirement_times[tostring(ca.retired_at_ms)] }])}
         %{endif}identity: {issued: {url: ${jsonencode(local.identity_url)}, caCertificate: ${jsonencode(var.issuer_https_ca_pem)}}}
         registers: {bucket: ${aws_s3_bucket.registers.bucket}}
         keepers:
@@ -61,7 +68,7 @@ locals {
         recoveryHistoryBucket: ${aws_s3_bucket.recovery_history.bucket}
         recoveryWitness: {table: ${aws_dynamodb_table.recovery_witness.name}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}
         %{if var.recovery_node != null}recoveryShipping: {pool: ${var.recovery_node.pool}, class: ${jsonencode(var.recovery_node.class)}, widthSeconds: ${var.recovery_node.width_seconds}, windowSeconds: ${var.recovery_node.window_seconds}, shipperPeriodSeconds: ${var.recovery_node.shipper_period_seconds}, bucketPeriodSeconds: ${var.recovery_node.bucket_period_seconds}, servingBucket: ${aws_s3_bucket.recovery_serving[0].bucket}, historyRoot: ${jsonencode(var.recovery_node.history_root)}%{if var.recovery_node.max_uncovered_commits != null}, maxUncoveredCommits: ${var.recovery_node.max_uncovered_commits}%{endif}}
-        %{endif}%{if var.recovery_source != null}recoveryPartner: {sourceCell: ${var.recovery_source.cell}, sourceDomain: ${var.recovery_source.domain}, sourceWitness: {table: ${var.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${var.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${var.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(var.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(var.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(var.recovery_source.trust_pem)}%{if length(var.recovery_source.retired_ca_pem) > 0}, sourceRetiredTrust: ${jsonencode([for ca in var.recovery_source.retired_ca_pem : { caPem = ca.pem, retiredAt = ca.retired_at }])}%{endif}}
+        %{endif}%{if var.recovery_source != null}recoveryPartner: {sourceCell: ${var.recovery_source.cell}, sourceDomain: ${var.recovery_source.domain}, sourceWitness: {table: ${var.recovery_source.witness_table}, clockErrorBoundMs: ${var.witness_clock_error_bound_ms}}, sourceHistoryBucket: ${var.recovery_source.history_bucket}, sourceReplicaKeyBucket: ${var.recovery_source.replica_key_bucket}, sourceReplicaKmsKeyArn: ${jsonencode(var.recovery_source.replica_kms_key_arn)}, readerRoleArn: ${jsonencode(var.recovery_source.reader_role_arn)}, sourceTrustPem: ${jsonencode(var.recovery_source.trust_pem)}%{if length(var.recovery_source.retired_ca_pem) > 0}, sourceRetiredTrust: ${jsonencode([for ca in var.recovery_source.retired_ca_pem : { caPem = ca.pem, retiredAt = local.retirement_times[tostring(ca.retired_at_ms)] }])}%{endif}}
         %{endif}metrics: {namespace: rtdb.metrics}
   YAML
 

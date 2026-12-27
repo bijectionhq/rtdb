@@ -146,7 +146,7 @@ impl Installation {
         if !tree_w31_step::origin_admitted(self.origin.stated(id), roster) { return Err(malformed()); }
         match &self.segment {
             InstalledSegment::Roster(roster) => {
-                if PoolName::new(roster.pool.clone()).is_none() { return Err(malformed()); }
+                if crate::log_address::data_pool(roster.pool.clone()).is_none() { return Err(malformed()); }
                 Ok(roster.pool.clone())
             }
             InstalledSegment::Empty(bytes) => {
@@ -250,7 +250,7 @@ fn reach_of_pools(pools: &BTreeMap<String, usize>) -> Result<Reach, RegisterErro
     let last = pools.keys().next_back().ok_or_else(malformed)?;
     let mut count = 0usize;
     for (name, value) in pools {
-        if *value == 0 || PoolName::new(name.clone()).is_none() { return Err(malformed()); }
+        if *value == 0 || crate::log_address::data_pool(name.clone()).is_none() { return Err(malformed()); }
         count = count.checked_add(*value).ok_or_else(malformed)?;
     }
     Ok(Reach { first: Key::Pool(first.clone()), last: Key::Pool(last.clone()), depth: 0, pages: 1, count })
@@ -292,7 +292,7 @@ impl Directory {
         let ordered = match (&edge.first, &edge.last) {
             (Key::Segment(first), Key::Segment(last)) => tree_w31_step::spans(first.as_u128(), last.as_u128(), edge.count),
             (Key::Pool(first), Key::Pool(last)) => first <= last
-                && PoolName::new(first.clone()).is_some() && PoolName::new(last.clone()).is_some(),
+                && crate::log_address::data_pool(first.clone()).is_some() && crate::log_address::data_pool(last.clone()).is_some(),
             _ => false,
         };
         if !ordered || !tree_w31_step::edge_sized(edge.count, edge.depth, edge.pages, self.next) { return Err(malformed()); }

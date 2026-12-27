@@ -375,7 +375,7 @@ impl ForkStaging {
     /// that turn. No new ids can enter this ordered set after the Writing CAS loses.
     /// Success completes one visit. Only a fresh identified read can authorize retirement.
     pub async fn drain(&self, attempt: Uuid, provider: &dyn ForkUploadSettler) -> Result<()> {
-        use logkeeper_law::{CancelAuthority, CancelObligation, settle_cancel_obligation};
+        use super::cancellation::{CancelAuthority, CancelObligation, settle_cancel_obligation};
 
         let key = self.key(attempt)?;
         let reserved = self.register.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
@@ -583,7 +583,7 @@ mod tests {
         #[async_trait::async_trait]
         impl ForkUploadSettler for PendingSettler {
             async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
-                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Pending) })
+                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Pending) })
             }
         }
 
@@ -668,7 +668,7 @@ mod tests {
         writer.clone().abort().await.unwrap();
         let allocated = writer.record_allocation(&upload, token).await.unwrap();
         assert!(writer.authorize(&allocated).await.is_err());
-        let wrong = Reply(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed));
+        let wrong = Reply(UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Committed));
         assert!(reopen().drain(attempt, &wrong).await.is_err());
         let pending = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::Unconfirmed));
         reopen().drain(attempt, &pending).await.unwrap();
@@ -715,7 +715,7 @@ mod tests {
                         key: upload.key.to_string(), message: "cancel denied".into(),
                     });
                 }
-                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed) })
+                Ok(UploadReceipt { obligation: obligation.clone(), outcome: UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Committed) })
             }
         }
 

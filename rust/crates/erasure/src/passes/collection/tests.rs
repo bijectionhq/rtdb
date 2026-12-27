@@ -1696,7 +1696,7 @@ async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() 
     let prepared = stages.prepare(attempt, 50).await.unwrap();
     let _writing = stages.start(prepared).await.unwrap();
     let log = cell.observer(CHILD);
-    let cold = log.observe_head().await.unwrap().head;
+    let cold = log.observe_head().await.unwrap().into_head();
     let terminal = Next::End(Ending::Terminal { expected_end: cold.value.recorded(), memo: Bytes::new() });
     let sealed = log.seal(cold.version, terminal).await.unwrap().into_head();
     let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed.value)).unwrap();
@@ -2869,7 +2869,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
         async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> BlobResult<ForkUploadToken> { self.inner.allocate_fork(key, id, size).await }
         async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> BlobResult<ForkReply<CreateOutcome>> { self.inner.transfer_fork(token, payload, expected).await }
-        async fn cancel_fork(&self, token: &ForkUploadToken) -> BlobResult<ForkReply<logkeeper_proto::ForkCancellation, ()>> { self.inner.cancel_fork(token).await }
+        async fn cancel_fork(&self, token: &ForkUploadToken) -> BlobResult<ForkReply<rtdb_blob::ForkCancellation, ()>> { self.inner.cancel_fork(token).await }
         async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> BlobResult<ForkReply<Option<BlobMeta>>> { self.inner.completed_fork(token, expected).await }
     }
 

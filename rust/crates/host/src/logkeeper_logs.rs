@@ -140,16 +140,12 @@ enum KeeperWrites {
 }
 
 impl KeeperWrites {
-    /// The boundary to build the tier over. Without a member certificate the raw one is given up here, so the tier
-    /// holds no way to write any database.
-    fn bound(
-        identity: &NodeIdentity, keepers: KeeperBoundary, heads: Arc<dyn logkeeper::Objects>,
-    ) -> (Self, KeeperBoundary, Arc<dyn logkeeper::Objects>) {
-        if let Some(member) = identity.member() {
-            return (Self::Pool(member), keepers, heads);
+    /// One certificate decision binds the keeper transport, head store, key operations and maintenance.
+    fn bound(identity: &NodeIdentity, keepers: KeeperBoundary) -> (Self, KeeperBoundary) {
+        match identity.member() {
+            Some(member) => (Self::Pool(member), keepers),
+            None => (Self::Nothing, rtdb_log::keeper::read_only(keepers)),
         }
-        let (keepers, heads) = rtdb_log::keeper::read_only(keepers, heads);
-        (Self::Nothing, keepers, heads)
     }
 
     fn member(&self) -> Result<&MemberCertificate> {
@@ -289,7 +285,7 @@ impl Sources<Settling, SettlingNews> for SettlingStop {
 impl LogkeeperLogs {
     /// Restart: replays this node's served log (every incident it raised before is in the feed again) and settles every
     /// claim still open by its database's checked head, so a claim served before the process died is settled now
-    /// (`Logkeeper.Served.served_restart`). A head that cannot be read leaves its claims to the next checked read.
+    /// (`RTDB.Log.Served.served_restart`). A head that cannot be read leaves its claims to the next checked read.
     pub(crate) async fn recover_served(&self) -> Result<()> {
         let revocations = self.own_claims()?;
         revocations.open().await?;
@@ -416,11 +412,13 @@ impl LogkeeperLogs {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let (cell, own) = placement(identity, storage_domain)?;
-        // A serving tier must support discovery in both regions on its exact key authority.
-        if segment_keys.retirement_inventory(&own.domain).map_err(retirement_error)?.is_none() {
+        let (writes, keepers) = KeeperWrites::bound(identity, keepers);
+        // Only a member performs regional discovery and repair.
+        if matches!(&writes, KeeperWrites::Pool(_))
+            && segment_keys.retirement_inventory(&own.domain).map_err(retirement_error)?.is_none()
+        {
             return Err(rtdb_log::log_error(Refusal::InvalidSegmentKey));
         }
-        let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads);
         let recovery = segment_shipper(recovery_history, &keepers)?;
         let verifier = keepers.verifier(verifier);
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
@@ -474,17 +472,22 @@ impl LogkeeperLogs {
 
 /// The cell and the pool that the certificate of a node names, in the storage domain of its pool.
 fn placement(identity: &NodeIdentity, storage_domain: &rtdb_keys::StorageDomain) -> Result<(CellId, PoolId)> {
-    let cell = CellId::new(identity.scope().cell)
+    let scope = identity.scope();
+    if !scope.is_data() {
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));
+    }
+    let cell = CellId::new(scope.cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let domain = DomainId::new(storage_domain.as_str())
         .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
-    let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
+    let name = logkeeper_contract::PoolName::new(scope.pool.as_str())
         .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
     Ok((cell, PoolId::new(domain, name)))
 }
 
 fn segment_shipper(history: Option<RecoveryHistory>, keepers: &KeeperBoundary) -> Result<Option<SegmentShipper>> {
     let port = match keepers {
+        KeeperBoundary::Reader(_) => return Ok(None),
         KeeperBoundary::Standard { port, .. } => Some(port),
         KeeperBoundary::LocalSingleKeeper { .. } => None,
     };
@@ -573,8 +576,8 @@ impl PoolLogs for LogkeeperLogs {
             Some(fence) => log.with_cell_write_fence(Arc::clone(fence)),
             None => log,
         };
-        // Only the local pool spends this node's append capacity.
-        Ok(if own {
+        // Only a local member spends this node's append capacity.
+        Ok(if own && matches!(&self.writes, KeeperWrites::Pool(_)) {
             log.with_append_capacity(Arc::clone(&self.append_capacity))
         } else {
             log

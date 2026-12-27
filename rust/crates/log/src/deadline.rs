@@ -269,7 +269,7 @@ impl DatabaseLog {
         let mut head = observed;
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             if let Some(cancelled) = self.cancel_over_head(sends, head, append).await? { return Ok(cancelled); }
-            head = self.observe_head().await?.head;
+            head = self.observe_head().await?.into_head();
         }
         Err(Refusal::Busy.into())
     }
@@ -365,7 +365,7 @@ impl DatabaseLog {
         let mut backoff = crate::retry::Backoff::new();
         loop {
             let decided = self.roots_decided_at(head, annex).await;
-            let uncommitted = matches!(decided, Err(Refusal::NotFound));
+            let uncommitted = matches!(decided, Err(Refusal::Uncommitted { .. }));
             if !append_step::awaits_commit(uncommitted, acknowledged) || !backoff.pause(self.monotonic.as_ref()).await {
                 return decided;
             }
@@ -397,10 +397,13 @@ pub(crate) async fn decided_row_deadline_roots(
     let batch = match segments.plain_batch(&segment, append.at).await {
         Ok(batch) => batch,
         Err(refusal) => match crate::database_scope::classify_read_refusal::<logkeeper_contract::PlainBatch>(
-            segments, &segment, append.at, segment_end, refusal,
+            segments, &segment, append.at, segment_end, refusal.clone(),
         ).await? {
             crate::HistoryRead::Held(batch) => batch,
-            crate::HistoryRead::Uncommitted => return Err(Refusal::NotFound),
+            crate::HistoryRead::Uncommitted => return Err(match refusal {
+                Refusal::Uncommitted { .. } => refusal,
+                _ => Refusal::Busy,
+            }),
             crate::HistoryRead::Released(_) => return Err(Refusal::Busy),
             crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),
         },
@@ -546,8 +549,7 @@ mod tests {
             Err(Refusal::Busy)
         );
 
-        // 5. Uncommitted position on active Hot segment (`at > query.commit`) still returns `Refusal::NotFound`
-        // so `settle_acknowledged_row_deadline_append` retries genuinely in-flight commit beacons.
+        // Only a pending beacon reaches the acknowledgement retry as Uncommitted.
         annex.row_deadline_append = RowDeadlineAppend::new(
             Lsn(2),
             [8; 32],
@@ -557,7 +559,7 @@ mod tests {
             decided_row_deadline_roots(
                 faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
             ).await,
-            Err(Refusal::NotFound)
+            Err(Refusal::Uncommitted { commit: Lsn(1) })
         );
 
         // The same lookup after replacement must still open the old generation.
@@ -568,6 +570,10 @@ mod tests {
         ];
         w2.send(Lsn(2), group.iter().map(|(_, record)| record.clone()).collect())
             .unwrap().await.unwrap();
+        faults.inject(LogCall::Read, WriteError::Definite(Refusal::Uncommitted { commit: Lsn(1) }));
+        assert_eq!(decided_row_deadline_roots(
+            faults.as_ref(), &db_log.db, &second.value, None, &annex, Replication::Standard,
+        ).await, Err(Refusal::Busy));
         let Sealed::Hot { head: third, .. } = db_log.heads().seal(
             SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };

@@ -7,10 +7,8 @@ use crate::Tag;
 use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_proto::{
-    Attempt, ImmutableSettlement, MutationSends, Sent, StagedUploadSettlement, settle_immutable,
-    settle_staged_upload,
-};
+use logkeeper_proto::{Attempt, ImmutableSettlement, MutationSends, Sent, settle_immutable};
+use crate::upload::{StagedUploadSettlement, settle_staged_upload};
 use rtdb_value::position::PhysicalObjectVersion;
 
 use crate::{
@@ -157,7 +155,7 @@ pub enum EndedUploadObservation {
     Present { tag: Tag, content_matches: bool, operation_matches: bool },
 }
 
-/// Pure shared ended-upload settlement over [`logkeeper_proto::settle_staged_upload`]:
+/// Pure shared ended-upload settlement over [`crate::upload::settle_staged_upload`]:
 /// - [`StagedUploadSettlement::Owned`] -> `Ok(CreateOutcome::Created(tag))`
 /// - [`StagedUploadSettlement::OtherOperation`] -> `Err(Error::Closed(..))`
 /// - [`StagedUploadSettlement::Conflict`] -> `Err(Error::ConflictingObject(..))`

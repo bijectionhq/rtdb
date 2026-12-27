@@ -451,7 +451,7 @@ impl NodeServing {
     }
 
     async fn prove_keys_observed(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest, segment: SegmentId) -> Result<()> {
-        let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.head;
+        let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.into_head();
         let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
             && matches!(&head.value, Head::Hot { writer, .. } if *writer == asker);
         if !named {

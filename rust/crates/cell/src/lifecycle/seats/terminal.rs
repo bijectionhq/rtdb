@@ -156,7 +156,7 @@ impl Seats {
         let scoped = log.scoped_heads().is_some();
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
-        let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
+        let reader = self.databases.opener().recorded_reader_at_head(log, observed.into_head()).await?;
         let folded = reader.applied_frontier().await?;
         // Whoever follows is a fork, and a fork takes over no counter: its parent delivers them while it lives.
         if folded.owed_owner_counters != 0 {

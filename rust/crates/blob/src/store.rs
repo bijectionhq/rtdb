@@ -1,4 +1,4 @@
-use logkeeper_proto::ForkCancellation;
+use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::ops::Range;
 

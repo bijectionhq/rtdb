@@ -1,5 +1,5 @@
 import Logkeeper.Settlement
-import Logkeeper.Served
+import RTDB.Log.Served
 import RTDB.Log.Logkeeper
 import RTDB.Serve.Lease
 import RTDB.System.Assumptions
@@ -33,12 +33,12 @@ A process that counts keepers' answers for the lost segment without having verif
 `LossCertificate` may count a named member's store that returned with its old disk. No premise says this does not
 happen. RTDB's readers of an unended tail are the writer, installing what a quorum acknowledged, and the followed
 database's replica (`rtdb_database::replica::Replica`): before either serves a position, its claim is a record of the
-node's served log (Rust `logkeeper_contract::ServedRecord`, `logkeeper::served_log::ServedLog`, held by
+node's served log (Rust `rtdb_log::served::ledger::ServedRecord`, `rtdb_log::served::journal::ServedLog`, held by
 `rtdb_log::served::Revocations` for the node across restarts). The node's claims are the Fold of that log
-(`Logkeeper.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. Every checked head read of the
+(`RTDB.Log.Served.servedRun`), each one `Settlement.Frontier.served segment (p, ())`. Every checked head read of the
 database (`rtdb_log::checked_head`), a restart's replay and the settler's head reads settle it by the segment's
 `TailEnd`, walking the head's lineage back to the served segment's end. By `Settlement.Frontier.served_settles` and
-`Logkeeper.Served.served_run_once` the record is never retracted and a revoked claim raises exactly one incident, none
+`RTDB.Log.Served.served_run_once` the record is never retracted and a revoked claim raises exactly one incident, none
 at or below the frontier, and none again after a restart (`Served.served_restart`) or a second `Revoked`
 (`Served.revoked_stays`).
 A holder of the certificate never counts a revoked store (`Settlement.Append.holder_counts_no_revoked_store`).
@@ -62,7 +62,7 @@ theorem control_residue_raises_an_incident_above_the_frontier :
 
 section ServedReplay
 
-open _root_.Logkeeper.Served
+open _root_.RTDB.Log.Served
 
 /-- After the first recorded loss, even a larger delayed Kept cannot
 change what Revocations::serve or settlement discovery sees. This

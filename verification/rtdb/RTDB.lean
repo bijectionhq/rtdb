@@ -252,6 +252,7 @@ import RTDB.Log.MessagePosition
 import RTDB.Log.NeutralAnnex
 import RTDB.Log.VersionCeiling
 import RTDB.Log.PacketCover
+import RTDB.Log.Served
 import RTDB.Log.Settle
 import RTDB.Log.CommitEvidence
 import RTDB.Log.SignedCommits

@@ -214,7 +214,8 @@ const OBJECT_OPERATIONS: [ObjectOperation; 5] =
 pub fn unverified(what: &str) -> String {
     format!(
         "{what}. The data need not be damaged: if the cell's CA was changed, its former CA may be missing here. The log of \
-         this process then names that CA as the issuer. Put it back into the trust bundle of the deployment and restart the process"
+         this process then names that CA as the issuer. Check retiredTrust and the retirement time on every node and keeper. \
+         Keep retired CAs out of live trust"
     )
 }
 
@@ -311,7 +312,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 ///
 /// Evidence of another replication policy is sound and refused as [`crate::errors::REPLICATION_DIFFERS`].
 ///
-/// A `Hot` value passes: keepers and the genesis walk check its genesis.
+/// A hot head must name this database, its exact segment and the writer of that genesis.
 /// Checks `head`, a head of `log`'s database, and settles by it every tail of the database this process served before
 /// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
@@ -491,10 +492,10 @@ mod tests {
     }
 
     #[test]
-    fn evidence_that_does_not_verify_says_how_to_bring_back_a_former_ca() {
+    fn unverified_evidence_directs_operators_to_historical_trust() {
         for refusal in [Refusal::Corrupted, Refusal::InvalidBasis, Refusal::InvalidFence] {
             for error in [log_error(refusal.clone()), log_anomaly(refusal)] {
-                assert!(error.message.unwrap().contains("back into the trust bundle"));
+                assert!(error.message.unwrap().contains("Check retiredTrust"));
             }
         }
     }

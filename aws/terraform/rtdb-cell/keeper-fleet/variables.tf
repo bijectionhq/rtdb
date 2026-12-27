@@ -252,3 +252,13 @@ variable "packages_prebaked" {
   type        = bool
   default     = false
 }
+
+variable "retired_ca" {
+  description = "Historical anchors sent to keepers only for retained evidence."
+  type = list(object({
+    pem           = string
+    retired_at_ms = number
+  }))
+  default  = []
+  nullable = false
+}

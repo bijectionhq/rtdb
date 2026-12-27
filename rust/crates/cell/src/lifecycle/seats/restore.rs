@@ -240,15 +240,16 @@ impl Seats {
         let opener = self.databases.opener();
         let log = self.log(db);
         let from = source(&observed.head.value);
+        let writer_epoch = observed.writer_epoch;
         let reader = if matches!(from, Source::Writer) {
             // The awake register fixes the writer's opening boundary. Its
             // committed tail may have appended past that position without CAS.
             let buffers = opener.buffers();
-            opener.reader_at_head(log, observed.head, buffers.object_store().as_ref()).await?
+            opener.reader_at_head(log, observed.into_head(), buffers.object_store().as_ref()).await?
         } else if matches!(from, Source::Ended) {
             self.open_fork_reader(&log, &observed).await?
         } else {
-            opener.recorded_reader_at_head(log, observed.head).await?
+            opener.recorded_reader_at_head(log, observed.into_head()).await?
         };
         let applied = reader.applied_frontier().await?;
         let version = match cold {
@@ -257,7 +258,7 @@ impl Seats {
             })?,
             _ => applied.version,
         };
-        Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch: observed.writer_epoch })
+        Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch })
     }
 
     pub(super) async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {

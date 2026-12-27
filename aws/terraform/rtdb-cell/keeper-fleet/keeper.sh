@@ -210,6 +210,12 @@ prepare_keeper() {
     cp "$state/certificate.pem" "$runtime/certificate.pem"
     cp "$state/private-key.pem" "$runtime/private-key.pem"
     cp "$ca" "$runtime/ca.pem"
+    # Public historical anchors share the read-only mount, never the TLS bundle.
+    local count i
+    count=$(jq -er '(.retired_ca // []) | length' "$deployment")
+    for ((i = 1; i <= count; i++)); do
+        install -m 0444 "$(dirname "$ca")/retired-ca-$i.pem" "$runtime/retired-ca-$i.pem"
+    done
     exec {lock}>&-
 
     # Make the identity durable before serving it.
@@ -275,6 +281,7 @@ render_config() {
         certificate: "/etc/logkeeper/certificate.pem",
         private_key: "/etc/logkeeper/private-key.pem",
         ca: "/etc/logkeeper/ca.pem",
+        retired_ca: (.retired_ca // []),
         quiet_ms,
         capacity,
         segment_expiry_secs,

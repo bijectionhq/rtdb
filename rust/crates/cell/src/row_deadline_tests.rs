@@ -956,7 +956,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();
-    let suspended_head = log.compare_control_annex(observed.head, standing.encode().unwrap()).await.unwrap();
+    let suspended_head = log.compare_control_annex(observed.into_head(), standing.encode().unwrap()).await.unwrap();
     let cell_name = Cell::new(cell_id.as_str());
 
     let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &named(db, &due_during).await);

@@ -544,7 +544,7 @@ impl crate::DatabaseLog {
     pub(crate) fn take_round(&self, round: VerifiedClockRound) -> Result<VerifiedClockRound> {
         if let Some(gap) = self.wall_gap.as_deref() {
             let now = self.monotonic.through_suspend().ok_or_else(|| unwitnessed("the clock that counts a suspend is gone"))?;
-            gap.take(Some(round.online_bounds()), now, self.clock_bounds().max_rate_ppm)
+            gap.take(Some(round.online_bounds()), now, self.wall_rate())
                 .map_err(|beyond| Anomaly::from_code(crate::errors::BEYOND_REACH, beyond.told()))?;
         }
         self.observe_clock_bounds(round.signed_bounds());
@@ -555,14 +555,14 @@ impl crate::DatabaseLog {
     /// limit of a round.
     pub(crate) fn reaches(&self, at_us: i64) -> bool {
         time_step::wall_in_reach(self.wall_gap.as_deref().map(|gap| {
-            gap.reaches(at_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
+            gap.reaches(at_us, self.monotonic.through_suspend(), self.wall_rate())
         }))
     }
 
     /// The time that ends a turn, where this host's wall clock reads `wall_us` ([`crate::wall_gap::WallGap::vouched`]).
     pub(crate) fn vouched(&self, wall_us: i64) -> i64 {
         time_step::vouched_wall(wall_us, self.wall_gap.as_deref().map(|gap| {
-            gap.vouched(wall_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
+            gap.vouched(wall_us, self.monotonic.through_suspend(), self.wall_rate())
         }))
     }
 

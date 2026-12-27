@@ -1,13 +1,14 @@
 //! What this process served from unended tails, kept in its served log, and the one place it raises an incident for a
-//! claim a declared loss revokes (residual R-04a of premise X-4, owner decision 1 of RTDB Phase 21; Logkeeper
-//! `logkeeper_contract::served`, Lean `Logkeeper.Served`).
+//! claim a declared loss revokes (premise X-4, `RTDB.Log.Served`).
+//! RTDB owns the record format, ledger, journal and settlement of these claims.
+//! Logkeeper supplies the ordinary head, append, fencing and feed operations.
 //!
 //! A seated database serves positions of its writer's hot segment before the segment's end is recorded: the writer
 //! installs what a quorum acknowledged, and a followed database's replica folds what a quorum answered. Both count
 //! keepers' answers without any loss certificate, so a position served may rest on a returning, revoked store.
 //!
 //! **Write-ahead.** Before a position is served ([`crate::segment_log::Observed::serve`]), the claim it raises is
-//! appended to the node's served log, a Logkeeper database of its own ([`logkeeper::served_log::ServedLog`]): a
+//! appended to the node's served log, a Logkeeper database of its own ([`ServedLog`]): a
 //! [`ServedRecord::Claim`] for the segment through the highest position served, which implies every lower one, so a
 //! claim already kept appends nothing. A claim that cannot be made durable is refused, and the position is not served.
 //! A read follower and an analytical reader write nothing: a node of their pool keeps the claim in its own served log
@@ -41,11 +42,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use logkeeper::served_log::{ServedLog, ServedLogError};
+mod journal;
+mod ledger;
+use journal::{ServedLog, ServedLogError};
+pub use ledger::{RevocationIncident, ServedClaim};
+use ledger::{MAX_LINEAGE_WALK, ServedLedger, ServedRecord, TailEnd};
+
 use bijection_effects::Monotonic;
 use logkeeper_contract::{
-    BoxFuture, ClockBounds, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
-    ServedClaim, ServedLedger, ServedRecord, TailEnd,
+    BoxFuture, ClockBounds, DbId, DbRef, Head, HeadReads, Heads, EvidenceVerifier, Lsn, Member, SegmentId, SegmentReads,
 };
 use parking_lot::Mutex;
 use rtdb_effects::HeldSince;
@@ -380,7 +385,7 @@ impl Revocations {
     }
 
     async fn append(&self, turn: &mut MutexGuard<'_, Option<ServedLog>>, records: &[ServedRecord]) -> Result<()> {
-        let log = turn.take()
+        let mut log = turn.take()
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The served log is not open"))?;
         let appending = self.attempt();
         let appended = match log.append(records).await {
@@ -434,7 +439,7 @@ impl Revocations {
     /// owed to the log, and a head that moved on past a tail's segment owes a walk back along its lineage. The settler
     /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log. The walk reads geneses
     /// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
-    pub fn settle(&self, database: &DbRef, head: &Head) {
+    fn settle(&self, database: &DbRef, head: &Head) {
         let db = database.db;
         let mut owed = self.owed.lock();
         let ledger = self.ledger.lock();
@@ -595,7 +600,9 @@ fn served_log_error(error: ServedLogError) -> Anomaly {
     match error {
         ServedLogError::Read(refusal) => crate::log_error(refusal),
         ServedLogError::Write(error) => crate::write_error(error),
-        other => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, format!("The served log refused: {other}")),
+        invalid @ (ServedLogError::Undecodable { .. } | ServedLogError::Parked { .. }) =>
+            Anomaly::from_code(crate::errors::LOG_FORMAT, invalid.to_string()),
+        ServedLogError::NoWriter => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The served log requires a fresh writer and replay"),
     }
 }
 
@@ -885,7 +892,7 @@ mod tests {
         let lost = ServedRecord::Revoked { db: DbId(DB.as_u128()), segment, frontier: Lsn(1) };
         {
             let mut turn = revocations.log().await.unwrap();
-            let log = turn.take().unwrap();
+            let mut log = turn.take().unwrap();
             log.append(&[lost]).await.unwrap();
         }
         revocations.serve(DB, segment, Lsn(1), claim(3)).await.unwrap_err();
@@ -909,7 +916,7 @@ mod tests {
         {
             // The writer is gone after the records landed, before local apply.
             let mut turn = reader.log().await.unwrap();
-            let log = turn.take().unwrap();
+            let mut log = turn.take().unwrap();
             log.append(&[
                 ServedRecord::Revoked { db, segment, frontier: Lsn(3) },
                 ServedRecord::Kept { db, segment, through: Lsn(2) },

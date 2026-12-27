@@ -51,9 +51,448 @@ theorem a_complete_negative_observation_establishes_absence (listed actual : Inv
 #print axioms a_repeated_exact_removal_is_idempotent
 #print axioms a_complete_negative_observation_establishes_absence
 
+namespace Upload
+
+open Logkeeper.MutationSettlement (ImmutableSettlement TaggedSettlement settleImmutable settleTaggedMutation)
+
+/-! Provider evidence in `rtdb_blob::upload` and the physical obligation in `rtdb_store::fork_upload::cancellation`. -/
+
+/-! ## Operation- and content-bound staged upload settlement (`settle_staged_upload`) -/
+
+inductive StagedUploadSettlement
+  | owned
+  | otherOperation
+  | conflict
+  | unsettled
+deriving DecidableEq
+
+def settleStagedUpload (observedPresent contentMatches operationMatches : Bool) :
+    StagedUploadSettlement :=
+  if observedPresent = false then
+    .unsettled
+  else if contentMatches = false then
+    .conflict
+  else if operationMatches = true then
+    .owned
+  else
+    .otherOperation
+
+def stagedUploadContent : StagedUploadSettlement → ImmutableSettlement
+  | .owned => .won
+  | .otherOperation => .won
+  | .conflict => .conflict
+  | .unsettled => .unsettled
+
+def stagedUploadOperation : StagedUploadSettlement → TaggedSettlement
+  | .owned => .landed
+  | .otherOperation => .lost
+  | .conflict => .lost
+  | .unsettled => .resend
+
+theorem stagedUpload_owned_iff {observedPresent contentMatches operationMatches : Bool} :
+    settleStagedUpload observedPresent contentMatches operationMatches = .owned ↔
+      observedPresent = true ∧ contentMatches = true ∧ operationMatches = true := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem stagedUpload_otherOperation_iff {observedPresent contentMatches operationMatches : Bool} :
+    settleStagedUpload observedPresent contentMatches operationMatches = .otherOperation ↔
+      observedPresent = true ∧ contentMatches = true ∧ operationMatches = false := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem stagedUpload_conflict_iff {observedPresent contentMatches operationMatches : Bool} :
+    settleStagedUpload observedPresent contentMatches operationMatches = .conflict ↔
+      observedPresent = true ∧ contentMatches = false := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem stagedUpload_unsettled_iff {observedPresent contentMatches operationMatches : Bool} :
+    settleStagedUpload observedPresent contentMatches operationMatches = .unsettled ↔
+      observedPresent = false := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+/-- Content projection commutes with `settleImmutable` for all `(p, c, o) : Bool³`. -/
+theorem stagedUploadContent_commutes (observedPresent contentMatches operationMatches : Bool) :
+    stagedUploadContent (settleStagedUpload observedPresent contentMatches operationMatches) =
+      settleImmutable observedPresent contentMatches := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+/-- Single-key immutable create-only register carrying both operation identity `Op` and
+content `C`: once published at `(op, c)`, the key permanently holds `(op, c)`. -/
+structure OpImmutableRegister (Op C : Type) where
+  state : Nat → Option (Op × C)
+  immutable : ∀ t1 t2 op c, t1 ≤ t2 → state t1 = some (op, c) → state t2 = some (op, c)
+
+def OpImmutableRegister.PublishedBy {Op C : Type} (reg : OpImmutableRegister Op C)
+    (now : Nat) (op : Op) (c : C) : Prop :=
+  reg.state now = some (op, c)
+
+def OpImmutableRegister.PublishedContent {Op C : Type} (reg : OpImmutableRegister Op C)
+    (now : Nat) (c : C) : Prop :=
+  ∃ op, reg.state now = some (op, c)
+
+theorem staged_owned_sound {Op C : Type} {reg : OpImmutableRegister Op C}
+    {t now : Nat} {op op' : Op} {c c' : C}
+    {contentMatches operationMatches : Bool}
+    (hle : t ≤ now) (hobs : reg.state t = some (op', c'))
+    (hcontent : contentMatches = true ↔ c' = c)
+    (hop : operationMatches = true ↔ op' = op)
+    (h : settleStagedUpload true contentMatches operationMatches = .owned) :
+    reg.PublishedBy now op c := by
+  obtain ⟨_, hcBool, hoBool⟩ := stagedUpload_owned_iff.mp h
+  have hc : c' = c := hcontent.mp hcBool
+  have ho : op' = op := hop.mp hoBool
+  rw [← hc, ← ho]
+  exact reg.immutable t now op' c' hle hobs
+
+theorem staged_otherOperation_sound {Op C : Type} {reg : OpImmutableRegister Op C}
+    {t now : Nat} {op op' : Op} {c c' : C}
+    {contentMatches operationMatches : Bool}
+    (hle : t ≤ now) (hobs : reg.state t = some (op', c'))
+    (hcontent : contentMatches = true ↔ c' = c)
+    (hop : operationMatches = true ↔ op' = op)
+    (h : settleStagedUpload true contentMatches operationMatches = .otherOperation) :
+    reg.PublishedContent now c ∧ ∀ u c0, ¬ reg.PublishedBy u op c0 := by
+  obtain ⟨_, hcBool, hoBool⟩ := stagedUpload_otherOperation_iff.mp h
+  have hc : c' = c := hcontent.mp hcBool
+  have hneq : op' ≠ op := fun heq => by
+    have ht := hop.mpr heq
+    rw [hoBool] at ht
+    cases ht
+  refine ⟨?_, ?_⟩
+  · rw [← hc]
+    exact ⟨op', reg.immutable t now op' c' hle hobs⟩
+  · intro u c0 hpub
+    rcases Nat.le_total u t with hle' | hle'
+    · have heq := (reg.immutable u t op c0 hle' hpub).symm.trans hobs
+      exact hneq (Prod.mk.inj (Option.some.inj heq)).1.symm
+    · have heq := (reg.immutable t u op' c' hle' hobs).symm.trans hpub
+      exact hneq (Prod.mk.inj (Option.some.inj heq)).1
+
+theorem staged_conflict_never_published {Op C : Type} {reg : OpImmutableRegister Op C}
+    {t : Nat} {op' : Op} {c c' : C}
+    {contentMatches operationMatches : Bool}
+    (hobs : reg.state t = some (op', c'))
+    (hcontent : contentMatches = true ↔ c' = c)
+    (h : settleStagedUpload true contentMatches operationMatches = .conflict) :
+    ∀ u, ¬ reg.PublishedContent u c := by
+  obtain ⟨_, hcBool⟩ := stagedUpload_conflict_iff.mp h
+  have hneq : c' ≠ c := fun heq => by
+    have ht := hcontent.mpr heq
+    rw [hcBool] at ht
+    cases ht
+  intro u hpub
+  obtain ⟨op0, hst⟩ := hpub
+  rcases Nat.le_total u t with hle | hle
+  · have heq := (reg.immutable u t op0 c hle hst).symm.trans hobs
+    exact hneq (Prod.mk.inj (Option.some.inj heq)).2.symm
+  · have heq := (reg.immutable t u op' c' hle hobs).symm.trans hst
+    exact hneq (Prod.mk.inj (Option.some.inj heq)).2
+
+/-! ## Cancelled upload settlement & logical-vs-physical obligations (`settle_cancelled_upload`) -/
+
+inductive ForkCancellation
+  | unconfirmed | allocationReleased | fenced
+deriving DecidableEq
+
+def ForkCancellation.releasesAllocation (c : ForkCancellation) := decide (c ≠ .unconfirmed)
+def ForkCancellation.fencesTransfer (c : ForkCancellation) := decide (c = .fenced)
+
+inductive CancelSettlement
+  | committed
+  | convergedOther
+  | conflict
+  | abandoned
+  | pending
+deriving DecidableEq
+
+def settleCancelledUpload (providerFenced observedPresent contentMatches operationMatches : Bool) :
+    CancelSettlement :=
+  match settleStagedUpload observedPresent contentMatches operationMatches with
+  | .owned => .committed
+  | .otherOperation => if providerFenced = true then .convergedOther else .pending
+  | .conflict => if providerFenced = true then .conflict else .pending
+  | .unsettled => if providerFenced = true then .abandoned else .pending
+
+def cancelPhysicallySettled : CancelSettlement → Bool
+  | .pending => false
+  | .committed | .convergedOther | .conflict | .abandoned => true
+
+/-- `openAttempt` corresponds to `CancelObligation::Open`. -/
+inductive CancelObligation
+  | openAttempt
+  | logicallyClosedPhysicalOwed
+  | physicallyDischarged (settlement : CancelSettlement)
+deriving DecidableEq
+
+inductive CancelAuthority
+  | openAttempt | draining | logicallyClosed
+deriving DecidableEq
+
+def settleCancelObligation (authorityFenced : CancelAuthority) (settlement : CancelSettlement) :
+    CancelObligation :=
+  match settlement with
+  | .pending => if authorityFenced ≠ .openAttempt then .logicallyClosedPhysicalOwed else .openAttempt
+  | settled => .physicallyDischarged settled
+
+theorem draining_preserves_debt (s : CancelSettlement) :
+    settleCancelObligation .draining s = settleCancelObligation .logicallyClosed s := by
+  cases s <;> rfl
+
+theorem cancel_committed_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload providerFenced observedPresent contentMatches operationMatches = .committed ↔
+      observedPresent = true ∧ contentMatches = true ∧ operationMatches = true := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_convergedOther_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload providerFenced observedPresent contentMatches operationMatches = .convergedOther ↔
+      providerFenced = true ∧ observedPresent = true ∧ contentMatches = true ∧ operationMatches = false := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_conflict_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload providerFenced observedPresent contentMatches operationMatches = .conflict ↔
+      providerFenced = true ∧ observedPresent = true ∧ contentMatches = false := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_abandoned_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload providerFenced observedPresent contentMatches operationMatches = .abandoned ↔
+      providerFenced = true ∧ observedPresent = false := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_pending_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload providerFenced observedPresent contentMatches operationMatches = .pending ↔
+      providerFenced = false ∧ ¬ (observedPresent = true ∧ contentMatches = true ∧ operationMatches = true) := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_physicallySettled_iff {providerFenced observedPresent contentMatches operationMatches : Bool} :
+    cancelPhysicallySettled
+      (settleCancelledUpload providerFenced observedPresent contentMatches operationMatches) = true ↔
+      (observedPresent = true ∧ contentMatches = true ∧ operationMatches = true) ∨ providerFenced = true := by
+  cases providerFenced <;> cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem authorized_discharge (c : ForkCancellation) (present content operation : Bool) :
+    cancelPhysicallySettled (settleCancelledUpload c.fencesTransfer present content operation) = true ↔
+      c = .fenced ∨ (present = true ∧ content = true ∧ operation = true) := by
+  rw [cancel_physicallySettled_iff, or_comm]
+  simp [ForkCancellation.fencesTransfer]
+
+theorem allocation_only_release (c : ForkCancellation) :
+    (c.releasesAllocation = true ∧
+      settleCancelledUpload c.fencesTransfer true true false = .pending) ↔
+      c = .allocationReleased := by
+  cases c <;> decide
+
+theorem cancel_fenced_never_pending {observedPresent contentMatches operationMatches : Bool} :
+    settleCancelledUpload true observedPresent contentMatches operationMatches ≠ .pending := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_unfenced_non_owned_pending {observedPresent contentMatches operationMatches : Bool}
+    (hnotOwned : ¬ (observedPresent = true ∧ contentMatches = true ∧ operationMatches = true)) :
+    settleCancelledUpload false observedPresent contentMatches operationMatches = .pending := by
+  exact cancel_pending_iff.mpr ⟨rfl, hnotOwned⟩
+
+/-- A durable authority fence never discharges a `Pending` physical reclamation obligation on its own. -/
+theorem cancel_obligation_never_discharges_pending (authorityFenced : CancelAuthority) (s : CancelSettlement) :
+    settleCancelObligation authorityFenced .pending ≠ .physicallyDischarged s := by
+  cases authorityFenced <;> cases s <;> decide
+
+theorem cancel_obligation_logical_closure_keeps_physical_owed
+    {observedPresent contentMatches operationMatches : Bool} :
+    settleCancelObligation .logicallyClosed
+      (settleCancelledUpload false observedPresent contentMatches operationMatches) =
+        .logicallyClosedPhysicalOwed ↔
+      ¬ (observedPresent = true ∧ contentMatches = true ∧ operationMatches = true) := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+theorem cancel_obligation_delayed_commit_discharges (authorityFenced : CancelAuthority) (providerFenced : Bool) :
+    settleCancelObligation authorityFenced
+      (settleCancelledUpload providerFenced true true true) =
+        .physicallyDischarged .committed := by
+  cases authorityFenced <;> cases providerFenced <;> decide
+
+/-- Single-key erasable register history over unique single-use upload operations `Op` and
+content values `C`. Once a single-use operation commits and the key is later erased, that
+operation cannot commit a second time (`singleUse`). -/
+structure ErasableOpRegister (Op C : Type) where
+  state : Nat → Option (Op × C)
+  singleUse : ∀ t1 t2 t3 op c1 c3, t1 ≤ t2 → t2 ≤ t3 →
+    state t1 = some (op, c1) → state t3 = some (op, c3) →
+    ∃ c2, state t2 = some (op, c2)
+
+/-- Provider-fenced cancellation of `myOp` at `tCancel`: `myOp` cannot newly materialize the
+key at any time `t ≥ tCancel` unless `myOp` already occupied the key at `tCancel`. -/
+def ErasableOpRegister.ProviderFencedAt {Op C : Type} (reg : ErasableOpRegister Op C)
+    (tCancel : Nat) (myOp : Op) : Prop :=
+  ∀ t c, tCancel ≤ t → reg.state t = some (myOp, c) →
+    ∃ c0, reg.state tCancel = some (myOp, c0)
+
+/-- Observing THIS single-use upload committed (`CancelSettlement.committed`) proves that even
+after subsequent erasure, this exact operation can never resurrect the key — regardless of
+whether `providerFenced` was true or false. -/
+theorem cancel_committed_no_late_resurrection {Op C : Type} {reg : ErasableOpRegister Op C}
+    {tObs tErase tLater : Nat} {myOp op' : Op} {c' : C}
+    {providerFenced contentMatches opMatches : Bool}
+    (hle1 : tObs ≤ tErase) (hle2 : tErase ≤ tLater)
+    (hobs : reg.state tObs = some (op', c'))
+    (herase : reg.state tErase = none)
+    (hop : opMatches = true ↔ op' = myOp)
+    (h : settleCancelledUpload providerFenced true contentMatches opMatches = .committed) :
+    ∀ c2, reg.state tLater ≠ some (myOp, c2) := by
+  obtain ⟨_, _, hoBool⟩ := cancel_committed_iff.mp h
+  have ho : op' = myOp := hop.mp hoBool
+  rw [ho] at hobs
+  intro c2 hres
+  obtain ⟨_, hmid⟩ := reg.singleUse tObs tErase tLater myOp c' c2 hle1 hle2 hobs hres
+  rw [herase] at hmid
+  cases hmid
+
+/-- Under provider-fenced cancellation (`providerFenced = true`) and observed absence at `tCancel`,
+`CancelSettlement.abandoned` guarantees `myOp` never lands at or after `tCancel`. -/
+theorem cancel_abandoned_fenced_never_lands {Op C : Type} {reg : ErasableOpRegister Op C}
+    {tCancel : Nat} {myOp : Op}
+    {providerFenced contentMatches opMatches : Bool}
+    (hfenced : providerFenced = true → reg.ProviderFencedAt tCancel myOp)
+    (habs : reg.state tCancel = none)
+    (h : settleCancelledUpload providerFenced false contentMatches opMatches = .abandoned) :
+    ∀ t c, tCancel ≤ t → reg.state t ≠ some (myOp, c) := by
+  obtain ⟨hpf, _⟩ := cancel_abandoned_iff.mp h
+  intro t c hle hland
+  obtain ⟨_, h0⟩ := (hfenced hpf) t c hle hland
+  rw [habs] at h0
+  cases h0
+
+/-- Under provider-fenced cancellation (`providerFenced = true`) and another operation holding
+expected content at `tCancel`, `CancelSettlement.convergedOther` proves both content agreement
+and that `myOp` can never resurrect the key even if the occupying object is later erased. -/
+theorem cancel_convergedOther_fenced_safe_after_erasure {Op C : Type} {reg : ErasableOpRegister Op C}
+    {tCancel : Nat} {myOp op' : Op} {c c' : C}
+    {providerFenced contentMatches opMatches : Bool}
+    (hfenced : providerFenced = true → reg.ProviderFencedAt tCancel myOp)
+    (hobs : reg.state tCancel = some (op', c'))
+    (hcontent : contentMatches = true ↔ c' = c)
+    (hop : opMatches = true ↔ op' = myOp)
+    (h : settleCancelledUpload providerFenced true contentMatches opMatches = .convergedOther) :
+    c' = c ∧ op' ≠ myOp ∧ ∀ t c2, tCancel ≤ t → reg.state t ≠ some (myOp, c2) := by
+  obtain ⟨hpf, _, hcBool, hoBool⟩ := cancel_convergedOther_iff.mp h
+  have hc : c' = c := hcontent.mp hcBool
+  have hneq : op' ≠ myOp := fun heq => by
+    have ht := hop.mpr heq
+    rw [hoBool] at ht
+    cases ht
+  refine ⟨hc, hneq, ?_⟩
+  intro t c2 hle hland
+  obtain ⟨_, h0⟩ := (hfenced hpf) t c2 hle hland
+  have heq := hobs.symm.trans h0
+  exact hneq (Prod.mk.inj (Option.some.inj heq)).1
+
+/-- Impossibility / separating history (attached unfenced absent upload):
+two valid single-use histories are observationally indistinguishable at `tCancel = 0` under
+`providerFenced = false` (`state 0 = none`), yet one remains permanently absent while the other
+materializes `myOp = 1` at `t = 1`. No sound provider-only classifier can return `.abandoned`
+without violating delayed-write safety; logical closure therefore transitions to
+`.logicallyClosedPhysicalOwed` while keeping the physical obligation visible. -/
+theorem impossibility_unfenced_absent_resurrection :
+    ∃ (rAbsent rDelayed : ErasableOpRegister Nat Nat),
+      rAbsent.state 0 = none ∧
+      rDelayed.state 0 = none ∧
+      (∀ t, rAbsent.state t = none) ∧
+      rDelayed.state 1 = some (1, 42) ∧
+      settleCancelledUpload false false false false = .pending ∧
+      settleCancelObligation .logicallyClosed (settleCancelledUpload false false false false) =
+        .logicallyClosedPhysicalOwed := by
+  let rAbsent : ErasableOpRegister Nat Nat := {
+    state := fun _ => none
+    singleUse := by
+      intro _ _ _ _ _ _ _ _ h1 _
+      cases h1
+  }
+  let rDelayed : ErasableOpRegister Nat Nat := {
+    state := fun t => if t = 0 then none else some (1, 42)
+    singleUse := by
+      intro t1 t2 t3 op c1 c3 h12 _ h1 _
+      cases t1 with
+      | zero => simp at h1
+      | succ n1 =>
+        cases t2 with
+        | zero => cases h12
+        | succ n2 =>
+          simp at h1
+          exact ⟨42, by simp [← h1.1]⟩
+  }
+  exact ⟨rAbsent, rDelayed, rfl, rfl, fun _ => rfl, rfl, by decide, by decide⟩
+
+/-- Impossibility / separating history (unfenced other-operation same-content convergence):
+two valid single-use histories are observationally indistinguishable at `tCancel = 0` under
+`providerFenced = false` (`state 0 = some (2, 42)`, matching payload `42` under `otherOp = 2 ≠ 1`),
+yet in the second history the key is erased at `t = 1` and `myOp = 1` resurrects erased bytes at
+`t = 2`. Therefore unfenced same-content convergence MUST remain `.pending` /
+`.logicallyClosedPhysicalOwed`, never `.convergedOther`. -/
+theorem impossibility_unfenced_other_op_post_erasure_resurrection :
+    ∃ (rOtherStays rResurrects : ErasableOpRegister Nat Nat),
+      rOtherStays.state 0 = some (2, 42) ∧
+      rResurrects.state 0 = some (2, 42) ∧
+      rResurrects.state 1 = none ∧
+      rResurrects.state 2 = some (1, 42) ∧
+      settleCancelledUpload false true true false = .pending ∧
+      settleCancelledUpload true true true false = .convergedOther ∧
+      settleCancelObligation .logicallyClosed (settleCancelledUpload false true true false) =
+        .logicallyClosedPhysicalOwed := by
+  let rOtherStays : ErasableOpRegister Nat Nat := {
+    state := fun _ => some (2, 42)
+    singleUse := by
+      intro _ _ _ _ _ _ _ _ h1 _
+      simp at h1
+      exact ⟨42, by simp [← h1.1]⟩
+  }
+  let rResurrects : ErasableOpRegister Nat Nat := {
+    state := fun t =>
+      match t with
+      | 0 => some (2, 42)
+      | 1 => none
+      | _ => some (1, 42)
+    singleUse := by
+      intro t1 t2 t3 op c1 c3 h12 h23 h1 h3
+      cases t1 with
+      | zero =>
+        simp at h1
+        cases t3 with
+        | zero =>
+          have h20 : t2 = 0 := Nat.le_zero.mp h23
+          subst h20
+          exact ⟨42, by simp [← h1.1]⟩
+        | succ n3 =>
+          cases n3 with
+          | zero => simp at h3
+          | succ k3 =>
+            simp at h3
+            have hne : (2 : Nat) = 1 := h1.1.trans h3.1.symm
+            cases hne
+      | succ n1 =>
+        cases n1 with
+        | zero => simp at h1
+        | succ k1 =>
+          simp at h1
+          cases t2 with
+          | zero => cases h12
+          | succ n2 =>
+            cases n2 with
+            | zero =>
+              have hle0 : k1 + 1 ≤ 0 := Nat.le_of_succ_le_succ h12
+              cases hle0
+            | succ k2 =>
+              exact ⟨42, by simp [← h1.1]⟩
+  }
+  exact ⟨rOtherStays, rResurrects, rfl, rfl, rfl, rfl, by decide, by decide, by decide⟩
+
+theorem stagedUploadOperation_commutes (observedPresent contentMatches operationMatches : Bool) :
+    stagedUploadOperation (settleStagedUpload observedPresent contentMatches operationMatches) =
+      settleTaggedMutation true false false observedPresent (contentMatches && operationMatches) false := by
+  cases observedPresent <;> cases contentMatches <;> cases operationMatches <;> decide
+
+end Upload
+
 namespace Fork
 
 open Logkeeper.MutationSettlement
+open RTDB.Reclaim.Provider.Upload
 
 structure Handle where
   providerNamespace : Nat

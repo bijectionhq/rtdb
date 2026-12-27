@@ -1599,7 +1599,7 @@ impl Seat {
         let named = self.held_tenure(log, epoch).and_then(|held| observed.names_segment(segment, held));
         if !holds_head(named.is_some(), stand.fence_seen(), self.is_withdrawn()) {
             stand.mark_fenced();
-            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+            return Err(Refusal::HeadMoved { current: Box::new(observed.into_head()) }.into());
         }
         Ok(())
     }

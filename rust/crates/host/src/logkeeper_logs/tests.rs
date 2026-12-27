@@ -178,6 +178,24 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: 
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
+#[tokio::test]
+async fn control_and_ingress_certificates_name_no_keeper_client() {
+    let authority = rtdb_identity::local::LocalAuthority::new(
+        rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper(),
+    ).unwrap();
+    let domain = rtdb_keys::StorageDomain::new("local").unwrap();
+    for pool in [rtdb_identity::CONTROL_POOL, rtdb_identity::INGRESS_POOL] {
+        let identity = certified(&authority, pool).await;
+        assert!(super::placement(&identity, &domain).is_err());
+        assert!(logkeeper_net::caller(identity.certificate().chain().first().unwrap()).is_err());
+    }
+    let member = certified(&authority, "orders").await;
+    let (cell, pool) = super::placement(&member, &domain).unwrap();
+    let caller = logkeeper_net::caller(member.certificate().chain().first().unwrap()).unwrap();
+    assert_eq!(caller.cell, cell);
+    assert_eq!(caller.role, logkeeper_contract::Role::Writer(pool));
+}
+
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
 fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<Item = String>) -> Arc<logkeeper::KeeperDirectory> {
     let zones = rtdb_log::keeper::Zones::new(names).unwrap();
@@ -699,7 +717,7 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     assert_eq!(gauge(), (0.0, false));
 
     for member in keepers.members() { keepers.stop(member.keeper); }
-    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
     let mut serving = Box::pin(revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim));
     // Without a keeper it is refused or waits. Either way it is a break, and so is what a cancelled claim leaves.
     assert!(!matches!(futures::poll!(serving.as_mut()), std::task::Poll::Ready(Ok(()))));
@@ -740,7 +758,7 @@ async fn a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving() 
     assert!(probe.ask().await.is_err(), "the failed roll answers until its minute is over");
 
     assert!(revocations.works() && revocations.broken().is_none());
-    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
     revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
 }
 
@@ -805,7 +823,7 @@ async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
     let served = Arc::clone(gone.own_claims().unwrap());
     served.open().await.unwrap();
     // No database has this ID, so nobody can say what became of the claim.
-    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    let claim = rtdb_log::served::ServedClaim { position: Lsn(2) };
     served.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
     assert!(stays.ended_node_logs(&node_of(&stays)).is_err(), "a node never settles its own logs this way");
 

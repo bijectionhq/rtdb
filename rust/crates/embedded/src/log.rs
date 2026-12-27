@@ -433,8 +433,12 @@ impl EmbeddedLog {
         self.client.run(move |log| async move {
             let covered = NamedCheckpoint::confirm(checkpoint, &log, &log, log.verifier().as_ref(), roots.as_ref()).await
                 .map_err(io::Error::other)?;
-            log.retire_segments_before(&covered).await.map_err(io::Error::other)
-        })?.map(drop)
+            let receipt = log.retire_segments_before(&covered).await.map_err(io::Error::other)?;
+            if !receipt.completed_through(&covered) {
+                return Err(invalid("the checkpoint segment is still required"));
+            }
+            Ok(())
+        })?
     }
 
     fn stopped() -> io::Error { io::Error::other("this opening of the log stopped, open it again") }

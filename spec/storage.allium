@@ -458,7 +458,7 @@
 -- Every staged or fork upload binds its provider object metadata to a unique per-attempt upload operation identity (`rtdb_upload_op`) so completion recovery, `completed`, and `abort` bind to the exact object, content digest, and operation.
 -- S3 `head_with_operation` never trusts `x-amz-checksum-sha256` headers (regardless of ETag shape) and always leaves `BlobMeta.sha256 = None` so content convergence and completion verification require a tag-stable `get_tagged` full-body SHA-256 read-back.
 -- An S3 multipart completion is sent once; a lost reply, timeout, 409, 5xx or HTTP 200 XML Error leaves the completion unknown and settles via operation- and content-bound `completed` in publish_staged, while definite refusals (denials, closed tokens, IoLaneFull) fail immediately without read-back.
--- Ended-session completion replies (GCS 404/410, S3 NoSuchUpload, Azure 400 InvalidBlockList/InvalidBlockId, and local ended handles) gather provider-specific facts and classify through the single pure `logkeeper_proto::settle_staged_upload` law: Owned settles Created(tag), Conflict surfaces ConflictingObject, OtherOperation refuses Closed, and Unsettled stays Remote (unknown).
+-- Ended-session completion replies (GCS 404/410, S3 NoSuchUpload, Azure 400 InvalidBlockList/InvalidBlockId, and local ended handles) gather provider-specific facts and classify through the single pure `rtdb_blob::upload::settle_staged_upload` law: Owned settles Created(tag), Conflict surfaces ConflictingObject, OtherOperation refuses Closed, and Unsettled stays Remote (unknown).
 -- Staged upload completion (`publish_staged`) keeps `CreateOutcome::Occupied` immutable content convergence (`settle_immutable` via tag-stable `get_tagged` in `verify_occupied`) strictly distinct from unknown-write operation-bound settlement (`BlobStore::completed` + `settle_staged_upload`), verifying tag stability on full-body SHA-256 read-back when native SHA-256 metadata is absent.
 -- A GCS resumable finalization settles an ambiguous reply via one `Content-Range: bytes */*` status probe only when GCS unambiguously answers 200/201 with matching bucket, key, size, crc32c, `rtdb_upload_op` and live generation, or 412 (Occupied); 308, 404/410, missing or mismatched checksums/metadata, or transport failures stay unknown for full SHA-256 read-back.
 -- An Azure staged upload whose block upload fails cleans up its own uncommitted blocks and reports MultipartAbort if cleanup fails.
@@ -497,7 +497,7 @@
 -- Azure fork cleanup issues no blob-wide delete because a sibling can stage blocks after a list.
 -- For Attached, AllocationReleased and Unconfirmed both leave a racing write possible.
 -- ForkObligation pairs the validated domain, child and attempt register key with the full upload slot.
--- ForkObligation::settle binds allocation release or Logkeeper CancelSettlement to that pair in a single-use UploadReceipt.
+-- ForkObligation::settle binds allocation release or rtdb_blob::CancelSettlement to that pair in a single-use UploadReceipt.
 -- Changing the attempt key alone invalidates the receipt even for a byte-for-byte identical slot.
 -- The reservation revision and the queue generation may change while this obligation remains due.
 -- The closed-only diagnostic retains the register key on each entry and never supplies negative disposal evidence.
@@ -812,6 +812,9 @@ entity PublicationReceipt {
 -- Within the mounted provider namespace the recovery bucket name denotes one never-versioned bucket across restarts.
 -- Replacing a bucket under its old name or rolling back admission registers violates this premise.
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
+-- A recovery register refusal retains its permission, judge, integrity, conflict or busy outcome.
+-- Readback failure after an ambiguous send carries both its cause and the unresolved write effect.
+-- A successful exact readback or a confirmed retirement settles that doubt.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
 -- Before an object goes to the recovery history its bytes are held to what the object that names it records: the digest of the stored bytes in a file's descriptor or a sketch page's reference, the digest of the opened bytes in a catalog page's, a staged page's or a cold manifest's reference.
 -- The keyring that names an erase patch records no digest, so a patch has to open under its seal, page by page, as far as its pages still have keys. A staged payload that an erase punctured is held to the same.

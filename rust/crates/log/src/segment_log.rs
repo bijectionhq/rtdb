@@ -1911,7 +1911,7 @@ impl Observed {
             served_step::Standing::Ambiguous => Err(ambiguous_served(position)),
             served_step::Standing::Observed => seat.log.claims().serve(
                 seat.log.monotonic().as_ref(), seat.log.database(), segment.id, segment.genesis.base,
-                logkeeper_contract::ServedClaim { position },
+                crate::served::ServedClaim { position },
             ).await,
         }
     }
@@ -5020,6 +5020,54 @@ mod tests {
             assert!(matches!(log.page(None, Lsn(2), 1, commitment::OpeningPurpose::Read).await,
                 Err(SegmentLogError::Equivocated { .. })), "case {broken}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_lower_read_bound_cannot_turn_a_held_packet_into_missing_history() {
+        use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
+
+        let world = MemoryLog::world(std::time::Duration::from_millis(50));
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let faults = Arc::new(FaultLog::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        )));
+        let log = {
+            let state = world.lock().unwrap();
+            crate::PoolLog::over(
+                rtdb_effects::system::monotonic(), Arc::clone(&faults), state.segment_keys(),
+                state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
+            ).database(Uuid::from_u128(908))
+        };
+        let cold = log.heads().birth(
+            &log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"root0")),
+        ).await.unwrap();
+        let Sealed::Hot { head, writer } = log.heads().seal(
+            logkeeper_contract::SealEnvelope::new(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let segment = head.value.segment().unwrap();
+        let at = Lsn(3);
+        let low_batch = log.segments().read(&segment, Lsn(1), 3).await.unwrap();
+        let low_point = log.segments().read(&segment, at, 1).await.unwrap();
+        assert_eq!(log.retained_frame(&segment, at, None).await.unwrap(), crate::HistoryRead::Uncommitted);
+        writer.send(Lsn(1), vec![framed(segment.id, b"a"), framed(segment.id, b"b"), framed(segment.id, b"c")])
+            .unwrap().await.unwrap();
+        let high = log.segments().read(&segment, at, 1).await.unwrap();
+        assert_eq!(high.committed, at);
+        faults.answer_read(high);
+        faults.answer_read(low_batch);
+        assert_eq!(log.retained_frame_batch(&segment, at, None).await.unwrap_err().code, crate::errors::LOG_BUSY);
+        assert!(matches!(log.retained_frame_batch(&segment, at, None).await, Ok(crate::HistoryRead::Held(_))));
+
+        for end in [None, Some(at)] {
+            faults.answer_read(low_point.clone());
+            assert_eq!(log.retained_frame(&segment, at, end).await.unwrap_err().code, crate::errors::LOG_BUSY);
+            faults.inject(LogCall::Read, Refusal::Uncommitted { commit: Lsn(0) }.into());
+            assert_eq!(log.seal_holding_on(&segment, at, end).await, Err(Refusal::Busy));
+            faults.inject(LogCall::Read, Refusal::NotFound.into());
+            assert!(matches!(log.seal_holding_on(&segment, at, end).await, Ok(crate::HistoryRead::Lost(_))));
+        }
+        assert!(matches!(log.retained_frame(&segment, at, None).await, Ok(crate::HistoryRead::Held(_))));
     }
 
     #[tokio::test]

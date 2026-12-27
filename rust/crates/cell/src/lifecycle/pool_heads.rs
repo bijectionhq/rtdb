@@ -655,7 +655,7 @@ async fn end_act(
             let ended_next = matches!(&observed.head.value, Head::End { .. })
                 && follows(observed.head.version.0, expected.0);
             let says = settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
-            Told::Seen { says, ended_next, head: observed.head }
+            Told::Seen { says, ended_next, head: observed.into_head() }
         }
         Act::Select(head) => {
             let selected = log.scoped_heads().ok_or_else(terminal_unsettled)?.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(terminal_unread)?;
@@ -794,8 +794,8 @@ impl PoolHeads {
             Standing::read_live(&log, &observed.head).await?
         };
         Ok(Some(Committed {
-            head: observed.head, writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros, standing,
-            sealed_at: observed.last_seal.0,
+            writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros, standing,
+            sealed_at: observed.last_seal.0, head: observed.into_head(),
         }))
     }
 
@@ -1622,8 +1622,8 @@ impl PoolHeads {
         // A quarantined fork attaches too, as one that stays in its pool does, and then waits for its resolution. Only the
         // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
         Ok(Some(Committed {
-            head: observed.head, writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros,
-            standing: fence.standing, sealed_at: observed.last_seal.0,
+            writer_epoch: observed.writer_epoch.0, time_micros: observed.cut.time_micros,
+            standing: fence.standing, sealed_at: observed.last_seal.0, head: observed.into_head(),
         }))
     }
 

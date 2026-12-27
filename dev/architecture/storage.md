@@ -95,6 +95,9 @@ A merge copies a large Parquet file or metadata object to scratch through `UnitS
 A dedicated blocking writer serializes region appends, whole-region second-chance eviction and durable tombstones.
 The read tier serves memory-funded pending keeps directly and verifies only the CRC32 blocks a disk read covers.
 A verified staged peer fill streams into the writer's active region with a bounded buffer.
+Only `rtdb-blob` judges provider evidence for upload completion and cancellation, including whether the provider fenced a delayed transfer.
+`rtdb-store` owns the staging obligation that survives logical closure until that evidence pays the exact outstanding upload.
+It also settles a conditional delete against the observed tag and write identity.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`) wired only at Roots.
 S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter in `rtdb-outbound`, with streaming bodies, the process's network port and pinned trust anchors for the exact granted HTTPS origins.
 The adapter ends every attempt: a service has 10 s to answer after the upload, which counts at 1 MiB/s, a client can name another limit, and 120 s bound the whole exchange with its body.

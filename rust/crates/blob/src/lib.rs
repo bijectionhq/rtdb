@@ -31,6 +31,8 @@ pub mod spaces;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod spaces_step;
 pub mod store;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod upload;
 
 /// The largest object that a whole read is sure to get back from every provider. A provider may take more, and none takes less.
 /// An object that a database needs to open stays below it.
@@ -44,7 +46,8 @@ pub use io_region::{
 };
 pub use key::{FamilySpace, KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
-pub use logkeeper_proto::{ForkCancellation, Tag, TaggedObject};
+pub use logkeeper_proto::{Tag, TaggedObject};
+pub use upload::{CancelSettlement, ForkCancellation};
 pub use object::{
     AbortOutcome, BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, Crc32c, CreateOutcome, Dated,
     DeleteOutcome, EraseOutcome, ExpectedObject, ForkReply, ForkUploadId, ForkUploadToken,
@@ -442,7 +445,7 @@ mod tests {
         store.inner.create(&key, Bytes::from_static(b"hello")).await.unwrap();
         assert!(matches!(publish_staged(&store, &sibling_token, digest, 5).await, Err(Error::Remote { .. })));
 
-        // Shared pure ended-upload classifier matches logkeeper_proto::settle_staged_upload across all 4 states.
+        // Shared pure ended-upload classifier matches upload::settle_staged_upload across all 4 states.
         let tag = Tag("\"t-owned\"".into());
         assert_eq!(
             settle_ended_upload_observation(

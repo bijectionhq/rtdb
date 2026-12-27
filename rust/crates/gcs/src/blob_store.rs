@@ -1257,7 +1257,7 @@ impl GcsBlobStore {
 
     /// Settles an ended GCS resumable session (`404`/`410`) by gathering provider-specific
     /// metadata, CRC32C, generation stability, and SHA-256 evidence and delegating classification
-    /// to [`settle_ended_upload_observation`] (`logkeeper_proto::settle_staged_upload`).
+    /// to [`settle_ended_upload_observation`] (`rtdb_blob::upload::settle_staged_upload`).
     async fn settle_ended_upload(
         &self,
         key: &ObjectKey,

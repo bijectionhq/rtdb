@@ -175,7 +175,7 @@ impl ImportedRoots {
         let (evidence, head) = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
             Ok(head) => (root_step::HeadEvidence::Created, head),
             Err(WriteError::Definite(Refusal::Exists)) => {
-                let head = log.observe_head().await.map_err(log_error)?.head;
+                let head = log.observe_head().await.map_err(log_error)?.into_head();
                 let same = ColdImage::of_cold_head(&head.value).as_ref() == Some(&cold);
                 (root_step::HeadEvidence::Reopened(same), head)
             }

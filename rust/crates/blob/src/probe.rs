@@ -2,7 +2,7 @@
 //! another party that a create waits for, and counts of the reads and listings that reached the store. A test opens its provider through [`crate::memory::MemoryBlobStore::open_decorated`] with
 //! [`Probe::decorate`], so every space reaches the store through the probe.
 
-use logkeeper_proto::ForkCancellation;
+use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::{
     collections::BTreeMap,

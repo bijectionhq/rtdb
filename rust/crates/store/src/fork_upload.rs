@@ -1,6 +1,8 @@
 //! Physical writes belonging to a reserved fork staging attempt, and the staging custody that
 //! admits them (pass L's `ForkStaging` handle).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod cancellation;
 pub mod staging;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod staging_step;
@@ -31,7 +33,7 @@ pub struct ForkUpload {
 pub enum UploadOutcome {
     /// The allocation never acquired payload authority. No object observation is implied.
     Allocation(rtdb_blob::ForkCancellation),
-    Transfer(logkeeper_law::CancelSettlement),
+    Transfer(rtdb_blob::CancelSettlement),
 }
 
 /// The staging register key carries the domain, child and attempt.

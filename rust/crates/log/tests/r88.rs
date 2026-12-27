@@ -98,9 +98,9 @@ async fn keeper_log_conforms_to_domain_pool_feed_reads() {
 async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     use bytes::Bytes;
     use logkeeper_contract::{
-        Birth, Ending, Head, LossEvidence, Lsn, Next, Record, Refusal, RootBasis, SealEnvelope, ServedClaim, WriteError,
+        Birth, Ending, Head, LossEvidence, Lsn, Next, Record, Refusal, RootBasis, SealEnvelope, WriteError,
     };
-    use rtdb_log::served::{Revocations, node_served_log};
+    use rtdb_log::served::{Revocations, ServedClaim, node_served_log};
     use uuid::Uuid;
 
     let data = KeeperHarness::new();

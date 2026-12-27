@@ -1,4 +1,4 @@
-use logkeeper_proto::ForkCancellation;
+use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::{ops::Range, path::Path, sync::Arc};
 
@@ -329,7 +329,7 @@ impl ForkSpace<'_> {
     /// Classify one authorized transfer after admission has closed.
     pub async fn settle_attached(
         &self, key: &ObjectKey, id: ForkUploadId, token: &ForkUploadToken, digest: [u8; 32], length: u64,
-    ) -> Result<logkeeper_proto::CancelSettlement> {
+    ) -> Result<crate::upload::CancelSettlement> {
         use crate::object::sha256;
         let expected = ExpectedObject { sha256: digest, length: Some(length) };
         // A stalled cancel must not hide an owned completion for the whole visit.
@@ -345,7 +345,7 @@ impl ForkSpace<'_> {
                     (Ok(ForkCancellation::Fenced), None),
                 Either::Left((result, pending)) => (result, Some(pending.await)),
                 Either::Right((Ok(Some(_)), _)) =>
-                    return Ok(logkeeper_proto::CancelSettlement::Committed),
+                    return Ok(crate::upload::CancelSettlement::Committed),
                 Either::Right((Ok(None) | Err(_), pending)) => (pending.await, None),
             }
         };
@@ -357,7 +357,7 @@ impl ForkSpace<'_> {
             Ok(answer) => answer.fences_transfer(),
             Err(error) => {
                 return match completed {
-                    Ok(Some(_)) => Ok(logkeeper_proto::CancelSettlement::Committed),
+                    Ok(Some(_)) => Ok(crate::upload::CancelSettlement::Committed),
                     Ok(None) | Err(_) => Err(error),
                 };
             }
@@ -393,7 +393,7 @@ impl ForkSpace<'_> {
                     Err(error) => return Err(error),
                 }
             };
-        Ok(logkeeper_proto::settle_cancelled_upload(
+        Ok(crate::upload::settle_cancelled_upload(
             provider_fenced,
             observed_present,
             content_matches,

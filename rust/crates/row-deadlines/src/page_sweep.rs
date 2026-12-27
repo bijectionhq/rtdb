@@ -145,7 +145,7 @@ impl State {
     async fn list(
         &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, clock: &dyn Monotonic, from: Option<ListContinuation>,
     ) -> Result<Round> {
-        let head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
+        let head = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
         let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
         let (objects, next) = self.scan(index, &named, from).await?;
         // The head is read after the listing, so everything listed was staged over it or over an older one.
@@ -182,7 +182,7 @@ impl State {
         use sweep_run::{Act, Told};
         Ok(match act {
             Act::Look => {
-                let head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
+                let head = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
                 if !matches!(head.value, Head::Hot { .. }) { return Ok(Told::Cold); }
                 let at = head.version.0;
                 Told::Head(head, at)

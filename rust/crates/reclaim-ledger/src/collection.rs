@@ -151,6 +151,7 @@ pub enum CollectionKey {
     LossHolds { database: Uuid },
     KeySweepCursor { database: Uuid },
     SegmentDropCursor { database: Uuid },
+    WriterDropCursor { database: Uuid },
     RetiredKeyLeases { database: Uuid },
     SegmentDemand { database: Uuid },
     FinalRetirement { database: Uuid },
@@ -177,6 +178,7 @@ impl CollectionKey {
             | Self::LossHolds { database }
             | Self::KeySweepCursor { database }
             | Self::SegmentDropCursor { database }
+            | Self::WriterDropCursor { database }
             | Self::RetiredKeyLeases { database }
             | Self::SegmentDemand { database }
             | Self::FinalRetirement { database }
@@ -198,6 +200,7 @@ impl CollectionKey {
             Self::LossHolds { .. } => Some(CollectionKind::LossHolds),
             Self::KeySweepCursor { .. } => Some(CollectionKind::KeySweepCursor),
             Self::SegmentDropCursor { .. } => Some(CollectionKind::SegmentDropCursor),
+            Self::WriterDropCursor { .. } => Some(CollectionKind::WriterDropCursor),
             Self::RetiredKeyLeases { .. } => Some(CollectionKind::RetiredKeyLeases),
             Self::KeeperRegistration { .. } => Some(CollectionKind::KeeperRegistration),
             _ => None,
@@ -249,7 +252,7 @@ impl CollectionKey {
             Self::StagedPayload { address, .. } => address.to_string(),
             Self::Tombstone { version, .. } => version.simple().to_string(),
             Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
-            | Self::SegmentDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
+            | Self::SegmentDropCursor { .. } | Self::WriterDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
             | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. }
             | Self::KeeperRegistration { .. } | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
         };
@@ -263,6 +266,7 @@ impl CollectionKey {
             CollectionKind::LossHolds => Some(Self::LossHolds { database }),
             CollectionKind::KeySweepCursor => Some(Self::KeySweepCursor { database }),
             CollectionKind::SegmentDropCursor => Some(Self::SegmentDropCursor { database }),
+            CollectionKind::WriterDropCursor => Some(Self::WriterDropCursor { database }),
             CollectionKind::RetiredKeyLeases => Some(Self::RetiredKeyLeases { database }),
             CollectionKind::KeeperRegistration => Some(Self::KeeperRegistration { database }),
             _ => None,
@@ -301,7 +305,7 @@ impl CollectionKey {
             CollectionKind::KeeperRelease => {
                 let (id, pool) = name.split_once('/').ok_or_else(|| bad_key(key, "invalid keeper release name"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid keeper release segment"))?;
-                let pool = logkeeper_contract::PoolName::new(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
+                let pool = rtdb_log::log_address::data_pool(pool).ok_or_else(|| bad_key(key, "invalid keeper release pool"))?;
                 Ok(Self::KeeperRelease { database, segment, pool: pool.as_str().to_owned() })
             }
             CollectionKind::StagedPayload => Ok(Self::StagedPayload { database, address: name.parse().map_err(|_| bad_key(key, "invalid staged payload address"))? }),
@@ -1123,9 +1127,7 @@ pub enum LostLog {
     Settled(rtdb_log::WitnessedDeadline),
 }
 
-/// Maximum unsettled segment drops retried in one bounded `finish_segment_drops` pass
-/// (F07-03 / F09-03 Track D). Remaining unsettled `Pending` rows beyond this cap stay counted in
-/// the returned `pending` count so `DuePurpose::Collect` stays armed under backlog.
+/// Maximum rows discovered, read, followed or returned to the writer in one journal turn.
 pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
 
 /// Scheduling budget for one regional probe, follow with readback, or keeper handover.
@@ -1137,9 +1139,36 @@ async fn recover_key_step<T>(log: &DatabaseLog, work: impl std::future::Future<O
         .unwrap_or_else(|| Err(rtdb_log::log_error(Refusal::Unreachable)))
 }
 
-/// Page size used by `finish_segment_drops` when streaming `collection/segment-drops/<db>` without
-/// loading or sorting the full journal in memory.
-const SEGMENT_JOURNAL_LIST_PAGE: usize = 256;
+/// A scheduling hint only. The age and checkpoint implement Brent's cycle detection across
+/// process restarts without accumulating every provider token. A partial traversal never clears dues.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DropScan {
+    after: rtdb_blob::ListContinuation,
+    checkpoint: rtdb_blob::ListContinuation,
+    interval: u64,
+    age: u64,
+    pending: usize,
+}
+
+impl DropScan {
+    fn advance(previous: Option<Self>, after: rtdb_blob::ListContinuation, pending: usize) -> Result<Self> {
+        if after.as_str().is_empty() { return Err(malformed_retirement()); }
+        let Some(old) = previous else {
+            return Ok(Self { checkpoint: after.clone(), after, interval: 1, age: 0, pending });
+        };
+        if old.after == after || old.checkpoint == after || old.age >= old.interval {
+            return Err(malformed_retirement());
+        }
+        let age = old.age + 1;
+        if age == old.interval {
+            let interval = old.interval.checked_mul(2).ok_or_else(malformed_retirement)?;
+            Ok(Self { checkpoint: after.clone(), after, interval, age: 0, pending })
+        } else {
+            Ok(Self { after, age, pending, ..old })
+        }
+    }
+}
 
 /// How many rows of the segment journal one pass reads at once.
 const SEGMENT_JOURNAL_READS: usize = 16;
@@ -1637,15 +1666,27 @@ impl<'a> CollectionRecords<'a> {
         Ok((segment, row))
     }
 
-    /// Records settlement only after the exact key and its recovery slots acknowledge retirement.
+    /// Terminal deletion and a live sender cannot pass an incomplete predecessor.
     async fn acknowledge_segment_drop(
         &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
     ) -> Result<()> {
-        let segment = log.retire_segment_recovery(acknowledgement, Lsn(extent.base), Lsn(extent.end)).await?;
-        if extent.base > extent.end { self.take_over_listed(log, segment).await?; }
-        let until = log.segment_key_lease_deadline().await?;
-        self.edit_segment_drop(log.database(), Uuid::from_u128(segment.0), DropEdit::Settle(extent, until)).await?
-            .map(drop).ok_or_else(malformed_retirement)
+        if self.advance_segment_drop(log, extent, acknowledgement).await? != DropDisposition::Dropped {
+            return Err(rtdb_log::log_error(Refusal::Busy));
+        }
+        Ok(())
+    }
+
+    /// Records settlement only after the exact key and its recovery slots acknowledge retirement.
+    async fn advance_segment_drop(
+        &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
+    ) -> Result<DropDisposition> {
+        let recovery = log.retire_segment_recovery(acknowledgement, Lsn(extent.base), Lsn(extent.end));
+        let Some(segment) = recover_key_step(log, recovery).await? else { return Ok(DropDisposition::Pending); };
+        if extent.base > extent.end { recover_key_step(log, self.take_over_listed(log, segment)).await?; }
+        let until = recover_key_step(log, log.segment_key_lease_deadline()).await?;
+        let settlement = self.edit_segment_drop(log.database(), Uuid::from_u128(segment.0), DropEdit::Settle(extent, until));
+        recover_key_step(log, settlement).await?.ok_or_else(malformed_retirement)?;
+        Ok(DropDisposition::Dropped)
     }
 
     /// Recheck a prepared send or admit and prepare fresh work, always below `basis`, which the caller decided for this
@@ -1768,8 +1809,14 @@ impl<'a> CollectionRecords<'a> {
                 Told::Reconciled { settled: true }
             }
             Act::Reconcile => {
-                let outcome = self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?;
-                Told::Reconciled { settled: outcome == DropDisposition::Dropped }
+                // Only an absent regional acknowledgement can permit withdrawal after Needed.
+                let followed = recover_key_step(log, log.reconcile_segment_drop(segment.id)).await.map_err(DropCoveredError::Evidence)?;
+                if let Some(acknowledgement) = followed {
+                    self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
+                    Told::Reconciled { settled: true }
+                } else {
+                    Told::Reconciled { settled: false }
+                }
             }
             Act::Withdraw(generation) => {
                 let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
@@ -1779,99 +1826,125 @@ impl<'a> CollectionRecords<'a> {
         })
     }
 
-    /// Follows existing tombstones and counts rows whose key retirement is still unproven.
+    /// Reconcile one journal page. An unfinished traversal contributes at least one pending
+    /// obligation. Only a finished traversal can report zero, and this hint never certifies a drop.
     pub async fn reconcile_segment_drops(&self, log: &DatabaseLog) -> Result<usize> {
-        // Both passes can only follow existing decisions. A persistent outage
-        // on a residual name must not starve the independent journal window.
-        let residual = self.recover_segment_leases(log).await;
-        match self.finish_segment_drops(log, |_| {}).await {
+        let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
+        let (residual, journal) = futures::future::join(
+            self.recover_segment_leases(log), self.finish_segment_drops(log, cursor, None),
+        ).await;
+        match journal {
             Ok(pending) => residual.map(|()| pending),
             Err(error) => Err(recovery_error(residual.err(), error)),
         }
     }
 
-    /// Settles journalled drops whose keys are already gone and reports them to the seat. It deletes nothing, so it needs
-    /// no [`TrimBasis`]; only [`Self::drop_journalled_segment`] sends a drop again.
+    /// The writer gets an independent walk so the collector cannot consume its prefix evidence.
     pub async fn settle_segment_drops(&self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send) -> Result<()> {
-        self.finish_segment_drops(log, forget).await.map(drop)
-    }
-
-    fn record_drop_window_row(
-        resumed: Option<(u64, u64, Uuid)>, dropped: &mut Vec<SegmentId>,
-        window: &mut BTreeMap<(bool, (u64, u64, Uuid)), SegmentRetirement>,
-        overflow_pending: &mut usize, segment: Uuid, retirement: SegmentRetirement,
-    ) {
-        match retirement.state {
-            SegmentRetirementState::Settled(_) => { dropped.push(SegmentId(segment.as_u128())); }
-            SegmentRetirementState::Withdrawn(_) => {}
-            _ => {
-                let position = (retirement.extent.base, retirement.extent.end, segment);
-                window.insert((Some(position) <= resumed, position), retirement);
-                match drop_step::window_overflow(window.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS) {
-                    drop_step::WindowDecision::PopOverflow => { window.pop_last(); *overflow_pending += 1; }
-                    drop_step::WindowDecision::Keep => {}
-                }
-            }
-        }
-    }
-
-    async fn scan_segment_drops(
-        &self, database: Uuid, resumed: Option<(u64, u64, Uuid)>,
-    ) -> Result<(Vec<SegmentId>, BTreeMap<(bool, (u64, u64, Uuid)), SegmentRetirement>, usize, Option<Anomaly>)> {
-        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
-        let (mut dropped, mut window, mut overflow_pending, mut failure) = (Vec::new(), BTreeMap::new(), 0_usize, None);
-        let mut walk = rtdb_blob::ListingWalk::begin();
-        while let Some(after) = walk.asks() {
-            let page = self.store.list_page(&prefix, after, SEGMENT_JOURNAL_LIST_PAGE).await
-                .map_err(|error| recovery_error(failure.take(), error.into()))?;
-            walk.advance(page.next, Some(&prefix)).map_err(|error| recovery_error(failure.take(), error.into()))?;
-            for loaded in self.segment_rows(database, &page.entries).await {
-                match loaded {
-                    Ok((segment, retirement)) => Self::record_drop_window_row(resumed, &mut dropped, &mut window, &mut overflow_pending, segment, retirement),
-                    Err(error) => record_recovery_error(&mut failure, error),
-                }
-            }
-        }
-        Ok((dropped, window, overflow_pending, failure))
+        let cursor = CollectionKey::WriterDropCursor { database: log.database() }.encode()?;
+        let mut dropped = Vec::new();
+        let result = self.finish_segment_drops(log, cursor, Some(&mut dropped)).await;
+        forget(&dropped);
+        result.map(drop)
     }
 
     async fn save_segment_drop_cursor(
-        &self, cursor: &ObjectKey, observed: Option<(Bytes, Tag)>, last: Option<(u64, u64, Uuid)>, overflow_pending: usize,
+        &self, cursor: &ObjectKey, observed: Option<&Tag>, next: Option<DropScan>,
     ) -> Result<()> {
-        if !drop_step::should_advance_drop_cursor(overflow_pending, last.is_some()) { return Ok(()); }
-        let Some(last) = last else { return Ok(()); };
-        let bytes = Bytes::from(serde_json::to_vec(&last).map_err(|_| malformed_retirement())?);
-        self.write_tagged_bytes(cursor, observed.as_ref().map(|(_, tag)| tag), bytes).await.map(drop)
+        // Even wrap to the start needs a fresh identity on content-tagged stores.
+        let turn = (WriteId::fresh().as_uuid(), next);
+        let bytes = Bytes::from(serde_json::to_vec(&turn).map_err(|_| malformed_retirement())?);
+        if !self.write_tagged_bytes(cursor, observed, bytes).await? {
+            // A winner already paid for this turn. Never claim completion on its behalf.
+            return Err(rtdb_log::log_error(Refusal::Busy));
+        }
+        Ok(())
     }
 
     async fn finish_segment_drops(
-        &self, log: &DatabaseLog, forget: impl FnOnce(&[SegmentId]) + Send,
+        &self, log: &DatabaseLog, cursor: ObjectKey, mut dropped: Option<&mut Vec<SegmentId>>,
     ) -> Result<usize> {
-        let cursor = CollectionKey::SegmentDropCursor { database: log.database() }.encode()?;
-        let observed = self.store.get_tagged(&cursor).await?;
-        let resumed: Option<(u64, u64, Uuid)> = observed.as_ref()
-            .map(|(bytes, _)| serde_json::from_slice(bytes).map_err(|_| malformed_retirement()))
-            .transpose()?;
-        // Rank the suffix before the wrapped prefix, independent of object listing order.
-        let (mut dropped, window, overflow_pending, mut failure) = self.scan_segment_drops(log.database(), resumed).await?;
-        let mut pending = overflow_pending;
-        let last = window.last_key_value().map(|((_, position), _)| *position);
-        let mut selected: Vec<_> = window.into_iter().map(|((_, position), row)| (position, row)).collect();
-        selected.sort_unstable_by_key(|(position, _)| *position);
-        for ((_, _, segment), retirement) in selected {
+        let database = log.database();
+        let prefix = CollectionKind::SegmentRetirement.of(database)?.into_key();
+        let observed = recover_key_step(log, async { Ok(self.store.get_tagged(&cursor).await?) }).await?;
+        let tag = observed.as_ref().map(|(_, tag)| tag);
+        let resumed: Option<DropScan> = match &observed {
+            None => None,
+            Some((bytes, _)) => serde_json::from_slice::<(Uuid, Option<DropScan>)>(bytes)
+                .map_err(|_| malformed_retirement())?.1,
+        };
+        if resumed.as_ref().is_some_and(|scan| scan.after.as_str().is_empty() || scan.checkpoint.as_str().is_empty()
+            || !scan.interval.is_power_of_two() || scan.age >= scan.interval
+            || scan.pending.checked_add(MAX_SEGMENT_DROP_RETRIES_PER_PASS + 2).is_none())
+        {
+            return Err(malformed_retirement());
+        }
+        let after = resumed.as_ref().map(|scan| &scan.after);
+        let listed = recover_key_step(log, async {
+            Ok(self.store.list_page(&prefix, after, MAX_SEGMENT_DROP_RETRIES_PER_PASS).await?)
+        }).await;
+        let page = match listed {
+            Ok(page) => page,
+            Err(error) => {
+                // A provider can invalidate a saved continuation. Restart on the next turn.
+                if resumed.is_some() {
+                    let reset = self.save_segment_drop_cursor(&cursor, tag, None);
+                    if let Err(save) = recover_key_step(log, reset).await { return Err(recovery_error(Some(error), save)); }
+                }
+                return Err(error);
+            }
+        };
+        if let drop_step::WindowDecision::Oversized = drop_step::window_overflow(page.entries.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS) {
+            return Err(malformed_retirement());
+        }
+        let mut pending = resumed.as_ref().map_or(0, |scan| scan.pending);
+        let mut failure = None;
+        let mut selected = Vec::new();
+        let reads = page.entries.iter().map(|entry| recover_key_step(log, self.segment_row(database, entry)));
+        for row in futures::future::join_all(reads).await {
+            match row {
+                Ok((segment, retirement)) => match retirement.state {
+                    SegmentRetirementState::Settled(_) => {
+                        if let Some(out) = &mut dropped { out.push(SegmentId(segment.as_u128())); }
+                    }
+                    SegmentRetirementState::Withdrawn(_) => {}
+                    _ => selected.push((segment, retirement.extent)),
+                },
+                Err(error) => record_recovery_error(&mut failure, error),
+            }
+        }
+        selected.sort_unstable_by_key(|(id, extent)| (extent.base, extent.end, *id));
+        let follows = selected.into_iter().map(|(segment, extent)| async move {
             let id = SegmentId(segment.as_u128());
-            match self.reconcile_segment_drop(log, id, retirement.extent).await {
-                Ok(DropDisposition::Dropped) => dropped.push(id),
+            (id, self.reconcile_segment_drop(log, id, extent).await)
+        });
+        for (id, result) in futures::future::join_all(follows).await {
+            match result {
+                Ok(DropDisposition::Dropped) => {
+                    if let Some(out) = &mut dropped { out.push(id); }
+                }
                 Ok(DropDisposition::Pending) => pending += 1,
                 Ok(DropDisposition::StillNeeded) => {}
                 Err(error) => record_recovery_error(&mut failure, error),
             }
         }
-        forget(&dropped);
-        // Only a completed attempt window may move the hint. A competing winner already
-        // paid for a window from this tag. Never replay a stale position against its new tag.
-        if let Err(error) = self.save_segment_drop_cursor(&cursor, observed, last, overflow_pending).await {
-            record_recovery_error(&mut failure, error);
+        // A later successful page must not hide an unreadable or failed row in this round.
+        pending += usize::from(failure.is_some());
+        if drop_step::should_advance_drop_cursor(resumed.is_some(), page.next.is_some()) {
+            let next = match page.next {
+                Some(after) => match DropScan::advance(resumed, after, pending) {
+                    Ok(scan) => Some(scan),
+                    Err(error) => {
+                        record_recovery_error(&mut failure, error);
+                        None
+                    }
+                },
+                None => None,
+            };
+            pending += usize::from(next.is_some());
+            if let Err(error) = recover_key_step(log, self.save_segment_drop_cursor(&cursor, tag, next)).await {
+                record_recovery_error(&mut failure, error);
+            }
         }
         failure.map_or(Ok(pending), Err)
     }
@@ -1894,10 +1967,10 @@ impl<'a> CollectionRecords<'a> {
             return Ok(DropDisposition::Pending);
         };
         let id = Uuid::from_u128(segment.0);
-        let record = self.edit_segment_drop(log.database(), id, DropEdit::End(extent)).await?
-            .ok_or_else(malformed_retirement)?;
+        let edit = self.edit_segment_drop(log.database(), id, DropEdit::End(extent));
+        let record = recover_key_step(log, edit).await?.ok_or_else(malformed_retirement)?;
         if drop_step::needs_tombstone_acknowledgement(record.state.deadline().is_some()) {
-            self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
+            return self.advance_segment_drop(log, record.extent, acknowledgement).await;
         }
         Ok(DropDisposition::Dropped)
     }
@@ -1919,8 +1992,7 @@ impl<'a> CollectionRecords<'a> {
         let Some(acknowledgement) = recover_key_step(log, log.reconcile_segment_drop(segment)).await? else {
             return Ok(DropDisposition::Pending);
         };
-        self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
-        Ok(DropDisposition::Dropped)
+        self.advance_segment_drop(log, extent, acknowledgement).await
     }
 
     /// Retires only the exact local extents reached from a checked dropped ending.
@@ -2343,7 +2415,7 @@ impl<'a> CollectionRecords<'a> {
         }
 
         let database = log.database();
-        let pending = self.retired_key_leases(database).await?.pending_segments;
+        let pending = recover_key_step(log, self.retired_key_leases(database)).await?.pending_segments;
         // The row decoder bounds the whole pass. One child per name, including
         // handover, so that no probe or keeper read gates a sibling's evidence.
         let mut work: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
@@ -2409,10 +2481,11 @@ impl<'a> CollectionRecords<'a> {
                 if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && cursor < pending.len() {
                     let prefix = pending.get(..cursor).ok_or_else(malformed_retirement)?;
                     let served = key_sweep::unconfirmed(prefix, &published, |id| id.as_u128());
-                    if let Err(error) = self.update_key_leases(database, |next| {
+                    let rotation = self.update_key_leases(database, |next| {
                         next.rotate_served_prefix(&served);
                         Ok(())
-                    }).await {
+                    });
+                    if let Err(error) = recover_key_step(log, rotation).await {
                         record_recovery_error(&mut failure, error);
                     }
                 }
@@ -2426,10 +2499,10 @@ impl<'a> CollectionRecords<'a> {
                     next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
                     Ok(())
                 }).await
-            }.await;
-            if let Err(error) = publication {
+            };
+            if let Err(error) = recover_key_step(log, publication).await {
                 record_recovery_error(&mut failure, error);
-                break;
+                continue;
             }
             published.extend(batch);
         }
@@ -2959,6 +3032,7 @@ impl<'a> CollectionRecords<'a> {
         delete_missing_ok(self.store, &CollectionKey::LogKeysRetired { database }.encode()?).await?;
         delete_missing_ok(self.store, &CollectionKey::KeySweepCursor { database }.encode()?).await?;
         delete_missing_ok(self.store, &CollectionKey::SegmentDropCursor { database }.encode()?).await?;
+        delete_missing_ok(self.store, &CollectionKey::WriterDropCursor { database }.encode()?).await?;
         Ok(())
     }
 
@@ -3318,6 +3392,20 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn drop_scan_rejects_empty_repeated_and_cyclic_provider_tokens_across_restarts() {
+        use rtdb_blob::ListContinuation;
+        assert!(DropScan::advance(None, ListContinuation::new(""), 0).is_err());
+        let next = |scan, token: &'static str| DropScan::advance(scan, ListContinuation::new(token), 1);
+        let scan = next(None, "a").unwrap();
+        assert!(next(Some(scan), "a").is_err());
+        let scan = next(None, "a").unwrap();
+        let scan = next(Some(scan), "b").unwrap();
+        let saved = serde_json::to_vec(&scan).unwrap();
+        let scan = next(Some(serde_json::from_slice(&saved).unwrap()), "a").unwrap();
+        assert!(next(Some(scan), "b").is_err());
+    }
+
     #[tokio::test]
     async fn finish_segment_drops_bounds_retries_per_pass_and_preserves_pending_backlog() {
         use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope, SegmentId};
@@ -3352,7 +3440,7 @@ mod tests {
             ).await.unwrap();
         }
         let pending = records.reconcile_segment_drops(&log).await.unwrap();
-        assert_eq!(pending, total, "every unsettled row beyond the per-pass retry cap stays counted");
+        assert_eq!(pending, MAX_SEGMENT_DROP_RETRIES_PER_PASS + 1, "the continuation keeps collection due");
         assert_eq!(
             clock.followed.lock().unwrap().len(),
             MAX_SEGMENT_DROP_RETRIES_PER_PASS,
@@ -3366,10 +3454,24 @@ mod tests {
         let reopened = CollectionRecords::new(&store);
         assert_eq!(reopened.reconcile_segment_drops(&log).await.unwrap(), total);
         let seen = clock.followed.lock().unwrap();
-        assert_eq!(seen.len(), MAX_SEGMENT_DROP_RETRIES_PER_PASS);
-        for i in MAX_SEGMENT_DROP_RETRIES_PER_PASS + 1..=total {
-            assert!(seen.contains(&SegmentId(i as u128)));
+        assert_eq!(*seen, (17..=21).map(SegmentId).collect::<Vec<_>>());
+        drop(seen);
+        for i in 1..=total {
+            let base = (i as u64 - 1) * 10 + 1;
+            records.settle_segment_drop(
+                db, Uuid::from_u128(i as u128),
+                SegmentExtent { base, end: base + 9, begins_log: i == 1, predecessor: None },
+                rtdb_log::WitnessedDeadline::from_micros(50),
+            ).await.unwrap();
         }
+        let mut first = Vec::new();
+        reopened.settle_segment_drops(&log, |ids| first.extend_from_slice(ids)).await.unwrap();
+        assert_eq!(first, expected_order);
+        assert_eq!(records.reconcile_segment_drops(&log).await.unwrap(), 1);
+        let mut rest = Vec::new();
+        records.settle_segment_drops(&log, |ids| rest.extend_from_slice(ids)).await.unwrap();
+        assert_eq!(rest, (17..=21).map(SegmentId).collect::<Vec<_>>());
+        assert_eq!(reopened.reconcile_segment_drops(&log).await.unwrap(), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -3407,7 +3509,10 @@ mod tests {
             operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
         })));
         assert!(started.elapsed() >= KEY_RECOVERY_WAIT * 2);
-        assert_eq!(*clock.followed.lock().unwrap(), (2..=17).chain([21]).map(SegmentId).collect::<Vec<_>>());
+        let mut follows = clock.followed.lock().unwrap().clone();
+        assert_eq!(follows.iter().filter(|id| id.0 == 21).count(), 1);
+        follows.retain(|id| id.0 != 21);
+        assert_eq!(follows, (2..=17).map(SegmentId).collect::<Vec<_>>());
         let after = records.retired_key_leases(db).await.unwrap();
         assert_eq!(after.pending_segments, [18, 20].into_iter().chain(1..=17).map(Uuid::from_u128).collect::<Vec<_>>());
         assert_eq!(after.entries.len(), 1);
@@ -3438,6 +3543,7 @@ mod tests {
             CollectionKey::LogKeysRetired { database: db },
             CollectionKey::KeySweepCursor { database: db },
             CollectionKey::SegmentDropCursor { database: db },
+            CollectionKey::WriterDropCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
             CollectionKey::SegmentDemand { database: db },
             CollectionKey::KeeperRelease { database: db, segment: job, pool: "pool-1".to_owned() },

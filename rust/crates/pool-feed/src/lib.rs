@@ -45,7 +45,7 @@ use logkeeper_contract::{
 };
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_log::{feed_key::FeedInterval, head_annex::HeadAnnex};
-use rtdb_log::scoped_head::HeadObservation;
+use rtdb_log::scoped_head::{HeadObservation, HeadProjection};
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result};
@@ -1259,7 +1259,7 @@ impl PoolFeedVerifier {
     pub fn scope(&self) -> &Scope { &self.log.scope }
 
     /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Refusal::OtherReplication`].
-    pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> ReadResult<()> {
+    pub fn verify_head(&self, address: &DbRef, observed: &HeadProjection) -> ReadResult<()> {
         let db = rtdb_log::log_address::database(address);
         let log = self.log.database(db);
         if !feed_step::head_binding_matches(&log.db == address, observed.head.pool == address.pool) {

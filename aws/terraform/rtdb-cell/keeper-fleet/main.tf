@@ -155,6 +155,10 @@ locals {
   registers_arn = "arn:${local.partition}:s3:::${var.registers_bucket_name}"
 
   keeper_deployment = {
+    retired_ca = [for i, old in var.retired_ca : {
+      pem           = "/etc/logkeeper/retired-ca-${i + 1}.pem"
+      retired_at_ms = old.retired_at_ms
+    }]
     region   = local.region
     registry = local.registry
     image    = local.keeper_image
@@ -249,6 +253,8 @@ resource "aws_launch_template" "keeper" {
       { path = "/etc/systemd/system/logkeeper.service", permissions = "0644", content = file("${path.module}/logkeeper.service") },
       # Renews the keeper's certificate while it runs (SPEC §7.3).
       { path = "/etc/systemd/system/logkeeper-renew.service", permissions = "0644", content = file("${path.module}/logkeeper-renew.service") },
+      ], [for i, old in var.retired_ca :
+      { path = local.keeper_deployment.retired_ca[i].pem, permissions = "0644", content = old.pem }
       ], local.metrics == null ? [] : [
       # Scrapes the keeper on loopback and sends to the metrics workspace.
       { path = "/etc/systemd/system/logkeeper-metrics.service", permissions = "0644", content = file("${path.module}/logkeeper-metrics.service") },
@@ -272,6 +278,10 @@ resource "aws_launch_template" "keeper" {
   }
 
   lifecycle {
+    precondition {
+      condition     = alltrue([for ca in var.retired_ca : !strcontains(var.issuer.cell_ca_pem, trimspace(ca.pem))])
+      error_message = "A retired CA cannot also be a live trust anchor."
+    }
     precondition {
       condition = (
         contains(["arm64", "x86_64"], data.aws_ami.keeper.architecture) &&

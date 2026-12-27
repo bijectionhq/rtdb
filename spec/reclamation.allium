@@ -748,15 +748,25 @@ rule EraseFrameDestruction {
     -- Behind a positively regionally tombstoned and keeper-purged barrier whose predecessor prefix is untiled in the drop journal, a seated writer may retire strictly pre-barrier keys only through a sealed `PreBarrierAuthorization` binding a verified covering published root, active `drop_limit`, purged barrier probe, fresh `Hot` head ownership (excluding `Cold`, `End`, and declared `LostEnd`), Logkeeper's own admission of the keys older than the chain needed above `drop_limit`, and automatic birth, restore, checkpoint, and held protections.
     -- Pre-barrier key retirement re-checks fresh installed head ownership after discovery and before any delete (`rtdb/no-writer` on interleaving head change), bounds discovery pages (`<= 64`) and deletes (`<= 16`) with a durable restartable `KeySweepCursor` (`collection/key-sweep/<db>`), settles primary-only partial tombstones via `SegmentKeys::follow_retirement`, fails closed on secondary-only tombstones (`Diverged`) and missing regional inventory, and records an `Unbounded` `L_KEY` deadline in `RetiredKeyLeases` for any unjournalled pre-barrier key retired.
     -- Both `frames_through` and `certify_history_collection` respect `RetiredKeyLeases::holds_unbounded(now)` and keep an honest hold whenever an unrecoverable missing extent behind an externally purged barrier prevents tiling; terminal `LogKeysRetired` finality applies only to a `Head::End` log and never discharges a live database.
-    -- `finish_segment_drops` streams `collection/segment-drops/<db>` in bounded pages, selects at most 16 pending rows cyclically after the stored (base, end, segment) while tracking the earliest omitted position and withdrawn span, and preserves the exact total pending count so collection dues remain armed under backlog.
-    -- Each window runs oldest first, withholding live retry authority behind any omitted predecessor or unreadable row.
+    -- Each `finish_segment_drops` turn reads one provider page of at most 16 rows from `collection/segment-drops/<db>`.
+    -- The writer and collector resume independently, including across restart, so collection never consumes the evidence needed to forget a settled writer prefix.
+    -- A page dispatches its existing decisions in extent order and drives their replies together.
+    -- Collection keeps the number of pending observations across the traversal, including a hold for a failed page and one for any continuation.
+    -- An empty page with a continuation keeps the pass due.
+    -- Only a complete traversal can report zero, and this scheduling observation gives no authority for deletion, predecessor coverage or settlement.
+    -- Live deletion separately requires the complete predecessor check and withholds authority behind any omitted predecessor or unreadable row.
     -- Only reconciliation of an existing decision can cross a blocked predecessor.
-    -- The same 30-second budget applies to a journal follow with readback or a direct tombstone confirmation.
+    -- A 30-second budget bounds each journal read, cursor write, follow with readback, direct tombstone confirmation, recovery window, keeper transfer, clock witness and settlement publication.
+    -- A failed batch publication leaves those exact residual names owed while later ready batches can still settle.
+    -- A partially retired recovery copy never releases the journal row and never authorizes withdrawal on a Needed refusal.
     -- An expired follow leaves the row pending and subsequent rows get their turn.
     -- A failed residual recovery still permits the independent journal reconciliation window and both passes participate in error selection.
     -- Across row reads, later list failures, drop refusals, failed follows and cursor saves, return the first permanent refusal, otherwise the first failure.
     -- The writer still processes fresh authority and fencing when a resumed journal has failed.
-    -- After attempting the window, conditionally record its last cyclic position at collection/segment-drop-cursor/<db> against the discovery tag, including when a selected row refused.
+    -- After attempting every row in the page, save the opaque continuation against the discovery tag, including when a selected row refused.
+    -- Collection uses collection/segment-drop-cursor/<db> and the writer uses collection/writer-drop-cursor/<db>.
+    -- The last page clears the cursor for the next traversal.
+    -- A failed continuation request or a detected cycle reports a failure and restarts the walk.
     -- A racing loser cannot overwrite the winning turn and a crash before persistence can repeat the window.
     -- Frames still held after that raise rtdb_erasure_frames_held_late_total with the hold and the refusal, and the follow-up backs off and runs again.
     -- A member whose log ended in a declared loss counts only once its whole log is destroyed, because the lost segment can hold frames past the recorded end.

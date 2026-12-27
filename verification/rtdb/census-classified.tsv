@@ -22787,7 +22787,7 @@ rust/crates/log/src/database_scope.rs	check_retirement_head	shell	thin predicate
 rust/crates/log/src/database_scope.rs	checked_quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	checkpoint_genesis	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	checkpoint_named	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/database_scope.rs	classify_read_refusal	shell	history_step::read_refused decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	classify_read_refusal	shell	history_step::beyond and read_refused decide after a Query::committed cut or known segment end
 rust/crates/log/src/database_scope.rs	classify_segment_read_refusal	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	collect_pre_barrier_work	shell	key_step::takes_up decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	compare_control_annex	shell	end_step::form decides; thin async I/O shell over log ports
@@ -23171,7 +23171,6 @@ rust/crates/log/src/recovery_history.rs	require_unversioned	shell	Caches only a 
 rust/crates/log/src/recovery_history.rs	retire	shell	Drives ship_step::retirement with the observed object length and tag, repeating the conditional write on lost or ambiguous results as bound by restorable-floor.
 rust/crates/log/src/recovery_history.rs	ship	shell	Checks ship_step::payload before create-only I/O and hands uncertain creates to already_shipped for the exact readback verdict.
 rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
-rust/crates/log/src/recovery_history.rs	unavailable	shell	attaches the object key and register error to the remote error
 rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.
 rust/crates/log/src/recovery_history/segments.rs	chunks	shell	Maps the shared ship_step extent and each take_chunk result to an iterator of Lsn pairs.
 rust/crates/log/src/recovery_history/segments.rs	manifest_bytes	shell	writes the tag, the end, the chain, the genesis behind its checked length and the fence, in that order
@@ -31604,7 +31603,7 @@ rust/crates/store/src/register.rs	invalid_key	shell	constructs KEY Anomaly
 rust/crates/store/src/register.rs	is_outcome_unknown	shell	checks Anomaly kind for OutcomeUnknown
 rust/crates/store/src/register.rs	key	shell	validates suffix components and bounds to construct RegisterKey or borrows the exact key of an observation
 rust/crates/store/src/register.rs	key_of	shell	checks tag key belongs to family and wraps RegisterKey
-rust/crates/store/src/register.rs	law	shell	projects DeleteSettlement to logkeeper_law::DeleteSettlement
+rust/crates/store/src/register.rs	law	shell	projects DeleteSettlement to the register owner’s DeleteProof
 rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides; open callees: tagged (this file)
 rust/crates/store/src/register.rs	list	shell	validates cursor, collects ordered keys, and cuts page via verified Page::cut
 rust/crates/store/src/register.rs	list_all	shell	checks family and collects all keys under prefix

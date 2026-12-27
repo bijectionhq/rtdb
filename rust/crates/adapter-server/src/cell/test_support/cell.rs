@@ -67,6 +67,7 @@ const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testk
 const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 fn pool_id(pool: &Pool) -> Result<PoolId> {
+    rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
     logkeeper_contract::PoolName::new(pool.as_str()).map(|name| PoolId::new(logkeeper_testkit::test_domain(), name))
         .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, format!("{pool} is not a pool name")))
 }

@@ -20,6 +20,7 @@
     "proof::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::settled_landing": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::settle_tagged_delete": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::delete_proved": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::format_matches": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::is_non_nil_bytes": "rust/crates/store/src/register/answer_step.rs",

@@ -1809,7 +1809,7 @@ impl FlushWriter<'_> {
     ) -> Result<Option<RetentionPlan>> {
         let Some(tip) = image.basis.pending_tip(self.database.require_prefix()?) else { return Ok(None) };
         let Some(consumed) = self.database.require_prefix()?.cut.as_ref().map(|cut| cut.consumed) else { return Ok(None) };
-        let observed = self.database.flush_read().policy_head(epoch).await?.head;
+        let observed = self.database.flush_read().policy_head(epoch).await?.into_head();
         let loss_start = self.database.loss_start().await?;
         Ok(Some(RetentionPlan {
             loss_start, pages: image, snapshot: self.database.fork_history().retention_snapshot()?,

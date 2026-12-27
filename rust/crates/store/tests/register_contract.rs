@@ -588,7 +588,7 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);
     let settled_del = reg.settle_delete(&delete_w).await.unwrap();
     assert_eq!(settled_del, DeleteSettlement::Superseded(recreated.clone()));
-    assert_eq!(settled_del.law(), logkeeper_law::DeleteSettlement::Superseded);
+    assert_eq!(settled_del.law(), rtdb_store::register::DeleteProof::Superseded);
     assert_eq!(reg.read_identified(&del_key).await.unwrap(), Some(recreated));
 
     // Mirror history: dropped unknown delete leaves exact (tag, write) intact -> Pending(orig),

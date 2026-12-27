@@ -17,7 +17,7 @@ use std::{collections::BTreeSet, fmt, time::Duration};
 use std::{marker::PhantomData, num::NonZeroU64};
 
 use bytes::Bytes;
-use logkeeper_law::{settle_tagged_delete, settle_tagged_mutation, settled_tagged_write};
+use logkeeper_law::{settle_tagged_mutation, settled_tagged_write};
 /// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
 pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::{error::{Anomaly, Result}, page::{Page, PageSize}};
@@ -43,9 +43,10 @@ mod numbered_edit;
 mod tag;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_discipline;
+pub use answer_step::DeleteProof;
 use answer_step::{
-    Answer, DeleteDone, DeleteProof, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
-    cas_reply_answer, delete_proved, delete_reply_answer, is_non_nil_bytes, proved, same_record,
+    Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
+    cas_reply_answer, delete_proved, delete_reply_answer, settle_tagged_delete, is_non_nil_bytes, proved, same_record,
     settled_landing as answer_settled_landing, told, unwritten_answer,
 };
 pub(crate) use answer_step::format_matches;
@@ -524,7 +525,7 @@ impl<T> WriteSettlement<T> {
 ///
 /// Retrying an ambiguous send of the *same* logical delete reuses this `PreparedDelete` so the
 /// target `(tag, write)` stays constant and [`MutationSends`] latches doubt across sends.
-/// Settling against a fresh observation delegates to [`logkeeper_law::settle_tagged_delete`]: a
+/// Settling against a fresh observation delegates to the register delete rule: a
 /// peer's delete-and-recreate installs a fresh [`WriteId`], so read-back classifies it as
 /// [`DeleteSettlement::Superseded`], never [`DeleteSettlement::Pending`].
 #[derive(Debug)]
@@ -543,17 +544,13 @@ impl PreparedDelete {
     pub const fn in_doubt(&self) -> bool { self.sends.in_doubt() }
 
     /// Classifies a fresh observation of this register against this prepared delete by delegating
-    /// to [`logkeeper_law::settle_tagged_delete`], preserving the observed [`Identified<T>`]
+    /// to the register delete rule, preserving the observed [`Identified<T>`]
     /// payload when present.
     pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
         let same = observed.as_ref().map(|current| {
             same_record(current.tag == self.target_tag, current.write == self.target_write)
         });
-        let proof = match settle_tagged_delete(same) {
-            logkeeper_law::DeleteSettlement::Resend => DeleteProof::Resend,
-            logkeeper_law::DeleteSettlement::Absent => DeleteProof::Absent,
-            logkeeper_law::DeleteSettlement::Superseded => DeleteProof::Superseded,
-        };
+        let proof = settle_tagged_delete(same);
         match delete_proved(proof, observed) {
             DeleteStanding::Pending(current) => DeleteSettlement::Pending(current),
             DeleteStanding::Absent => DeleteSettlement::Absent,
@@ -599,12 +596,12 @@ pub enum DeleteSettlement<T> {
 
 impl<T> DeleteSettlement<T> {
     /// Projects this payload-carrying settlement to its scalar
-    /// [`logkeeper_law::DeleteSettlement`] verdict.
-    pub const fn law(&self) -> logkeeper_law::DeleteSettlement {
+    /// [`DeleteProof`] verdict.
+    pub const fn law(&self) -> DeleteProof {
         match self {
-            Self::Pending(_) => logkeeper_law::DeleteSettlement::Resend,
-            Self::Absent => logkeeper_law::DeleteSettlement::Absent,
-            Self::Superseded(_) => logkeeper_law::DeleteSettlement::Superseded,
+            Self::Pending(_) => DeleteProof::Resend,
+            Self::Absent => DeleteProof::Absent,
+            Self::Superseded(_) => DeleteProof::Superseded,
         }
     }
 }
@@ -1513,7 +1510,7 @@ impl<T> RemovableRegister<T> {
 
 impl<T: DeserializeOwned> RemovableRegister<T> {
     /// Settles an ambiguous [`PreparedDelete`] by reading the register back and applying
-    /// [`logkeeper_law::settle_tagged_delete`] via [`PreparedDelete::settle_observed`].
+    /// the register delete rule via [`PreparedDelete::settle_observed`].
     ///
     /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
@@ -1764,7 +1761,7 @@ mod tests {
     }
 
     #[test]
-    fn prepared_write_and_delete_settlement_delegate_to_logkeeper_law_and_preserve_payloads() {
+    fn prepared_write_and_delete_settlement_preserve_identity_and_payloads() {
         let store = RegisterStore::in_memory();
         let at = |key: &RegisterKey, tag: &str| Tag::answered(key.as_str(), rtdb_blob::Tag(format!("\"{tag}\"")));
         let create_only_family = RegisterFamily::new(
@@ -1827,7 +1824,7 @@ mod tests {
         let aliased_recreate = Identified { value: Counter { n: 1 }, tag: prev.tag.clone(), write: other.write };
         let del_superseded = delete.settle_observed(Some(aliased_recreate.clone()));
         assert_eq!(del_superseded, DeleteSettlement::Superseded(aliased_recreate));
-        assert_eq!(del_superseded.law(), logkeeper_law::DeleteSettlement::Superseded);
+        assert_eq!(del_superseded.law(), DeleteProof::Superseded);
     }
 
     #[test]

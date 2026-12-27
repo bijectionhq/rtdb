@@ -283,7 +283,7 @@ impl WriterCore {
         while next <= end {
             let want = step::page_records(next.0, end.0, logkeeper_contract::MAX_APPEND_RECORDS);
             let page = log.segments().read(sealed, next, want).await
-                .map_err(|refusal| pending(format!("The sealed segment's records are not readable now: {refusal:?}")))?;
+                .map_err(rtdb_log::log_anomaly)?;
             if page.records.is_empty() {
                 return Err(pending("The sealed segment's keepers hold no record at the next position"));
             }

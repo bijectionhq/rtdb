@@ -1452,21 +1452,24 @@ run "a_supplied_identity_is_the_trust_anchor" {
   }
 }
 
-run "no_ca_can_be_retired_yet" {
+run "retirement_keeps_the_inclusive_millisecond" {
   command = plan
   variables {
     retired_ca_pem = [{
       pem        = "-----BEGIN CERTIFICATE-----\nformer\n-----END CERTIFICATE-----"
-      retired_at = "2026-03-01T12:00:00Z"
+      retired_at_ms = 1772366400999
     }]
   }
-  expect_failures = [var.retired_ca_pem]
+  assert {
+    condition     = local.retirement_times["1772366400999"] == "2026-03-01T12:00:00.999Z"
+    error_message = "Keeper and RTDB historical cutoffs must agree through the last millisecond."
+  }
 }
 
 run "a_retired_ca_states_when_it_was_retired" {
   command = plan
   variables {
-    retired_ca_pem = [{ pem = "-----BEGIN CERTIFICATE-----\nformer\n-----END CERTIFICATE-----", retired_at = "last spring" }]
+    retired_ca_pem = [{ pem = "-----BEGIN CERTIFICATE-----\nformer\n-----END CERTIFICATE-----", retired_at_ms = 1772366400 }]
   }
   expect_failures = [var.retired_ca_pem]
 }

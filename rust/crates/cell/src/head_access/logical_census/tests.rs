@@ -76,7 +76,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
         SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None,
     ).unwrap();
-    (fixture_standing(log, observed.head, &standing).await, fence, scope)
+    (fixture_standing(log, observed.into_head(), &standing).await, fence, scope)
 }
 
 async fn verify_fixture_erases(log: &DatabaseLog, head: Versioned<Head>, through: u64) -> Versioned<Head> {

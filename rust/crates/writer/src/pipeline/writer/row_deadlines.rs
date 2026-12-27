@@ -434,7 +434,7 @@ impl WriterCore {
             if let Some(done) = self.trim_row_deadline_step(log, &index, observed, loss_start).await? {
                 return Ok(done);
             }
-            observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
+            observed = log.observe_head().await.map_err(rtdb_log::log_error)?.into_head();
         }
         Err(rtdb_log::log_error(Refusal::Busy))
     }
@@ -468,7 +468,7 @@ impl WriterCore {
             else { return Ok(true); };
         let next = index.stage_reaction_debt_upgrade(roots).await?;
         if next == roots { return Ok(true); }
-        let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.step(roots, next)).await;
+        let compared = log.publish_head_roots(HeadRoots::of(observed.into_head()).map_err(rtdb_log::log_error)?.step(roots, next)).await;
         match after_head_compare(&compared, false) {
             AfterCompare::Done | AfterCompare::Fail => compared.map(|_| true).map_err(rtdb_log::write_error),
             AfterCompare::Again => Ok(false),

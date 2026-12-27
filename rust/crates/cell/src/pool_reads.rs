@@ -465,7 +465,7 @@ mod tests {
         let suspended = Standing::default().suspend_at(SuspensionId {
             database_id: id, writer_epoch: observed.writer_epoch.0, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner"),
         }, cut, None).unwrap();
-        log.compare_control_annex(observed.head, suspended.encode().unwrap()).await.unwrap();
+        log.compare_control_annex(observed.into_head(), suspended.encode().unwrap()).await.unwrap();
 
         let current = epoch(&cell, id).await;
         assert!(reads.fresh_head(db, current, reads.pool().as_str()).await.is_err(), "a scoped read stays refused");

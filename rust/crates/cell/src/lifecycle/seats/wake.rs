@@ -610,7 +610,7 @@ async fn hot_act(seal: &HotSeal<'_>, act: hot_run::Act) -> Result<hot_run::Told<
             rtdb_log::checked_head(log, &observed.head.value)?;
             let next = Next::Hot { checkpoint: None, last_allowed: None };
             let says = crate::lifecycle::pool_heads::settlement(next.settle_unknown(expected, &observed.head, observed.last_seal));
-            Told::Seen { says, head: observed.head }
+            Told::Seen { says, head: observed.into_head() }
         }
     })
 }

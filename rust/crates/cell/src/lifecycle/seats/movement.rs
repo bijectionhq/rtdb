@@ -404,7 +404,7 @@ impl Seats {
                 if log.read_annex(&leaving.observed.head).await.map_err(log_error)?.row_deadline_append.is_none() {
                     return Ok(Told::Settled(leaving));
                 }
-                let head = log.settle_row_deadline_append(leaving.observed.head).await.map_err(write_error)?;
+                let head = log.settle_row_deadline_append(leaving.observed.into_head()).await.map_err(write_error)?;
                 let observed = self.observe(db).await?.ok_or_else(no_head)?;
                 if observed.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
                 Told::Settled(LeavingHead { observed, standing: leaving.standing })

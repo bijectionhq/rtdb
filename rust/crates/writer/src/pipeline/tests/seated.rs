@@ -5836,7 +5836,7 @@ async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
     let observed = handle.observe_head().await.unwrap();
     let recovered = cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
-    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.into_head()).await.unwrap();
     let head = reader.state().transactions.head();
     assert!(head.live().batch_times().is_empty(), "the reader opened from the recovered root alone");
     assert_eq!(super::visible_docs(&reader).await, 1);
@@ -6660,7 +6660,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_past_the_sealed_end_hid
         assert_eq!(recovered.through, segment(&handle).await.genesis.predecessor_end());
         let holding = written_holding_subject(&cell, &before).await;
         assert_eq!(holding.is_empty(), erased, "the recovery wrote the row into {holding:?}");
-        let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+        let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.into_head()).await.unwrap();
         assert_eq!(super::visible_docs(&reader).await, if erased { 1 } else { 2 }, "the rows no erase hides are kept");
     }
 }
@@ -6685,7 +6685,7 @@ async fn a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_re
     let observed = handle.observe_head().await.unwrap();
     cell.storage.writerless_boundary(handle.clone(), &observed).await.unwrap();
     assert_eq!(written_holding_subject(&cell, &before).await, Vec::<String>::new());
-    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.into_head()).await.unwrap();
     assert_eq!(reader.state().transactions.head().catalog().last_erase(&super::table()), erased,
         "a cold manifest of the table still waits for this erase");
 }
@@ -6710,7 +6710,7 @@ async fn an_erase_acknowledged_while_a_boundary_root_is_derived_is_not_published
     let ColdRoot::Root(root) = newest.decode().unwrap() else { panic!("a root of the database's own") };
     assert_eq!((newest.through, root.root_publish.root), (end, published[0]), "the overtaken attempt has no root object");
 
-    let recovered = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.head).await.unwrap();
+    let recovered = cell.storage.recorded_reader_state_at_head(handle.clone(), observed.into_head()).await.unwrap();
     let tries = recovered.head().catalog().tries(&super::table()).await.unwrap();
     assert!(!tries.files().is_empty());
     for file in tries.files() {

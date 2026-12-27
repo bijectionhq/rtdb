@@ -230,7 +230,7 @@ async fn segment_shipping_checks_the_fence_and_preserves_exact_ciphertext() {
     assert!(archive.get(keys.manifest().unwrap().as_str()).await.unwrap().is_some());
 
     let fixture_end = fixture.successor.genesis.predecessor_end();
-    shipper.retire(fixture.segment.db(), fixture.segment.id, Lsn(1), fixture_end).await.unwrap();
+    assert!(shipper.retire(fixture.segment.db(), fixture.segment.id, Lsn(1), fixture_end).await.unwrap());
     assert!(archive.get(keys.manifest().unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
     assert!(archive.get(keys.chunk(Lsn(CHUNK_RECORDS + 1)).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
@@ -297,6 +297,30 @@ async fn a_ciphertext_only_manifest_cannot_acknowledge_authenticated_shipping() 
 }
 
 #[tokio::test]
+async fn retirement_reopens_at_the_first_unfinished_window_of_the_exact_extent() {
+    let fixture = ClosedFixture::new();
+    let archive = Arc::new(Archive(MemoryRegisters::new()));
+    let reopen = || fixture.shipper(archive.clone(), fixture.records.clone());
+    let db = fixture.segment.db();
+    let segment = fixture.segment.id;
+    let keys = SegmentKeys::new(db, segment);
+    let base = Lsn(u64::MAX - 2 * RETIRE_RECORDS);
+    let end = Lsn(u64::MAX);
+
+    assert!(!reopen().retire(db, segment, base, end).await.unwrap());
+    let next = Lsn(base.0 + RETIRE_RECORDS);
+    assert!(archive.get(keys.chunk(next).unwrap().as_str()).await.unwrap().is_none());
+    assert!(archive.get(keys.retired_prefix(base, end, 0).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
+    assert!(archive.get(keys.retired_prefix(base, Lsn(end.0 - 1), 0).unwrap().as_str()).await.unwrap().is_none());
+    assert!(!reopen().retire(db, segment, base, end).await.unwrap());
+    assert!(archive.get(keys.chunk(end).unwrap().as_str()).await.unwrap().is_none());
+    assert!(reopen().retire(db, segment, base, end).await.unwrap());
+    for (first, _) in chunks(base, end).unwrap() {
+        assert!(archive.get(keys.chunk(first).unwrap().as_str()).await.unwrap().unwrap().0.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() {
     let fixture = ClosedFixture::new();
     let home = Arc::new(MemorySegmentKeys::new());
@@ -334,7 +358,7 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
 
     let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
-    assert_eq!(log.retire_segment_recovery(acknowledgement, base, end).await.unwrap(), segment);
+    assert_eq!(log.retire_segment_recovery(acknowledgement, base, end).await.unwrap(), Some(segment));
     for key in [manifest, keys.chunk(base).unwrap(), keys.chunk(end).unwrap()] {
         assert!(archive.get(key.as_str()).await.unwrap().unwrap().0.is_empty());
     }

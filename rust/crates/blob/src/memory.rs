@@ -18,7 +18,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use logkeeper_proto::ForkCancellation;
+use crate::upload::ForkCancellation;
 use crate::{
     error::{Error, Result},
     io_region::ReadContext,

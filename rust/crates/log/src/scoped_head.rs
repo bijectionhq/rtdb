@@ -287,14 +287,37 @@ pub(crate) fn read_error(error: RegisterError) -> Refusal {
     }
 }
 
-pub struct HeadObservation {
+/// Public feed data, with no register authority.
+pub struct HeadProjection {
     pub head: Versioned<Head>,
     pub writer_epoch: WriterEpoch,
     pub last_seal: HeadVersion,
     pub cut: RecordedCut,
+}
+
+impl HeadProjection {
+    pub fn from_parts(head: Versioned<Head>, writer_epoch: WriterEpoch, last_seal: HeadVersion, cut: RecordedCut) -> Self {
+        Self { head, writer_epoch, last_seal, cut }
+    }
+}
+
+/// A read-only view of one register version. Taking the head consumes the observation.
+///
+/// ```compile_fail
+/// fn edit(mut read: rtdb_log::scoped_head::HeadObservation) {
+///     read.writer_epoch.0 += 1;
+/// }
+/// ```
+pub struct HeadObservation {
+    projection: HeadProjection,
     register: Option<ObservedRegister>,
     facts: &'static dyn FrameFacts,
     replication: Replication,
+}
+
+impl std::ops::Deref for HeadObservation {
+    type Target = HeadProjection;
+    fn deref(&self) -> &HeadProjection { &self.projection }
 }
 
 impl std::fmt::Debug for HeadObservation {
@@ -366,8 +389,20 @@ impl<'a> HeadView<'a> {
     }
 }
 
+/// Retaining the allocation prevents identity reuse after registers are dropped.
+#[derive(Clone, Default)]
+struct RegisterIdentity(Arc<()>);
+
+impl PartialEq for RegisterIdentity {
+    fn eq(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+}
+
+impl Eq for RegisterIdentity {}
+
 #[derive(Clone, PartialEq, Eq)]
 struct ObservedRegister {
+    owner: RegisterIdentity,
+    db: DbRef,
     /// The whole object, including any private wrapper.
     object: HeadObject,
     /// The two views of a private register can have distinct evidence.
@@ -385,7 +420,7 @@ impl ObservedRegister {
 
 tokio::task_local! {
     /// The head one keeper evidence read selected, with the identity of the registers it was selected through.
-    static OBSERVED_SEAL_HEAD: (usize, ObservedRegister);
+    static OBSERVED_SEAL_HEAD: ObservedRegister;
 }
 
 #[derive(Clone, Copy)]
@@ -426,12 +461,37 @@ impl HeadObservation {
 
 
 
+    pub fn into_head(self) -> Versioned<Head> { self.projection.head }
+
+    #[cfg(test)]
+    pub(crate) fn edit_projection(&mut self) -> &mut HeadProjection { &mut self.projection }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn from_parts(head: Versioned<Head>, writer_epoch: WriterEpoch, last_seal: HeadVersion, cut: RecordedCut) -> Self {
-        Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
+        Self::unregistered(HeadProjection::from_parts(head, writer_epoch, last_seal, cut))
     }
 
-    /// What the one object read records of its tenure. The public fields are copies that a caller can edit, so the seat
-    /// comparisons decode the object again. An observation without a register has no object, and records no epoch either.
+    pub(crate) fn unregistered(projection: HeadProjection) -> Self {
+        Self { projection, register: None, facts: &AlignedFacts, replication: Replication::Standard }
+    }
+
+    fn require_database(&self, db: &DbRef) -> ReadResult<()> {
+        if self.register.as_ref().is_some_and(|r| !r.db.same_database(db)) {
+            return Err(Refusal::InvalidBasis);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_source(&self, db: &DbRef, registers: Option<&ScopedHeadRegisters>) -> ReadResult<()> {
+        self.require_database(db)?;
+        match (&self.register, registers) {
+            (Some(read), Some(source)) if read.owner == source.identity && read.object.key() == head_key(db) => Ok(()),
+            (None, None) => Ok(()),
+            _ => Err(Refusal::InvalidBasis),
+        }
+    }
+
+    /// The tenure selected from the complete stored object, including a private restore view.
     fn recorded_tenure(&self) -> Option<RecordedTenure> {
         let (pool, writer_epoch, head) = match &self.register {
             Some(register) => {
@@ -503,6 +563,7 @@ impl HeadObservation {
     }
 
     pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
+        self.require_database(db)?;
         decode_birth(db, self.evidence()?.birth, self.replication)
     }
 
@@ -511,6 +572,7 @@ impl HeadObservation {
     }
 
     pub fn last_restore(&self, db: &DbRef) -> rtdb_value::error::Result<Option<LastRestoreEvidence>> {
+        self.require_database(db).map_err(crate::log_error)?;
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
             .map(|evidence| evidence.last))
     }
@@ -523,6 +585,7 @@ impl HeadObservation {
     }
 
     pub fn undone_restore(&self, db: &DbRef, version: rtdb_value::coord::Version) -> rtdb_value::error::Result<Option<RestoreMark>> {
+        self.require_database(db).map_err(crate::log_error)?;
         Ok(decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)?
             .and_then(|head| marks::undone(&head.prior, head.last.mark(), version.0)))
     }
@@ -530,6 +593,7 @@ impl HeadObservation {
     /// Whether this head shows `restore`, a restore of `db` whose record is committed. A stored receipt cannot say it: it is
     /// written before the head, and the head's list of restores is written with it.
     pub fn shows_restore(&self, db: &DbRef, restore: &SealedRestore) -> rtdb_value::error::Result<RestoreShown> {
+        self.require_database(db).map_err(crate::log_error)?;
         let Some(head) = decode_restores(db, self.evidence().map_err(crate::log_error)?.restores, self.facts(), self.replication)? else {
             return Ok(RestoreShown::Absent);
         };
@@ -610,17 +674,15 @@ impl HeadObservation {
     }
 
     pub(crate) async fn read_seal(
-        &self, reads: &dyn SegmentReads, registers: Option<&ScopedHeadRegisters>, segment: &SegmentRef, at: Lsn,
+        &self, reads: &dyn SegmentReads, segment: &SegmentRef, at: Lsn,
     ) -> ReadResult<BatchSeal> {
-        self.with_seal_read(registers, reads.seal_holding(segment, at)).await
+        self.with_seal_read(reads.seal_holding(segment, at)).await
     }
 
-    /// Bounds a keeper evidence read by the head selected by this operation.
-    pub(crate) async fn with_seal_read<T>(
-        &self, registers: Option<&ScopedHeadRegisters>, read: impl Future<Output = T>,
-    ) -> T {
-        match registers.zip(self.register.as_ref()) {
-            Some((registers, head)) => OBSERVED_SEAL_HEAD.scope((registers.identity(), head.clone()), read).await,
+    /// Only the registers that produced the observation can see its selected record.
+    pub(crate) async fn with_seal_read<T>(&self, read: impl Future<Output = T>) -> T {
+        match &self.register {
+            Some(head) => OBSERVED_SEAL_HEAD.scope(head.clone(), read).await,
             None => read.await,
         }
     }
@@ -635,6 +697,7 @@ pub trait FeedKeyLookup: Send + Sync {
 }
 
 pub struct ScopedHeadRegisters {
+    identity: RegisterIdentity,
     #[cfg(feature = "sim")]
     lost_cursor: Mutex<Option<(logkeeper_contract::DbId, Vec<SegmentId>, tokio::sync::oneshot::Sender<SegmentId>)>>,
     store: Arc<dyn Objects>,
@@ -800,7 +863,7 @@ impl BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), ended_nodes: Mutex::default(), feed_keys: None, loss_askers: Arc::default(), facts: &AlignedFacts,
+        Self { identity: RegisterIdentity::default(), store, source: OnceLock::new(), ended_nodes: Mutex::default(), feed_keys: None, loss_askers: Arc::default(), facts: &AlignedFacts,
             #[cfg(feature = "sim")]
             lost_cursor: Mutex::default(),
             replication: Replication::Standard }
@@ -891,6 +954,12 @@ impl ScopedHeadRegisters {
             return Err(Refusal::NotInScope);
         }
         let (_, record) = observed.public_record()?;
+        // A Move may cross register handles. Authenticate the source fence
+        // against the destination's own public record before using its control.
+        let current = self.read(db, None).await?;
+        check_seal_predecessor(&current.head, record.version)?;
+        let (_, local) = current.public_record()?;
+        if local != record { return Err(Refusal::InvalidBasis); }
         if !scoped_head_w32_step::moves_from(
             record.db.same_database(db), record.db.pool == db.pool, matches!(&record.head, Head::Cold(_)),
         ) {
@@ -933,16 +1002,10 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    /// Distinguishes these registers from any other set while a seal read borrows them: the borrow outlives the
-    /// task-local scope, so no other set can occupy this address within it.
-    fn identity(&self) -> usize {
-        std::ptr::from_ref(self) as usize
-    }
-
     /// The head this task's current keeper evidence read selected, if it selected one through these registers.
     fn seal_read_head(&self, key: &str) -> Option<(Bytes, Tag)> {
-        OBSERVED_SEAL_HEAD.try_with(|(registers, head)| {
-            (*registers == self.identity() && head.object.key() == key).then(|| (head.raw.clone(), head.object.tag().clone()))
+        OBSERVED_SEAL_HEAD.try_with(|head| {
+            (head.owner == self.identity && head.object.key() == key).then(|| (head.raw.clone(), head.object.tag().clone()))
         }).ok().flatten()
     }
 
@@ -981,6 +1044,7 @@ impl ScopedHeadRegisters {
     pub(crate) async fn commit_exact_control(
         &self, db: &DbRef, observed: &HeadObservation, expected: ControlBasis, next: ControlDigest,
     ) -> WriteResult<Versioned<Head>> {
+        observed.require_source(db, Some(self))?;
         let (register, mut record) = observed.public_record()?;
         if record.db != *db { return Err(Refusal::InvalidBasis.into()); }
         let mut annex = self.open_annex(db, &record.annex).await.map_err(read_error)?;
@@ -1029,7 +1093,7 @@ impl ScopedHeadRegisters {
         match self.commit_head(Replaced::unsealed(&register.object), bytes, &KeepersOnRecord::nothing()).await {
             Ok(_) => Ok(record.into()),
             Err(RegisterError::Lost) => {
-                let current = self.read(db, None).await?.head;
+                let current = self.read(db, None).await?.into_head();
                 Err(annex_conflict(current).into())
             }
             Err(RegisterError::Ambiguous) => {
@@ -1196,8 +1260,10 @@ impl ScopedHeadRegisters {
         })?;
         if !record.db.same_database(db) { return Err(Refusal::Corrupted); }
         let replication = written_under(&record, here)?;
-        let register = Some(ObservedRegister { raw: bytes.slice_ref(raw), reads_base, object });
-        Ok(HeadObservation { head: record.into(), writer_epoch: WriterEpoch(writer_epoch), cut, last_seal, register, facts: self.facts, replication })
+        if object.key() != head_key(db) { return Err(Refusal::InvalidBasis); }
+        let register = Some(ObservedRegister { owner: self.identity.clone(), db: record.db.clone(), raw: bytes.slice_ref(raw), reads_base, object });
+        let projection = HeadProjection::from_parts(record.into(), WriterEpoch(writer_epoch), last_seal, cut);
+        Ok(HeadObservation { projection, register, facts: self.facts, replication })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -2072,11 +2138,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            match self.store.get(&key).await {
-                // A principal that cannot list the bucket reads a missing object as denied. Logkeeper then only creates.
-                Err(RegisterError::Denied { .. }) => Ok(None),
-                read => read,
-            }
+            self.store.get(&key).await
         })
     }
 
@@ -2563,7 +2625,8 @@ mod tests {
     #[test]
     fn scoped_reopen_replays_served_records_without_opening_them_as_frames() {
         use crate::served::{Revocations, node_served_log};
-        use logkeeper_contract::{NoRoots, ServedClaim};
+        use logkeeper_contract::NoRoots;
+        use crate::served::ServedClaim;
 
         with_scoped_cell(async |cell| {
             let scope = cell.scope();
@@ -2620,7 +2683,8 @@ mod tests {
 
     #[test]
     fn replacing_the_node_cannot_carry_an_opaque_cut_across_an_empty_roll() {
-        use logkeeper_contract::{NoRoots, ServedClaim};
+        use logkeeper_contract::NoRoots;
+        use crate::served::ServedClaim;
 
         with_scoped_cell(async |cell| {
             let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
@@ -2929,6 +2993,17 @@ mod tests {
 
         fn put_if<'a>(&'a self, _: &'a str, _: Bytes, _: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
             Box::pin(std::future::ready(Err(RegisterError::Ambiguous)))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_denied_cursor_get_reaches_the_maintenance_owner() {
+        use logkeeper::HeadRegister;
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        for kind in [MaintenanceCursor::Orphan, MaintenanceCursor::Retirement] {
+            let denied = RegisterError::Denied { operation: logkeeper_contract::ObjectOperation::Get, object: kind.key(&db) };
+            let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed: Err(denied.clone()) }));
+            assert_eq!(registers.get_cursor(&db, kind).await, Err(denied));
         }
     }
 
@@ -4364,7 +4439,7 @@ mod tests {
         assert!(obs_a2.opened_by(w2.as_ref()).is_none(), "a replaced writer on the same node learns no epoch");
         // A caller that edits its copy of the observation gains no name: the object read is compared again.
         let mut edited = registers.read(&db, None).await.unwrap();
-        (edited.head, edited.writer_epoch) = (obs1.head.clone(), WriterEpoch(2));
+        (edited.projection.head, edited.projection.writer_epoch) = (obs1.head.clone(), WriterEpoch(2));
         assert!(edited.names_segment(&seg1, held(2, true)).is_none() && edited.names_segment(&seg_a2, held(5, true)).is_some());
         let _ = (hot1, hot2, hot_b, hot_a2);
     }

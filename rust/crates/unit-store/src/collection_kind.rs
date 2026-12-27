@@ -68,6 +68,8 @@ collection_kinds! {
     KeySweepCursor = "key-sweep" => Settled { by: "finish_disposal, with the segment journal" };
     /// Where the next pass over the segment journal starts.
     SegmentDropCursor = "segment-drop-cursor" => Settled { by: "finish_disposal, with the segment journal" };
+    /// A collector cannot consume the page that lets the writer forget its oldest settled segment.
+    WriterDropCursor = "writer-drop-cursor" => Settled { by: "finish_disposal, with the segment journal" };
     /// Registration closes permanently before the keeper journal is swept.
     KeeperRegistration = "keeper-registration" => Kept { because: "a delayed handover must observe closure after the journal is gone" };
     /// The members of a segment and the final answer of each, retained across delayed handovers.

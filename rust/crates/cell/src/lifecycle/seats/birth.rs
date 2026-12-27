@@ -447,7 +447,7 @@ mod tests {
             seats.birth(db, &plan, terms, admission).await
         };
         birth(DatabaseClass::Data, "alice", BirthAdmission::Fresh).await.unwrap();
-        let born = seats.observe(db).await.unwrap().unwrap().head;
+        let born = seats.observe(db).await.unwrap().unwrap().into_head();
         birth(DatabaseClass::Data, "alice", BirthAdmission::Replay).await.unwrap();
         for (class, creator) in [(DatabaseClass::Data, "bob"), (DatabaseClass::Ledger, "alice")] {
             let refused = birth(class, creator, BirthAdmission::Replay).await.err().expect("another birth");

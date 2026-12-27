@@ -645,7 +645,7 @@ mod tests {
         escalated.retain(|uri| uri != "urn:logkeeper:role:reader");
         escalated.push("urn:logkeeper:role:writer".into());
         assert!(codec.decode(&mut escalated.iter().map(String::as_str)).is_err());
-        for pool in ["control", KEEPERS_POOL] {
+        for pool in [CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL] {
             let uris = codec.encode(&subject(pool));
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{pool}");
         }
@@ -659,6 +659,9 @@ mod tests {
             assert_eq!(process.role, role);
             for other in [PoolRole::Member, PoolRole::Follower, PoolRole::AnalyticalReader] {
                 assert!(NodeSubject::of_role(process.node, process.scope.clone(), other).is_err(), "{pool} {other:?}");
+                let mut changed = process.clone();
+                changed.role = other;
+                assert!(crate::issuance::IssuableSubject::task(changed).is_err());
             }
             assert!(NodeSubject::of_role(process.node, PoolAddress::new("cell-a", "orders").unwrap(), role).is_err());
             for access in ["writer", "reader"] {
@@ -667,8 +670,13 @@ mod tests {
                 assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err(), "{pool} {access}");
             }
         }
-        let uris = codec.encode(&subject(CONTROL_POOL));
-        assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap().role, PoolRole::Control);
+        for pool in [CONTROL_POOL, INGRESS_POOL] {
+            let process = subject(pool);
+            let mut uris = codec.encode(&process);
+            assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), process);
+            uris.extend(["urn:logkeeper:domain:blue".to_owned(), "urn:logkeeper:role:writer".to_owned()]);
+            assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err());
+        }
     }
 
     #[test]

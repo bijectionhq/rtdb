@@ -290,7 +290,9 @@
 -- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
 -- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
 -- Missing required register data is a permanent integrity failure.
--- A maintenance cursor that was never written reads as absent, and its first write is create-only. Every later write requires the prior tag in the selected database and cursor kind.
+-- A missing maintenance cursor requires positive absence evidence and its first write is create-only.
+-- The adapter passes denied cursor reads to Logkeeper, which can establish an initial position only by winning a create.
+-- Every later write requires the prior tag in the selected database and cursor kind.
 -- Retirement stores exactly a 16-byte lower bound.
 -- Only the orphan slot may extend that bound with a Logkeeper link checkpoint (2048 bytes total at most).
 -- The adapter checks shape, leaving the installation and ordered page binding to Logkeeper under intact protocol-only writes.
@@ -796,6 +798,10 @@ entity LogTier {
 -- An unnamed older extent stays unresolved even when a checked successor names a deletable key.
 -- Terminal deletion and reconciliation both require a fresh regional tombstone for that database and segment before issuing an acknowledgement.
 -- The admitted drop journal settles the regional history copy and the regional key tombstones before recording settlement.
+-- After the regional key receipt, each recovery retirement turn fences the manifest and retires up to 64 chunks with at most four concurrent requests.
+-- An irreversible empty prefix marker binds the database, segment, exact extent and boundary only after every chunk through that boundary has acknowledged retirement.
+-- A retry locates the first unfinished window from this monotone prefix, even after a lost publication reply.
+-- The final window alone can return the segment identity for settlement, and repeating a window is idempotent.
 -- Only a settled journal entry for the exact fenced extent is terminal retirement for the shipper.
 -- An unfinished shipment or covered drop leaves that segment owed while other eligible segments can proceed.
 -- The seat releases a settled prefix together so each remaining segment retains its successor evidence.
@@ -1199,6 +1205,9 @@ rule DeclaredLossRestsOnItsCertificate {
     -- The same holds for the node's probe log (log/src/probe.rs ProbeLog), whose id has another hash domain; each of its segments also has base 1 and last_allowed 0 (scoped_head/own_log.rs admits), so its keepers refuse every record.
     -- Both logs are born and rolled through log/src/node_heads.rs NodeHeads, which reaches no other database: the register row served-log/<node> is written before the first birth, and a birth without it is refused with nothing sent.
     -- Hosted clock, verifier, limits and route are a read-only binding. Changing pools sheds append capacity and local keeper authority.
+    -- Each authenticated tier retains one monotone policy floor and one joined observation per pool across all opens.
+    -- A move selects the destination envelope without moving the source's observations or widening its policy.
+    -- Only elapsed-time estimates for the shared host wall clock use the widest rate across these pools.
     -- Public evidence reads ignore a borrowed seal observation. Only a matching Preparing roster can become Withdrawn through the client callback.
     -- Both readers advance a page only for the requested segment and starting position.
     -- Once the node has ended, another node of its pool ends both logs through the same handle (log/src/ended_node.rs EndedNodeLogs). Only then does the register take their plain Terminal End, and it takes no birth of them any more. A log that was never born has its head key retired instead.
@@ -1207,14 +1216,18 @@ rule DeclaredLossRestsOnItsCertificate {
     -- The assigned worker retains the row and only reconsiders that refusal on a changed operator decision or a new turn while tracking this absence.
     -- A timeout still says nothing about the effect, and a waiting writer delays cleanup without raising an incident.
     -- For each ended node log, RTDB waits for key retirement and the owning pool's releases, seals registration and sweeps the keeper journal before forgetting the node.
+    -- RTDB owns each served claim, its settlement, the journal format and the replayed incident ledger.
+    -- Logkeeper orders the encoded records as ordinary appends and supplies the sealed prefix through its feed.
     -- Reopening it fences the predecessor and replays ServedRecord entries without deriving an RTDB frame digest or time.
+    -- Each record below the fenced base must be unmasked and open its signed plaintext commitment.
+    -- An empty page before that base returns Busy and a partial replay never replaces the ledger.
     -- Every other database on the same frame-aware client requires checked frame openings when deriving its fenced cut.
     -- A nonempty served history carried through empty rolls supplies no frame opening to a replacement node.
     -- Check each returned page against the requested start and fenced limit before taking any time decision.
     -- Only a nonempty contiguous short prefix permits a single-position reread of the missing endpoint.
     -- Resume the reverse walk immediately before the requested start on complete coverage, or immediately before the endpoint after its exact singleton reread.
     -- Open the consumed suffix through the first decisive time and any referenced pending record in that segment.
-    -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, segment_log::Observed::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
+    -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, segment_log::Observed::serve; RTDB ServedRecord in rtdb_log::served::journal::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (RTDB.Log.Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
     -- A process whose certificate names no pool member writes no log: a node of its pool keeps its claim before it serves the position (log/src/served.rs ClaimKeeper, PoolLog::keep_for_reader).
@@ -1672,10 +1685,12 @@ invariant DeclaredLossCoversSuffix {
 -- A contradictory puncture or missing page retries, preserving key-home errors, while a lapsed segment remains a drop obligation.
 -- Ordinary node startup and reopen activate primary segment discovery on the domain client, independently of any database wake or head install.
 -- Followers and stateless analytical readers do not start repair.
+-- Reader clients, including private register views, have no maintenance owner for scheduling, probes, fences or releases.
+-- Their key port admits a lease and a retirement observation only, including after a pool move.
 -- A scheduled turn, cursor advance or listing cannot acknowledge retirement or pay a lease.
 -- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
--- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::carry_hot_annex`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.
+-- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::carry_hot_annex`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::Uncommitted` only while the reserved position exceeds the end of an active segment.
 -- `held_segment` follows `Predecessor::Checkpoint` links and returns `HeldSegment::Undescribed` on an undescribed `Predecessor::Segment`, rather than reporting `Open`.
 -- `probe_parked_retirement` returns best-effort `opened: Some(segment)` when a regionally tombstoned parked segment's genesis is still readable on keepers so callers can inspect older unretired predecessors without blocking recovery when genesis is gone.
 
@@ -1758,5 +1773,19 @@ invariant DeclaredLossCoversSuffix {
 -- Timeline.writerMember carries the stored ordinal forward from the sending partition until a declared loss cuts below it.
 -- Equal endpoints alone do not identify a partition or its plaintext commitments.
 -- The signed packet remains independent of which application receipts the writer delivered.
+-- A first page, seal lookup or plain-batch lookup below the requested position reports the observed bound as Uncommitted.
+-- The history reader returns Uncommitted only above a supplied segment end or an unfenced query whose commit covers its target.
+-- A stronger cut, an unsettled query or conflicting missing-segment evidence after that observation requires retry.
+-- A lookup below the genesis base is invalid and supplies no evidence of loss.
 -- After a verified packet lookup, a lower page head returns Busy on both point and batch reads.
 -- It cannot supply the NotFound evidence used by retained reads to judge loss or absence.
+
+-- Embedded checkpoint retirement and its restart path require a local receipt covering the exact named checkpoint after directory key rotation.
+-- A still-needed checkpoint segment or absent keeper evidence leaves the image retirement pending.
+-- A keeper quorum reporting absence requires a resolved regional key observation before the log can report missing history.
+
+-- A register observation is immutable and names its original authority, database, selected bytes and version.
+-- Feed projections have no register authority.
+-- A seal or retained frame read pins evidence only through the authority that selected it.
+-- A destination adopting a move reads its own register and compares the complete source record before using its control.
+-- Hot and final segment geneses belong to the requested database across pool moves.

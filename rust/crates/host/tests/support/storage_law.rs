@@ -403,7 +403,7 @@ pub struct ServedTailObservation {
 }
 
 /// One incident a process raised, as its incident feed (`rtdb_log::served::Revocations::raised`, the Fold of its served
-/// log, Lean `Logkeeper.Served`) names it: the database, the position of the claim it revokes (`RevocationIncident::claim`) and the loss's frontier.
+/// log, Lean `RTDB.Log.Served`) names it: the database, the position of the claim it revokes (`RevocationIncident::claim`) and the loss's frontier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RaisedIncident {
     pub db: u128,
@@ -412,7 +412,7 @@ pub struct RaisedIncident {
 }
 
 /// One incident per revocation (history 4, Phase 19 F15 item 2): `RTDB.System.Sim.settlementWatch` over the tails a
-/// process was seen to serve and the incidents it raised, the Fold of its served log (Lean `Logkeeper.Served`). Each served tail is a decided line, named
+/// process was seen to serve and the incidents it raised, the Fold of its served log (Lean `RTDB.Log.Served`). Each served tail is a decided line, named
 /// by its database and the loss that judges it; a declared loss reads it again, revoked exactly when the claim is above
 /// the frontier (`logkeeper_contract::claim_survives_loss`, Lean `Settlement.Frontier.survives_iff`); and every raised
 /// incident must be owed by one such revocation, once (`Settlement.Frontier.served_settles`, `Served.served_run_once`).

@@ -3,7 +3,8 @@
 use std::sync::atomic::Ordering;
 
 use bytes::Bytes;
-use logkeeper_contract::{Ending, LossEvidence, Lsn, Next, RootBasis, ServedClaim};
+use logkeeper_contract::{Ending, LossEvidence, Lsn, Next, RootBasis};
+use rtdb_log::served::ServedClaim;
 use rtdb_cell::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_records::records::{MemberRecord, MemberRole};

@@ -60,8 +60,7 @@ variable "identity" {
   description = <<-EOT
     Optional. An existing issuance function's URL and ARN, in this account, and the cell's AWS Private CA, whose
     certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: from a CA
-    rotation on it holds the old and the new CA. Every CA in it may connect, and the old one stays, because databases
-    whose evidence it signed do not open without it. When null (the default), identity.tf creates the cell's
+    rotation on it holds only the CAs whose certificates may connect. Retired anchors belong in retired_ca_pem. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
     A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
     and issue the stable instance node, cell, keeper pool and AZ ID SANs over the CSR's key.
@@ -85,26 +84,21 @@ variable "identity" {
 }
 
 variable "retired_ca_pem" {
-  description = <<-EOT
-    Must be empty for now. It is meant for the former CAs of the cell, which would certify kept evidence and open no
-    connection. RTDB would judge kept evidence by them, but the keepers do not have this list yet. So a former
-    CA stays in `identity.ca_trust_pem` for as long as the cell has data (README, "Rotate the cell's CA").
-  EOT
+  description = "Historical anchors and inclusive UTC retirement cutoffs in Unix milliseconds. These anchors never admit live connections."
   type = list(object({
-    pem        = string
-    retired_at = string
+    pem           = string
+    retired_at_ms = number
   }))
   default  = []
   nullable = false
+
   validation {
-    condition     = length(var.retired_ca_pem) == 0
-    error_message = "No CA can be retired yet. Keep the former CA in identity.ca_trust_pem; the README says why (\"Rotate the cell's CA\")."
-  }
-  validation {
-    condition = alltrue([
-      for ca in var.retired_ca_pem : strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && can(formatdate("YYYY", ca.retired_at))
+    condition = length(distinct([for ca in var.retired_ca_pem : trimspace(ca.pem)])) == length(var.retired_ca_pem) && alltrue([
+      for ca in var.retired_ca_pem :
+      strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && strcontains(ca.pem, "-----END CERTIFICATE-----") &&
+      can(regex("^[0-9]{13}$", tostring(ca.retired_at_ms))) && ca.retired_at_ms < 9223372036854
     ])
-    error_message = "Give each retired CA its PEM certificate and the time of its retirement, such as 2026-03-01T12:00:00Z."
+    error_message = "Give each former CA once with its PEM certificate and a 13-digit Unix millisecond cutoff."
   }
 }
 

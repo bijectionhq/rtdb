@@ -58,12 +58,12 @@ fn ledger_key_and_format_guards(found: u8, expected: u8, len: usize, unique_len:
     assert(crs2 is Unknown);
 }
 
-/// COLLECTION-STEPS-2: bounded drop windows evict overflow strictly past capacity, and predecessor admission never skips journal checks for non-beginning segments.
-fn drop_window_and_settlement_laws(len: usize, cap: usize, overflow: usize) {
+/// COLLECTION-STEPS-2: bounded drop windows reject pages strictly past capacity, and predecessor admission never skips journal checks for non-beginning segments.
+fn drop_window_and_settlement_laws(len: usize, cap: usize, resumed: bool, more: bool) {
     let decision = window_overflow(len, cap);
-    assert((decision is PopOverflow) <==> (len > cap));
-    let sad = should_advance_drop_cursor(overflow, false);
-    assert(sad == false);
+    assert((decision is Oversized) <==> (len > cap));
+    let sad = should_advance_drop_cursor(resumed, more);
+    assert(sad == (resumed || more));
     let ape1 = admit_predecessor_extent(false, true, true, true);
     assert(ape1 is Invalid);
     let ape2 = admit_predecessor_extent(true, true, true, false);

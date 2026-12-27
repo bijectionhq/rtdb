@@ -701,13 +701,19 @@ rule LeafLivesAtMostFiveMinutes {
 -- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.
 -- It also states exactly one Logkeeper access: `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader.
 -- A keeper refuses a data-pool certificate that states none, and gives a reader no request that writes, fences, repairs or releases.
+-- The host selects a reader boundary for every process without a Member certificate, including local single-keeper processes.
+-- That boundary restricts the keeper transport, head store and segment key operations together and relinquishes Logkeeper maintenance.
 -- The issuer reads the create-only PoolDomain of the pool named by the authenticated task role before signing each issue or renewal.
 -- It refuses signing on a missing or unreadable binding or when the bound domain differs from the deployment's storage domain.
 -- The issuer's register reads never infer absence: a storage 401 or 403, or a refused token, key or signature under any status, on an account or PoolDomain read is the typed `rtdb.storage/permission-denied` denial, definite and never retried, and the issuance function answers it 403 with that code before signing.
 -- The issuer only accepts an HTTP 200 register body.
 -- Only the provider's own HTTP 404 no-such-key answer reads as absent.
 -- The issuer holds no list grant to confirm absence, so an unprovisioned record that returns 403 refuses as a denial.
--- Certificates of the reserved control and keepers pools carry no storage-domain SAN.
+-- RTDB reserves control and ingress as service names and rejects either as a data pool before constructing a Logkeeper client.
+-- Issuance checks the authenticated task role against the pool kind before signing.
+-- Control and ingress certificates state only the node, cell and pool identity URIs, with no storage domain, access or keeper zone.
+-- Neither certificate names a Logkeeper caller even when the underlying pool name is accepted by Logkeeper.
+-- Keeper certificates carry one attested zone and no domain or access URI.
 -- A data-pool certificate without a storage-domain SAN names nobody to RTDB.
 
 rule NodePresentsItsOwnIdentityToClients {
@@ -917,13 +923,12 @@ rule RetainedEvidenceOutlivesItsCa {
     -- The deployment's trust anchors decide who may connect, and they certify evidence of any time.
     -- A retired CA certifies the signer of retained evidence whose stated time is no later than the retirement, and no connection of a peer, a keeper, an operator or a client.
     -- No CA is retired unless the deployment names it with the time of its retirement.
-    -- A deployment that names one is refused at the start of a process, because the log client judges kept evidence and the reply of this moment with one verifier.
-    -- So today every CA that certified evidence stays among the trust anchors, and its certificates connect.
+    -- Each keeper and process receives the same retirement times. A recovery partner uses the source cell's list for its retained evidence.
     -- A process refuses to start when a retired CA shares its key with a trust anchor or another retired CA, or when a retirement is in the future or before the CA's certificate begins.
     -- The stated time is the signer's own, so the list does not protect against a leaked CA key: only write access to the registers and buckets does.
     -- Evidence that no configured CA certifies is refused, and the process log names its CA once.
     -- The log never advises to return a retired CA to the trust bundle.
-    -- The refusal says that a missing former CA can be the cause and to put it back into the trust bundle, because damage gives the same refusal.
+    -- A missing historical anchor and damage can give the same refusal.
     when: EvidenceJudged(evidence, deployment)
     requires: evidence.signature.verifies
 

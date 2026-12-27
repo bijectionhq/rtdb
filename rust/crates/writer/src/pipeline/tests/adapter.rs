@@ -8988,7 +8988,7 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
         let observed = log.observe_head().await.unwrap();
         let recovered = cell.storage.writerless_boundary(log.clone(), &observed).await.unwrap();
         assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None, "a recovery appends no resolution");
-        let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head).await.unwrap();
+        let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.into_head()).await.unwrap();
         assert!(!adapter_rows(&reader).await.iter().any(|(id, _)| id == b"bob"), "the recovered root hides the row");
         drop(reader);
 

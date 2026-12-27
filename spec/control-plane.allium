@@ -1553,6 +1553,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
 -- An ended head is told as dropped only where its End is a drop. A terminal seal is told as continued, a split as split and a loss as lost, by the same reading of the End as every other answer.
 -- An End that cannot be read fails the page and is never told as a drop.
+-- RTDB accepts only data pool names for destinations and split successors in a pool watch cursor.
+-- The service names control, ingress and keepers cannot be destinations.
 -- A head without an End is never told as ended.
 -- An event told as continued, dropped, split or lost carries no detail.
 -- PoolWatch and the WatchSession pool-feed subscription carry raw deadline discovery and require unrestricted row visibility in addition to the feed grant.

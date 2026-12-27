@@ -424,9 +424,20 @@ mod tests {
             assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
         }
 
+        for pool in [rtdb_identity::CONTROL_POOL, rtdb_identity::INGRESS_POOL] {
+            let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
+            let task = IssuableSubject::task(subject.clone()).unwrap();
+            let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &task).await.unwrap();
+            let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
+            assert_eq!(uris.clone().count(), 3);
+            assert!(uris.clone().all(|uri| !uri.starts_with("urn:logkeeper:role:") && !uri.starts_with("urn:logkeeper:domain:")));
+            assert_eq!(codec.decode(&mut uris).unwrap(), subject);
+        }
+
         let keeper = IssuableSubject::keeper(node, "cell", zone.clone()).unwrap();
         let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
         let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
+        assert_eq!(uris.clone().count(), 4);
         assert!(uris.clone().any(|uri| uri == "urn:logkeeper:zone:euw1-az1"));
         assert_eq!(codec.decode(&mut uris).unwrap().zone(), Some(&zone));
     }

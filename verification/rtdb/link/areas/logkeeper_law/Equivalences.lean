@@ -1,6 +1,6 @@
 import RTDB.Link.Generated
 import Logkeeper.Catalog
-import Logkeeper.Served
+import Logkeeper.Settlement
 
 namespace RTDB.Link.logkeeper_law
 

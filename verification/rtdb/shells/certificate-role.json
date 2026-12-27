@@ -43,7 +43,15 @@
         "a process that writes no database sends a keeper only reads": "fn\\s*call\\(\\&self,\\s*keeper:\\s*KeeperId,\\s*request:\\s*SegRequest\\)\\s*\\->\\s*BoxFuture<'_,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call\\(keeper,\\s*request\\)",
         "a process that writes no database sends a member of a segment only reads": "fn\\s*call_member<'a>\\(\\s*\\&'a\\s+self,\\s*member:\\s*\\&Member,\\s*request:\\s*SegRequest,\\s*progress:\\s*\\&'a\\s+logkeeper::ReplyProgress,?\\s*\\)\\s*\\->\\s*BoxFuture<'a,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call_member\\(member,\\s*request,\\s*progress\\)",
         "a process that writes no database writes no head": "fn\\s*put_if<'a>\\(\\&'a\\s*self,\\s*key:\\s*\\&'a\\s*str,\\s*_:\\s*Bytes,\\s*_:\\s*Condition\\)\\s*\\->\\s*BoxFuture<'a,\\s*Result<Tag,\\s*RegisterError>>\\s*\\{\\s*Box::pin\\(async\\s*move\\s*\\{\\s*Err\\(RegisterError::Denied\\s*\\{",
-        "both ports of such a process are the read-only ones": "KeeperBoundary::Standard\\s*\\{\\s*port:\\s*Arc::new\\(ReadPort\\(port\\)\\),\\s*placement\\s*\\},[\\s\\S]*?\\(keepers,\\s*Arc::new\\(ReadHeads\\(heads\\)\\)\\)"
+        "both ports of such a process are the read-only ones": "KeeperBoundary::Standard \\{ port, placement \\} => Reader \\{ port: Arc::new\\(ReadPort\\(port\\)\\), placement, local: None \\},[\\s\\S]*?Reader \\{ port: Arc::new\\(ReadPort\\(port\\)\\), placement: Placement::Hints\\(directory\\), local: Some\\(local\\) \\}[\\s\\S]*?KeeperBoundary::Reader\\(reader\\)\\s*\\}[\\s\\S]*?Arc::new\\(ReadHeads\\(heads\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/keeper/tier.rs"
+      ],
+      "require": {
+        "reader tiers restrict heads and keys and give up maintenance": "KeeperBoundary::Reader\\(_\\) =>\\s*\\(None, super::read_only::for_reader\\(registers\\), super::read_keys::for_reader\\(segment_keys\\)\\),[\\s\\S]*?KeeperBoundary::Reader\\(reader\\) => match &reader\\.local \\{[\\s\\S]*?\\}\\.map\\(Log::without_maintenance\\)"
       }
     },
     {
@@ -51,7 +59,7 @@
         "rust/crates/host/src/logkeeper_logs.rs"
       ],
       "require": {
-        "without a member's certificate the log tier gets only the read-only ports": "if\\s*let\\s*Some\\(member\\)\\s*=\\s*identity\\.member\\(\\)\\s*\\{\\s*return\\s*\\(Self::Pool\\(member\\),\\s*keepers,\\s*heads\\);\\s*\\}\\s*let\\s*\\(keepers,\\s*heads\\)\\s*=\\s*rtdb_log::keeper::read_only\\(keepers,\\s*heads\\);\\s*\\(Self::Nothing,\\s*keepers,\\s*heads\\)[\\s\\S]*?let\\s*\\(writes,\\s*keepers,\\s*heads\\)\\s*=\\s*KeeperWrites::bound\\(identity,\\s*keepers,\\s*heads\\);"
+        "without a member's certificate the log tier gets only the read-only ports": "match identity\\.member\\(\\) \\{\\s*Some\\(member\\) => \\(Self::Pool\\(member\\), keepers\\),\\s*None => \\(Self::Nothing, rtdb_log::keeper::read_only\\(keepers\\)\\),[\\s\\S]*?let \\(writes, keepers\\) = KeeperWrites::bound\\(identity, keepers\\);"
       }
     }
   ]

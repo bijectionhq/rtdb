@@ -1418,7 +1418,7 @@ async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -
     let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().unwrap();
     let ColdRoot::Root(root) = object.decode().unwrap() else { panic!("a root of the replacement's own") };
     assert_eq!((object.through, &root.owed), (recovered.through, &imported.owed));
-    let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head).await.unwrap();
+    let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.into_head()).await.unwrap();
     let held = Arc::clone(reader.erasure_reader.reading().unwrap().erasures());
     assert_eq!((held.closes_in_memory(&unit), held.unresolved().len()), (owes, usize::from(owes)), "the recovered root masks the debt it owes");
     (cell, log, recovered, root.owed)

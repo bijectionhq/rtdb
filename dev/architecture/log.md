@@ -269,11 +269,18 @@ The passive scoped register binds once to the tier client and keeps its served d
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
 The served exception compares full placement, including the pool name omitted from a head key.
 A head lease can spare a seat a head read, but cannot select a record format or replace a fence.
-The served log rolls Hot and replays through Logkeeper's feed below the new base.
+RTDB owns the served log's claim format, loss settlement and ordered incident feed in `log/src/served/ledger.rs`.
+The passive journal in `log/src/served/journal.rs` rolls Hot and replays through Logkeeper's feed below the new base.
+A failed or ambiguous append consumes its seat until a new writer fences and replays the prefix.
+Only a definite expiry permits resealing at the original cursor.
 A process whose certificate names no pool member (a read follower or a stateless analytical reader) writes no database.
 `rtdb-host`'s `KeeperWrites::bound` asks `NodeIdentity::member` for a `MemberCertificate` before the tier is built, and without one hands the tier only the decorators of `rtdb_log::keeper::read_only`.
 Their keeper port answers `NotInScope` to every request that is not a read, without sending it.
 Their head store refuses every write as a storage denial.
+Both the local loopback client and the standard client have only segment key leases and retirement observations.
+The tier relinquishes Logkeeper maintenance before sharing the client, so clones and private views cannot start a retirement worker or probe a key.
+The tier also owns a clock registry with one envelope for each visited pool.
+Moving a handle selects the destination envelope, while the shared host wall clock uses the widest rate the tier has seen.
 A node of its pool keeps its served claims (`rtdb_log::served::ClaimKeeper::Pool`).
 Before it serves a position of an unended tail it sends `KeepServedClaim` with the database, segment and position to the pool's nodes in rendezvous order, at most three, each within 3 seconds.
 The node authenticates the reader's own certificate and requires a live member record of the same pool and reader role.

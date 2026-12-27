@@ -40,6 +40,51 @@ namespace RTDB.System.Multi.DurableRegister
 
 open Logkeeper.MutationSettlement (TaggedSettlement settleTaggedMutation tagged_landed_iff)
 
+/-! Conditional tagged deletion in `rtdb_store::register::answer_step`. -/
+
+inductive DeleteProof
+  | resend
+  | absent
+  | superseded
+deriving DecidableEq
+
+def settleTaggedDelete : Option Bool → DeleteProof
+  | none => .absent
+  | some true => .resend
+  | some false => .superseded
+
+theorem delete_resend_iff {p : Option Bool} :
+    settleTaggedDelete p = .resend ↔ p = some true := by
+  cases p with
+  | none => decide
+  | some b => cases b <;> decide
+
+theorem delete_absent_iff {p : Option Bool} :
+    settleTaggedDelete p = .absent ↔ p = none := by
+  cases p with
+  | none => decide
+  | some b => cases b <;> decide
+
+theorem delete_superseded_iff {p : Option Bool} :
+    settleTaggedDelete p = .superseded ↔ p = some false := by
+  cases p with
+  | none => decide
+  | some b => cases b <;> decide
+
+/-- Each pair of successful read-back classes has a distinguishing
+settlement, even when two present payloads have identical bytes. -/
+theorem delete_projection_exact (p q : Option Bool) :
+    settleTaggedDelete p = settleTaggedDelete q ↔ p = q := by
+  constructor
+  · intro h
+    cases q with
+    | none => exact delete_absent_iff.mp h
+    | some b =>
+      cases b with
+      | false => exact delete_superseded_iff.mp h
+      | true => exact delete_resend_iff.mp h
+  · exact congrArg settleTaggedDelete
+
 /-- The stored bytes of one root-register write. -/
 structure Stored (V : Type) where
   write : Nat

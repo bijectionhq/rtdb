@@ -300,9 +300,9 @@ impl crate::DatabaseLog {
                     .into_option_or_loss();
             }
         };
-        let (_, record) = page.records.first().filter(|_| {
-            frame_step::birth_page(page.segment.0, page.from.0, segment.id.0, at.0)
-        }).ok_or_else(invalid)?;
+        if !frame_step::birth_page(page.segment.0, page.from.0, segment.id.0, at.0) { return Err(invalid()); }
+        if page.committed < at { return Err(crate::log_anomaly(logkeeper_contract::Refusal::Busy)); }
+        let (_, record) = page.records.first().ok_or_else(invalid)?;
         let frame = StoredFrame::decode(&record.bytes)?;
         if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {
             return Err(invalid());
@@ -326,7 +326,7 @@ impl crate::DatabaseLog {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
                 Err(FrameBatchError::Keeper(refusal)) if frame_step::asks_again(segment_end.is_some(), match &refusal {
-                    Refusal::NotFound => frame_step::Withheld::Missing,
+                    Refusal::NotFound | Refusal::Uncommitted { .. } => frame_step::Withheld::Missing,
                     Refusal::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
                     _ => frame_step::Withheld::Other,
                 }, at.0)
@@ -345,7 +345,8 @@ impl crate::DatabaseLog {
     pub async fn observed_frame(
         &self, observed: &crate::scoped_head::HeadObservation, at: Lsn,
     ) -> Result<crate::HistoryRead<SealedFrame>> {
-        observed.with_seal_read(self.scoped_heads().map(std::sync::Arc::as_ref), async {
+        observed.require_source(&self.db, self.scoped_heads().map(std::sync::Arc::as_ref)).map_err(crate::log_error)?;
+        observed.with_seal_read(async {
             match self.segment_holding_from(&observed.head.value, at).await.map_err(crate::log_error)? {
                 crate::HistoryHolding::Segment { segment, end } => self.retained_frame_pinned(&segment, at, end).await,
                 crate::HistoryHolding::Released(release) => Ok(crate::HistoryRead::Released(release)),
@@ -493,7 +494,7 @@ impl crate::DatabaseLog {
         {
             return Err(invalid().into());
         }
-        let page = self.committed_page(segment, at, 1).await?;
+        let page = self.committed_page(segment, at).await?;
         let (record, batch) = accepted_row(&page, segment, at).ok_or_else(invalid)?;
         let seal = batch.seal();
         if !packet::within_fence(seal.last.0, end.map(|end| end.0)) { return Err(invalid().into()); }
@@ -507,15 +508,15 @@ impl crate::DatabaseLog {
         })
     }
 
-    /// One accepted page of `segment` from `at`. A page whose quorum has not committed `at` yet has no rows to judge.
-    async fn committed_page(&self, segment: &SegmentRef, at: Lsn, limit: usize)
+    /// The first lookup has no packet yet. Preserve the observed end for the history reader.
+    async fn committed_page(&self, segment: &SegmentRef, at: Lsn)
         -> std::result::Result<AcceptedPage, FrameBatchError>
     {
-        let page = self.segments().read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
+        let page = self.segments().read(segment, at, 1).await.map_err(FrameBatchError::Keeper)?;
         let same = commitment_step::page_segment(page.segment.0, segment.id.0);
         match frame_step::page(same, page.from.0, page.committed.0, at.0) {
             frame_step::Page::Holds => Ok(page),
-            frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound)),
+            frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::Uncommitted { commit: page.committed })),
             frame_step::Page::Foreign => Err(invalid().into()),
         }
     }
@@ -531,7 +532,7 @@ impl crate::DatabaseLog {
             return Err(invalid().into());
         }
 
-        let page = self.committed_page(segment, at, 1).await?;
+        let page = self.committed_page(segment, at).await?;
         let batch = page.packet(at).ok_or_else(invalid)?.clone();
         let seal = batch.seal();
         if !packet::within_fence(seal.last.0, end.map(|end| end.0)) { return Err(invalid().into()); }
@@ -541,8 +542,9 @@ impl crate::DatabaseLog {
         while let Some(request) = packet::next(seal.previous_last.0, seal.last.0, count, openings.len())? {
             let page = match held.take() {
                 Some(page) => page,
-                None => self.committed_page(segment, Lsn(request.from), request.limit).await?,
+                None => self.segments().read(segment, Lsn(request.from), request.limit).await.map_err(FrameBatchError::Keeper)?,
             };
+            if !commitment_step::page_segment(page.segment.0, segment.id.0) { return Err(invalid().into()); }
             packet::page(request, seal.last.0, page.committed.0, page.from.0, page.records.len())?;
             openings = packet::append(openings, page.into_records(), |record| -> Result<FrameOpening> {
                 let opening = StoredFrame::decode(&record.bytes)?.opening;

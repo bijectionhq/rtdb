@@ -161,7 +161,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
     let trimmed = index.trim_reaction_cuts_below(latest, floor).await.unwrap();
     let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
     // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
-    log.compare_row_deadline_roots(current.head, latest).await.unwrap();
+    log.compare_row_deadline_roots(current.into_head(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(log.observe_head().await.unwrap(), candidate, at, Some(&trim)).await,
         Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
     let current = log.observe_head().await.unwrap();

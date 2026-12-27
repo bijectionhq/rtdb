@@ -71,7 +71,7 @@ impl DatabaseLog {
 
     async fn raise_version_ceiling_over(&self, sends: &mut SealSends, ceiling: Version) -> WriteResult<Version> {
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
-            let head = self.observe_head().await?.head;
+            let head = self.observe_head().await?.into_head();
             if !permits_ceiling_access(&head, stride::Access::Raise) {
                 return Err(Refusal::Ended { current: Box::new(head) }.into());
             }

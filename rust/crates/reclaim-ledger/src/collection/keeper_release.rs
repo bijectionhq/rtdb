@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, convert::Infallible, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
+    CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, Refusal, SegmentId, StoreIncarnation, Zone,
 };
 use rtdb_blob::{BlobMeta, CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
@@ -290,7 +290,7 @@ fn work_key(database: Uuid, key: &ObjectKey) -> Result<ObjectKey> {
 
 fn work_index(key: &ObjectKey) -> Option<(&str, Uuid, ObjectKey)> {
     let (owner, database, segment) = KeeperWork::read(key)?;
-    let pool = PoolName::new(owner)?.as_str().to_owned();
+    let pool = rtdb_log::log_address::data_pool(owner)?.as_str().to_owned();
     if pool != owner { return None; }
     let index = CollectionKey::KeeperRelease { database, segment, pool }.encode().ok()?;
     Some((owner, database, index))
@@ -395,7 +395,7 @@ impl KeeperRelease {
         if stored.pool != pool || !owed_step::row_stands(stored.format, KEEPER_RELEASE_FORMAT, stored.members.len()) {
             return Err(malformed_release());
         }
-        let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(PoolName::new(pool));
+        let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(rtdb_log::log_address::data_pool(pool));
         let Some(((cell, domain), name)) = place else { return Err(malformed_release()) };
         let (mut chosen, mut members) = (Vec::new(), Vec::new());
         for member in stored.members {
@@ -965,7 +965,7 @@ mod tests {
         let mut row = KeeperRelease::owed(SegmentKeepers {
             db: DbRef {
                 cell: CellId::new("c1").unwrap(), db: DbId(7),
-                pool: PoolId { domain: DomainId::new("d1").unwrap(), name: PoolName::new("p1").unwrap() },
+                pool: PoolId { domain: DomainId::new("d1").unwrap(), name: rtdb_log::log_address::data_pool("p1").unwrap() },
             },
             segment: SegmentId(9), members: vec![member(1), member(2), member(3)], issued_by_ms: 5,
         }).unwrap();
@@ -997,7 +997,7 @@ mod tests {
         let kept = SegmentKeepers {
             db: DbRef {
                 cell: CellId::new("c").unwrap(), db: DbId(7),
-                pool: PoolId { domain: DomainId::new("d").unwrap(), name: PoolName::new("p").unwrap() },
+                pool: PoolId { domain: DomainId::new("d").unwrap(), name: rtdb_log::log_address::data_pool("p").unwrap() },
             },
             segment: SegmentId(9), issued_by_ms: 5,
             members: (1..=3).map(|id| Member {

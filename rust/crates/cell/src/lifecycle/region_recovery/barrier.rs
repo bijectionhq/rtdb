@@ -149,7 +149,7 @@ impl WitnessBarriers {
                 Ok(Some(Placed { at: BarrierDatabase::from(&cut), parked: Some(cut) }))
             }
             Head::Hot { .. } => {
-                let cut = self.databases.opener().committed_cut(log, head.head).await?;
+                let cut = self.databases.opener().committed_cut(log, head.into_head()).await?;
                 let at = BarrierDatabase {
                     database: db.0,
                     writer_epoch: NonZeroU64::new(cut.writer_epoch.0)

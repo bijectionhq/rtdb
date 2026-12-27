@@ -131,7 +131,7 @@ impl WriterImageSource {
         ) {
             return Err(superseded());
         }
-        let head = observed.head;
+        let head = observed.into_head();
         let cut = ExportCut {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };

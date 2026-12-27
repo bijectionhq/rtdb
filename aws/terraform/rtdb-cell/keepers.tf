@@ -28,6 +28,7 @@ module "keepers" {
   trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
   registers_bucket_name   = aws_s3_bucket.registers.bucket
   storage_domain          = local.domain
+  retired_ca              = var.retired_ca_pem
   pool_bindings           = local.keeper_pool_bindings
   packages_prebaked       = var.keepers.packages_prebaked
   metrics                 = var.keepers.metrics

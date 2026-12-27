@@ -243,7 +243,7 @@ impl HeadAccess {
                 (head, ForkSource::Followed(handle))
             }
             None => {
-                let view = reader.views.open_cut_view(DatabaseId::from(db.0), HeadSelector::Observed(observed.head)).await?;
+                let view = reader.views.open_cut_view(DatabaseId::from(db.0), HeadSelector::Observed(observed.into_head())).await?;
                 let head = view.admission().mask(&view.handle().applied_head().await?);
                 (head, ForkSource::Viewed(view))
             }

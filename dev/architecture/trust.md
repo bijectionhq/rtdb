@@ -185,6 +185,9 @@ The follower role stays in the RTDB URI namespace when the subject uses Logkeepe
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.
 It refuses signing on missing or unreadable evidence or when the read binding differs from `RTDB_ISSUER_STORAGE_DOMAIN`.
 The CA's API-passthrough template uses the issuer's names, and the control, ingress, and keeper certificates carry no domain SAN.
+RTDB reserves control and ingress and checks the pool kind both when it issues a certificate and when it assembles a Logkeeper client.
+Logkeeper reserves keepers and derives a data caller only from a named domain and an explicit reader or writer role.
+A control or ingress certificate states neither and gives no Logkeeper caller.
 A keeper authenticates with the configured home-account EC2 instance role and submits a signed PKCS #10 CSR with one `urn:logkeeper:zone:<id>` URI read from IMDS `placement/availability-zone-id`.
 The issuer reads the caller's EC2 instance ID from the authenticated role session and checks the requested ID against `DescribeInstances` in the issuer's region through a pinned AWS transport grant.
 The issuer derives the keeper node UUID from the account, region and instance, and stamps the node, cell, `keepers` pool and one matching zone URI itself.

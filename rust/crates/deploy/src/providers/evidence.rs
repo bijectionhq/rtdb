@@ -5,7 +5,7 @@
 //! a TLS configuration, an identity or an operator check reads.
 //!
 //! The log client asks for each by its own trait: a reply of this moment is judged by `trust` alone
-//! ([`EvidenceVerifier::now`]). The deployment still refuses a `retiredTrust` that names a CA.
+//! ([`EvidenceVerifier::now`]). Keepers receive the same cutoffs at startup.
 
 #[path = "evidence_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

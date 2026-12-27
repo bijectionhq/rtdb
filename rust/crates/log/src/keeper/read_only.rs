@@ -3,9 +3,8 @@
 //! A keeper refuses a write under a certificate that states no writer access, but the head store has no keeper (premise
 //! X-23), so a read follower and an analytical reader are held to their role here. Such a process writes no database: a
 //! node of its pool keeps what it serves
-//! ([`crate::served::PoolClaims`]). Every keeper call and every head-register write of its Logkeeper client crosses
-//! these two decorators, so no seal, append, fence, repair, trim or drop leaves the process, whichever handle asked for
-//! it.
+//! ([`crate::served::PoolClaims`]). Its tier restricts the keeper transport, head register and segment keys together.
+//! The client has no maintenance owner, including through private register views.
 
 #[path = "read_only_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,7 +17,7 @@ use logkeeper::{Condition, KeeperPort, Objects, PortError, RegisterError, Tag};
 use logkeeper_contract::{BoxFuture, IdentitySignature, KeeperId, KeyDigest, Member, NodeId, ObjectOperation, SignKind};
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest, TaggedObject};
 
-use super::KeeperBoundary;
+use super::{KeeperBoundary, Placement};
 
 struct ReadPort(Arc<dyn KeeperPort>);
 
@@ -70,13 +69,40 @@ impl Objects for ReadHeads {
     }
 }
 
-/// `keepers` and `heads` for a process that writes no database.
-/// The client of a [`KeeperBoundary::LocalSingleKeeper`] builds its own transport from the identity, so there only the
-/// head register is held: no seal is installed and none yields a writer.
-pub fn read_only(keepers: KeeperBoundary, heads: Arc<dyn Objects>) -> (KeeperBoundary, Arc<dyn Objects>) {
-    let keepers = match keepers {
-        KeeperBoundary::Standard { port, placement } => KeeperBoundary::Standard { port: Arc::new(ReadPort(port)), placement },
-        local @ KeeperBoundary::LocalSingleKeeper { .. } => local,
+/// Only the read-only constructor can make these ports. A local reader retains
+/// the certificate scope and verifier, never the loopback transport factory.
+pub struct Reader {
+    pub(super) port: Arc<dyn KeeperPort>,
+    pub(super) placement: Placement,
+    pub(super) local: Option<Local>,
+}
+
+pub(super) struct Local {
+    pub(super) cell: logkeeper_contract::CellId,
+    pub(super) pool: Option<logkeeper_contract::PoolId>,
+    pub(super) verifier: Arc<dyn logkeeper_contract::EvidenceVerifier>,
+}
+
+/// Both hosted and local readers dispatch through the same read-only transport.
+pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
+    let reader = match keepers {
+        KeeperBoundary::Standard { port, placement } => Reader { port: Arc::new(ReadPort(port)), placement, local: None },
+        KeeperBoundary::LocalSingleKeeper { identity, directory } => {
+            let caller = identity.caller();
+            let local = Local {
+                cell: caller.cell.clone(),
+                pool: caller.pool().cloned(),
+                verifier: Arc::new(logkeeper_contract::LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier()))),
+            };
+            let transport = logkeeper_net::connect_loopback(identity, directory.discovery().clone());
+            let port = Arc::new(logkeeper::TransportPort::new(transport));
+            Reader { port: Arc::new(ReadPort(port)), placement: Placement::Hints(directory), local: Some(local) }
+        }
+        KeeperBoundary::Reader(reader) => reader,
     };
-    (keepers, Arc::new(ReadHeads(heads)))
+    KeeperBoundary::Reader(reader)
+}
+
+pub(super) fn for_reader(heads: Arc<dyn Objects>) -> Arc<dyn Objects> {
+    Arc::new(ReadHeads(heads))
 }

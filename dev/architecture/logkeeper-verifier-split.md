@@ -1,7 +1,7 @@
 # Fresh and kept evidence under Logkeeper's two verifiers
 
 The pin moved to Logkeeper `cd05225f8` with this split, and the call sites follow the table below.
-**`retiredTrust` must still be empty.** The refusal goes away only after the table was reviewed once more against the code and the rollout has the step that the section on the list asks for.
+The cell deployment sends the same historical anchors and inclusive millisecond cutoffs to RTDB and the keeper fleet.
 [The proposal](logkeeper-retired-ca-proposal.md) says why the split exists, and [Which evidence still needs a former CA](ca-census-proposal.md) says what rests on an old CA.
 
 ## What changes
@@ -94,7 +94,7 @@ Test verifiers in `log/src/memory.rs`, `history/src/certificate.rs`, `reclaim-le
 
 Nothing in a `TenureEvidence` says when it was made, and `verify` compares no nonce.
 `record` cannot tell old evidence from new.
-**That is no defect today, with no retired CA:**
+The recorder uses live trust for the signature it receives.
 
 - The evidence comes from the writer's own stamp round. `Writer::stamps` draws a nonce and drops every reply that does not sign it, so what `ResidentTenures::signer` and `capture_park` pass is of this moment.
 - What `record` concludes stays true: a writer with this key held the segment, and a quorum signed that it holds the cut. Older evidence proves it as well as newer, which is why recorded evidence may stand.
@@ -125,7 +125,7 @@ The set of issuers already named in the process log is no part of what it judges
 
 The list is `deployment.cloud.retiredTrust`, each entry with `caPem` and `retiredAt`, and `recoveryPartner.sourceRetiredTrust` for the evidence of a source cell.
 Terraform writes them from `retired_ca_pem` (`aws/terraform/rtdb-cell`).
-Both must be empty today, and the process refuses to start otherwise (`no_retired_ca` in `deploy/src/deployment.rs`).
+Each process opens these lists separately from live transport trust.
 Whoever may apply the cell's deployment may change the list, the same people who may change the trust bundle.
 No verb, no operator right and no Control order changes it, and none should: an entry widens what counts as proof.
 Each process reads it at its start.
@@ -134,12 +134,9 @@ Keepers have their own list in their own configuration, so both sides change in 
 Logkeeper refuses at the start a list that names one CA twice, or one whose key is still live.
 A CA is its key there: a renewed certificate over the same key is the same CA.
 `TrustedCas::open` hands both sets to Logkeeper's `CaEvidenceVerifier`, so the same checks run here, with the one that a CA is not retired before its own certificate begins.
-**Our Terraform checks neither before a deployment.**
-It refuses every entry today, so no node can fail for this now.
-Once entries are allowed, a wrong list would be found only by the processes that do not start.
-Terraform can compare the PEM texts of the list with each other and with `identity.ca_trust_pem`, but it cannot read a key, so it would miss two certificates over one key.
-Before the refusal goes away, `retired_ca_pem` therefore needs the text comparison as a validation, and the rollout needs a step that opens the rendered deployment with the new image before any running node is replaced.
-The refusal goes away only after the whole table above is moved.
+Terraform rejects repeated PEM entries and direct overlap with the live bundle.
+The verifier checks public keys on startup, including renewed certificates with the same key.
+Before replacing a running process, open the rendered configuration under the new image as described in the cell rotation procedure.
 
 ## The limit
 

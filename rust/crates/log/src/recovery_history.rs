@@ -5,6 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
+use rtdb_value::error::Anomaly;
 use tokio::sync::OnceCell;
 
 use ship_step::{Retirement, Stands};
@@ -40,7 +41,7 @@ impl RecoveryHistory {
 
     async fn require_unversioned(&self, key: &ObjectKey) -> Result<()> {
         self.unversioned.get_or_try_init(|| async {
-            let posture = self.bucket.versioning().await.map_err(|error| unavailable(key, &error))?;
+            let posture = self.bucket.versioning().await.map_err(|error| register_error(key, error, false))?;
             if posture != Versioning::Unversioned {
                 return Err(Error::probe_refused(self.bucket.name(), "Recovery history needs a never-versioned bucket"));
             }
@@ -57,20 +58,20 @@ impl RecoveryHistory {
         self.require_unversioned(key).await?;
         match self.bucket.put_if(key.as_str(), sealed.clone(), Condition::Absent).await {
             Ok(_) => Ok(()),
-            Err(RegisterError::Lost | RegisterError::Ambiguous) => {
-                if self.already_shipped(key, &sealed).await? {
+            Err(error @ (RegisterError::Lost | RegisterError::Ambiguous)) => {
+                let uncertain = error == RegisterError::Ambiguous;
+                if self.already_shipped(key, &sealed, uncertain).await? {
                     Ok(())
                 } else {
-                    Err(unavailable(key, &RegisterError::Ambiguous))
+                    Err(register_error(key, error, false))
                 }
             }
-            Err(error) => Err(unavailable(key, &error)),
+            Err(error) => Err(register_error(key, error, false)),
         }
     }
 
-    async fn already_shipped(&self, key: &ObjectKey, bytes: &Bytes) -> Result<bool> {
-        self.require_unversioned(key).await?;
-        let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+    async fn already_shipped(&self, key: &ObjectKey, bytes: &Bytes, uncertain: bool) -> Result<bool> {
+        let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, uncertain))?;
         match stands(found.as_ref(), Some(bytes)) {
             Stands::Nothing => Ok(false),
             Stands::Shipped => Ok(true),
@@ -82,7 +83,7 @@ impl RecoveryHistory {
     /// The shipped bytes of `key`, where a copy stands. A tombstone is refused, because its name takes no object again.
     pub async fn read(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
         self.require_unversioned(key).await?;
-        let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+        let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, false))?;
         match stands(found.as_ref(), None) {
             Stands::Retired => Err(Error::ErasedUnderView),
             Stands::Nothing | Stands::Shipped | Stands::Other => Ok(found.map(|(current, _)| current)),
@@ -93,8 +94,9 @@ impl RecoveryHistory {
     /// so a delayed create can never resurrect a copy after the retirement returned.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
         self.require_unversioned(key).await?;
+        let mut uncertain = false;
         for _ in 0..CAS_ATTEMPTS {
-            let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
+            let found = self.bucket.get(key.as_str()).await.map_err(|error| register_error(key, error, uncertain))?;
             let condition = match ship_step::retirement(found.map(|(current, tag)| (current.len(), tag))) {
                 Retirement::Already => return Ok(()),
                 Retirement::Create => Condition::Absent,
@@ -102,14 +104,52 @@ impl RecoveryHistory {
             };
             match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
                 Ok(_) => return Ok(()),
-                Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,
-                Err(error) => return Err(unavailable(key, &error)),
+                Err(RegisterError::Lost) => continue,
+                Err(RegisterError::Ambiguous) => uncertain = true,
+                Err(error) => return Err(register_error(key, error, uncertain)),
             }
         }
-        Err(unavailable(key, &RegisterError::Busy))
+        Err(register_error(key, RegisterError::Busy, uncertain))
     }
 }
 
-fn unavailable(key: &ObjectKey, error: &RegisterError) -> Error {
-    Error::Remote { key: key.to_string(), message: format!("Recovery history did not settle: {error:?}") }
+/// A later refusal still names its cause even when an earlier conditional put may have landed.
+fn register_error(key: &ObjectKey, error: RegisterError, uncertain: bool) -> Error {
+    let cause = match error {
+        RegisterError::Denied { operation, object } => crate::storage_denied(operation, object),
+        RegisterError::Refused { code, detail } => crate::refusal::judge_anomaly(&code, detail),
+        RegisterError::Failed(detail) => Anomaly::from_code(crate::errors::REFUSED_FAULT, detail),
+        RegisterError::Unprovisioned { object } => Anomaly::from_code(
+            crate::errors::REFUSED_FAULT, format!("Required recovery object {object} is absent"),
+        ),
+        RegisterError::Lost => Anomaly::from_code(crate::errors::REFUSED_CONFLICT, "The recovery object changed"),
+        RegisterError::Busy => Anomaly::from_code(crate::errors::REFUSED_BUSY, "The recovery store is busy"),
+        RegisterError::Ambiguous => Anomaly::from_code(crate::errors::LOG_UNKNOWN, "The recovery write did not settle").with_prior_use_unknown(),
+    }.with_context("key", serde_json::Value::String(key.to_string()));
+    Error::Anomaly(if uncertain { cause.with_prior_use_unknown() } else { cause })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::ObjectOperation;
+
+    #[test]
+    fn readback_preserves_the_refusal_and_any_earlier_write_doubt() {
+        let key = ObjectKey::new("history/object").unwrap();
+        let denied = RegisterError::Denied { operation: ObjectOperation::Get, object: key.to_string() };
+        for uncertain in [false, true] {
+            let error = register_error(&key, denied.clone(), uncertain);
+            assert_eq!(error.is_unknown_write(), uncertain);
+            let cause = Anomaly::from(error);
+            assert_eq!(cause.code, rtdb_blob::error::PERMISSION_DENIED);
+            assert_eq!(crate::register_denial(&cause, ObjectOperation::Put), Some(denied.clone()));
+            let refused = RegisterError::Refused { code: crate::errors::HISTORY_LOST.name.to_owned(), detail: "gone".into() };
+            let error = register_error(&key, refused, uncertain);
+            assert_eq!(error.is_unknown_write(), uncertain);
+            assert_eq!(Anomaly::from(error).code, crate::errors::HISTORY_LOST);
+        }
+        assert!(!register_error(&key, RegisterError::Busy, false).is_unknown_write());
+        assert!(register_error(&key, RegisterError::Ambiguous, false).is_unknown_write());
+    }
 }

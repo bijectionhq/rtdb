@@ -50,7 +50,7 @@ variable "recovery_source" {
     its Cell name, account and storage domain, its recovery witness table and history bucket, its recovery-region key
     bucket and domain-key replica, its declared-loss reader role `role/rtdb-loss/<cell>` (the source's
     recovery_reader.tf, which trusts this Cell's designated node role), and its CA anchors, PEM, the
-    former ones included. `retired_ca_pem` must be empty, as the source's own. Requires `recovery_node`. Null commissions nothing.
+    live ones in trust_pem and historical ones in retired_ca_pem with the source's cutoffs. Requires `recovery_node`. Null commissions nothing.
   EOT
   type = object({
     cell                = string
@@ -63,8 +63,8 @@ variable "recovery_source" {
     reader_role_arn     = string
     trust_pem           = string
     retired_ca_pem = optional(list(object({
-      pem        = string
-      retired_at = string
+      pem           = string
+      retired_at_ms = number
     })), [])
   })
   default = null
@@ -83,8 +83,15 @@ variable "recovery_source" {
   }
 
   validation {
-    condition     = var.recovery_source == null ? true : length(var.recovery_source.retired_ca_pem) == 0
-    error_message = "No CA can be retired yet. Keep the source's former CAs in recovery_source.trust_pem."
+    condition = var.recovery_source == null ? true : (
+      length(distinct([for ca in var.recovery_source.retired_ca_pem : trimspace(ca.pem)])) == length(var.recovery_source.retired_ca_pem) &&
+      alltrue([for ca in var.recovery_source.retired_ca_pem :
+        strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && strcontains(ca.pem, "-----END CERTIFICATE-----") &&
+        !strcontains(var.recovery_source.trust_pem, trimspace(ca.pem)) &&
+        can(regex("^[0-9]{13}$", tostring(ca.retired_at_ms))) && ca.retired_at_ms < 9223372036854
+      ])
+    )
+    error_message = "Give each historical source CA once, outside live trust, with its Unix millisecond cutoff."
   }
 }
 

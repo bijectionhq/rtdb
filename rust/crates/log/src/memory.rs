@@ -12,7 +12,7 @@ use std::{
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
     BoxFuture, Caller, CellId, ClockBounds, DomainId, DropState, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
+    KeeperId, KeyDigest, Member, NodeId, PoolId, Role, Scope, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
     Zone, verify_signature,
 };
 use logkeeper_keeper::{
@@ -163,7 +163,7 @@ impl IdentityVerifier for KeeperPublicKeys {
             key: identity.key,
             node: NodeId(identity.node),
             cell: CellId::new(identity.cell)?,
-            role: Role::Writer(PoolId::new(DomainId::new(identity.domain)?, PoolName::new(identity.pool)?)),
+            role: Role::Writer(PoolId::new(DomainId::new(identity.domain)?, crate::log_address::data_pool(identity.pool)?)),
         })
     }
 

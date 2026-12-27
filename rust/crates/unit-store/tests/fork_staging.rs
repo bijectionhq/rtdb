@@ -529,7 +529,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     assert!(units.settle_fork_upload(&owned_upload).await.unwrap().into_outcome(&stale).is_none());
     assert_eq!(
         units.settle_fork_upload(&owned_upload).await.unwrap().into_outcome(&owned_upload).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Committed),
     );
 
     // 2. Absent key with Unconfirmed cancel -> stays Pending (never fabricates Abandoned).
@@ -547,7 +547,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     let racing_upload = scope(racing_upload);
     assert_eq!(
         units.settle_fork_upload(&racing_upload).await.unwrap().into_outcome(&racing_upload).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Pending),
     );
 
     // 3. Identical bytes written by ANOTHER upload while our cancel is Unconfirmed -> STILL Pending
@@ -555,13 +555,13 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     blob.create(&full_racing, bytes.clone()).await.unwrap();
     assert_eq!(
         units.settle_fork_upload(&racing_upload).await.unwrap().into_outcome(&racing_upload).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Pending),
     );
 
     denied.store(true, Ordering::SeqCst);
     assert_eq!(
         units.settle_fork_upload(&owned_upload).await.unwrap().into_outcome(&owned_upload).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Committed),
     );
     assert!(matches!(units.settle_fork_upload(&racing_upload).await, Err(Error::PermissionDenied { .. })));
     denied.store(false, Ordering::SeqCst);
@@ -582,7 +582,7 @@ async fn unconfirmed_fork_cancel_settles_owned_lost_success_and_keeps_absent_or_
     blob.create(&full_rival, Bytes::from_static(b"rival-sealed-bytes-mismatch!")).await.unwrap();
     assert_eq!(
         units.settle_fork_upload(&rival_upload).await.unwrap().into_outcome(&rival_upload).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Pending),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Pending),
     );
 }
 
@@ -610,7 +610,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let u1 = scope(u1);
     assert_eq!(
         units.settle_fork_upload(&u1).await.unwrap().into_outcome(&u1).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Committed),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Committed),
     );
 
     // 2. ConvergedOther (fenced cancellation + identical immutable bytes written by another op).
@@ -623,7 +623,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let u2 = scope(u2);
     assert_eq!(
         units.settle_fork_upload(&u2).await.unwrap().into_outcome(&u2).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::ConvergedOther),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::ConvergedOther),
     );
 
     // 3. Conflict (fenced cancellation + rival bytes at the key).
@@ -636,7 +636,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let u3 = scope(u3);
     assert_eq!(
         units.settle_fork_upload(&u3).await.unwrap().into_outcome(&u3).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Conflict),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Conflict),
     );
 
     // 4. Abandoned (fenced cancellation + absent key).
@@ -648,7 +648,7 @@ async fn fenced_fork_settlement_distinguishes_committed_converged_other_conflict
     let u4 = scope(u4);
     assert_eq!(
         units.settle_fork_upload(&u4).await.unwrap().into_outcome(&u4).unwrap(),
-        UploadOutcome::Transfer(logkeeper_proto::CancelSettlement::Abandoned),
+        UploadOutcome::Transfer(rtdb_blob::CancelSettlement::Abandoned),
     );
 }
 

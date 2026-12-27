@@ -9,5 +9,6 @@ pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, Tier
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod faulty;
+mod read_keys;
 mod read_only;
 mod tier;

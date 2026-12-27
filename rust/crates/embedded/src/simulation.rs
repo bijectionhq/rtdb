@@ -29,7 +29,7 @@ impl Simulation {
     pub fn holds(&self, bytes: &[u8]) -> bool { self.memory.disk().scan_all_files_for(bytes).is_some() }
 
     pub(crate) fn present(&self) -> io::Result<bool> {
-        let names = self.memory.disk().host_files()?;
+        let names = self.memory.disk().companions()?;
         Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
@@ -37,22 +37,22 @@ impl Simulation {
 
     pub(crate) fn create(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
-        let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
-        let names = disk.host_files()?;
+        let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
+        let names = disk.companions()?;
         if names.iter().any(|name| name != IMAGES && name != CREATING && !name.starts_with(IMAGE_PREFIX)) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let creator = Self::over(self.memory.begin_creation(&session, CREATING)?);
         for name in self.names()? { self.remove(&name)?; }
-        disk.put_host_file(IMAGES, &[])?;
+        disk.put_companion(IMAGES, &[])?;
         creator.site(session)
     }
 
     pub(crate) fn open(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
-        let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
+        let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
         let recovered = Self::over(self.memory.recover_publication(&session, CREATING)?);
-        if !disk.host_files()?.iter().any(|name| name == IMAGES) {
+        if !disk.companions()?.iter().any(|name| name == IMAGES) {
             return Err(io::ErrorKind::NotFound.into());
         }
         recovered.site(session)
@@ -70,20 +70,20 @@ impl Files for Simulation {
     fn guard_images(&self) -> io::Result<Session> { self.turns.guard() }
 
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        self.memory.disk().put_host_file(&format!("{IMAGE_PREFIX}{name}"), bytes)
+        self.memory.disk().put_companion(&format!("{IMAGE_PREFIX}{name}"), bytes)
     }
 
     fn get(&self, name: &str) -> io::Result<Vec<u8>> {
-        self.memory.disk().read_host_file(&format!("{IMAGE_PREFIX}{name}"))
+        self.memory.disk().read_companion(&format!("{IMAGE_PREFIX}{name}"))
     }
 
     fn names(&self) -> io::Result<Vec<String>> {
-        Ok(self.memory.disk().host_files()?.into_iter().filter_map(|name| {
+        Ok(self.memory.disk().companions()?.into_iter().filter_map(|name| {
             name.strip_prefix(IMAGE_PREFIX).map(str::to_owned)
         }).collect())
     }
 
-    fn remove(&self, name: &str) -> io::Result<()> { self.memory.disk().remove_host_file(&format!("{IMAGE_PREFIX}{name}")) }
+    fn remove(&self, name: &str) -> io::Result<()> { self.memory.disk().remove_companion(&format!("{IMAGE_PREFIX}{name}")) }
 }
 
 #[cfg(test)]

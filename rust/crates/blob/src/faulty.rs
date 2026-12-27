@@ -1,7 +1,7 @@
 //! Passive deterministic fault decorator over any [`BlobStore`], constructible only from
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
-use logkeeper_proto::ForkCancellation;
+use crate::upload::ForkCancellation;
 use crate::{Tag, TaggedObject};
 use std::ops::Range;
 

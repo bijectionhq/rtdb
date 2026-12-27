@@ -50,7 +50,7 @@ impl Seats {
     ) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let through = held.last;
-        let head = self.observe(db).await?.ok_or_else(no_head)?.head;
+        let head = self.observe(db).await?.ok_or_else(no_head)?.into_head();
         let ended = matches!(decide::place(&head, self.me, &self.pool), Place::Ended { .. });
         let on_segment = head.value.segment().as_ref() == Some(&segment);
         let installed = match quarantine_step::installation(head.version.0, expected_version, ended, on_segment) {
@@ -149,7 +149,7 @@ mod tests {
         writer.seal_parked(cold).await.unwrap();
         drop(writer);
         let log = cell.logs().observer(db.0);
-        let before = log.observe_head().await.unwrap().head;
+        let before = log.observe_head().await.unwrap().into_head();
         assert!(matches!(&before.value, Head::Cold(_)));
         let HistoryRead::Held((genesis, held)) = log.seal_holding(before.value.recorded()).await.unwrap()
             else { panic!("the keepers still hold the parked segment") };

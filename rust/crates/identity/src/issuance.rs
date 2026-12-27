@@ -35,6 +35,9 @@ type Subject = issuance_step::Subject<NodeSubject, crate::OperatorSubject>;
 
 impl IssuableSubject {
     pub fn task(subject: NodeSubject) -> Result<Self> {
+        if !crate::pool_role::held_in(subject.role, subject.scope.pool.kind()) {
+            return Err(forbidden("The task role does not belong to its certified pool"));
+        }
         // The zone of a keeper must come from the platform, so a subject that brings its own is no task.
         let placed = names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false);
         if !issuance_step::is_task(subject.zone().is_some(), placed.is_some()) {
