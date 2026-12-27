@@ -44,11 +44,13 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     proto = root / 'proto/alpha.v1.proto'
     admission_path = Path('rust/crates/history/src/admission.rs')
     framing_path = Path('rust/crates/value/src/schema.rs')
-    for path in (admission_path, framing_path):
+    frame_path = Path('rust/crates/value/src/schema/frame.rs')
+    for path in (admission_path, framing_path, frame_path):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / path, root / path)
     admission = root / admission_path
     framing = root / framing_path
+    frame = root / frame_path
     meta = Path(d) / 'meta.json'
     meta.write_text(json.dumps({'workspace_root': str(root), 'workspace_members': ['alpha'], 'packages': [
         {'id': 'alpha', 'name': 'alpha', 'manifest_path': str(root / 'crates/alpha/Cargo.toml'), 'dependencies': [],
@@ -65,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
     orig_proto = proto.read_text()
     orig_admission = admission.read_text()
     orig_framing = framing.read_text()
+    orig_frame = frame.read_text()
 
     def reset():
         lib.write_text(orig_lib)
@@ -72,6 +75,7 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
         proto.write_text(orig_proto)
         admission.write_text(orig_admission)
         framing.write_text(orig_framing)
+        frame.write_text(orig_frame)
 
     checks = []
     rc, _ = run('--write')
@@ -141,8 +145,14 @@ enum ReplyWire { OnTheWire }
                    rc == 1 and 'serde.variant Op::erase' in out, out))
     admission.write_text(orig_admission)
 
-    framing.write_text(orig_framing.replace('if self.schema != T::ID {',
-                                           f'if self.schema != T::ID && self.schema != {old_id} {{'))
+    frame.write_text(orig_frame.replace('if self.schema.0 != schema.0 {',
+                                       f'if self.schema.0 != schema.0 && self.schema != {old_id} {{'))
+    rc, out = run('--check')
+    checks.append(('mutant: changed SchemaId fails when open_as still accepts the old ID',
+                   rc == 1 and 'serde.variant Op::erase' in out, out))
+    frame.write_text(orig_frame)
+
+    framing.write_text(orig_framing.replace('self.open_as(T::NAME, T::ID)', 'self.open_as(T::NAME, self.schema())'))
     rc, out = run('--check')
     checks.append(('mutant: changed SchemaId fails when frame decoding still accepts the old ID',
                    rc == 1 and 'serde.variant Op::erase' in out, out))

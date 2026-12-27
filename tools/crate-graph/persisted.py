@@ -528,6 +528,7 @@ def current_id_only(root):
     admitted = rust_body(admission, 'impl AdmittedSchemas')
     snapshots = rust_body(admission, 'impl Register<SchemaInventory> for AdmittedSchemas')
     frames = rust_body(framing, 'impl Framed')
+    frame = read('value/src/schema/frame.rs')
     refusal = rust_body(framing, 'pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly')
     if not refusal.startswith('Anomaly::from_code(crate::errors::BEHIND_SCHEMA,'):
         return False
@@ -567,13 +568,22 @@ def current_id_only(root):
             Ok(Self(Arc::new(admitted)))
         '''),
         (frames, 'pub fn decode<T: Schema>(&self) -> Result<T>', '''
-            if self.family != T::NAME {
-                return Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!("", T::NAME, self.family,)));
+            use frame::Mismatch;
+            match self.open_as(T::NAME, T::ID) {
+                Ok(bytes) => T::try_decode(bytes),
+                Err(Mismatch::Family) => Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!("", T::NAME, self.family(),))),
+                Err(Mismatch::Schema) => Err(behind_schema(self.family(), self.schema())),
             }
-            if self.schema != T::ID {
-                return Err(behind_schema(&self.family, self.schema));
-            }
-            T::try_decode(&self.bytes)
+        '''),
+        (frame, 'pub fn family(&self) -> &str', 'self.family.as_str()'),
+        (frame, 'pub fn schema(&self) -> SchemaId', 'self.schema'),
+        (frame, 'pub fn bytes(&self) -> &[u8]', 'self.bytes.as_slice()'),
+        (frame, 'pub(super) fn open_as(&self, family: &str, schema: SchemaId) -> Result<&[u8], Mismatch>', '''
+            if self.family() != family { return Err(Mismatch::Family); }
+            if self.schema.0 != schema.0 { return Err(Mismatch::Schema); }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.schema.0 =~= schema.0); }
+            Ok(self.bytes())
         '''),
     )
     return all(rust_body(source, declaration) == ''.join(body.split()) for source, declaration, body in checks)

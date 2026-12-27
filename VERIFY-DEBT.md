@@ -11382,3 +11382,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   External bans follow production dependencies across workspace crates.
   Manifest metadata stops at the registry boundary, so the complete resolved graph still needs checking.
   The new checks expose TLS through cell records and Tokio through SQL indexes. Both need dependency cuts at their owners.
+- **R3 persisted-name gate (2026-12-27, unverified).** Schema evolution checks both the decoder and the extracted frame identity check.
+  Owes Rust frame and admission tests and review of retired persisted names with their format owners.
