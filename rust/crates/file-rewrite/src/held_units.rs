@@ -29,8 +29,6 @@ impl HeldUnits {
     /// Forgets what an earlier attempt read, which the next one reads again.
     pub fn restart(&mut self) { *self = Self::of(std::mem::take(&mut self.recorded)); }
 
-    fn is_recorded(&self) -> bool { held_units_step::has_evidence(self.recorded.is_empty()) }
-
     /// Holds the evidence to one row of the file, which carries `units`.
     pub fn hold_to(&mut self, units: impl IntoIterator<Item = KeyId>, closes: impl Fn(&KeyId) -> bool) {
         let mut missed = false;
@@ -49,7 +47,7 @@ impl HeldUnits {
 
     /// Holds the evidence to each row of a page whose units can be read. An erase that patches the page must not stop at another.
     pub fn hold_to_page(&mut self, table: &TableRef, page: &RecordBatch, closes: impl Fn(&KeyId) -> bool, memory: &Arc<MemoryBudget>) {
-        if !self.is_recorded() { return; }
+        if !held_units_step::has_evidence(self.recorded.is_empty()) { return; }
         let Ok(events) = EventBatch::new(page.clone()) else { return };
         for row in 0..events.len() {
             let read = events.borrow_event(row).and_then(|event| rtdb_catalog::erasure_units_of(table, &event, memory));

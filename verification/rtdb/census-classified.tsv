@@ -13551,7 +13551,7 @@ rust/crates/ffi-ephemeral/src/lib.rs	rtdb_abi_v8	shell	returns the static epheme
 rust/crates/file-rewrite/src/findings.rs	fmt	shell	Formats page and unit incidents with the unit lists selected by findings_step::unit_details
 rust/crates/file-rewrite/src/findings.rs	incident	shell	names the metric, the code and the database of a finding
 rust/crates/file-rewrite/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
-rust/crates/file-rewrite/src/held_units.rs	hold_to_page	shell	Decodes a recorded page and passes the readable rows to the evidence fold.
+rust/crates/file-rewrite/src/held_units.rs	hold_to_page	shell	Decodes the page only when has_evidence permits it and passes the units selected by readable_units to hold_to.
 rust/crates/file-rewrite/src/held_units.rs	missed	shell	Copies the evidence into the file report when the row count requires one.
 rust/crates/file-rewrite/src/page_values.rs	insert	shell	charge_with and spare_places of the verified page_step give the charge, which is held before the leaf is kept
 rust/crates/file-rewrite/src/page_values.rs	invalid	shell	formats one anomaly
