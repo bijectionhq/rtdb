@@ -102828,6 +102828,9 @@
         "rtdb_typed_memory::memory::reads::reads_step::unbounded_page": "rust/crates/typed-memory/src/memory/reads_step.rs",
         "rtdb_typed_memory::memory::reads::reads_step::validated": "rust/crates/typed-memory/src/memory/reads_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w31_step::admits_cut": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+        "rtdb_typed_memory::memory::reads::reads_w31_step::check_owner": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+        "rtdb_typed_memory::memory::reads::reads_w31_step::disclose_basis": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+        "rtdb_typed_memory::memory::reads::reads_w31_step::expiry_clock": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w31_step::redeems_unwitnessed": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
         "rtdb_typed_memory::memory::reads::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
@@ -106520,6 +106523,27 @@
           "find": "if deferred { None } else { turn }",
           "replace": "if deferred { turn } else { None }",
           "defect": "Spends a deferred reservation and retains a completed one."
+        },
+        "embedded_check_owner": {
+          "function": "rtdb_typed_memory::memory::reads::reads_w31_step::check_owner",
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "recorded && !journal_target",
+          "replace": "recorded && journal_target",
+          "defect": "Skips ownership validation for recorded answers bound for memory."
+        },
+        "embedded_expiry_clock": {
+          "function": "rtdb_typed_memory::memory::reads::reads_w31_step::expiry_clock",
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "Some(lower) if lower > at => lower,",
+          "replace": "Some(lower) if lower < at => lower,",
+          "defect": "Rewinds expiry to a stale physical sample."
+        },
+        "embedded_disclose_basis": {
+          "function": "rtdb_typed_memory::memory::reads::reads_w31_step::disclose_basis",
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "if redeeming { None } else { Some(error) }",
+          "replace": "if redeeming { Some(error) } else { None }",
+          "defect": "Exposes the basis failure during redemption."
         }
       }
     },

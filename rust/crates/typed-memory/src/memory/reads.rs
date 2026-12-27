@@ -171,6 +171,109 @@ impl MemoryDatabase {
             .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ScopeFilter::Unrestricted)))
     }
 
+    fn admit_answer_target(
+        &self, target: &AnswerTarget<'_>, recorded: bool, unwitnessed: bool, redeeming: bool,
+    ) -> Result<()> {
+        if reads_w31_step::check_owner(recorded, matches!(target, AnswerTarget::Journal(_))) && self.publication.is_journaled() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "Recorded reads require the owning durable session"));
+        }
+        if reads_w31_step::redeems_unwitnessed(unwitnessed, redeeming) {
+            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
+        }
+        Ok(())
+    }
+
+    fn evaluation_basis(&self, at: Option<u64>, now: Timestamp, redeeming: bool) -> Result<OpenedBasis<&Arc<State>>> {
+        let at = at.unwrap_or(self.head);
+        if self.observe_terminal(now).is_some_and(|seal| !seal.admits(at)) {
+            return Err(Anomaly::gone("The cut is outside the terminal hold"));
+        }
+        self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
+            reads_w31_step::disclose_basis(redeeming, error).unwrap_or_else(AnswerReadToken::invalid)
+        })
+    }
+
+    fn seal_read_cut(&self, basis: &OpenedBasis<&Arc<State>>) -> Result<(TimedCut, Vec<u8>)> {
+        let cut = TimedCut { basis: basis.cut(), system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };
+        let cut_token = TokenSealer::new(self.id).seal::<ReadCutToken>(
+            cut.basis.position(), &self.key, &cut.system_time.0.to_be_bytes(),
+        )?.into_bytes();
+        Ok((cut, cut_token))
+    }
+
+    fn redeemed_read(
+        &self, redemption: &Redemption<'_>, cut: TimedCut, cut_token: Vec<u8>, result: ReadResult, recorded: bool,
+    ) -> Result<MemoryRead> {
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        let current = family.closed_units(id);
+        redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
+        Ok(MemoryRead {
+            cut, result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
+            evidence: CutEvidence::Embedded { cut }, cut_token,
+        })
+    }
+
+    async fn evaluate_batch(
+        source: &mut source::MemorySections<'_>, budget: &mut source::Budget, batch: &TypedBatch<'_>,
+        redemption: &mut Option<Redemption<'_>>, queries: &[Query],
+    ) -> Result<ReadResult> {
+        if rtdb_buggify::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
+            super::yield_read().await;
+        }
+        let result = match redemption {
+            Some(redemption) => MemoryStorage::redeem(source, budget, batch, redemption).await?,
+            None => MemoryStorage::read(source, budget, batch, queries).await?.result,
+        };
+        if rtdb_buggify::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
+            super::yield_read().await;
+        }
+        Ok(result)
+    }
+
+    fn seal_witnesses(
+        &self, result: &ReadResult, queries: &[Query], cut: TimedCut, scope: &ScopeFilter, now: Timestamp, unwitnessed: bool,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
+        result.answers.iter().zip(queries).map(|(answer, query)| {
+            if unwitnessed { return Ok(None); }
+            let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
+            let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
+            let Some(payload) = evidence.encode()? else {
+                return Ok(None);
+            };
+            TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload)
+                .map(|sealed| Some(GuardToken::sealed(sealed.into_bytes()).encode()))
+        }).collect()
+    }
+
+    fn publish_answers(&self, pending: Vec<(AnswerHandle, HeldAnswer)>, target: AnswerTarget<'_>) -> Result<()> {
+        if pending.is_empty() { return Ok(()); }
+        // Another family member may have erased inputs across an await. Validate the entire
+        // batch under the ledger lock before publishing any observations.
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        let closed = family.closed_units(id);
+        for (_, held) in &pending {
+            held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
+        }
+        if let AnswerTarget::Journal(record) = target {
+            // No live answer exists until the authenticated record installs.
+            // Encoding a fused read includes every component, once per handle.
+            *record = self.encode_answer_batch(pending)?;
+        } else {
+            // A page cursor and a replay token have independent lifetimes. Even an exhausted
+            // page can issue a guard, and fetching it never consumes an earlier page's token.
+            let mut answers = self.answers.lock().expect("memory answer holds");
+            for (handle, held) in pending {
+                if !answers.contains_key(&handle) {
+                    answers.insert(handle, Arc::new(held));
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn evaluate_at(
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
@@ -179,24 +282,9 @@ impl MemoryDatabase {
         self.check_fault("read")?;
         let held = rtdb_typed_engine::count_contributors::redemption(queries, at.is_some())?;
         let (unwitnessed, recorded) = (options.witness == AnswerWitness::Unasked, options.witness == AnswerWitness::Recorded);
-        if recorded && matches!(&target, AnswerTarget::Memory) && self.publication.is_journaled() {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "Recorded reads require the owning durable session"));
-        }
-        if reads_w31_step::redeems_unwitnessed(unwitnessed, held.is_some()) {
-            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
-        }
-        let at = at.unwrap_or(self.head);
-        if self.observe_terminal(now).is_some_and(|seal| !seal.admits(at)) {
-            return Err(Anomaly::gone("The cut is outside the terminal hold"));
-        }
-        let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
-            if held.is_some() { AnswerReadToken::invalid() } else { error }
-        })?;
-        let cut = TimedCut { basis: basis.cut(), system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };
-        let cut_token = TokenSealer::new(self.id).seal::<ReadCutToken>(
-            cut.basis.position(), &self.key, &cut.system_time.0.to_be_bytes(),
-        )?.into_bytes();
+        self.admit_answer_target(&target, recorded, unwitnessed, held.is_some())?;
+        let basis = self.evaluation_basis(at, now, held.is_some())?;
+        let (cut, cut_token) = self.seal_read_cut(&basis)?;
         let state = basis.into_coverage().as_ref();
         let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -205,8 +293,9 @@ impl MemoryDatabase {
         };
         let definitions = state.definitions.as_ref();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
-        source.expiry_at = self.order_time().map(|time| time.timestamp()).max(self.storage_witness())
-            .map_or(cut.system_time, |time| time.max(cut.system_time));
+        source.expiry_at = Timestamp(reads_w31_step::expiry_clock(
+            cut.system_time.0, self.order_time().map(|time| time.timestamp().0), self.storage_witness().map(|time| time.0),
+        ));
         if !recorded { source.series_purpose = read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
@@ -218,36 +307,11 @@ impl MemoryDatabase {
             definitions, cut, scope, erasures, incarnation: self.state.incarnation, clock, report,
             max_page_bytes: options.max_page_bytes, records: recorded, columns: false,
         };
-        if rtdb_buggify::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
-            super::yield_read().await;
-        }
-        let mut result = match &mut redemption {
-            Some(redemption) => MemoryStorage::redeem(&mut source, &mut budget, &batch, redemption).await?,
-            None => MemoryStorage::read(&mut source, &mut budget, &batch, queries).await?.result,
-        };
-        if rtdb_buggify::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
-            super::yield_read().await;
-        }
+        let mut result = Self::evaluate_batch(&mut source, &mut budget, &batch, &mut redemption, queries).await?;
         if let Some(redemption) = &redemption {
-            let family = self.erasures.lock().expect("memory erase ledger");
-            let id = DatabaseId(self.id);
-            let current = family.closed_units(id);
-            redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
-            return Ok(MemoryRead {
-                cut, result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
-                evidence: CutEvidence::Embedded { cut }, cut_token,
-            });
+            return self.redeemed_read(redemption, cut, cut_token, result, recorded);
         }
-        let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
-            if unwitnessed { return Ok(None); }
-            let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
-            let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
-            let Some(payload) = evidence.encode()? else {
-                return Ok(None);
-            };
-            TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload)
-                .map(|sealed| Some(GuardToken::sealed(sealed.into_bytes()).encode()))
-        }).collect::<Result<_>>()?;
+        let witnesses = self.seal_witnesses(&result, queries, cut, scope, now, unwitnessed)?;
         // A later page or fused component can fail or be cancelled before the caller gets any handles.
         let mut pending = Vec::new();
         let records = result.record_pages(
@@ -256,30 +320,7 @@ impl MemoryDatabase {
         ).await?;
         let recorded_answers = records.answers;
         let fuse_records = records.components;
-        if !pending.is_empty() {
-            // Another family member may have erased inputs across an await. Validate the entire
-            // batch under the ledger lock before publishing any observations.
-            let family = self.erasures.lock().expect("memory erase ledger");
-            let id = DatabaseId(self.id);
-            let closed = family.closed_units(id);
-            for (_, held) in &pending {
-                held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
-            }
-            if let AnswerTarget::Journal(record) = target {
-                // No live answer exists until the authenticated record installs.
-                // Encoding a fused read includes every component, once per handle.
-                *record = self.encode_answer_batch(pending)?;
-            } else {
-                // A page cursor and a replay token have independent lifetimes. Even an exhausted
-                // page can issue a guard, and fetching it never consumes an earlier page's token.
-                let mut answers = self.answers.lock().expect("memory answer holds");
-                for (handle, held) in pending {
-                    if !answers.contains_key(&handle) {
-                        answers.insert(handle, Arc::new(held));
-                    }
-                }
-            }
-        }
+        self.publish_answers(pending, target)?;
         Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
     }
 

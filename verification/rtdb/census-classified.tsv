@@ -37985,20 +37985,28 @@ rust/crates/typed-memory/src/memory/purge.rs	unit_row_keys	shell	reads each requ
 rust/crates/typed-memory/src/memory/purge.rs	validate_probe_target	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	verify_snapshot_lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/reads.rs	admit_answer_target	shell	Uses check_owner before locking the publication binding and redeems_unwitnessed before opening a recorded count.
 rust/crates/typed-memory/src/memory/reads.rs	admit_guard	shell	splits the tag off and has the key verify it
 rust/crates/typed-memory/src/memory/reads.rs	admit_read	shell	judges the evidence of a read and opens its cut token
 rust/crates/typed-memory/src/memory/reads.rs	bind_guard	shell	puts the tag before the guard
+rust/crates/typed-memory/src/memory/reads.rs	evaluate_at	shell	Opens the admitted cut and erasure state, sets expiry_clock, evaluates the batch, then rechecks redemption or publishes staged answers.
+rust/crates/typed-memory/src/memory/reads.rs	evaluate_batch	shell	Calls the typed storage read or redemption port between the cooperative yield sites.
+rust/crates/typed-memory/src/memory/reads.rs	evaluation_basis	shell	Checks the terminal hold and opens the retained cut, mapping a hidden basis failure to an invalid token via disclose_basis.
 rust/crates/typed-memory/src/memory/reads.rs	guard_binding	shell	may_open decides over the length; opens the guard and hashes the parts under the key
 rust/crates/typed-memory/src/memory/reads.rs	invalid	shell	names the one refusal of a derived read token for the cut token
 rust/crates/typed-memory/src/memory/reads.rs	open_section_cursor	shell	refuses another database, then opens the token at the cut
 rust/crates/typed-memory/src/memory/reads.rs	plan_at	shell	Opens the retained basis selected by plan_basis and passes visible definitions and snapshot statistics to the join planner and validator.
 rust/crates/typed-memory/src/memory/reads.rs	plan_join_order	shell	Wraps the plan_at choice and maps errors through the read report.
+rust/crates/typed-memory/src/memory/reads.rs	publish_answers	shell	Rechecks every staged erasure under the family lock before encoding the journal batch or inserting absent memory handles.
 rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded without an output page bound
 rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
 rust/crates/typed-memory/src/memory/reads.rs	read_primary_page	shell	is_primary_page decides over the question; reads it and admits the answer at the same cut
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
+rust/crates/typed-memory/src/memory/reads.rs	redeemed_read	shell	Revalidates the recorded inputs under the erase lock and returns the aligned contributor page without a new handle.
+rust/crates/typed-memory/src/memory/reads.rs	seal_read_cut	shell	Seals the retained position and its recorded time under the database key.
 rust/crates/typed-memory/src/memory/reads.rs	seal_section_cursor	shell	is_of_cut decides over the cursor, then seals it
+rust/crates/typed-memory/src/memory/reads.rs	seal_witnesses	shell	Encodes and seals available derived footprints in query order when witnesses were requested.
 rust/crates/typed-memory/src/memory/reads.rs	stage_journal_read	shell	Provides one journal batch slot to read_at and pairs its contents with the resulting page.
 rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
 rust/crates/typed-memory/src/memory/relations.rs	accept	shell	Asks folds_in_place, or joins the tuple, charges it, and keeps or releases it by the residual
