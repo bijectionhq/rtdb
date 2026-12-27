@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bijectionhq/rtdb/rust/release/release-manifest.schema.json",
   "title": "RTDB release manifest",
-  "description": "One RTDB source revision's release (round 28 G5). Its address is the SHA-256 of the exact published file, written `sha256:<hex>`. The publisher encodes the file as canonical JSON (sorted keys, no insignificant whitespace, UTF-8). Consumers verify the file bytes against the accepted address before decoding. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, the Logkeeper module and keeper image the cell module composes, and the Logkeeper sources and upstream evidence RTDB's proofs rest on. rust/release/manifest.py assembles and checks it.",
+  "description": "One RTDB source revision's release (round 28 G5). Its address is the SHA-256 of the exact published file, written `sha256:<hex>`. The publisher encodes the file as canonical JSON (sorted keys, no insignificant whitespace, UTF-8). Consumers verify the file bytes against the accepted address before decoding. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, the Logkeeper module and keeper image the cell module composes, the Logkeeper contract version that joins them, and what RTDB assumes of that contract. rust/release/manifest.py assembles and checks it.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper", "proof"],
   "properties": {
-    "schema_version": {"const": 3},
+    "schema_version": {"const": 4},
     "rtdb": {
       "description": "The one source revision every other entry was built from.",
       "type": "object",
@@ -62,105 +62,71 @@
       }
     },
     "logkeeper": {
-      "description": "The Logkeeper revision in Cargo.lock, the upstream source of the keeper fleet included in the RTDB cell module tree, and the keeper image built from that revision.",
+      "description": "The Logkeeper contract that the node links, and the keepers beside it. RTDB and Logkeeper release on their own. A contract version is Logkeeper's `LOG_FORMAT`. `accepted` is the range of keeper contracts that the linked client works with: its own, and the one before it where Logkeeper negotiates the two. The revisions name what was built and are not compared with each other.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["revision", "module", "keeper_image"],
+      "required": ["contract", "accepted", "revision", "module", "keeper_image"],
       "properties": {
-        "revision": {"$ref": "#/$defs/revision"},
-        "module": {
+        "contract": {"$ref": "#/$defs/count"},
+        "accepted": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["source", "ref"],
+          "required": ["minimum", "maximum"],
+          "properties": {"minimum": {"$ref": "#/$defs/count"}, "maximum": {"$ref": "#/$defs/count"}}
+        },
+        "revision": {"description": "The commit that Cargo.lock resolves for the node.", "$ref": "#/$defs/revision"},
+        "module": {
+          "description": "The upstream source of the keeper fleet in the RTDB cell module tree.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "ref", "contract"],
           "properties": {
             "source": {"const": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"},
-            "ref": {"$ref": "#/$defs/revision"}
+            "ref": {"$ref": "#/$defs/revision"},
+            "contract": {"$ref": "#/$defs/count"}
           }
         },
         "keeper_image": {
+          "description": "The keeper image, with the revision that its own label states.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["digest"],
+          "required": ["digest", "revision", "contract"],
           "properties": {
-            "digest": {"$ref": "#/$defs/digest"}
+            "digest": {"$ref": "#/$defs/digest"},
+            "revision": {"$ref": "#/$defs/revision"},
+            "contract": {"$ref": "#/$defs/count"}
           }
         }
       }
     },
     "proof": {
-      "description": "What RTDB's proofs rest on in Logkeeper, kept apart from the linked and deployed `logkeeper.revision`. A record of a claim, not proof execution.",
+      "description": "What RTDB's proofs and shipped code rest on in Logkeeper. A record of claims, not proof execution.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["logkeeper", "evidence", "assumptions"],
+      "required": ["logkeeper", "assumptions", "conformance"],
       "properties": {
         "logkeeper": {
-          "description": "The Logkeeper commit the RTDB Lean package declares in lakefile.lean and the one its frozen lake-manifest.json resolved. RTDB Lean claims are over `resolved`.",
+          "description": "The Logkeeper commit that the RTDB Lean package declares in lakefile.lean, the one that its lake-manifest.json resolved, and their contract version, which equals `logkeeper.contract`.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["declared", "resolved"],
+          "required": ["declared", "resolved", "contract"],
           "properties": {
             "declared": {"$ref": "#/$defs/revision"},
-            "resolved": {"$ref": "#/$defs/revision"}
-          }
-        },
-        "evidence": {
-          "description": "Logkeeper's evidence store and its signed history as read. `commit` is absent exactly when no store was read, and then every assumption is `unknown`. `trust_revision` is the Logkeeper commit whose live and retired evidence keys were trusted: the later of `logkeeper.revision` and the one RTDB pins. `statement` is the verified head of a sound history (`first-contact`, `extends`). `checkpoint` is what a later reader must find in the history: that head when it is sound, else the newest previous release's checkpoint unchanged (absent when there is none).",
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["ref", "trust_revision", "history"],
-          "properties": {
-            "ref": {"const": "refs/logkeeper/evidence"},
-            "commit": {"$ref": "#/$defs/revision"},
-            "trust_revision": {"$ref": "#/$defs/revision"},
-            "statement": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["genesis", "head", "signer", "time"],
-              "properties": {
-                "genesis": {"$ref": "#/$defs/sha256"},
-                "head": {"$ref": "#/$defs/sha256"},
-                "signer": {"type": "string", "pattern": "\\S"},
-                "time": {"$ref": "#/$defs/time"}
-              }
-            },
-            "history": {
-              "description": "`unread`: no store was read. `first-contact`: no head is retained, so what was dropped before this read cannot be detected. `extends`: the history holds every retained head. The rest judge nothing, and every assumption takes their state: `unreadable` (the trust root or the head breaks the format), `truncated` (the stored statements are not the ancestors the head signed), `untrusted` (no live key, nor a retired key within its boundary, signed the head), `rewound` (a retained head is not in the history).",
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["state", "detail", "retained"],
-              "properties": {
-                "state": {"enum": ["unread", "first-contact", "extends", "unreadable", "truncated", "untrusted", "rewound"]},
-                "detail": {"type": "string", "pattern": "\\S"},
-                "retained": {
-                  "description": "Every head the history was held to: `rtdb` is the reviewed one in rust/release/logkeeper-evidence.json, `previous-release` each distinct `checkpoint` of the earlier manifests, newest last, `logkeeper` the one Logkeeper retains at `trust_revision`, and `logkeeper-retired` each statement through which a retired key there still counts. That boundary names no `genesis`. A retained head shows loss and gives no key authority.",
-                  "type": "array",
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["source", "head"],
-                    "properties": {
-                      "source": {"enum": ["rtdb", "previous-release", "logkeeper", "logkeeper-retired"]},
-                      "genesis": {"$ref": "#/$defs/sha256"},
-                      "head": {"$ref": "#/$defs/sha256"}
-                    }
-                  }
-                }
-              }
-            },
-            "checkpoint": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["genesis", "head"],
-              "properties": {"genesis": {"$ref": "#/$defs/sha256"}, "head": {"$ref": "#/$defs/sha256"}}
-            }
+            "resolved": {"$ref": "#/$defs/revision"},
+            "contract": {"$ref": "#/$defs/count"}
           }
         },
         "assumptions": {
-          "description": "One entry per claim RTDB makes on Logkeeper, its shipped code's in rust/release/logkeeper-reliance.json and each foreign contract in verification/verus/foreign_contracts/leaves.json, sorted by contract: the Logkeeper proof unit that must discharge it at `logkeeper.revision` and the judged state of the store's records for that commit's input closure.",
+          "description": "One entry per claim that RTDB makes on the Logkeeper contract, sorted by `contract`.",
           "type": "array",
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/assumption"}
+        },
+        "conformance": {
+          "description": "One entry per Logkeeper revision that this manifest names, sorted by `revision`: whether a trusted attester signed that it meets its contract version. `unattested` says that no attestation was given, and is never read as a pass. An attested failure, a foreign signer or a bad signature stops the assembly, so no manifest states one.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/conformance"}
         }
       }
     }
@@ -169,16 +135,27 @@
     "assumption": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "file", "functions", "reliance", "state", "detail", "records", "refused", "premises"],
+      "required": ["contract", "relied_by", "model", "owner", "functions", "reliance"],
       "properties": {
         "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
-        "relied_by": {"description": "The RTDB Verus units that select the foreign contract. Empty for a claim of rust/release/logkeeper-reliance.json, which only shipped code rests on.", "type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
-        "model": {"description": "The RTDB source that restates the contract, or the shipped source that calls the functions when no RTDB unit selects it.", "type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
+        "relied_by": {
+          "description": "The RTDB Verus units that select the foreign contract. Empty for a claim of rust/release/logkeeper-reliance.json, which only shipped code rests on.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}
+        },
+        "model": {
+          "description": "The RTDB source that restates the contract, or the shipped source that calls the functions when no RTDB unit selects it.",
+          "type": "string",
+          "pattern": "^rust/crates/[^ ]+\\.rs$"
+        },
         "owner": {"const": "https://github.com/bijectionhq/logkeeper.git"},
-        "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
-        "revision": {"$ref": "#/$defs/revision"},
-        "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
-        "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
+        "functions": {
+          "description": "The public functions of the Logkeeper contract that the claim is about.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}
+        },
         "reliance": {
           "description": "The RTDB sources (`rust/crates/*/src`, without `tests` modules) whose code names each function: anywhere (`name-scan`, for a foreign contract), or in a path through a Logkeeper crate (`path-scan`, for a claim only shipped code rests on). `complete` is always false: neither scan follows aliases, wrappers, re-exports or methods, and a name scan lists a same-named item, so RTDB has not observed its full reliance.",
           "type": "object",
@@ -201,98 +178,23 @@
               }
             }
           }
-        },
-        "state": {
-          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `withdrawn`, `untrusted`, `unreadable`, `truncated`, `rewound`) say no record of the unit counts; `absent` is signed by the history's head. `conflict` says counted records disagree and keeps them. Claim states (`failed`, `missing`, `premised`, `current`) judge the counted records. `premised` records passed and cover every named function but leave RTDB a premise on one of them, which no RTDB claim meets. Only `current` discharges.",
-          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "withdrawn", "untrusted", "unreadable", "truncated", "rewound", "conflict", "failed", "missing", "premised", "current"]
-        },
-        "detail": {"type": "string", "pattern": "\\S"},
-        "records": {
-          "description": "Every counted record, sorted by `result`, whatever the state: each one admitted by the signed history, complete, on `revision`'s toolchain pin and over `revision`'s bytes at every path of its closure. A passed one also attests the pinned tools, was admitted by a signer trusted at `trust_revision` and never withdrawn. A failed one counts whoever admitted it, until a signer trusted there withdraws it.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"$ref": "#/$defs/record"}
-        },
-        "refused": {
-          "description": "Every admitted record of `revision`'s closures that does not count, sorted by `result`, with why. It is listed beside a claim state too.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["paths", "closure", "result", "outcome", "reason"],
-            "properties": {
-              "paths": {"$ref": "#/$defs/sha256"},
-              "closure": {"$ref": "#/$defs/sha256"},
-              "result": {"$ref": "#/$defs/sha256"},
-              "outcome": {"enum": ["passed", "failed"]},
-              "reason": {"enum": ["toolchain", "partial", "withdrawn", "untrusted"]}
-            }
-          }
-        },
-        "premises": {
-          "description": "The caller obligations the counted records leave open, sorted by `sha256`, the SHA-256 of the exact statement text, each with the upstream `functions` it binds (none: the whole unit) and the counted `results` stating it. RTDB states no claim that meets one.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["sha256", "functions", "statement", "results"],
-            "properties": {
-              "sha256": {"$ref": "#/$defs/sha256"},
-              "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "\\S"}},
-              "statement": {"type": "string", "pattern": "\\S"},
-              "results": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}}
-            }
-          }
-        },
-        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`: the declared pin every counted record ran on, present exactly when one counts. The executed tools are each record's signer-attested `observed`.", "$ref": "#/$defs/sha256"}
+        }
       }
     },
-    "record": {
-      "description": "One store record: `<unit>/<paths>/<closure>/<result>/evidence.json` at `proof.evidence.commit`.",
+    "conformance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "result", "paths", "closure", "outcome", "admitted", "observed", "unchecked", "callers_changed"],
+      "required": ["revision", "contract", "state"],
       "properties": {
-        "source": {"$ref": "#/$defs/revision"},
-        "result": {"$ref": "#/$defs/sha256"},
-        "paths": {"$ref": "#/$defs/sha256"},
-        "closure": {"$ref": "#/$defs/sha256"},
-        "outcome": {"enum": ["passed", "failed"]},
-        "admitted": {
-          "description": "Every signed statement that admitted the record. `trusted` says that a live key at `trust_revision` signed it, or a retired key whose boundary contains it; when false, `signer` is only what the statement claims.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["statement", "signer", "time", "trusted"],
-            "properties": {
-              "statement": {"$ref": "#/$defs/sha256"},
-              "signer": {"type": "string", "pattern": "\\S"},
-              "time": {"$ref": "#/$defs/time"},
-              "trusted": {"type": "boolean"}
-            }
-          }
-        },
-        "observed": {"description": "The executed tool identities the record states under its signers' attestation (Verus, Rust and Z3 versions, launcher and solver SHA-256); a tool it could not read is omitted.", "type": "object", "additionalProperties": {"type": "string"}},
-        "unchecked": {
-          "description": "Each place the record says its proof asks Verus to trust rather than check.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["file", "line", "text"],
-            "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}, "text": {"type": "string"}}
-          }
-        },
-        "callers_changed": {"description": "The Logkeeper caller files the record attributes whose bytes differ at `revision`: attribution, never a state.", "type": "array", "uniqueItems": true, "items": {"type": "string"}}
+        "revision": {"$ref": "#/$defs/revision"},
+        "contract": {"$ref": "#/$defs/count"},
+        "state": {"enum": ["attested", "unattested"]},
+        "attester": {"type": "string", "pattern": "\\S"},
+        "sha256": {"description": "The SHA-256 of the attestation document.", "$ref": "#/$defs/sha256"}
       }
     },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "time": {"description": "The signer's claimed UTC time. It decides nothing.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "module": {
       "type": "object",

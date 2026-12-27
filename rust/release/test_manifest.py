@@ -7,12 +7,13 @@ from pathlib import Path
 
 import manifest as release
 from build import locked_logkeeper_revision, selected_logkeeper_revision
-from upstream_evidence import LEAVES, RELIANCE, RETAINED
+from upstream_evidence import CONTRACT, Contract
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
 
 REVISION = "a" * 40
 LOGKEEPER = "b" * 40
-HEAD = {"genesis": "1" * 64, "head": "2" * 64}
+KEEPER = "7" * 40
+CONTRACT_VERSION = 34
 CAPABILITIES = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
 
 
@@ -23,7 +24,7 @@ def node_config(**labels):
 
 def sample():
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "rtdb": {"revision": REVISION, "version": "0.1.0"},
         "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
                        "platform": "linux/arm64", "capabilities": copy.deepcopy(CAPABILITIES)},
@@ -32,29 +33,50 @@ def sample():
                     "cell": {"path": "aws/terraform/rtdb-cell", "tree": "e" * 40},
                     "pool": {"path": "aws/terraform/rtdb-pool", "tree": "f" * 40}},
         "pool_classes": copy.deepcopy(release.pool_classes(release.REPOSITORY)),
-        "logkeeper": {"revision": LOGKEEPER,
-                      "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster", "ref": LOGKEEPER},
-                      "keeper_image": {"digest": "sha256:" + "9" * 64}},
-        "proof": {"logkeeper": {"declared": "7" * 40, "resolved": "8" * 40},
-                  "evidence": {"ref": "refs/logkeeper/evidence", "commit": "6" * 40, "trust_revision": LOGKEEPER,
-                               "statement": {**HEAD, "signer": "verifier", "time": "2026-12-01T00:00:00Z"}, "checkpoint": dict(HEAD),
-                               "history": {"state": "first-contact", "detail": "no checkpoint", "retained": []}}, "assumptions": [
-            assumption("logkeeper-count-admits-one", "verus/budget", "primitives/src/budget.rs", "count_admits_one"),
-            assumption("logkeeper-witness-passed", "verus/witnessed_time", "law/src/witnessed_time.rs", "witness_passed"),
-        ]},
+        "logkeeper": {"contract": CONTRACT_VERSION, "accepted": {"minimum": CONTRACT_VERSION, "maximum": CONTRACT_VERSION},
+                      "revision": LOGKEEPER,
+                      "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster",
+                                 "ref": LOGKEEPER, "contract": CONTRACT_VERSION},
+                      "keeper_image": {"digest": "sha256:" + "9" * 64, "revision": KEEPER, "contract": CONTRACT_VERSION}},
+        "proof": {"logkeeper": {"declared": LOGKEEPER, "resolved": LOGKEEPER, "contract": CONTRACT_VERSION},
+                  "assumptions": [assumption("logkeeper-count-admits-one", "count_admits_one"),
+                                  assumption("logkeeper-witness-passed", "witness_passed")],
+                  "conformance": [{"revision": KEEPER, "contract": CONTRACT_VERSION, "state": "unattested"},
+                                  {"revision": LOGKEEPER, "contract": CONTRACT_VERSION, "state": "attested",
+                                   "attester": "logkeeper-ci", "sha256": "2" * 64}]},
     }
 
 
-def assumption(contract, unit, file, function):
+def assumption(contract, function):
     return {
         "contract": contract, "relied_by": ["verus/reclaim_kernel_step"], "model": "rust/crates/reclaim/src/kernel_step.rs",
-        "owner": "https://github.com/bijectionhq/logkeeper.git", "unit": unit, "revision": LOGKEEPER,
-        "file": file, "functions": [function],
+        "owner": "https://github.com/bijectionhq/logkeeper.git", "functions": [function],
         "reliance": {"basis": "name-scan", "complete": False,
                      "files": [{"file": "rust/crates/reclaim/src/kernel_step.rs", "functions": [function]}]},
-        "state": "absent", "detail": "Logkeeper's evidence store holds no record of the unit",
-        "records": [], "refused": [], "premises": [],
     }
+
+
+def source(directory, ledger=LOGKEEPER, version=CONTRACT_VERSION, declared=LOGKEEPER, resolved=LOGKEEPER, fleet=LOGKEEPER, **decided):
+    """The files of a checkout that select a Logkeeper revision or a contract version."""
+    repository = Path(directory)
+    upstream = "https://github.com/bijectionhq/logkeeper"
+    for path, text in {
+        release.PERSISTED: json.dumps({"revision": ledger, "names": {"wire.literal": [f"logkeeper LOG_FORMAT={version}", "logkeeper/fence/v1"]}}),
+        CONTRACT: json.dumps({"keepers_behind": 0, "revisions": {}, "attesters": {}, **decided}),
+        "verification/rtdb/lakefile.lean": f'require logkeeper from git "{upstream}" @\n  "{declared}" / "verification/lean"\n',
+        "verification/rtdb/lake-manifest.json": json.dumps({"packages": [{
+            "url": upstream, "type": "git", "subDir": "verification/lean", "rev": resolved, "inputRev": resolved,
+            "name": "logkeeper", "inherited": False}]}),
+        "aws/terraform/rtdb-cell/keepers.tf": 'module "keepers" {\n  source = "./keeper-fleet"\n}\n',
+        "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM": f"{release.LOGKEEPER_MODULE}?ref={fleet}\n",
+    }.items():
+        (repository / path).parent.mkdir(parents=True, exist_ok=True)
+        (repository / path).write_text(text, encoding="utf-8")
+    return repository
+
+
+def keeper_config(revision):
+    return {"linux/arm64": {"os": "linux", "architecture": "arm64", "config": {"Labels": {REVISION_LABEL: revision}}}}
 
 
 class ManifestTest(unittest.TestCase):
@@ -105,126 +127,54 @@ class ManifestTest(unittest.TestCase):
             lambda m: m.pop("proof"),
             lambda m: m["proof"].pop("logkeeper"),
             lambda m: m["proof"]["logkeeper"].update(resolved="HEAD"),
-            lambda m: m["proof"]["assumptions"][0].update(state="passed"),
+            lambda m: m["proof"].pop("conformance"),
+            lambda m: m["proof"].update(evidence={}),
+            lambda m: m["proof"]["conformance"][0].update(state="failed"),
+            lambda m: m["proof"]["assumptions"][0].update(unit="verus/budget"),
+            lambda m: m["proof"]["assumptions"][0].update(file="law/src/lease.rs"),
             lambda m: m["proof"]["assumptions"][0].update(owner="https://github.com/bijectionhq/rtdb.git"),
-            lambda m: m["proof"]["assumptions"][0].update(record="evidence.json"),
-            lambda m: m["proof"]["assumptions"][0].update(result="short"),
-            lambda m: m["proof"]["assumptions"][0].pop("detail"),
-            lambda m: m["proof"]["assumptions"][0].update(revision_of_proof="1" * 40),
+            lambda m: m["proof"]["assumptions"][0].pop("functions"),
         ]:
             manifest = sample()
             mutate(manifest)
             with self.assertRaises(ValueError):
                 check(manifest)
 
-    def test_each_state_carries_the_records_it_rests_on(self):
-        counted = {"source": "a" * 40, "result": "b" * 64, "paths": "c" * 64, "closure": "d" * 64, "outcome": "passed",
-                   "admitted": [{"statement": "2" * 64, "signer": "verifier", "time": "2026-12-01T00:00:00Z", "trusted": True}],
-                   "observed": {"verus": "0.2026.11.22.1ce6a59", "z3": "4.16.0"},
-                   "unchecked": [], "callers_changed": []}
-        refuted = dict(counted, result="f" * 64, outcome="failed")
-        statement = "the caller supplies the charged count"
-        premise = {"sha256": hashlib.sha256(statement.encode()).hexdigest(), "functions": [], "statement": statement, "results": ["b" * 64]}
-        manifest = sample()
-        manifest["proof"]["assumptions"][0].update(records=[counted], premises=[premise], toolchain="e" * 64, state="premised")
-        manifest["proof"]["assumptions"][1].update(records=[counted, refuted], toolchain="e" * 64, state="conflict",
-                                                   refused=[{"paths": "c" * 64, "closure": "d" * 64, "result": "0" * 64, "outcome": "passed", "reason": "untrusted"}])
-        check(manifest)
-        for mutate in [
-            lambda first, second: first.pop("records"),
-            lambda first, second: first.update(records=[]),
-            lambda first, second: first.update(records=[counted, refuted]),
-            lambda first, second: first.update(state="failed"),
-            lambda first, second: first.update(state="current"),
-            lambda first, second: first.update(premises=[]),
-            lambda first, second: first.update(state="untrusted"),
-            lambda first, second: first.update(state="rewound"),
-            lambda first, second: first.pop("toolchain"),
-            lambda first, second: first.update(assumes=[]),
-            lambda first, second: first["records"][0].pop("admitted"),
-            lambda first, second: first["records"][0]["admitted"][0].update(trusted=False),
-            lambda first, second: first["records"][0]["observed"].update(solver=None),
-            lambda first, second: first["premises"][0].update(statement="another obligation"),
-            lambda first, second: first["premises"][0].update(results=["f" * 64]),
-            lambda first, second: first["reliance"].update(complete=True),
-            lambda first, second: second.update(records=[counted]),
-            lambda first, second: second["refused"][0].update(reason="stale"),
-        ]:
-            changed = copy.deepcopy(manifest)
-            mutate(*changed["proof"]["assumptions"])
-            with self.assertRaises(ValueError):
-                check(changed)
-        absent = sample()
-        absent["proof"]["assumptions"][0].update(toolchain="e" * 64)
-        with self.assertRaises(ValueError):
-            check(absent)
-
-    def test_only_a_sound_history_judges_records_or_moves_the_checkpoint(self):
-        old = {"genesis": "1" * 64, "head": "3" * 64}
-        previous = [{"source": "previous-release", **old}]
-
-        def under(state, assumed, retained=(), **fields):
-            manifest = sample()
-            evidence = manifest["proof"]["evidence"]
-            evidence["history"] = {"state": state, "detail": state, "retained": list(retained)}
-            for key, value in fields.items():
-                evidence.pop(key) if value is None else evidence.update({key: value})
-            for entry in manifest["proof"]["assumptions"]:
-                entry["state"] = assumed
-            return manifest
-
-        unread = {"commit": None, "statement": None}
-        for manifest in [
-            under("extends", "absent", previous),
-            under("extends", "truncated", previous),
-            under("extends", "absent", [{"source": "logkeeper-retired", "head": "3" * 64}]),
-            under("rewound", "rewound", [{"source": "previous-release", **HEAD}, *previous], checkpoint=old, statement=None),
-            under("unread", "unknown", checkpoint=None, **unread),
-            under("unread", "unknown", previous, checkpoint=old, **unread),
-            under("rewound", "rewound", previous, checkpoint=old, statement=None),
-            under("rewound", "rewound", [{"source": "rtdb", **old}], checkpoint=None, statement=None),
-            under("untrusted", "untrusted", checkpoint=None, statement=None),
-        ]:
+    def test_the_keepers_and_the_proofs_fit_the_linked_contract(self):
+        behind = sample()
+        behind["logkeeper"]["accepted"]["minimum"] = CONTRACT_VERSION - 1
+        behind["logkeeper"]["keeper_image"]["contract"] = CONTRACT_VERSION - 1
+        behind["proof"]["conformance"][0]["contract"] = CONTRACT_VERSION - 1
+        for manifest in (sample(), behind):
             check(manifest)
-        for manifest in [
-            under("extends", "absent"),
-            under("first-contact", "absent", previous),
-            under("extends", "absent", previous * 2),
-            under("extends", "absent", [{"source": "previous-release", "head": "3" * 64}]),
-            under("extends", "absent", [{"source": "logkeeper-retired", **old}]),
-            under("extends", "absent", [{"source": "rtdb", **old}, {"source": "rtdb", **HEAD}]),
-            under("rewound", "rewound", [{"source": "previous-release", **HEAD}, *previous], checkpoint=HEAD, statement=None),
-            under("first-contact", "absent", checkpoint=None),
-            under("first-contact", "absent", statement=None),
-            under("rewound", "rewound", previous, statement=None),
-            under("rewound", "absent", previous, checkpoint=old, statement=None),
-            under("unread", "absent", checkpoint=None, **unread),
-            under("unread", "unknown", checkpoint=None, statement=None),
-            under("forged", "absent"),
+        for mutate in [
+            lambda m: m["logkeeper"].update(accepted={"minimum": CONTRACT_VERSION - 2, "maximum": CONTRACT_VERSION}),
+            lambda m: m["logkeeper"].update(accepted={"minimum": CONTRACT_VERSION, "maximum": CONTRACT_VERSION + 1}),
+            lambda m: m["logkeeper"]["keeper_image"].update(contract=CONTRACT_VERSION - 1),
+            lambda m: m["logkeeper"]["module"].update(contract=CONTRACT_VERSION + 1),
+            lambda m: m["logkeeper"].update(contract=CONTRACT_VERSION + 1),
+            lambda m: m["proof"]["logkeeper"].update(contract=CONTRACT_VERSION - 1),
+            lambda m: m["proof"]["logkeeper"].update(resolved="8" * 40),
+            lambda m: m["proof"]["conformance"].reverse(),
+            lambda m: m["proof"]["conformance"].pop(),
+            lambda m: m["proof"]["conformance"][0].update(contract=CONTRACT_VERSION - 1),
+            lambda m: m["proof"]["conformance"][0].update(state="attested"),
+            lambda m: m["proof"]["conformance"][1].update(state="unattested"),
+            lambda m: m["proof"]["conformance"][1].pop("sha256"),
         ]:
+            manifest = sample()
+            mutate(manifest)
             with self.assertRaises(ValueError):
                 check(manifest)
-
-    def test_a_previous_manifest_is_read_only_under_the_address_of_its_bytes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "out"
-            address = release.write_manifest(output, sample())
-            path = output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json"
-            self.assertEqual(release.read_manifest(path), sample())
-            path.write_bytes(path.read_bytes().replace(b"6" * 40, b"4" * 40))
-            with self.assertRaisesRegex(ValueError, "digest of its bytes"):
-                release.read_manifest(path)
 
     def test_every_entry_comes_from_one_source_revision(self):
         for mutate in [
             lambda m: m["modules"].update(revision="1" * 40),
-            lambda m: m["logkeeper"]["module"].update(ref="2" * 40),
             lambda m: m["node_image"].update(digest="sha256:" + "3" * 64),
             lambda m: m["issuer"].update(file="rtdb-identity-issuer-0.2.0-linux-arm64.zip"),
             lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.pool-roots"]),
-            lambda m: m["proof"]["assumptions"][1].update(revision="1" * 40),
             lambda m: m["proof"]["assumptions"].reverse(),
-            lambda m: m["proof"]["assumptions"].append(dict(m["proof"]["assumptions"][0], state="unknown")),
+            lambda m: m["proof"]["assumptions"].append(dict(m["proof"]["assumptions"][0], functions=["other"])),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -247,11 +197,24 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.node_image("registry.example/rtdb:latest", node_config(), REVISION, LOGKEEPER, CAPABILITIES)
 
-    def test_the_keeper_image_must_be_built_from_the_locked_logkeeper_revision(self):
-        index = {"linux/arm64": {"os": "linux", "architecture": "arm64", "config": {"Labels": {REVISION_LABEL: LOGKEEPER}}}}
-        self.assertEqual(release.keeper_image("sha256:" + "9" * 64, index, LOGKEEPER), {"digest": "sha256:" + "9" * 64})
-        with self.assertRaises(ValueError):
-            release.keeper_image("sha256:" + "9" * 64, index, "1" * 40)
+    def test_the_keeper_image_may_have_another_commit_and_must_have_an_accepted_contract(self):
+        image = "sha256:" + "9" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            for behind, version, accepted in ((0, 34, True), (0, 33, False), (1, 33, True), (1, 32, False), (1, 35, False)):
+                with self.subTest(behind=behind, version=version):
+                    contract = Contract(source(directory, keepers_behind=behind, revisions={KEEPER: version}), LOGKEEPER)
+                    if accepted:
+                        self.assertEqual(release.keeper_image(image, keeper_config(KEEPER), contract),
+                                         {"digest": image, "revision": KEEPER, "contract": version})
+                    else:
+                        with self.assertRaisesRegex(ValueError, f"has Logkeeper contract {version}"):
+                            release.keeper_image(image, keeper_config(KEEPER), contract)
+            contract = Contract(source(directory), LOGKEEPER)
+            self.assertEqual(release.keeper_image(image, keeper_config(LOGKEEPER), contract)["contract"], CONTRACT_VERSION)
+            with self.assertRaisesRegex(ValueError, "states no contract version"):
+                release.keeper_image(image, keeper_config(KEEPER), contract)
+            with self.assertRaisesRegex(ValueError, "no full Logkeeper revision"):
+                release.keeper_image(image, keeper_config("main"), contract)
 
     def test_the_checked_in_capabilities_are_well_formed(self):
         capabilities = release.declared_capabilities(release.CAPABILITIES)
@@ -279,36 +242,30 @@ class ManifestTest(unittest.TestCase):
         check(manifest)
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
-    def test_the_cell_module_and_observer_share_the_product_logkeeper_revision(self):
+    def test_the_checked_in_sources_target_one_logkeeper_contract(self):
         revision = selected_logkeeper_revision(release.REPOSITORY)
-        self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY), revision)
+        contract = Contract(release.REPOSITORY, revision)
         self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock"), revision)
         self.assertEqual(release.persisted_logkeeper_ref(release.REPOSITORY), revision)
+        contract.keeper(release.composed_logkeeper_ref(release.REPOSITORY), "the keeper fleet")
+        self.assertEqual(release.proof_target(release.REPOSITORY, contract)["contract"], contract.version)
 
-    def test_a_proof_package_on_another_logkeeper_is_recorded_apart_from_the_linked_revision(self):
+    def test_the_proofs_may_have_another_commit_and_must_have_the_linked_contract(self):
+        lean = "8" * 40
         with tempfile.TemporaryDirectory() as directory:
-            repository = Path(directory)
-            proof = repository / "verification/rtdb"
-            proof.mkdir(parents=True)
-            upstream_proof = release.REPOSITORY / "verification/rtdb"
-            resolved = release.proof_logkeeper_selection(release.REPOSITORY)["resolved"]
-            declared = release.proof_logkeeper_selection(release.REPOSITORY)["declared"]
-            (proof / "lake-manifest.json").write_bytes((upstream_proof / "lake-manifest.json").read_bytes())
-            (proof / "lakefile.lean").write_text((upstream_proof / "lakefile.lean").read_text().replace(declared, "1" * 40))
-            for path in (LEAVES, RELIANCE, RETAINED, *(f"verification/verus/{area}/area.json" for area in ("pin_charge", "reclaim_kernel_step"))):
-                (repository / path).parent.mkdir(parents=True, exist_ok=True)
-                (repository / path).write_bytes((release.REPOSITORY / path).read_bytes())
-            recorded = release.proof(repository, LOGKEEPER)
-            self.assertEqual(recorded["logkeeper"], {"declared": "1" * 40, "resolved": resolved})
-            self.assertEqual({entry["revision"] for entry in recorded["assumptions"]}, {LOGKEEPER})
-            self.assertEqual({entry["state"] for entry in recorded["assumptions"]}, {"unknown"})
-            self.assertEqual(recorded["evidence"]["history"]["state"], "unread")
-            self.assertNotIn("commit", recorded["evidence"])
-            manifest = sample()
-            manifest["proof"] = recorded
-            check(manifest)
-            with self.assertRaisesRegex(ValueError, "same exact Logkeeper commit"):
-                release.proof_logkeeper_ref(repository)
+            repository = source(directory, declared=lean, resolved=lean, revisions={lean: CONTRACT_VERSION})
+            self.assertEqual(release.proof_target(repository, Contract(repository, LOGKEEPER)),
+                             {"declared": lean, "resolved": lean, "contract": CONTRACT_VERSION})
+            for declared, resolved in ((lean, lean), (LOGKEEPER, lean), (lean, LOGKEEPER)):
+                with self.subTest(declared=declared, resolved=resolved):
+                    # The accepted keepers do not widen what the proofs may target.
+                    repository = source(directory, declared=declared, resolved=resolved, keepers_behind=1,
+                                        revisions={lean: CONTRACT_VERSION - 1})
+                    with self.assertRaisesRegex(ValueError, "targets Logkeeper contract 33, and RTDB links contract 34"):
+                        release.proof_target(repository, Contract(repository, LOGKEEPER))
+            repository = source(directory, resolved=lean)
+            with self.assertRaisesRegex(ValueError, "states no contract version"):
+                release.proof_target(repository, Contract(repository, LOGKEEPER))
 
     def test_a_matching_last_revision_cannot_hide_a_conflicting_first_revision(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -326,7 +283,7 @@ class ManifestTest(unittest.TestCase):
             manifest = (upstream / "lake-manifest.json").read_text()
             (proof / "lake-manifest.json").write_text(manifest.replace('"rev":', '"rev": "' + REVISION + '", "rev":', 1))
             with self.assertRaisesRegex(ValueError, "duplicate.*rev"):
-                release.proof_logkeeper_ref(repository)
+                release.proof_logkeeper_selection(repository)
 
     def test_an_inherited_or_duplicated_package_cannot_supply_the_direct_import(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -341,19 +298,7 @@ class ManifestTest(unittest.TestCase):
                 with self.subTest(packages=packages):
                     (proof / "lake-manifest.json").write_text(json.dumps(dict(manifest, packages=packages)))
                     with self.assertRaisesRegex(ValueError, "proof declaration and manifest"):
-                        release.proof_logkeeper_ref(repository)
-
-    def test_the_proof_pin_checks_both_the_declaration_and_lock(self):
-        with tempfile.TemporaryDirectory() as directory:
-            repository = Path(directory)
-            proof = repository / "verification/rtdb"
-            proof.mkdir(parents=True)
-            upstream_proof = release.REPOSITORY / "verification/rtdb"
-            revision = release.proof_logkeeper_ref(release.REPOSITORY)
-            (proof / "lake-manifest.json").write_bytes((upstream_proof / "lake-manifest.json").read_bytes())
-            (proof / "lakefile.lean").write_text((upstream_proof / "lakefile.lean").read_text().replace(revision, "1" * 40))
-            with self.assertRaisesRegex(ValueError, "proof declaration and manifest"):
-                release.proof_logkeeper_ref(repository)
+                        release.proof_logkeeper_selection(repository)
 
 
 if __name__ == "__main__":

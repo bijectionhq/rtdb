@@ -3,10 +3,11 @@
 
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
 issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the
-default pool class's limits and sizing (`rtdb-pool`'s `pool-classes.json`), the keeper fleet's Logkeeper source and
-keeper image, and, apart from those linked and deployed identities, the Logkeeper sources RTDB's proofs rest on: the
-Lean package's declared and resolved commits, the Logkeeper evidence store commit read with its signed history against
-every retained head, and each foreign contract's upstream record state. Its schema is
+default pool class's limits and sizing (`rtdb-pool`'s `pool-classes.json`), the Logkeeper contract version that the node
+links, and the keeper module and keeper image beside it. RTDB and Logkeeper release on their own: the keepers have to
+speak a contract version that this release accepts, and no commit of theirs has to be the one that the node links. The
+Lean package and the linked Rust target one contract version, or no manifest is written. `proof` names what RTDB
+assumes of that contract and what Logkeeper attests about each revision named here. Its schema is
 `release-manifest.schema.json`. The address is the SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
@@ -22,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import declared_capabilities, selected_logkeeper_revision
 from release_support import REPOSITORY, digest, git
-from upstream_evidence import CLAIM_STATES, SOUND_HISTORIES, account, binding
+from upstream_evidence import PERSISTED, Contract, assumptions, conformance, unique_fields
 
 SCHEMA = HERE / "release-manifest.schema.json"
 CAPABILITIES = HERE / "capabilities.json"
@@ -33,7 +34,6 @@ PLATFORM = "linux/arm64"
 RTDB_MODULES = "git::https://github.com/bijectionhq/rtdb.git"
 MODULES = {"cell": "aws/terraform/rtdb-cell", "pool": "aws/terraform/rtdb-pool"}
 LOGKEEPER_MODULE = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"
-PERSISTED = "tools/crate-graph/logkeeper-persisted.json"
 POOL_CLASSES = "pool-classes.json"
 
 
@@ -98,8 +98,7 @@ def check(manifest, schema=None):
         raise ValueError("the modules come from another source revision than the manifest")
     if (manifest["modules"]["cell"]["path"], manifest["modules"]["pool"]["path"]) != (MODULES["cell"], MODULES["pool"]):
         raise ValueError("the manifest names the wrong module directories")
-    if manifest["logkeeper"]["module"]["ref"] != manifest["logkeeper"]["revision"]:
-        raise ValueError("the keeper fleet's upstream module is not at the locked Logkeeper revision")
+    check_logkeeper(manifest["logkeeper"], manifest["proof"])
     if manifest["node_image"]["reference"].rsplit("@", 1)[1] != manifest["node_image"]["digest"]:
         raise ValueError("the node image reference and digest differ")
     if manifest["node_image"]["capabilities"]["features"] != sorted(manifest["node_image"]["capabilities"]["features"]):
@@ -109,54 +108,39 @@ def check(manifest, schema=None):
     assumed = manifest["proof"]["assumptions"]
     if [entry["contract"] for entry in assumed] != sorted({entry["contract"] for entry in assumed}):
         raise ValueError("proof assumptions must be sorted and name each contract once")
-    if any(entry["revision"] != manifest["logkeeper"]["revision"] for entry in assumed):
-        raise ValueError("a proof assumption is judged at another Logkeeper revision than the one RTDB links")
-    check_evidence(manifest["proof"]["evidence"], assumed)
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
 
 
-def check_evidence(evidence, assumed):
-    """The rules between the evidence store read, its signed history and the assumptions judged from it."""
-    history = evidence["history"]["state"]
-    sound = history in SOUND_HISTORIES
-    retained = evidence["history"]["retained"]
-    released = [{"genesis": entry.get("genesis"), "head": entry["head"]} for entry in retained if entry["source"] == "previous-release"]
-    if any(("genesis" in entry) == (entry["source"] == "logkeeper-retired") for entry in retained):
-        raise ValueError("every retained checkpoint names its genesis, and a retirement boundary names none")
-    if any(sum(entry["source"] == source for entry in retained) > 1 for source in ("rtdb", "logkeeper")):
-        raise ValueError("RTDB and Logkeeper each retain one evidence checkpoint")
-    if ("commit" in evidence) == (history == "unread") or ("statement" in evidence) != sound:
-        raise ValueError(f"evidence history {history} contradicts the store commit or head statement it names")
-    if history == "first-contact" and retained or history in ("extends", "rewound") and not retained:
-        raise ValueError(f"evidence history {history} contradicts its retained heads")
-    held = {key: evidence["statement"][key] for key in ("genesis", "head")} if sound else released[-1] if released else None
-    if evidence.get("checkpoint") != held:
-        raise ValueError("only a sound evidence history moves the retained checkpoint")
-    for entry in assumed:
-        contract, state, records = entry["contract"], entry["state"], entry["records"]
-        outcomes = {record["outcome"] for record in records}
-        if not sound and state != ("unknown" if history == "unread" else history):
-            raise ValueError(f"{contract}: judged over an evidence history that is {history}")
-        if sound and state == "rewound":
-            raise ValueError(f"{contract}: rewound contradicts the evidence history {history}")
-        if state in CLAIM_STATES and outcomes != {"failed" if state == "failed" else "passed"}:
-            raise ValueError(f"{contract}: a claim state rests on counted records that all have its outcome")
-        if state == "conflict" and outcomes != {"passed", "failed"}:
-            raise ValueError(f"{contract}: a conflict carries the records that disagree")
-        if records and state not in (*CLAIM_STATES, "conflict"):
-            raise ValueError(f"{contract}: {state} says that no record counts, yet it carries one")
-        if ("toolchain" in entry) != bool(records):
-            raise ValueError(f"{contract}: the toolchain pin is the one its counted records ran on")
-        if any(record["outcome"] == "passed" and not any(one["trusted"] for one in record["admitted"]) for record in records):
-            raise ValueError(f"{contract}: a passed record counts only when a trusted statement admitted it")
-        if state in ("premised", "current") and (state == "premised") != bool(binding(entry["premises"], entry["functions"])):
-            raise ValueError(f"{contract}: a claim is current only when no premise on a relied function is left to RTDB")
-        results = {record["result"] for record in records}
-        for premise in entry["premises"]:
-            if hashlib.sha256(premise["statement"].encode()).hexdigest() != premise["sha256"] or not set(premise["results"]) <= results:
-                raise ValueError(f"{contract}: a premise is identified by its exact text and stated by a counted record")
+def check_logkeeper(logkeeper, proof):
+    """The rules between the linked contract, the keepers beside it, the Lean package and the attestations."""
+    linked, accepted = logkeeper["contract"], logkeeper["accepted"]
+    if accepted["maximum"] != linked or not max(1, linked - 1) <= accepted["minimum"] <= linked:
+        raise ValueError("a release accepts keepers of its own Logkeeper contract and at most of the one before it")
+    for what, entry in (("module", logkeeper["module"]), ("image", logkeeper["keeper_image"])):
+        if not accepted["minimum"] <= entry["contract"] <= accepted["maximum"]:
+            raise ValueError(f"the keeper {what} has a Logkeeper contract that this release does not accept")
+    if proof["logkeeper"]["contract"] != linked:
+        raise ValueError("the proofs and the linked code target different Logkeeper contracts")
+    stated = {
+        (logkeeper["revision"], linked),
+        (logkeeper["module"]["ref"], logkeeper["module"]["contract"]),
+        (logkeeper["keeper_image"]["revision"], logkeeper["keeper_image"]["contract"]),
+        (proof["logkeeper"]["declared"], linked),
+        (proof["logkeeper"]["resolved"], linked),
+    }
+    versions = dict(stated)
+    if len(versions) != len(stated):
+        raise ValueError("one Logkeeper revision has two contract versions")
+    attested = proof["conformance"]
+    if [entry["revision"] for entry in attested] != sorted(versions):
+        raise ValueError("the conformance entries must be sorted and name each Logkeeper revision of the release once")
+    for entry in attested:
+        if entry["contract"] != versions[entry["revision"]]:
+            raise ValueError(f"Logkeeper {entry['revision']} has two contract versions")
+        if (entry["state"] == "attested") != ("attester" in entry) or ("attester" in entry) != ("sha256" in entry):
+            raise ValueError(f"Logkeeper {entry['revision']}: an attested revision names its attester and document")
 
 
 def pool_classes(repository):
@@ -182,28 +166,19 @@ def composed_logkeeper_ref(repository):
     return match[1]
 
 
-def unique_pin_fields(pairs):
-    fields = {}
-    for key, value in pairs:
-        if key in fields:
-            raise ValueError(f"duplicate Logkeeper selection field {key!r}")
-        fields[key] = value
-    return fields
-
-
 def persisted_logkeeper_ref(repository):
-    ledger = json.loads((repository / PERSISTED).read_bytes(), object_pairs_hook=unique_pin_fields)
+    ledger = json.loads((repository / PERSISTED).read_bytes(), object_pairs_hook=unique_fields)
     return ledger["revision"]
 
 
 def proof_logkeeper_selection(repository):
     """The Logkeeper source the RTDB proof package declares in `lakefile.lean` and the one its frozen
-    `lake-manifest.json` resolved, as two separate facts: `{"declared": rev, "resolved": rev}`.
+    `lake-manifest.json` resolved: `{"declared": rev, "resolved": rev}`.
 
     It raises only when either file fails to name one exact direct Logkeeper commit.
     """
     proof = repository / "verification/rtdb"
-    manifest = json.loads((proof / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_pin_fields)
+    manifest = json.loads((proof / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_fields)
     requirements = re.findall(
         r'^require\s+logkeeper\s+from\s+git\s+"https://github\.com/bijectionhq/logkeeper"\s*'
         r'@\s*"([0-9a-f]{40})"\s*/\s*"verification/lean"\s*$',
@@ -221,14 +196,6 @@ def proof_logkeeper_selection(repository):
                 and revision == package.get("inputRev")):
             return {"declared": requirements[0], "resolved": revision}
     raise ValueError("the RTDB proof declaration and manifest must each select one exact direct Logkeeper commit")
-
-
-def proof_logkeeper_ref(repository):
-    """The Logkeeper source that the RTDB proof package imports, when its declaration and manifest agree."""
-    selection = proof_logkeeper_selection(repository)
-    if selection["declared"] != selection["resolved"]:
-        raise ValueError("the RTDB proof declaration and manifest must select the same exact Logkeeper commit")
-    return selection["resolved"]
 
 
 def image_labels(inspection, platform=PLATFORM):
@@ -263,12 +230,14 @@ def node_image(reference, inspection, revision, logkeeper, capabilities):
     return {"reference": reference, "digest": match[1], "platform": PLATFORM, "capabilities": capabilities}
 
 
-def keeper_image(image_digest, inspection, logkeeper):
+def keeper_image(image_digest, inspection, contract):
+    """The keeper image, at the revision its own label states and with a contract that this release accepts."""
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
         raise ValueError("give the keeper image as sha256:<digest>")
-    if image_labels(inspection).get(REVISION_LABEL) != logkeeper:
-        raise ValueError("the keeper image was built from another Logkeeper revision than Cargo.lock")
-    return {"digest": image_digest}
+    revision = image_labels(inspection).get(REVISION_LABEL)
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("the keeper image states no full Logkeeper revision")
+    return {"digest": image_digest, "revision": revision, "contract": contract.keeper(revision, "the keeper image")}
 
 
 def issuer(path, version):
@@ -282,27 +251,26 @@ def issuer(path, version):
     return {"file": path.name, "sha256": sha256}
 
 
-def proof(repository, logkeeper, logkeeper_git=None, previous=()):
-    """The Logkeeper sources RTDB's proofs rest on, recorded rather than required equal to the linked `logkeeper`:
-    the Lean package's declared and resolved commits, the Logkeeper evidence store commit read from `logkeeper_git`
-    with its signed history against every retained head (`previous` holds the `evidence` of earlier manifests, newest
-    last), and each foreign contract's upstream records judged at `logkeeper` (unknown without a store)."""
-    return {"logkeeper": proof_logkeeper_selection(repository), **account(repository, logkeeper, logkeeper_git, previous)}
+def proof_target(repository, contract):
+    """The Logkeeper source of the Lean package, which has to state the contract that the linked Rust implements."""
+    selection = proof_logkeeper_selection(repository)
+    contract.same(selection["declared"], "the Lean declaration")
+    return {**selection, "contract": contract.same(selection["resolved"], "the resolved Lean package")}
 
 
 def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection,
-             logkeeper_git=None, previous=()):
+             attestations=()):
     if git(repository, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("a release manifest requires a clean source checkout")
     revision = git(repository, "rev-parse", "HEAD")
     logkeeper = selected_logkeeper_revision(repository)
-    if composed_logkeeper_ref(repository) != logkeeper:
-        raise ValueError("the keeper fleet is based on another Logkeeper revision than Cargo.lock pins")
-    if persisted_logkeeper_ref(repository) != logkeeper:
-        raise ValueError("the persisted-name declaration pins another Logkeeper revision than Cargo.lock")
+    contract = Contract(repository, logkeeper)
+    module = composed_logkeeper_ref(repository)
+    keepers = keeper_image(keeper_digest, keeper_inspection, contract)
+    proofs = proof_target(repository, contract)
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
-        "schema_version": 3,
+        "schema_version": 4,
         "rtdb": {"revision": revision, "version": version},
         "node_image": node_image(node_reference, node_inspection, revision, logkeeper, capabilities),
         "issuer": issuer(issuer_path, version),
@@ -311,25 +279,19 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
         }},
         "pool_classes": pool_classes(repository),
         "logkeeper": {
+            "contract": contract.version,
+            "accepted": {"minimum": contract.oldest_keeper, "maximum": contract.version},
             "revision": logkeeper,
-            "module": {"source": LOGKEEPER_MODULE, "ref": logkeeper},
-            "keeper_image": keeper_image(keeper_digest, keeper_inspection, logkeeper),
+            "module": {"source": LOGKEEPER_MODULE, "ref": module, "contract": contract.keeper(module, "the keeper module")},
+            "keeper_image": keepers,
         },
-        "proof": proof(repository, logkeeper, logkeeper_git, [earlier["proof"]["evidence"] for earlier in previous]),
+        "proof": {
+            "logkeeper": proofs,
+            "assumptions": assumptions(repository),
+            "conformance": conformance(
+                contract, {logkeeper, module, keepers["revision"], proofs["declared"], proofs["resolved"]}, attestations),
+        },
     }
-    return manifest
-
-
-def read_manifest(path):
-    """A published manifest, checked against the address its file name carries before it is decoded."""
-    path = Path(path)
-    payload = path.read_bytes()
-    if path.name != f"rtdb-release-manifest-{manifest_digest(payload).removeprefix('sha256:')}.json":
-        raise ValueError(f"{path.name} does not name the digest of its bytes")
-    manifest = json.loads(payload)
-    if canonical(manifest) != payload:
-        raise ValueError(f"{path.name} is not canonical JSON")
-    check(manifest)
     return manifest
 
 
@@ -352,16 +314,13 @@ def main():
     parser.add_argument("--keeper-image-digest", required=True, help="The Logkeeper keeper image index digest, sha256:<digest>")
     parser.add_argument("--keeper-image-config", type=Path, required=True,
                         help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
-    parser.add_argument("--logkeeper-git", type=Path,
-                        help="A Git database holding the Logkeeper commit Cargo.lock pins, the history up to every trust revision (logkeeper-evidence.json and each --previous) and refs/logkeeper/evidence; without it every upstream proof record is unknown")
-    parser.add_argument("--previous", type=Path, action="append", default=[],
-                        help="An earlier release's rtdb-release-manifest-<hex>.json, whose evidence checkpoint the store's history must hold and whose trust revision this one's must contain; repeat it for every release, newest last")
+    parser.add_argument("--logkeeper-attestation", type=Path, action="append", default=[],
+                        help="A Logkeeper contract attestation, beside its .sig; repeat it for each revision. A revision without one is recorded as unattested")
     parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
     args = parser.parse_args()
     manifest = assemble(
         REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
-        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()), args.logkeeper_git,
-        [read_manifest(path) for path in args.previous],
+        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()), args.logkeeper_attestation,
     )
     print(write_manifest(args.output, manifest))
 

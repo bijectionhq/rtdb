@@ -52,12 +52,13 @@ def pinned_sources(objects, manifests):
     """Read immutable Logkeeper blobs. Never use checkout bytes or fetch a missing revision."""
     sys.path.insert(0, str(ROOT / "rust/release"))
     from build import locked_logkeeper_revision, selected_logkeeper_revision
-    from manifest import proof_logkeeper_ref
+    from manifest import proof_target
+    from upstream_evidence import Contract
 
     revision = selected_logkeeper_revision(ROOT)
-    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law", "logkeeper-contract", "bijection-primitives", "bijection-effects"}) != revision
-            or proof_logkeeper_ref(ROOT) != revision):
-        raise ValueError("the Logkeeper Cargo and Lake revisions must agree")
+    if locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law", "logkeeper-contract"}) != revision:
+        raise ValueError("Cargo.lock resolves the Logkeeper contract crates at another revision than Cargo.toml")
+    proof_target(ROOT, Contract(ROOT, revision))
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["GIT_NO_LAZY_FETCH"] = "1"
 

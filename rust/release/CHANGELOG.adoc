@@ -1884,7 +1884,10 @@ RTDB no longer knows the pool classes `cell` and `installation`.
 
 * `rtdb-pool` takes the deployment's classes in `pool_classes`, and refuses a `class` that the map does not name. The default is one class, `default`. A deployment with other classes passes the same map to every pool root; an empty entry, as in `{cell = {}, installation = {}}`, keeps the sizes of before.
 * `rtdb-cell` `genesis_pools` maps each class to an object of `pool` and `namespace`, no longer to a pool name. The namespaces were `cell` for `cell` and `tenant` for `installation`. State those same ones for a cell that has genesis databases: another namespace allocates new UUIDs and commissions new databases.
-* The release manifest has `schema_version` 3. Its `pool_classes` has the one entry `default`, without `domain`.
+* The `pool_classes` of the release manifest has the one entry `default`, without `domain`.
+* The release manifest has `schema_version` 4. `logkeeper.contract` is the Logkeeper contract version that the node links, and `logkeeper.accepted` the range that its keepers may have.
+The keeper module and the keeper image have a `revision` and a `contract` of their own, and no longer need the commit of the node.
+`proof.conformance` says for each Logkeeper commit whether an attestation was given, and says `unattested` for all of them today. `proof.evidence` is gone, as are the unit, the file, the state and the records of an assumption.
 * The capability `pool.class-defaults` is gone, and `pool.caller-classes` is new.
 
 === The balance of a pool class that keeps failing is an incident

@@ -38,6 +38,8 @@ class StaticChecks(unittest.TestCase):
             ROOT / "rust/release/build.py",
             ROOT / "rust/release/manifest.py",
             ROOT / "rust/release/release_support.py",
+            ROOT / "rust/release/upstream_evidence.py",
+            ROOT / "rust/release/logkeeper-contract.json",
         ):
             target = cls.tree / source.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +67,9 @@ class StaticChecks(unittest.TestCase):
             "url": LOGKEEPER, "type": "git", "subDir": "verification/lean", "rev": PIN, "name": "logkeeper",
             "inputRev": PIN, "inherited": False,
         }]}))
-        cls.write("tools/crate-graph/logkeeper-persisted.json", json.dumps({"revision": PIN, "names": {}}))
+        cls.write("tools/crate-graph/logkeeper-persisted.json", json.dumps({
+            "revision": PIN, "names": {"wire.literal": ["logkeeper LOG_FORMAT=7"]},
+        }))
         for name in MAP:
             crate = f"rust/crates/{name.removeprefix('rtdb-')}"
             cls.write(f"{crate}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
@@ -145,7 +149,7 @@ class StaticChecks(unittest.TestCase):
         ):
             self.assertIn(diagnostic, output)
 
-    def test_every_logkeeper_pin_site_must_name_the_manifest_pin(self):
+    def test_every_logkeeper_site_must_fit_the_manifest_pin(self):
         for site, diagnostic in (
             ("Cargo.lock", "Cargo.lock"),
             ("bench/Cargo.lock", "bench/Cargo.lock"),
@@ -166,6 +170,26 @@ class StaticChecks(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, output)
                 self.assertIn(f"{diagnostic}: logkeeper-pin:", output)
                 self.assertIn(f"pin_sync.py --apply --logkeeper {PIN} --rtdb-repo ", output)
+
+    def test_a_fleet_and_a_proof_package_of_the_linked_contract_may_have_a_commit_of_their_own(self):
+        def decide(version):
+            return lambda source: json.dumps({**json.loads(source), "revisions": {OTHER: version}})
+
+        self.edit("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", lambda source: source.replace(PIN, OTHER))
+        self.edit("verification/rtdb/lakefile.lean", lambda source: source.replace(PIN, OTHER))
+        self.edit("verification/rtdb/lake-manifest.json", lambda source: source.replace(PIN, OTHER))
+        contract = self.tree / "rust/release/logkeeper-contract.json"
+        original = contract.read_text(encoding="utf-8")
+        self.addCleanup(contract.write_text, original, encoding="utf-8")
+        contract.write_text(decide(7)(original), encoding="utf-8")
+        result = self.check_tree()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        contract.write_text(decide(6)(original), encoding="utf-8")
+        result = self.check_tree()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("the keeper fleet has Logkeeper contract 6, and this release accepts 7 to 7", output)
+        self.assertIn("the Lean declaration targets Logkeeper contract 6, and RTDB links contract 7", output)
 
     def test_a_split_manifest_pin_fails(self):
         self.edit("Cargo.toml", lambda source: source.replace(PIN, OTHER, 1))

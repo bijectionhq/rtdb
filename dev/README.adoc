@@ -63,7 +63,7 @@ Add `--dry-run` to see the edits without writing them.
 . Commit the move as a whole and push it to `main`.
 . Move Bijection last, with `--apply --logkeeper <sha> --rtdb <sha>`, where the RTDB commit is the one now on `main`.
 
-`dev/check-logkeeper-pin.py` refuses a pin site that was left behind and prints the command that repairs it.
+`dev/check-logkeeper-pin.py` refuses a lock file or a name ledger that was left behind, and a keeper fleet or Lean package whose contract version does not fit the linked one. It prints the command that repairs it.
 `--status` shows every pin of both repositories and how far each is behind.
 
 == Building and testing

@@ -5,9 +5,9 @@
 # only ask both buckets of the log's key home whether a segment's key is retired before they drop the segment.
 # The cell's ingress precondition checks these same keeper subnets for private IPv6 in the serving VPC.
 #
-# The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
-# keeper image digest (`keepers.image_digest`) that this revision of RTDB was released with
-# (rust/release/release-manifest.schema.json). The manifest producer refuses a `ref` that differs from Cargo.lock.
+# The fleet and its image (`keepers.image_digest`) have a Logkeeper revision of their own. The release manifest names
+# both with their contract version (rust/release/release-manifest.schema.json), and its producer refuses one that the
+# linked client does not accept.
 
 module "keepers" {
   source = "./keeper-fleet"
