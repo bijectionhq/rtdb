@@ -3765,7 +3765,7 @@ mod stream_index_tests {
         assert_eq!(state.head, Lsn(7));
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), data_time);
-        assert_eq!(state.transactions.head().meta.instant_series().series[&key].blocks()[0].row_count, 2);
+        assert_eq!(state.transactions.head().meta.instant_series().series()[&key].blocks()[0].row_count, 2);
 
         let accepted = entry(current)?;
         state.make_resident(lsn, &accepted).await?;
@@ -3777,7 +3777,7 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), Some(2));
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), moment);
         let series = state.transactions.head().meta.instant_series();
-        let mut rows = series.series[&key].blocks()[0].versioned_samples(|_| Ok(()))?;
+        let mut rows = series.series()[&key].blocks()[0].versioned_samples(|_| Ok(()))?;
         assert_eq!(rows.len(), 1);
         let (origin, mut row) = rows.pop().unwrap();
         series.materialize(origin, &mut row, |_| Ok(())).await?;

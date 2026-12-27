@@ -202,6 +202,7 @@ impl InstantSeriesManifest {
             let marks = next.erased.get(table).map_or_else(|| EraseMarks::of(version.0), |marks| marks.recorded(version.0));
             next.erased.insert(table.clone(), marks);
         }
+        next.update_catalog(self);
         Ok((next, lost))
     }
 
@@ -231,6 +232,7 @@ impl InstantSeriesManifest {
         })?;
         next.forget_edits(gone, &ended, is_closed, lost);
         next.recount_feed();
+        next.update_catalog(self);
         Ok(next)
     }
 
@@ -306,7 +308,9 @@ impl InstantSeriesManifest {
                 Retention::Replace => { next.events.insert(version, edits); }
             }
         }
+        next.prune_edit_times();
         next.recount_feed();
+        next.update_catalog(self);
         Ok(next)
     }
 

@@ -2871,3 +2871,32 @@ async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference
     }
     Ok(())
 }
+
+#[test]
+fn log_and_transaction_series_folds_share_times_and_radix_root() -> Result<()> {
+    use crate::history::InstantSeriesDelta;
+    use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let inventory = crate::catalog::roots::base_inventory();
+    let delta = InstantSeriesDelta {
+        version: Version(1), registrations: vec![table()],
+        edits: vec![Edit {
+            table: TableName::new("public", "docs").unwrap(), place: vec![1], series_id: vec![2],
+            key_payload: vec![], label: vec![1], op: Op::Point(10),
+        }],
+    };
+    let mut log = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?;
+    let tx = log.apply_instant_series_delta(&delta)?;
+    crate::history::fold_series_section(&mut log, delta, &inventory)?;
+    assert_eq!(log.instant_series(), tx.instant_series());
+    assert_eq!(log.compact_below(Timestamp(11))?.instant_series().retained_floor(), Version(1));
+    let root = |series: &crate::history::InstantSeriesManifest| -> Result<_> {
+        let mut image = RootImage::empty(database_id());
+        let (projected, changes) = series.checkpoint_values(Version(1), &Default::default())?;
+        let (values, dirty) = SeriesPages::default().revised(&mut image, &series.pages, changes)?;
+        Ok(series_catalog::SeriesCatalog::default().revised(&mut image, projected, &values, dirty)?.root().unwrap().digest)
+    };
+    assert_eq!(root(log.instant_series())?, root(tx.instant_series())?);
+    Ok(())
+}

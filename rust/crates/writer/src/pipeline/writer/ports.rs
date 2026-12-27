@@ -984,7 +984,7 @@ impl WriterHandle {
     /// The instant-series blocks of `table` the applied head holds, and the rows in them.
     pub async fn instant_block_counts(&self, table: &rtdb_value::id::TableRef) -> Result<(Version, usize, usize)> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
-        let blocks = || head.instant_series().series.iter()
+        let blocks = || head.instant_series().series().iter()
             .filter(|(key, _)| key.table == *table).flat_map(|(_, store)| store.blocks().iter());
         Ok((head.applied_version(), blocks().count(), blocks().map(|block| block.row_count).sum()))
     }

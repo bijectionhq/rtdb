@@ -56,12 +56,17 @@ impl InstantSeriesManifest {
     }
 
     pub(super) fn retire_before(&mut self, floor: Version) {
+        // A capped sum has lost the excess. Subtract only from an exact
+        // total, otherwise price the survivors once after removing the prefix.
+        let mut remaining = (self.feed_bytes != usize::MAX).then_some(self.feed_bytes);
         for (&at, edits) in self.events.clone().range(..floor) {
             for edit in edits.values() {
-                self.feed_bytes -= edit_bytes(edit, is_projected(at.0, self.value_through));
+                remaining = remaining.and_then(|held| held.checked_sub(edit_bytes(edit, is_projected(at.0, self.value_through))));
             }
             self.events.remove(&at);
         }
+        if let Some(bytes) = remaining { self.feed_bytes = bytes; }
+        else { self.recount_feed(); }
     }
 
     pub(super) fn charge_edits(&mut self, version: Version, edits: &[Edit]) {
@@ -78,7 +83,15 @@ impl InstantSeriesManifest {
             if edits.is_empty() { self.events.remove(&version); }
             else if edits != *old { self.events.insert(version, edits); }
         }
+        self.prune_edit_times();
         self.recount_feed();
+        self.recount_catalog();
+    }
+
+    pub(super) fn prune_edit_times(&mut self) {
+        for &key in self.edit_times.clone().keys() {
+            if !self.events.contains_key(&key.1) { self.edit_times.remove(&key); }
+        }
     }
 
     fn fixed_bytes(&self) -> usize {
@@ -95,15 +108,19 @@ impl InstantSeriesManifest {
     /// The deterministic charge for a write, independent of deduplication
     /// and of whether this replica has installed the most recent checkpoint.
     pub fn catalog_bytes(&self) -> usize {
+        root_add(self.fixed_bytes(), self.catalog_bytes)
+    }
+
+    pub(super) fn recount_catalog(&mut self) {
         let tables = self.registered_tables.keys().map(table_bytes);
         let series = self.series.iter().map(|(key, store)| series_bytes(key, store));
         let marks = self.erased.keys().map(|table| self.mark_bytes(table));
-        tables.chain(series).chain(marks).fold(self.fixed_bytes(), root_add)
+        self.catalog_bytes = tables.chain(series).chain(marks).fold(0, root_add);
     }
 
-    fn manifest_and_table_changes(&self, old: &Self) -> (usize, usize) {
-        let mut removed = if old.is_empty() { 0 } else { old.fixed_bytes() };
-        let mut added = self.fixed_bytes();
+    fn table_changes(&self, old: &Self) -> (usize, usize) {
+        let mut removed = 0;
+        let mut added = 0;
         for table in super::records::changed(&old.registered_tables, &self.registered_tables) {
             if old.registered_tables.contains_key(table) { removed = root_add(removed, table_bytes(table)); }
             if self.registered_tables.contains_key(table) { added = root_add(added, table_bytes(table)); }
@@ -115,15 +132,19 @@ impl InstantSeriesManifest {
         (removed, added)
     }
 
-    /// Same price as a full recount. An absent catalog has no resident header.
-    pub(crate) fn revised_bytes(&self, old: &Self, held: usize) -> Result<usize> {
-        if self.is_empty() { return Ok(0); }
-        let (mut removed, mut added) = self.manifest_and_table_changes(old);
+    /// Only changed paths contribute. A saturated predecessor has no
+    /// reversible delta, so recover the exact price from the new image.
+    pub(super) fn update_catalog(&mut self, old: &Self) {
+        let (mut removed, mut added) = self.table_changes(old);
         for key in self.series.changed(&old.series) {
             if let Some(store) = old.series.get(key) { removed = root_add(removed, series_bytes(key, store)); }
             if let Some(store) = self.series.get(key) { added = root_add(added, series_bytes(key, store)); }
         }
-        revised_total(held, removed, added).ok_or_else(|| super::invalid("Inconsistent series byte delta"))
+        if old.catalog_bytes != usize::MAX && let Some(bytes) = revised_total(old.catalog_bytes, removed, added) {
+            self.catalog_bytes = bytes;
+        } else {
+            self.recount_catalog();
+        }
     }
 
     /// The candidate already includes the entire atomic decision and any erasures.
@@ -157,4 +178,82 @@ fn value_pages_cost_references_and_replay_preserves_the_charge() -> Result<()> {
     let reopened = InstantSeriesManifest::decode_standalone(&projected.encode_standalone()?)?;
     assert_eq!(reopened.catalog_bytes(), size);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::InstantSeriesDelta;
+    use rtdb_value::{coord::{Cut, TimedCut}, key_id::KeyId, timestamp::Timestamp};
+
+    fn put(id: u8) -> Edit {
+        Edit {
+            table: rtdb_typed_model::model::TableName::new("app", "samples").unwrap(),
+            place: vec![1], series_id: vec![id], key_payload: vec![], label: vec![1],
+            op: Op::Put(Sample {
+                at_micros: i64::from(id), accepted_micros: Some(i64::from(id)), expires_micros: None,
+                expires_after_micros: None, label: vec![1], units: [vec![id; 8]].into(), value: vec![id],
+            }),
+        }
+    }
+
+    fn assert_price(manifest: &InstantSeriesManifest) {
+        let mut counted = manifest.clone();
+        counted.recount_feed();
+        counted.recount_catalog();
+        assert_eq!(manifest.catalog_bytes(), counted.catalog_bytes());
+    }
+
+    #[test]
+    fn retirement_recovers_from_a_saturated_projected_feed() {
+        let mut manifest = InstantSeriesManifest { value_through: 2, ..Default::default() };
+        manifest.record_edits(Version(1), &[put(1)]);
+        manifest.record_edits(Version(2), &[put(2)]);
+        manifest.record_edits(Version(3), &[put(3)]);
+        assert_eq!(manifest.feed_bytes, usize::MAX);
+        manifest.retire_before(Version(2));
+        assert_eq!(manifest.feed_bytes, usize::MAX);
+        manifest.retire_before(Version(3));
+        assert_eq!(manifest.feed_bytes, edit_bytes(&put(3), false));
+        let saturated = InstantSeriesManifest { catalog_bytes: usize::MAX, ..Default::default() };
+        manifest.update_catalog(&saturated);
+        assert_price(&manifest);
+    }
+
+    #[test]
+    fn retained_times_and_running_price_follow_surviving_addresses() -> Result<()> {
+        let mut manifest = InstantSeriesManifest::new();
+        for v in 1..=4 {
+            let edit = put(v as u8);
+            let cut = TimedCut { basis: Cut::new([1; 16], v), system_time: Timestamp(v as i64) };
+            manifest.fold_commit(&InstantSeriesDelta {
+                version: Version(v), registrations: vec![edit.table.table_ref()], edits: vec![edit],
+            }, cut)?;
+            assert_price(&manifest);
+        }
+        let mut fork = manifest.through(Version(3))?;
+        assert_price(&fork);
+        fork.retain_addresses(|_, _, id| id != [2]);
+        assert_eq!(fork.edit_times.keys().copied().collect::<Vec<_>>(), [(Timestamp(1), Version(1)), (Timestamp(3), Version(3))]);
+        assert_eq!(fork.compact_below(Timestamp(3))?.unwrap().retained_floor(), Version(1));
+        assert_price(&fork);
+        let (mut erased, _) = manifest.close_at(Version(5), &[KeyId::of(&[1; 8])].into())?;
+        assert_price(&erased);
+        erased.compact_through(Version(6))?;
+        assert_price(&erased);
+        let restored = InstantSeriesManifest::decode_standalone(&erased.encode_standalone()?)?;
+        assert_eq!(restored.catalog_bytes(), erased.catalog_bytes());
+        Ok(())
+    }
+
+    #[test]
+    fn a_floor_without_tables_keeps_its_header_across_cuts() -> Result<()> {
+        let mut manifest = InstantSeriesManifest::new();
+        manifest.compact_through(Version(3))?;
+        let (first, _) = manifest.checkpoint_values(Version(3), &Default::default())?;
+        let (later, _) = manifest.checkpoint_values(Version(8), &first)?;
+        assert!(later.records_since(&first)?.is_empty());
+        later.check_value_cut(Version(8))?;
+        Ok(())
+    }
 }

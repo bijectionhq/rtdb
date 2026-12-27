@@ -182,7 +182,7 @@ fn series_touches<'a>(
     manifest: &'a rtdb_fold_persisted::history::InstantSeriesManifest,
     keys: &'a rtdb_keys::lineage::LineageKeys, after: u64, through: u64,
 ) -> impl Iterator<Item = (TableRef, Iid)> + 'a {
-    versions(after, through).into_iter().flat_map(move |versions| manifest.events.range(versions))
+    versions(after, through).into_iter().flat_map(move |versions| manifest.events().range(versions))
         .flat_map(|(_, edits)| edits.iter())
         .map(move |(_, edit)| {
             let table = edit.table.table_ref();

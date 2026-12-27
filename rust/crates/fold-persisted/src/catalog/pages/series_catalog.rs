@@ -121,7 +121,6 @@ pub(super) struct SeriesCatalog {
     // Only unpublished pages and pages explicitly requested for republication.
     pending: OrdMap<PageRef, Bytes>,
     index: InstantSeriesManifest,
-    index_bytes: usize,
 }
 
 impl SeriesCatalog {
@@ -139,7 +138,7 @@ impl SeriesCatalog {
     pub(super) fn index(&self) -> &InstantSeriesManifest { &self.index }
     pub(super) fn stored(&mut self) { self.pending = OrdMap::new(); }
     pub(super) fn held_bytes(&self) -> usize {
-        self.index_bytes
+        if self.index.is_empty() { 0 } else { self.index.catalog_bytes() }
     }
 
     fn child(&self, prefix: Path) -> Result<Link> {
@@ -265,7 +264,6 @@ impl SeriesCatalog {
         let mut next = self.clone();
         let old = self.paths.get_min().copied();
         next.apply(root, old, &mut edits.into_iter().collect::<Vec<_>>())?;
-        next.index_bytes = index.revised_bytes(&self.index, self.index_bytes)?;
         next.index = index;
         Ok(next)
     }
@@ -292,7 +290,6 @@ impl SeriesCatalog {
         }
         catalog.index = reader.records.finish()?;
         catalog.index.check_directory(&values)?;
-        catalog.index_bytes = catalog.index.catalog_bytes();
         Ok((catalog, values))
     }
 

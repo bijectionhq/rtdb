@@ -780,7 +780,7 @@ impl IndexHead {
             IndexFamily::InstantSeriesDelta(delta) => {
                 delta.require_cut(self.cut)?;
                 self.admitted = delta.admit(&self.admitted, inventory)?;
-                self.instant_series.apply_delta(&delta)?;
+                self.instant_series.fold_commit(&delta, self.cut)?;
             }
             _ => {}
         }
@@ -1974,4 +1974,9 @@ mod tests {
         let err = Head::<()>::restore_base(&with_empty, &inventory).unwrap_err();
         assert_eq!(err.code, rtdb_index::errors::CORRUPT_SECTION);
     }
+}
+
+#[cfg(test)]
+pub(crate) fn fold_series_section(head: &mut DbHead, delta: InstantSeriesDelta, inventory: &SchemaInventory) -> Result<()> {
+    head.index_mut().fold_counters_and_series(IndexFamily::InstantSeriesDelta(delta), inventory)
 }

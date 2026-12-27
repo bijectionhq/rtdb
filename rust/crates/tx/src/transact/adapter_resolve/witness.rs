@@ -491,7 +491,7 @@ fn first_series_edit(
     let query = answer.query();
     let since = answer.witness().cut().basis.version();
     let visibility = view.meta().visibility(&query.predicate.table.table_ref());
-    view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
+    view.meta().instant_series().events().range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
         .find(|(_, events)| events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
             && rtdb_typed_model::changes::admits_series_event(edit, scope, visibility)))
         .map(|(version, _)| version.0)

@@ -1750,6 +1750,8 @@ invariant AlignedBirth {
 -- As the read floor rises, by a published root or by RaiseFloor, the newest commit before it that edited a series becomes the floor of the series. The retained edits, the erase marks and the masks before it settle there without an ordered raise.
 -- A read as of the read floor shows each series as that commit left it, and every cut before the commit is retired. An edit with the time of the read floor does not settle the series.
 -- The head keeps the time of each retained edit commit for this, so writer, followers and roots settle a series at the same commit.
+-- Log and transaction folds record the same ordered time, and fork filtering removes that time when the last edit of the commit disappears.
+-- A series floor without registered tables has a zero value cut, so advancing the head alone leaves its catalog header unchanged.
 -- Fork and restore cap creation and retraction versions without undoing physical removal.
 -- A bitemporal birth keeps sample starts through its inclusive valid-time cap and clips inherited change extents to that cap.
 -- It inherits a removal only where that ended a sample that the birth keeps, so it names no sample that a later erase could not find in it.

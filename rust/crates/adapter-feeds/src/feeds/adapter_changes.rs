@@ -1079,7 +1079,7 @@ fn series_slot_frontier(
     manifest: &rtdb_fold_persisted::history::InstantSeriesManifest,
     request: &AdapterChangesRequest, first: u64, through: u64, requested: usize,
 ) -> Option<EventPosition> {
-    let positions = manifest.events.range(Version(first)..=Version(through))
+    let positions = manifest.events().range(Version(first)..=Version(through))
         .flat_map(|(&at, edits)| edits.iter().filter_map(move |(ordinal, edit)| {
             if edit.table.table_ref() != request.table { return None; }
             let key = series_change_key(&request.table, *ordinal);
@@ -1521,7 +1521,7 @@ impl TouchWindow<'_> {
             return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
         // A table mark names no sample, so every reader of part of the table may have held it.
-        let marks = self.head.fold().meta.instant_series().erased.get(&self.request.table);
+        let marks = self.head.fold().meta.instant_series().erased().get(&self.request.table);
         if let Some(at) = marks.and_then(|marks| marks.newest_within(self.after, self.request.after_event.is_some(), self.through))
             && self.series_notice(at, false) == EraseNotice::End
         {
@@ -1536,7 +1536,7 @@ impl TouchWindow<'_> {
         let mark = manifest.erased_at(&self.request.table);
         let mut touches = Vec::new();
         let mut displaced = manifest.displaced_samples();
-        for (&version, edits) in manifest.events.range(Version(self.after)..=Version(self.through)) {
+        for (&version, edits) in manifest.events().range(Version(self.after)..=Version(self.through)) {
             if !self.includes(version.0) { continue; }
             let marked = change_policy::series_marked(mark.map(|at| at.0), version.0);
             let puts = self.staged_puts(edits);
@@ -2174,7 +2174,7 @@ async fn past_restore(
     // Below their floor the series have let go of their marks, so an erase of the interval can be missing from the list.
     // A feed that names no rows meets that floor here alone.
     let series = order.meta.instant_series();
-    if matches!(follows, Follows::Every(_)) && !starts_empty && !series.registered_tables.is_empty() && start.after < series.retained_floor().0 {
+    if matches!(follows, Follows::Every(_)) && !starts_empty && series.has_tables() && start.after < series.retained_floor().0 {
         return Ok(None);
     }
     let (head, _rows) = head.telling(storage, |table| follows.follows(table), mark.position.saturating_add(1)).await?;
@@ -2190,7 +2190,7 @@ fn tables_with_erases(head: &CapturedHead, order: &rtdb_fold_persisted::HeadStat
     // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
     let pending = head.fold().catalog().tables()
         .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
-    masks.erased_tables().chain(pending).chain(&unnamed).chain(order.meta.instant_series().erased.keys())
+    masks.erased_tables().chain(pending).chain(&unnamed).chain(order.meta.instant_series().erased().keys())
         .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect()
 }
 
@@ -2202,7 +2202,7 @@ fn add_series_erase(
 ) {
     let cap = mark.position;
     let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
-    let marks = order.meta.instant_series().erased.get(table);
+    let marks = order.meta.instant_series().erased().get(table);
     if let Some(at) = marks.and_then(|marks| marks.newest_within(cap, false, mark.at)) {
         let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
         // A joined span can end above the marker, and one of its erases can lie in the interval.
@@ -3032,7 +3032,11 @@ mod tests {
         series.compact_through(Version(3)).unwrap();
         let plain = head(4, &LineageErasures::default(), None);
         let without_series = CapturedHead::from(plain.state().clone().with_instant_series(series.clone()));
-        series.registered_tables.insert(orders.clone(), Version(1));
+        series = rtdb_fold_persisted::history::InstantSeriesManifest::new();
+        series.apply_delta(&rtdb_fold_persisted::history::InstantSeriesDelta {
+            version: Version(1), registrations: vec![orders.clone()], edits: vec![],
+        }).unwrap();
+        series.compact_through(Version(3)).unwrap();
         let floored = CapturedHead::from(plain.state().clone().with_instant_series(series));
         for (head, after, inside, passes) in [
             (&floored, 1, false, false), (&floored, 0, true, false), (&floored, 0, false, true), (&floored, 3, false, true),

@@ -2295,6 +2295,8 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- Before append, refuse an authored decision containing a series put with LIMIT_KIND_SERIES_BYTES when the resulting metadata charge exceeds its limit.
 -- The default is 256 MiB per database for retained slots, feed, masks, names and value directory references.
 -- Reserve references per occurrence and per 256 KiB extent independently of deduplication and whether the value is still inline.
+-- The running metadata charge matches a full recount after projection, filtering, settlement and reopen.
+-- A saturated charge is recounted when history retires, and never causes an arithmetic refusal on replay.
 -- Removal-only decisions, erasure and replay of previously decided records bypass this admission.
 -- Project one mixed decision onto an ordinary effect and one series instant.
 -- A put or point retraction covers its instant and a span covers from inclusive to exclusive, with an absent upper bound unbounded.

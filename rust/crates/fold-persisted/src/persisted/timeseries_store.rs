@@ -443,6 +443,7 @@ impl PersistedTimeSeriesStore {
     }
 
     fn truncate_blocks(&mut self, cut: Version) {
+        if self.blocks.last().is_none_or(|entry| entry.created_at <= cut) { return; }
         while self.blocks.last().is_some_and(|entry| entry.created_at > cut) {
             if let Some(entry) = self.blocks.pop() { self.inline.remove(&entry.created_at); }
         }
@@ -539,15 +540,17 @@ pub struct InstantSeriesManifest {
     pub(crate) pages: crate::catalog::SeriesPages,
     value_through: u64,
     retained_floor: u64,
-    pub registered_tables: OrdMap<TableRef, Version>,
+    /// Cached cost of registrations, stores and erase marks. Feed and header costs are separate.
+    catalog_bytes: usize,
+    registered_tables: OrdMap<TableRef, Version>,
     /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
-    pub events: Revisions<Version, Revisions<u64, Edit>>,
+    pub(crate) events: Revisions<Version, Revisions<u64, Edit>>,
     feed_bytes: usize,
-    pub series: Revisions<InstantSeriesKey, PersistedTimeSeriesStore>,
+    pub(crate) series: Revisions<InstantSeriesKey, PersistedTimeSeriesStore>,
     /// Every erase at or above the feed floor that removed a sample of the table. No event tells of it, so the feed of a reader
     /// who may hold the sample ends there. A mark names no place, because a place can name a person. So the feed of another
     /// place of the table ends as well.
-    pub erased: ErasedTables,
+    erased: ErasedTables,
     /// The system time of each commit in `events` that a head folded. The read floor is a time, and this says which of the
     /// commits it has passed.
     edit_times: OrdMap<(Timestamp, Version), ()>,
@@ -813,6 +816,14 @@ impl InstantSeriesManifest {
     /// The newest erase at or above the feed floor that took a sample of `table`.
     pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).map(|marks| Version(marks.newest())) }
 
+    pub fn has_tables(&self) -> bool { !self.registered_tables.is_empty() }
+
+    pub fn erased(&self) -> &ErasedTables { &self.erased }
+
+    pub fn events(&self) -> &Revisions<Version, Revisions<u64, Edit>> { &self.events }
+
+    pub fn series(&self) -> &Revisions<InstantSeriesKey, PersistedTimeSeriesStore> { &self.series }
+
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
         self.registered_tables.contains_key(table)
     }
@@ -824,7 +835,11 @@ impl InstantSeriesManifest {
     /// Installs a block in an inherited series image.
     #[cfg(any(test, feature = "test-support"))]
     pub fn append_inherited(&mut self, key: InstantSeriesKey, block: PersistedTimeSeriesBlock) -> Result<()> {
-        self.append_block(key, block)
+        let mut next = self.clone();
+        next.append_block(key, block)?;
+        next.update_catalog(self);
+        *self = next;
+        Ok(())
     }
 
     fn block_cut(&self) -> BlockCut { BlockCut { floor: self.retained_floor, through: self.value_through } }
@@ -922,6 +937,7 @@ impl InstantSeriesManifest {
             }
         }
         next.record_edits(*version, edits);
+        next.update_catalog(self);
         *self = next;
         Ok(())
     }
@@ -946,6 +962,7 @@ impl InstantSeriesManifest {
             if let Some(kept) = marks.kept(0, cut.0) { capped.erased.insert(table.clone(), kept); }
             else { capped.erased.remove(table); }
         }
+        capped.update_catalog(self);
         Ok(capped)
     }
 
@@ -965,6 +982,7 @@ impl InstantSeriesManifest {
             self.edit_times.remove(&key);
         }
         self.rewind_series(cut);
+        self.recount_catalog();
         Ok(())
     }
 
@@ -1007,6 +1025,7 @@ impl InstantSeriesManifest {
     }
 
     fn settle<'a>(&mut self, floor: Version, keys: impl Iterator<Item = &'a InstantSeriesKey>) -> Result<()> {
+        let old = self.clone();
         let mut series = self.series.clone();
         for key in keys {
             let Some(store) = self.series.get(key) else { continue };
@@ -1018,6 +1037,7 @@ impl InstantSeriesManifest {
         // A feed page may have stopped inside the floor commit.
         self.retire_before(floor);
         self.erased.retire_before(floor.0);
+        self.update_catalog(&old);
         while let Some((key, _)) = self.edit_times.get_min().copied().filter(|((_, at), _)| *at < floor) {
             self.edit_times.remove(&key);
         }
@@ -1215,12 +1235,13 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
     let series = decode_manifest_series(msg.series, value_through, retained_floor, &registered_tables)?;
     let mut manifest = InstantSeriesManifest {
         value_through, pages: Default::default(), retained_floor, registered_tables, series, events: Revisions::default(), erased: ErasedTables::default(),
-        edit_times: OrdMap::new(), feed_bytes: 0,
+        edit_times: OrdMap::new(), feed_bytes: 0, catalog_bytes: 0,
     };
     decode_manifest_erased(&mut manifest, msg.erased_count, msg.erased)?;
     decode_manifest_events(&mut manifest, msg.events)?;
     manifest.recount_feed();
     decode_manifest_edit_times(&mut manifest, msg.edit_times)?;
+    manifest.recount_catalog();
     Ok(manifest)
 }
 
@@ -1560,6 +1581,7 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
     let replacement = store.blocks.pop().unwrap();
     store.blocks[0].retract_at(Version(2), [0u32].into_iter().collect())?;
     store.append_entry(replacement)?;
+    manifest.recount_catalog();
     assert_eq!(restore(&manifest)?, manifest);
     // A valid descriptor can still alias the prior incarnation or the staged sentinel.
     for origin in [0, 1] {

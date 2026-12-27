@@ -143,9 +143,9 @@ impl InstantSeriesManifest {
         })?;
         let series = self.checkpoint_series(prior, through, &mut changes)?;
         let next = Self {
-            pages: Default::default(), value_through: through.0, retained_floor: self.retained_floor,
+            pages: Default::default(), value_through: self.projection_cut(through), retained_floor: self.retained_floor,
             registered_tables: self.registered_tables.clone(), erased: self.erased.clone(),
-            edit_times: self.edit_times.clone(), feed_bytes: self.feed_bytes, events, series,
+            edit_times: self.edit_times.clone(), feed_bytes: self.feed_bytes, catalog_bytes: self.catalog_bytes, events, series,
         };
         Ok((next, changes))
     }
@@ -245,8 +245,13 @@ impl InstantSeriesManifest {
         Ok(())
     }
 
+    // A floor alone has no value origins. Give its header a stable cut.
+    fn projection_cut(&self, through: Version) -> u64 {
+        if self.has_tables() { through.0 } else { 0 }
+    }
+
     pub(crate) fn check_value_cut(&self, through: Version) -> Result<()> {
-        if !values_step::is_same_cut(self.is_empty(), self.value_through, through.0) {
+        if !values_step::is_same_cut(self.is_empty(), self.value_through, self.projection_cut(through)) {
             return Err(invalid("Series value directory at a different cut"));
         }
         Ok(())
