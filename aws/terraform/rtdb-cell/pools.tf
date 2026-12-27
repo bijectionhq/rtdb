@@ -233,6 +233,7 @@ resource "terraform_data" "pool_prerequisites" {
     }
   }
   depends_on = [
+    aws_prometheus_resource_policy.members,
     aws_ram_principal_association.member_ou,
     aws_ram_resource_association.member_transit,
     aws_ram_resource_association.trusted_prefix_list,

@@ -132,16 +132,13 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
 
   assert {
     condition = alltrue([
-      for zone, input in output.keeper_refreshes :
-      jsondecode(input).AutoScalingGroupName == aws_autoscaling_group.keeper[zone].name &&
-      jsondecode(input).Preferences.ScaleInProtectedInstances == "Refresh" &&
-      jsondecode(input).Preferences.SkipMatching == false &&
-      jsondecode(input).Preferences.AlarmSpecification.Alarms == [aws_cloudwatch_composite_alarm.refresh.alarm_name]
-      ]) && length(output.keeper_refreshes) == 3 && alltrue([
+      for zone, group in aws_autoscaling_group.keeper : group.name == "${var.name}-keepers-${zone}"
+      ]) && length(aws_autoscaling_group.keeper) == 3 &&
+      aws_cloudwatch_composite_alarm.refresh.alarm_name == "${var.name}-keepers-refresh" && alltrue([
       for alarm in concat(values(aws_cloudwatch_metric_alarm.not_serving), values(aws_cloudwatch_metric_alarm.retained)) :
       strcontains(aws_cloudwatch_composite_alarm.refresh.alarm_rule, "ALARM(\"${alarm.alarm_name}\")")
     ])
-    error_message = "A refresh of one zone stops while a keeper of any zone does not serve or is retained."
+    error_message = "The command of the README finds each zone's group, and the alarm that stops its refresh while a keeper of any zone does not serve or is retained."
   }
 }
 

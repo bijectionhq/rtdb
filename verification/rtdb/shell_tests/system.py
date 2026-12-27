@@ -1127,7 +1127,7 @@ class SystemShellTests(ShellCase):
                     (root / path).write_text(sources[path].replace(original, replacement))
                     failures = check_shell(SourceTree(root), manifest)
                     self.assertEqual(len(failures), 1)
-                    self.assertTrue(failures[0].endswith(f"output cell_endpoint references undeclared {undeclared}"))
+                    self.assertTrue(failures[0].endswith(f"output ingress_endpoint references undeclared {undeclared}"))
                     (root / path).write_text(sources[path])
 
     def test_terraform_output_checks_interpolation_in_its_own_module(self):

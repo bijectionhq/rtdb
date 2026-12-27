@@ -172,12 +172,6 @@ locals {
   member_ou = var.cell_accounts == null ? null : reverse(split("/", trimsuffix(var.cell_accounts.organization_path, "/")))[0]
   member_roles = toset(["node", "worker", "follower"])
   pool_tag     = "$${aws:PrincipalTag/rtdb_pool}"
-  # The task roles of every member account's pools, for a resource policy outside this module. IAM fills in the caller's
-  # account, so a member matches only its own pools, which are named `m-<account>-...`.
-  member_role_patterns = {
-    for role in (var.cell_accounts == null ? toset([]) : local.member_roles) :
-    role => "arn:${local.partition}:iam::*:role/rtdb.${var.cell}.m-$${aws:PrincipalAccount}-*.${role}"
-  }
   # A member cannot act as the home or another member account's pool, even with its own IAM administrator.
   member_conditions = {
     for role in (var.cell_accounts == null ? toset([]) : local.member_roles) : role => {
@@ -188,9 +182,15 @@ locals {
       "ForAnyValue:StringEquals" = { "aws:PrincipalOrgPaths" = var.cell_accounts.organization_path }
     }
   }
-  # The resource policy of the workspace of `keepers.metrics`. Each member role may write there by its own account's
-  # policy (rtdb-pool iam.tf, `metrics`), and a workspace of another account has to admit it as well.
-  member_metrics_policy = var.cell_accounts == null || var.keepers.metrics == null ? null : jsonencode({
+}
+
+# Each member role may write to the workspace of `keepers.metrics` by its own account's policy (rtdb-pool iam.tf, `metrics`),
+# and the workspace, which is another account's, has to admit it as well. A workspace has one resource policy, and it
+# serves one cell, so the cell owns it.
+resource "aws_prometheus_resource_policy" "members" {
+  count        = var.cell_accounts == null || var.keepers.metrics == null ? 0 : 1
+  workspace_id = reverse(split("/", var.keepers.metrics.workspace_arn))[0]
+  policy_document = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Sid       = "SendMemberPoolMetrics"
@@ -204,6 +204,12 @@ locals {
       })
     }]
   })
+  lifecycle {
+    precondition {
+      condition     = split(":", var.keepers.metrics.workspace_arn)[4] == local.account
+      error_message = "With cell_accounts, the workspace of keepers.metrics must belong to the cell's account, which writes its resource policy."
+    }
+  }
 }
 
 resource "aws_ram_resource_share" "members" {

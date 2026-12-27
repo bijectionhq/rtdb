@@ -601,22 +601,22 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   assert {
     condition = (
       aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
-      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == output.cell_endpoint.store_client_security_group_id &&
+      aws_vpc_security_group_ingress_rule.nlb.referenced_security_group_id == output.ingress_endpoint.store_client_security_group_id &&
       aws_vpc_security_group_ingress_rule.nlb.prefix_list_id == null &&
       aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "off" &&
       one(aws_vpc_endpoint_service.store).network_load_balancer_arns == toset([aws_lb.ingress.arn]) &&
       one(aws_vpc_endpoint_service.store).allowed_principals == var.ingress.endpoint_principals &&
       one(aws_vpc_endpoint_service.store).acceptance_required &&
       toset(one(aws_vpc_endpoint_service.store).supported_ip_address_types) == toset(["ipv6"]) &&
-      output.store_endpoint_service.id == one(aws_vpc_endpoint_service.store).id &&
-      output.store_endpoint_service.name == one(aws_vpc_endpoint_service.store).service_name &&
-      output.store_endpoint_service.port == 5432 && output.store_endpoint_service.host == var.ingress.dns.hostname
+      output.ingress_endpoint.private_link.id == one(aws_vpc_endpoint_service.store).id &&
+      output.ingress_endpoint.private_link.name == one(aws_vpc_endpoint_service.store).service_name &&
+      output.ingress_endpoint.private_link.port == 5432 && output.ingress_endpoint.private_link.host == var.ingress.dns.hostname
     )
     error_message = "PrivateLink requires a named role and explicit acceptance while direct ingress keeps its local group."
   }
   assert {
     condition = (
-      output.cell_endpoint.vpc_id == var.serving_network.vpc_id &&
+      aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
       aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
       toset(aws_lb.ingress.subnets) == toset(var.serving_network.nlb_subnet_ids) &&
       one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
@@ -654,7 +654,7 @@ run "endpoint_clients_need_no_direct_name" {
   assert {
     condition = (
       length(aws_route53_record.ingress) == 0 &&
-      output.store_endpoint_service.host == "cell-a.example.com" &&
+      output.ingress_endpoint.private_link.host == "cell-a.example.com" &&
       one(aws_vpc_endpoint_service.store).acceptance_required &&
       aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "off"
     )
@@ -786,11 +786,7 @@ run "member_head_access_uses_the_cell_storage_domain" {
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
   assert {
-    condition     = output.role_patterns.members["node"] == "arn:aws:iam::*:role/rtdb.${var.cell}.m-$${aws:PrincipalAccount}-*.node" && length(output.role_patterns.members) == 3
-    error_message = "A policy outside the module can name the member pools' roles without knowing how RTDB names them."
-  }
-  assert {
-    condition = jsondecode(output.member_metrics_policy).Statement == [{
+    condition = one(aws_prometheus_resource_policy.members).workspace_id == "ws-11111111" && jsondecode(one(aws_prometheus_resource_policy.members).policy_document).Statement == [{
       Sid       = "SendMemberPoolMetrics"
       Effect    = "Allow"
       Principal = { AWS = "*" }
@@ -898,7 +894,6 @@ override_module {
     keeper_groups            = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
     keeper_security_group_id = "sg-33333333"
     keeper_role_arn          = "arn:aws:iam::123456789012:role/rtdb-test-keeper"
-    keeper_refreshes         = { "eun1-az1" = "{}", "eun1-az2" = "{}", "eun1-az3" = "{}" }
   }
 }
 
@@ -956,7 +951,7 @@ run "an_empty_cell_needs_no_named_pool_grants" {
     error_message = "The control role reaches every pool's due signing keys through one prefix per key bucket."
   }
   assert {
-    condition     = length(output.genesis_databases) == 0
+    condition     = length(output.ingress_endpoint.databases) == 0
     error_message = "An empty declaration commissions no genesis databases."
   }
 }
@@ -1064,24 +1059,29 @@ run "the_cell_composes_logkeeper_by_zone" {
     error_message = "Logkeeper's registers and segment keys have buckets and a KMS key of their own, and every process is told them."
   }
   assert {
-    condition     = length(output.role_patterns.members) == 0
-    error_message = "A cell without member accounts names no member role."
+    condition = (
+      output.alert_rules.logkeeper == file("../../../monitoring/logkeeper-alerts.yml") &&
+      [for rule in flatten([for group in yamldecode(output.alert_rules.rtdb).groups : group.rules]) : jsonencode(rule) if rule.alert != "RtdbPoolSilent"] ==
+      [for rule in flatten([for group in yamldecode(file("../../../monitoring/rtdb-alerts.yml")).groups : group.rules]) : jsonencode(rule) if rule.alert != "RtdbPoolSilent"]
+    )
+    error_message = "The cell publishes this revision's alert rules, and changes none but RtdbPoolSilent."
   }
   assert {
-    condition = (
-      output.alert_rules.rtdb == file("../../../monitoring/rtdb-alerts.yml") &&
-      output.alert_rules.logkeeper == file("../../../monitoring/logkeeper-alerts.yml") &&
-      alltrue([for rules in values(output.alert_rules) : length(yamldecode(rules).groups) > 0])
-    )
-    error_message = "The cell publishes the text of this revision's alert rules."
+    condition = [
+      for rule in flatten([for group in yamldecode(output.alert_rules.rtdb).groups : group.rules]) : rule.expr if rule.alert == "RtdbPoolSilent"
+    ] == ["absent(rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\", rtdb_cell=\"cell-a\", rtdb_pool=\"control\", rtdb_role=\"control\"})"]
+    error_message = "A cell without pools misses its control replicas alone."
   }
   assert {
     condition = (
       local.keeper_zones == tolist(["eun1-az1", "eun1-az2", "eun1-az3"]) &&
-      toset(keys(output.operator.keeper_refreshes)) == toset(local.keeper_zones) &&
-      yamldecode(output.operator.deployment).deployment.cloud.keepers.quietMs == 10000
+      output.health_outputs.keeper_zones == local.keeper_zones && length(output.health_outputs.pools) == 0 &&
+      output.operator_endpoint.port == 3006 && output.operator_endpoint.identity_url == local.identity_url &&
+      one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
+      entry.value if entry.name == "RTDB_DEPLOYMENT"]) == local.deployment &&
+      yamldecode(local.deployment).deployment.cloud.keepers.quietMs == 10000
     )
-    error_message = "The cell publishes its keepers' zones, security group and q."
+    error_message = "The cell tells its keepers' zones and its operator port, and an operator finds the deployment document in the control task."
   }
 }
 
@@ -1102,7 +1102,7 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
     error_message = "The pools send to the keepers' workspace."
   }
   assert {
-    condition     = output.member_metrics_policy == null
+    condition     = length(aws_prometheus_resource_policy.members) == 0
     error_message = "A cell without member accounts opens its metrics workspace to no other account."
   }
 }
@@ -1493,19 +1493,19 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
       aws_iam_role.declared_loss_reader[0].path == "/rtdb-loss/" &&
       aws_iam_role.declared_loss_reader[0].max_session_duration == 3600
     )
-    error_message = "The source's reader is `role/rtdb-loss/<cell>`, the name the partner's recoverySource.reader_role_arn takes."
+    error_message = "The source's reader is `role/rtdb-loss/<cell>`, the name that the partner checks."
   }
 
   assert {
     condition = (
-      output.recovery_partner_source.cell == var.cell && output.recovery_partner_source.account == "123456789012" &&
-      output.recovery_partner_source.domain == var.storage.domain &&
-      output.recovery_partner_source.witness_table == aws_dynamodb_table.recovery_witness.name &&
-      output.recovery_partner_source.history_bucket == aws_s3_bucket.recovery_history.bucket &&
-      output.recovery_partner_source.replica_key_bucket == aws_s3_bucket.replica_keys.bucket &&
-      output.recovery_partner_source.replica_kms_key_arn == aws_kms_replica_key.domain.arn &&
-      output.recovery_partner_source.reader_role_arn == aws_iam_role.declared_loss_reader[0].arn &&
-      output.recovery_partner_source.trust_pem == output.ca_bundle
+      jsondecode(output.recovery_partner_endpoint).cell == var.cell && jsondecode(output.recovery_partner_endpoint).account == "123456789012" &&
+      jsondecode(output.recovery_partner_endpoint).domain == var.storage.domain &&
+      jsondecode(output.recovery_partner_endpoint).witness_table == aws_dynamodb_table.recovery_witness.name &&
+      jsondecode(output.recovery_partner_endpoint).history_bucket == aws_s3_bucket.recovery_history.bucket &&
+      jsondecode(output.recovery_partner_endpoint).replica_key_bucket == aws_s3_bucket.replica_keys.bucket &&
+      jsondecode(output.recovery_partner_endpoint).replica_kms_key_arn == aws_kms_replica_key.domain.arn &&
+      jsondecode(output.recovery_partner_endpoint).reader_role_arn == aws_iam_role.declared_loss_reader[0].arn &&
+      jsondecode(output.recovery_partner_endpoint).trust_pem == output.ca_bundle
     )
     error_message = "A partner takes its recovery_source from the source cell's one output."
   }
@@ -1575,7 +1575,7 @@ run "only_the_commissioned_partners_designated_nodes_assume_the_declared_loss_re
 run "a_cell_without_recovery_partners_has_no_declared_loss_reader" {
   command = apply
   assert {
-    condition     = length(aws_iam_role.declared_loss_reader) == 0 && length(aws_iam_role_policy.declared_loss_reader) == 0 && output.recovery_partner_source == null
+    condition     = length(aws_iam_role.declared_loss_reader) == 0 && length(aws_iam_role_policy.declared_loss_reader) == 0 && output.recovery_partner_endpoint == null
     error_message = "With no commissioned partner no other Cell can assume a reader of this Cell's history."
   }
 }
@@ -1680,8 +1680,8 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
       aws_lb_target_group.ingress.ip_address_type == "ipv6" &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
       alltrue([for index, subnet in var.serving_network.nlb_subnet_ids : data.aws_subnet.serving["nlb/${index}"].id == subnet]) &&
-      output.cell_endpoint.host == "cell-a.example.com" &&
-      output.cell_endpoint.vpc_id == var.vpc_id &&
+      output.ingress_endpoint.host == "cell-a.example.com" &&
+      aws_security_group.store_client.vpc_id == var.vpc_id &&
       local.pool_contract.client_hostname == "cell-a.example.com"
     )
     error_message = "Every pool's client name resolves to the edge over IPv6."
@@ -1701,12 +1701,12 @@ run "the_edge_admits_only_store_clients_on_one_client_port" {
     condition = (
       aws_lb.ingress.internal &&
       aws_lb.ingress.enforce_security_group_inbound_rules_on_private_link_traffic == "on" &&
-      length(aws_vpc_endpoint_service.store) == 0 && output.store_endpoint_service == null &&
+      length(aws_vpc_endpoint_service.store) == 0 && output.ingress_endpoint.private_link == null &&
       toset(aws_lb.ingress.security_groups) == toset([aws_security_group.nlb.id]) &&
-      output.cell_endpoint.store_client_security_group_id == aws_security_group.store_client.id &&
+      output.ingress_endpoint.store_client_security_group_id == aws_security_group.store_client.id &&
       aws_security_group.store_client.vpc_id == var.serving_network.vpc_id &&
       one(aws_ecs_service.ingress.network_configuration).security_groups == toset([aws_security_group.role["ingress"].id]) &&
-      output.cell_endpoint.port == 5432 &&
+      output.ingress_endpoint.port == 5432 &&
       aws_lb_listener.ingress.port == 5432 && aws_lb_listener.ingress.protocol == "TCP" &&
       aws_lb_target_group.ingress.port == 5432 &&
       one(aws_ecs_service.ingress.load_balancer).container_port == 5432 &&
@@ -1829,14 +1829,14 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
   }
   assert {
     condition = (
-      toset(keys(output.genesis_databases)) == toset(["index_worker/system", "index_worker/user", "maintenance/system"]) &&
-      output.genesis_databases["index_worker/system"].name == "genesis.core.index_worker" &&
-      output.genesis_databases["index_worker/system"].pool == "pool-a" &&
-      output.genesis_databases["index_worker/user"].name == "genesis.app.index_worker" &&
-      output.genesis_databases["index_worker/user"].database_id == random_uuid.genesis_database["index_worker/app"].result &&
-      output.genesis_databases["index_worker/user"].pool == "pool-b" &&
-      length(toset([for database in values(output.genesis_databases) : database.database_id])) == 3 &&
-      alltrue([for database in values(output.genesis_databases) :
+      toset(keys(output.ingress_endpoint.databases)) == toset(["index_worker/system", "index_worker/user", "maintenance/system"]) &&
+      output.ingress_endpoint.databases["index_worker/system"].name == "genesis.core.index_worker" &&
+      output.ingress_endpoint.databases["index_worker/system"].pool == "pool-a" &&
+      output.ingress_endpoint.databases["index_worker/user"].name == "genesis.app.index_worker" &&
+      output.ingress_endpoint.databases["index_worker/user"].database_id == random_uuid.genesis_database["index_worker/app"].result &&
+      output.ingress_endpoint.databases["index_worker/user"].pool == "pool-b" &&
+      length(toset([for database in values(output.ingress_endpoint.databases) : database.database_id])) == 3 &&
+      alltrue([for database in values(output.ingress_endpoint.databases) :
         can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", database.database_id))
       ])
     )
@@ -1847,7 +1847,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
       for entry in one(jsondecode(aws_ecs_task_definition.control.container_definitions)).environment :
       entry.value if entry.name == "RTDB_PROCESS"
       ]), "!UserList ", "")).process.control.genesisDatabases : jsonencode(entry)]) == toset([
-      for database in values(output.genesis_databases) :
+      for database in values(output.ingress_endpoint.databases) :
       jsonencode(merge({
         databaseId           = database.database_id
         name                 = database.name
@@ -1885,7 +1885,7 @@ run "reordering_the_declarations_preserves_every_id" {
     ]
   }
   assert {
-    condition     = output.genesis_databases == run.commissioned_databases_publish_the_ids_and_routes_passed_to_control.genesis_databases
+    condition     = output.ingress_endpoint.databases == run.commissioned_databases_publish_the_ids_and_routes_passed_to_control.ingress_endpoint.databases
     error_message = "The database IDs are keyed by role and pool class across applies."
   }
 }
@@ -2385,7 +2385,7 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
       pool                   = "recovery", class = "standard", width_seconds = 3600, window_seconds = 14400,
       shipper_period_seconds = 600, bucket_period_seconds = 300, history_root = "recovery"
     }
-    recovery_source = {
+    recovery_source = jsonencode({
       cell                = "cell-b"
       account             = "111122223333"
       domain              = "source"
@@ -2395,14 +2395,15 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
       replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1111"
       reader_role_arn     = "arn:aws:iam::111122223333:role/rtdb-loss/cell-b"
       trust_pem           = "-----BEGIN CERTIFICATE-----\nsource\n-----END CERTIFICATE-----"
-    }
+      retired_ca_pem      = []
+    })
   }
   assert {
     condition = (
       yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryShipping.pool == "recovery" &&
       !can(yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.pool) &&
       yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.sourceCell == "cell-b" &&
-      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == var.recovery_source.reader_role_arn &&
+      yamldecode(local.pool_contract.deployment).deployment.cloud.recoveryPartner.readerRoleArn == jsondecode(var.recovery_source).reader_role_arn &&
       yamldecode(local.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
     )
     error_message = "Every process of a partner Cell names its source Cell and designated pool."
@@ -2452,11 +2453,11 @@ run "a_partner_cells_roles_read_only_their_commissioned_source" {
 run "a_recovery_source_names_another_cell" {
   command = plan
   variables {
-    recovery_source = {
+    recovery_source = jsonencode({
       cell               = "cell-a", account = "111122223333", domain = "source", witness_table = "w", history_bucket = "h",
       replica_key_bucket = "k", replica_kms_key_arn = "arn:aws:kms:eu-north-1:111122223333:key/mrk-1",
-      reader_role_arn    = "arn:aws:iam::111122223333:role/rtdb-loss/x", trust_pem = "pem"
-    }
+      reader_role_arn    = "arn:aws:iam::111122223333:role/rtdb-loss/cell-a", trust_pem = "pem", retired_ca_pem = []
+    })
   }
   expect_failures = [var.recovery_source]
 }
@@ -2475,18 +2476,26 @@ run "one_cell_runs_its_home_pools" {
   assert {
     condition = (
       toset(keys(module.pool)) == toset(["app", "batch"]) &&
-      module.pool["app"].pool.endpoint == "app.${output.cell_endpoint.host}" &&
+      module.pool["app"].pool.endpoint == "app.${output.ingress_endpoint.host}" &&
       module.pool["app"].pool.account == "123456789012" &&
       module.pool["batch"].pool.services == { node = "batch-node", worker = "batch-worker", follower = "batch-follower" }
     )
     error_message = "Each entry of pools is one pool in the home account, served under the cell's name."
   }
   assert {
-    condition = output.pool_retirement_status == {
+    condition = output.health_outputs.pools == {
       app   = { state = "serving", position = tonumber(null) }
       batch = { state = "serving", position = tonumber(null) }
     }
     error_message = "A pool that runs has no receipt."
+  }
+  assert {
+    condition = toset([
+      for rule in flatten([for group in yamldecode(output.alert_rules.rtdb).groups : group.rules]) : rule.expr if rule.alert == "RtdbPoolSilent"
+      ]) == toset([for process in ["control/control", "app/node", "app/worker", "batch/node", "batch/worker"] :
+      "absent(rtdb_allocator_root_memory_limit_bytes{job=\"rtdb\", rtdb_cell=\"cell-a\", rtdb_pool=\"${split("/", process)[0]}\", rtdb_role=\"${split("/", process)[1]}\"})"
+    ])
+    error_message = "RtdbPoolSilent watches the nodes and the workers of every declared pool."
   }
 }
 
@@ -2593,7 +2602,7 @@ run "a_member_account_runs_its_pools_through_the_cell" {
     }
   }
   assert {
-    condition     = output.pool_retirement_status == { "m-234567890123-app" = { state = "serving", position = tonumber(null) } }
+    condition     = output.health_outputs.pools == { "m-234567890123-app" = { state = "serving", position = tonumber(null) } }
     error_message = "The cell names a member account's pool after the account."
   }
   assert {
@@ -2611,7 +2620,8 @@ run "a_retired_pool_keeps_its_receipt_and_runs_nothing" {
   assert {
     condition = (
       toset(keys(module.pool)) == toset(["next"]) &&
-      output.pool_retirement_status["app"] == { state = "retired", position = 42 } &&
+      toset(local.reporting_processes[*].pool) == toset(["control", "next"]) &&
+      output.health_outputs.pools["app"] == { state = "retired", position = 42 } &&
       toset(keys(terraform_data.commissioned_pool)) == toset(["app", "next"]) &&
       toset(keys(terraform_data.retired_pool)) == toset(["app"])
     )

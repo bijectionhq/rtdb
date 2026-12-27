@@ -369,8 +369,10 @@ The purpose of its deadline is `wakeup` in place of `duty`, so a pair that an ea
 * `region` is required, and an `aws` provider of another region is refused.
 * `capacity_tier` sizes the control, ingress and keeper services. `standard` is the size of before.
 * `keepers.max_q_ms` is the longest writer silence that the keepers admit. Raise it before `keepers.q_ms`.
-* The outputs `pool_contract`, `ingress_endpoint`, `identity`, `registers`, `log_registers`, `keepers`, `storage`, `security_groups`, `ingress_task_role_arn` and `declared_loss_reader_role_arn` are gone.
-Read `cell_endpoint`, `ca_bundle`, `pool_retirement_status`, `recovery_partner_source` (a partner's whole `recovery_source`) and `operator` (with `keeper_refreshes` and the `--config` document).
+* The outputs `pool_contract`, `identity`, `registers`, `log_registers`, `keepers`, `storage`, `security_groups`, `ingress_task_role_arn` and `declared_loss_reader_role_arn` are gone.
+The module has six outputs: `ingress_endpoint` (with `private_link` for the store endpoint and the genesis `databases`), `ca_bundle`, `operator_endpoint`, `alert_rules`, `health_outputs` (with the retirement status of the `pools`) and `recovery_partner_endpoint`, a text that a partner takes as its whole `recovery_source`.
+* The module writes the resource policy of the workspace of `keepers.metrics` for the member accounts. Remove your own, or the two replace each other.
+* `alert_rules` has a `RtdbPoolSilent` for each pool that the cell declares, and for its control replicas. Load the rules unchanged, and remove any rule of your own for a silent pool.
 * The capability `cell.pool-roots` is gone, and `cell.composed-pools` is new.
 
 === The admin service creates and deletes databases

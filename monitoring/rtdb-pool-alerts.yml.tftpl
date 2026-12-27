@@ -1,0 +1,16 @@
+# The rules over the processes that a cell runs by its own declaration. Terraform renders this file
+# (aws/terraform/rtdb-cell/alerts.tf) with `cell`, the cell's name, and `processes`, a list of
+# { pool, role }. They stand in place of the rule of the same name in rtdb-alerts.yml, which has
+# to learn its pools from past samples.
+groups:
+  - name: rtdb-pools
+    rules:
+%{ for process in processes ~}
+      - alert: RtdbPoolSilent
+        expr: absent(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_cell="${cell}", rtdb_pool="${process.pool}", rtdb_role="${process.role}"})
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: No ${process.role} of pool ${process.pool} in cell ${cell} sends metrics, so no other alert can fire for it. Look at its ECS service and at the container metrics in its tasks
+%{ endfor ~}

@@ -703,7 +703,7 @@ Why both are safe, and what could still be done for new keys, is told in [a page
 `RtdbPoolSilent` tells an operator when no control replica sends metrics, so an hour without Control does not pass unseen.
 
 A pool without a live node serves nothing, and the due items of its databases wait: erases, drops, restores and births under way.
-Nobody else takes them, and no due item of that pool reports itself, so the only alert is `RtdbPoolSilent`, which ends an hour after the last sample.
+Nobody else takes them, and no due item of that pool reports itself, so the only alert is `RtdbPoolSilent`, which lasts as long as the pool is silent.
 A move or a fork attach that needs that pool waits as well. Control reports the attach after an hour.
 The legal deadline of an erase runs on meanwhile.
 
@@ -1919,7 +1919,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 ### Edge
 
 The ingress process binds one client-facing TLS socket at `process.ingress.listen`.
-The cell module publishes `cell_endpoint.port` as TCP 5432, preserving the pgwire port through the NLB, its IPv6 target group and the task.
+The cell module publishes `ingress_endpoint.port` as TCP 5432, preserving the pgwire port through the NLB, its IPv6 target group and the task.
 One `Listening` loop holds a connection permit from accept to close and gives each client an independent handshake deadline.
 `rtdb_net::tls::PendingTls` parses the ClientHello once with rustls and retains the original first flight until dispatch.
 The edge requires exactly one ALPN, either `postgresql` or `h2`, and closes missing, unknown or mixed offers before any server handshake bytes.

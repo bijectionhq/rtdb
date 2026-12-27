@@ -46,56 +46,42 @@ variable "recovery_node" {
 
 variable "recovery_source" {
   description = <<-EOT
-    The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region):
-    its Cell name, account and storage domain, its recovery witness table and history bucket, its recovery-region key
-    bucket and domain-key replica, its declared-loss reader role `role/rtdb-loss/<cell>` (the source's
-    recovery_reader.tf, which trusts this Cell's designated node role), and its CA anchors, PEM, the
-    live ones in trust_pem and historical ones in retired_ca_pem with the source's cutoffs. Requires `recovery_node`. Null commissions nothing.
+    The source Cell this Cell is the commissioned partner of, in that Cell's recovery region (this Cell's own region): the
+    source's output `recovery_partner_endpoint`, unchanged. Requires `recovery_node`. Null commissions nothing.
   EOT
-  type = object({
-    cell                = string
-    account             = string
-    domain              = string
-    witness_table       = string
-    history_bucket      = string
-    replica_key_bucket  = string
-    replica_kms_key_arn = string
-    reader_role_arn     = string
-    trust_pem           = string
-    retired_ca_pem = optional(list(object({
-      pem           = string
-      retired_at_ms = number
-    })), [])
-  })
+  type    = string
   default = null
 
   validation {
-    condition = var.recovery_source == null ? true : (
-      can(regex("^[a-z0-9-]{1,63}$", var.recovery_source.cell)) && var.recovery_source.cell != var.cell &&
-      can(regex("^[0-9]{12}$", var.recovery_source.account)) &&
-      can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:${var.recovery_source.account}:key/", var.recovery_source.replica_kms_key_arn)) &&
-      can(regex("^arn:[a-z0-9-]+:iam::${var.recovery_source.account}:role/rtdb-loss/${var.recovery_source.cell}$", var.recovery_source.reader_role_arn)) &&
-      length(var.recovery_source.domain) > 0 && length(var.recovery_source.witness_table) > 0 &&
-      length(var.recovery_source.history_bucket) > 0 && length(var.recovery_source.replica_key_bucket) > 0 &&
-      length(var.recovery_source.trust_pem) > 0
-    )
-    error_message = "Name another Cell, its 12-digit account, domain, witness, buckets, domain-key replica in that account, its declared-loss reader role/rtdb-loss/<cell> and trust anchors."
+    condition = var.recovery_source == null ? true : try(alltrue([for source in [jsondecode(var.recovery_source)] :
+      can(regex("^[a-z0-9-]{1,63}$", source.cell)) && source.cell != var.cell &&
+      can(regex("^[0-9]{12}$", source.account)) &&
+      can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:${source.account}:key/", source.replica_kms_key_arn)) &&
+      can(regex("^arn:[a-z0-9-]+:iam::${source.account}:role/rtdb-loss/${source.cell}$", source.reader_role_arn)) &&
+      length(source.domain) > 0 && length(source.witness_table) > 0 &&
+      length(source.history_bucket) > 0 && length(source.replica_key_bucket) > 0 &&
+      length(source.trust_pem) > 0
+    ]), false)
+    error_message = "Pass the recovery_partner_endpoint output of another Cell, unchanged."
   }
 
   validation {
-    condition = var.recovery_source == null ? true : (
-      length(distinct([for ca in var.recovery_source.retired_ca_pem : trimspace(ca.pem)])) == length(var.recovery_source.retired_ca_pem) &&
-      alltrue([for ca in var.recovery_source.retired_ca_pem :
+    condition = var.recovery_source == null ? true : try(alltrue([for source in [jsondecode(var.recovery_source)] :
+      length(distinct([for ca in source.retired_ca_pem : trimspace(ca.pem)])) == length(source.retired_ca_pem) &&
+      alltrue([for ca in source.retired_ca_pem :
         strcontains(ca.pem, "-----BEGIN CERTIFICATE-----") && strcontains(ca.pem, "-----END CERTIFICATE-----") &&
-        !strcontains(var.recovery_source.trust_pem, trimspace(ca.pem)) &&
+        !strcontains(source.trust_pem, trimspace(ca.pem)) &&
         can(regex("^[0-9]{13}$", tostring(ca.retired_at_ms))) && ca.retired_at_ms < 9223372036854
       ])
-    )
-    error_message = "Give each historical source CA once, outside live trust, with its Unix millisecond cutoff."
+    ]), false)
+    error_message = "The source Cell must give each historical CA once, outside its live trust, with its Unix millisecond cutoff."
   }
 }
 
 locals {
+  # The fields of `recovery_source`, which this module alone writes (outputs.tf, `recovery_partner_endpoint`) and reads.
+  recovery_source = var.recovery_source == null ? null : jsondecode(var.recovery_source)
+
   recovery_pool      = try(var.recovery_node.pool, null)
 
   serving_recovery_arn     = var.recovery_node == null ? null : aws_s3_bucket.recovery_serving[0].arn
@@ -125,16 +111,16 @@ locals {
     },
   ]])
 
-  source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${var.recovery_source.account}:table/${var.recovery_source.witness_table}"
+  source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${local.recovery_source.account}:table/${local.recovery_source.witness_table}"
   # The source Cell's witness record key (witness.tf `witness_cell_key`), where this Control admits the loss and fences.
-  source_witness_cell_hex = var.recovery_source == null ? null : join("", [for c in split("", var.recovery_source.cell) : local.witness_name_hex[c]])
+  source_witness_cell_hex = var.recovery_source == null ? null : join("", [for c in split("", local.recovery_source.cell) : local.witness_name_hex[c]])
   source_witness_cell_key = var.recovery_source == null ? null : "cell/${local.source_witness_cell_hex}"
   # The source Cell's restore exposures (witness.tf `witness_exposure_keys`), which the designated node registers.
   source_witness_exposure_keys = var.recovery_source == null ? null : "exposure/${local.source_witness_cell_hex}/*"
-  source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${var.recovery_source.replica_key_bucket}"
+  source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${local.recovery_source.replica_key_bucket}"
   source_key_objects = var.recovery_source == null ? [] : [
-    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/lineage/*",
-    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/recovery/*",
+    "${local.source_key_bucket}/keys/${local.recovery_source.domain}/lineage/*",
+    "${local.source_key_bucket}/keys/${local.recovery_source.domain}/recovery/*",
   ]
 
   # The partner half of the source's grants, for Control and the designated node: the source witness replica here.
@@ -148,7 +134,7 @@ locals {
   ]
   # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
   # declared-loss reader.
-  recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [var.recovery_source] : concat(local.recovery_source_witness_read, [
+  recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [local.recovery_source] : concat(local.recovery_source_witness_read, [
     # keyhome opens no bucket before it knows that the bucket keeps no versions.
     {
       Sid      = "OpenSourceKeyBucket"

@@ -9,6 +9,7 @@ groups:
           summary: No RTDB memory budget samples arrived in the last five minutes
       - alert: RtdbPoolSilent
         # Tasks come and go with scaling, so the rule asks for each pool's nodes and workers and for the control replicas, not for one task. Followers may be none.
+        # The cell module puts rtdb-pool-alerts.yml.tftpl in place of this rule, because it knows which pools have to report.
         expr: |
           group by (rtdb_cell, rtdb_pool, rtdb_role) (last_over_time(rtdb_allocator_root_memory_limit_bytes{job="rtdb", rtdb_role=~"node|worker|control"}[1h]))
           unless group by (rtdb_cell, rtdb_pool, rtdb_role) (rtdb_allocator_root_memory_limit_bytes{job="rtdb"})

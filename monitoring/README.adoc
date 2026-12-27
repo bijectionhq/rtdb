@@ -34,7 +34,8 @@ Each keeper host then runs a Prometheus agent that scrapes its keeper as `job="l
 With `keepers.metrics` unset, which is the default, no keeper metric leaves its host.
 
 Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
-The cell module does neither, but its `alert_rules` output is the text of both files.
+The cell module does neither, but its `alert_rules` output is the text of both.
+Load that in place of the files: its `RtdbPoolSilent` is link:rtdb-pool-alerts.yml.tftpl[rendered for the pools of the cell].
 Use one workspace per cell, because the keeper rules count zones without regard to the cell.
 Every rule of both files has the label `severity`, so one route of the alert manager can page on `severity="critical"`.
 `critical` means that data, an erase deadline, a key or the service of a database is at stake, and that a person has to act now.
@@ -63,7 +64,10 @@ The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.y
 == Metrics of a cloud pool
 
 With `keepers.metrics` set, each node, worker, follower and control replica of the cell sends its series to the same workspace, through link:../aws/terraform/rtdb-pool/README.adoc#metrics[an agent in its task].
-`RtdbPoolSilent` fires if all nodes or all workers of a pool, or all control replicas, stop sending. It also fires for up to an hour after a pool was removed on purpose.
+`RtdbPoolSilent` fires if all nodes or all workers of a pool, or all control replicas, send nothing.
+The rule from the cell's `alert_rules` knows the pools that the cell declares: it lasts as long as the silence, and it also fires for a pool that never sent.
+The rule in link:rtdb-alerts.yml[the file] is for a deployment without that module.
+It learns its pools from the samples of the last hour, so it ends an hour after the last sample, never sees a pool that did not send before, and fires for up to an hour after a pool was removed on purpose.
 
 *Known gap: nobody is told when one task of several goes silent.* A task that scaling ended looks the same in the workspace, so no rule covers it.
 Its own alerts, such as a database without a writer, then do not fire from its series. To look for one, compare the running tasks of the ECS service with the `rtdb_node_id` values that still arrive.

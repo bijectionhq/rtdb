@@ -326,9 +326,10 @@ resource "aws_autoscaling_group" "keeper" {
   enabled_metrics                  = ["GroupPendingInstances", "GroupTerminatingRetainedInstances"]
 
   # Publish a new default without replacing stateful keepers in every zone at once.
-  # Operators start one zone's instance refresh at a time, with the input that
-  # the output `keeper_refreshes` gives. An `instance_refresh` block here would
-  # start every zone at once.
+  # Operators start one zone's instance refresh at a time, with the command in
+  # RTDB's rtdb-cell README, Keepers. It names this group and the alarm
+  # `<name>-keepers-refresh`. An `instance_refresh` block here would start every
+  # zone at once.
   launch_template {
     id      = aws_launch_template.keeper.id
     version = "$Default"

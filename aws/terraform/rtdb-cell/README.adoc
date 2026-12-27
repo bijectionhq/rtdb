@@ -3,7 +3,7 @@
 This module is one RTDB cell of the link:../README.adoc[AWS deployment], and the only module that a deployer applies for it.
 One module instance is one cell.
 It holds what every pool shares, which is the identity, the registers, the storage domain, the keepers and the edge, and it runs the pools themselves (<<pools>>), in its home account and in member accounts.
-A caller names pools and their classes. It sees no load balancer and nothing that a pool takes from the cell. The output `operator` alone tells of keeper zones, for the person who refreshes the keepers.
+A caller names pools and their classes. It sees no load balancer, no storage and nothing that a pool takes from the cell.
 
 [source,hcl]
 ----
@@ -108,17 +108,15 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 |===
 | Output | Meaning
 
-| `cell_endpoint` | The Store `host`, shared TLS `port` (5432), serving `vpc_id` and the `store_client_security_group_id` to attach to authorized clients in that VPC. A client reaches pool `p` as `p.<host>`.
-| `store_endpoint_service` | The PrivateLink service ID, name, Store host and port for `modules/store-endpoint`, or null unless `ingress.endpoint_service` is set.
+| `ingress_endpoint` | Where clients reach the cell: the Store `host`, the shared TLS `port` (5432) and the `store_client_security_group_id` to attach to authorized clients in the serving VPC. A client reaches pool `p` as `p.<host>`. `private_link` is what `modules/store-endpoint` takes as its `service`, or null unless `ingress.endpoint_service` is set. `databases` maps `<role>/<pool_class>` of each genesis database to its `database_id`, `pool` and `name`. The UUID is available after the first apply, and `pool` is the initial route.
 | `ca_bundle` | The PEM trust anchors that clients and operators verify the cell with.
-| `genesis_databases` | Map keyed by `<role>/<pool_class>` whose values contain `database_id`, `pool`, and `name` strings. The UUID is available after the first apply, and `pool` is the initial route.
-| `pool_retirement_status` | Every pool by its full name, with its `state`, `serving` or `retired`, and the `position` of its receipt (<<retire>>).
-| `alert_rules` | The `rtdb` and `logkeeper` alert rules of this revision, as YAML text.
-| `member_metrics_policy` | The resource policy that admits the member accounts' pools to the workspace of `keepers.metrics`, as JSON, or null without `cell_accounts` or `keepers.metrics` (<<_keeper_metrics>>).
-| `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
-| `recovery_partner_source` | What a commissioned partner cell takes unchanged as its `recovery_source`, or null without `recovery_partners`.
-| `operator` | What RTDB's operator commands need: the operator port and issuance roles, the issuer's URL, the `deployment` document for `--config`, and the instance refresh input of each keeper zone.
+| `operator_endpoint` | Where RTDB's operator commands connect: the operator `port` of each Control replica and the issuer's `identity_url`.
+| `alert_rules` | The `rtdb` and `logkeeper` alert rules of this cell, as YAML text to load unchanged (<<_keeper_metrics>>).
+| `health_outputs` | What the cell runs: `pools`, every pool by its full name with its `state`, `serving` or `retired`, and the `position` of its receipt (<<retire>>), and `keeper_zones`, the zones that each need a live keeper.
+| `recovery_partner_endpoint` | A text that a commissioned partner cell takes unchanged as its `recovery_source`, or null without `recovery_partners`.
 |===
+
+No output is there to be taken apart: buckets, tables, keys, the pools' roles and Auto Scaling groups are the module's own and change without a note.
 
 [[capacity]]
 == Capacity
@@ -151,10 +149,22 @@ Each entry of `pools` is one pool in the home account.
 To add a pool:
 
 . Apply the cell without it. The first apply of a cell names no pool.
-. Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role, with `operator.deployment` as FILE and `ca_bundle` as `trust.pem` in the working directory, the name that the document gives it.
+. Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role, with <<deployment-document,the deployment document>> as FILE and `ca_bundle` as `trust.pem` in the working directory, the name that the document gives it.
 . Add the entry and apply.
 
 The issuer checks the binding before it certifies a task. ECS gives a pool up whose tasks get no certificate, so do not swap the last two steps.
+
+[[deployment-document]]
+The deployment document is what every process of the cell runs with. Read it from the control service's task definition:
+
+[source,bash]
+----
+aws ecs describe-task-definition --task-definition <name>-control --output text \
+  --query "taskDefinition.containerDefinitions[?name=='rtdb'].environment | [0][?name=='RTDB_DEPLOYMENT'].value | [0]"
+----
+
+`<name>-control:<revision>` gives the document of an earlier apply.
+
 To scale a pool, change its `node` or `worker`, or its class's.
 What a pool runs and may do is in link:../rtdb-pool/README.adoc[the pool's own page].
 
@@ -219,7 +229,7 @@ The member statements use the task role's `rtdb_pool` tag where a pool of the ho
 The issuer verifies that each data pool has a durable binding to `storage.domain` before issuing its certificate.
 Head grants use that same cell domain and the member account and pool role conditions, so adding or retiring a pool leaves the cell policy and existing pool roles unchanged.
 The first pool of the domain also binds the names of the domain's object store, both key buckets, Logkeeper's registers bucket and the two buckets of the log's key home, and a process whose configuration names others does not start.
-To move a bucket, stop automatic restarts and scaling of every pool of the domain and then every process of those pools, copy the objects and both sets of keys, give the keepers the new buckets of the log's key home, which the command does not do, and run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
+To move a bucket, stop automatic restarts and scaling of every pool of the domain and then every process of those pools, copy the objects and both sets of keys, give the keepers the new buckets of the log's key home, which the command does not do, and run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE`, with the <<deployment-document,deployment documents>> of before and after, under the home control role with `allow_domain_rebind` set.
 Without that input the command is refused and the old media stay bound.
 Run one move of a domain at a time. A stalled second call can bind the new media after another call gave the domain the old ones back.
 That every process ended is observed, from its member record or from an operator's statement of its end. It is not proved.
@@ -270,7 +280,7 @@ member_accounts = {
 ----
 
 The cell creates the account's security groups, its routes to the gateway and its ECS cluster, and runs each pool there as `m-<account>-<name>`.
-That full name is what `bind-pool-domain`, `retired_pools`, `pool_retirement_status` and clients use.
+That full name is what `bind-pool-domain`, `retired_pools`, `health_outputs.pools` and clients use.
 State a `node_configuration_secret` of the account, and `secrets_kms_key_arns` if reading it needs a key, where the cell states a secret of its own. It states no `authn`.
 The account's execution roles must be able to pull `image` from the serving region.
 What the network owner prepares in the member VPC is in link:../rtdb-pool/README.adoc#member-network[the member network's section].
@@ -306,7 +316,7 @@ This module runs the cell's control service: `control_tasks.count` replicas of t
 Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of registers and rotate roots in-band; the control replicas reach the nodes' peer listener to dispatch acts.
 
 This module runs the edge behind an internal network load balancer with TCP passthrough on 5432.
-Use `<pool>.<host>` and `cell_endpoint.port` for both protocols.
+Use `<pool>.<host>` and `ingress_endpoint.port` for both protocols.
 The edge accepts one ALPN per TLS ClientHello and closes a connection that offers both or neither.
 
 * For pgwire, use direct TLS (`sslnegotiation=direct`, ALPN `postgresql`).
@@ -331,7 +341,7 @@ Deploying the cell needs no operator role.
 To administer other grant roots, assume `rtdb.<cell>.operator.<name>` from a principal in `operator_principals` and connect from an allowed operator security group.
 Use `rtdb grant-root show` to read the current version and `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` to add a root.
 Pass `--identity-url`, `--identity-ca`, `--trust` and `--control` for the issuance URL, pinned HTTPS CA file, cell CA file and Control replica's operator endpoint respectively.
-The `operator` output lists the port, the issuance role ARNs and the issuance URL.
+The output `operator_endpoint` has the port and the issuance URL.
 These roles carry only the invocation grant for the issuer.
 `rtdb grant-root widen` raises a root's ceiling and `rtdb grant-root remove` retires it; each names the set's next version, so concurrent edits are refused, and a root's own rule rotates it in-band.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
@@ -361,7 +371,7 @@ Configured accounts still need a separate name grant.
 Each declaration includes a tenant grant for its `creator`, a local account's `{subject, incarnation}`.
 The default is the built-in `rtdb` root account, whose incarnation is the nil UUID.
 No account listed in `configured_access` can have that incarnation, so name the creator to admit one of them.
-Terraform outputs describe what control will commission.
+The output `ingress_endpoint.databases` describes what control will commission.
 The control process waits for those pools to join, creates the empty data databases with the default seven-day history window, and reports ready after every declaration has settled.
 An exact binding is idempotent, and a conflicting binding fails control startup with a typed refusal.
 A later restart leaves a dropped genesis database gone.
@@ -414,14 +424,14 @@ To bring in a new CA for a supplied `identity`:
 
 . Create the new CA, and an issuance function that signs with it.
 . Set `identity.ca_trust_pem` to the old and the new CA together, and apply. An RTDB process reads the bundle when it starts, so make sure that each has restarted. A keeper gets the bundle with its instance, and a restart does not change it: refresh the keepers one zone at a time, as for any launch-template change (<<_keepers>>). Go on only when no process and no keeper has the old bundle.
-. Give the same bundle to clients, operators (`--trust`) and each partner cell (`recovery_source.trust_pem`).
+. Give the same bundle to clients, operators (`--trust`) and apply each partner cell with this cell's new `recovery_partner_endpoint`, which carries it.
 . Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
 . Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
 . Stop issuance under the old CA and wait until all processes use new certificates and the old certificates expire.
 . Replace the founder trust with the new roots under the new Control identity.
 . Remove the former CA from live trust and add its PEM to `retired_ca_pem` in the same deployment.
 Use the final certificate's expiration second in Unix milliseconds plus 999 for the inclusive `retired_at_ms`.
-Give each partner the identical entry in `recovery_source.retired_ca_pem` and remove it from `recovery_source.trust_pem`.
+Apply each partner with the new `recovery_partner_endpoint`, which carries both changes.
 . Before replacing running nodes, open the rendered configuration with the new image to catch repeated keys, live overlap and invalid times.
 Refresh all processes and keeper instances with that configuration, and remove old live trust from clients and operators.
 
@@ -454,8 +464,16 @@ It has no KMS permission, and a keeper that cannot read both answers keeps the s
 The fleet grants access to owner-feed directories under `dir/<cell>/<storage.domain>/`.
 At startup, each keeper discovers application pools from the durable `PoolDomain` records in that domain.
 The pinned Logkeeper release loads this list at startup, so a pool added after startup requires a rolling keeper refresh to enable its owner feed on the running fleet.
-For a pool-set or launch-template change, start an ASG instance refresh for one availability zone at a time with `aws autoscaling start-instance-refresh --cli-input-json`, and give it the entry of that zone in the output `operator.keeper_refreshes`.
-Start none without that input: it names the alarm that stops the refresh.
+For a pool-set or launch-template change, refresh the instances of one availability zone at a time, by its zone ID:
+
+[source,bash]
+----
+aws autoscaling start-instance-refresh --auto-scaling-group-name <name>-keepers-<zone> --preferences \
+  '{"ScaleInProtectedInstances":"Refresh","SkipMatching":false,"AlarmSpecification":{"Alarms":["<name>-keepers-refresh"]}}'
+----
+
+Start none without these preferences: they name the alarm that stops the refresh.
+Add no `AutoRollback`: a rollback starts more replacements, which wait for the same thing, and Auto Scaling has none for a group on `$Default`.
 
 A new instance is in service only once its keeper serves, not when it runs.
 The launch hook `logkeeper-serves` holds it in `Pending:Wait` until its host reads `logkeeper_up 1` from the keeper and completes the hook.
@@ -635,7 +653,7 @@ The control replicas have the same agent, so what only a control process finds i
 Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
 Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
 This module creates no workspace, loads no rule and configures no alert destination.
-The root that owns the workspace does this from the module's outputs, and copies neither a rule nor a role name:
+The root that owns the workspace loads the rules from the output `alert_rules`, and changes and copies none:
 
 [source,hcl]
 ----
@@ -645,16 +663,14 @@ resource "aws_prometheus_rule_group_namespace" "rtdb" {
   workspace_id = aws_prometheus_workspace.cell.id
   data         = each.value
 }
-
-# Only for a cell with `cell_accounts`.
-resource "aws_prometheus_resource_policy" "members" {
-  workspace_id    = aws_prometheus_workspace.cell.id
-  policy_document = module.rtdb_cell.member_metrics_policy
-}
 ----
 
-A workspace has one resource policy.
-If yours admits other senders too, add the `Statement` of `jsondecode(module.rtdb_cell.member_metrics_policy)` to it.
+`RtdbPoolSilent` is rendered for this cell: one rule for the nodes and one for the workers of each pool in `pools` and `member_accounts`, and one for the control replicas.
+It fires after ten minutes without a sample, also for a process that never sent one, and lasts as long as the silence.
+A pool that moves to `retired_pools` loses its rules.
+
+With `cell_accounts`, the module writes the workspace's resource policy, which admits the processes of the member accounts' pools.
+A workspace has one resource policy, so state no other for it, and keep the workspace in the cell's account.
 Give the workspace's alert manager a destination, as link:../../../monitoring/README.adoc#_keeper_metrics[the monitoring guide] says.
 
 == Registers
@@ -732,7 +748,7 @@ Jobs and the peer cache are ALPNs (`rtdb-jobs/1`, `rtdb-cache/1`) on the peer li
 [[store-clients]]
 === Store clients
 
-Attach `module.cell.cell_endpoint.store_client_security_group_id` to each authorized client interface in the serving VPC.
+Attach `module.cell.ingress_endpoint.store_client_security_group_id` to each authorized client interface in the serving VPC.
 The cell creates this dedicated group with egress to the NLB on TCP 5432.
 Reserve the NLB and ingress task groups for those resources alone.
 Keep guest-code sandboxes outside every Store client group.
@@ -762,7 +778,7 @@ The example uses a local checkout of the released cell module.
 module "store_endpoint" {
   source    = "./rtdb-cell/modules/store-endpoint"
   providers = { aws = aws.client, aws.cell = aws.cell }
-  service   = module.cell.store_endpoint_service
+  service   = module.cell.ingress_endpoint.private_link
   vpc_id    = "vpc-33333333"
   subnet_ids = [
     "subnet-11111111",

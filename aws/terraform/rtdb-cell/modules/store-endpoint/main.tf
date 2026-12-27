@@ -10,7 +10,7 @@ terraform {
 }
 
 variable "service" {
-  description = "The cell's store_endpoint_service output."
+  description = "The `private_link` of the cell's ingress_endpoint output."
   type = object({
     id   = string
     name = string

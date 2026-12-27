@@ -305,13 +305,13 @@ def world(root):
     })
     local, of = source.module.local, source.module.instances
     partner = Cell(root, PARTNER, RECOVERY, SERVING, {
-        **shared, "name": "dst", "cell": "cell-b", "cell_accounts": None, "recovery_source": {
+        **shared, "name": "dst", "cell": "cell-b", "cell_accounts": None, "recovery_source": json.dumps({
             "cell": "cell-a", "account": HOME, "domain": "main", "witness_table": local("witness_table"),
             "history_bucket": of("resource", "aws_s3_bucket", "recovery_history").get("bucket"),
             "replica_key_bucket": of("resource", "aws_s3_bucket", "replica_keys").get("bucket"),
             "replica_kms_key_arn": of("resource", "aws_kms_replica_key", "domain").get("arn"),
             "reader_role_arn": f"arn:aws:iam::{HOME}:role/rtdb-loss/cell-a", "trust_pem": "pem", "retired_ca_pem": [],
-        },
+        }),
     })
 
     def pool(cell, account, name):

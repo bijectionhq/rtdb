@@ -6,7 +6,7 @@ One instance runs the whole cell: the shared services, every pool in the home ac
 Adding, resizing or retiring a pool is a change of its inputs.
 
 For Store clients in another VPC, also apply link:rtdb-cell/README.adoc#store-clients[`rtdb-cell/modules/store-endpoint`] once in each approved client VPC.
-It is a part of the client's network and not of the cell, and it takes the cell's `store_endpoint_service` output.
+It is a part of the client's network and not of the cell, and it takes the `private_link` of the cell's `ingress_endpoint` output.
 
 These modules are internal to `rtdb-cell`. Do not apply them, and expect their inputs and outputs to change without a note:
 
