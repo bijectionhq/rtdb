@@ -460,7 +460,7 @@ class Architecture(unittest.TestCase):
 
     def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
         packages = {name: package() for name in ideal.MAP}
-        for src in ('rtdb-history', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-embedded', 'rtdb-cell', 'rtdb-host'):
+        for src in ('rtdb-history', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
             packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
         self.assertEqual(ideal.quarantined_edges(packages), set())
 
