@@ -101,7 +101,7 @@
     "proof::decide_step::replaced_stands_kind": "rust/crates/cell/src/decide/decide_step.rs",
     "proof::decide_step::loss_covers_base": "rust/crates/cell/src/decide/decide_step.rs",
     "proof::decide_step::loss_uncovered_frontier": "rust/crates/cell/src/decide/decide_step.rs",
-    "proof::head_access_step::feed_standing_kind": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::feed_standing_step::feed_standing_kind": "rust/crates/cell-registers/src/feed_standing/step.rs",
     "proof::head_access_step::observed_line_source": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -1482,14 +1482,14 @@
       "defect": "Maps StandingFeedInput::Ended to Serving instead of None.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
           "find": "        StandingFeedInput::Ended => None,",
           "replace": "        StandingFeedInput::Ended => Some(FeedStandingTag::Serving),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "file": "rust/crates/cell-registers/src/feed_standing/step.rs",
           "function": "feed_standing_kind",
           "category": "postcondition not satisfied"
         }

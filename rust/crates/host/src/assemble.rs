@@ -152,7 +152,7 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
     let process = started_as(role, providers)?;
     if !certified.runs(process) {
         return Err(Anomaly::from_code(
-            rtdb_cell::errors::CERTIFICATE_ROLE,
+            rtdb_cell_registers::errors::CERTIFICATE_ROLE,
             format!("A {} process cannot run under a {certified:?} certificate", role.name()),
         ));
     }

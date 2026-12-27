@@ -22,7 +22,8 @@ use super::{
     pass_step::{Held, Park, park_first, park_refreshed},
     shipping::{BarrierReservation, ImageHolders},
 };
-use crate::{PoolLogs, databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
+use rtdb_cell_registers::pool_logs::PoolLogs;
+use crate::{databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod barrier_step;

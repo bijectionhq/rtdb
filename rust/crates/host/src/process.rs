@@ -114,8 +114,8 @@ pub struct NodeDomain {
 }
 
 /// The one resolver of the process, which [`LogkeeperLogs::over`] makes with the verifier of its log.
-pub(crate) fn root_resolver(logs: &rtdb_cell::lifecycle::LifecycleLogs) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
-    logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
+pub(crate) fn root_resolver(logs: &rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
+    logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
 }
 
 /// The storage domain over `media`, with `configuration`'s `domainStorage` engine settings, for a node (which disposes
@@ -410,7 +410,7 @@ struct NodeSettings {
     /// The registers (`route/`, `name/`, `member/`, `due/`), opened from the deployment.
     registers: rtdb_cell::maintenance::due_store::DueStore,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
-    logs: rtdb_cell::lifecycle::LifecycleLogs,
+    logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The process's Logkeeper client, whose counts the node exports.
     log_client: Arc<logkeeper::Log>,
     /// Reaches the own logs of nodes of the pool that ended.
@@ -418,10 +418,10 @@ struct NodeSettings {
     /// Watches this node's served log. `None` in a process that keeps none.
     served_watch: Option<Arc<rtdb_cell_custody::logkeeper_logs::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
-    keeper_probe: Option<Arc<rtdb_cell::probe::NodeProbe>>,
+    keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
-    pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
+    pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
     /// Logkeeper's own key home, whose health the node exports.
     log_key_home: crate::NodeKeyHome,
     recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
@@ -849,7 +849,7 @@ const SESSION_STATE_KEY: u32 = 1;
 pub(crate) async fn session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
+    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -861,7 +861,7 @@ pub(crate) async fn session_state_keyring(
 pub(crate) async fn staged_session_state_keyring(
     keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
+    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -1311,9 +1311,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let stopping = Arc::clone(&agent);
         let leaving = rtdb_cell_custody::logkeeper_logs::Leaving {
             watch,
-            probes: KeeperProbes::new(
+            probes: Box::new(KeeperProbes::new(
                 dialer, registers.control_records(), agent.seats().cell().clone(), pool.clone(), node.clone(),
-            ),
+            )),
             records: registers.control_records(), pool: pool.clone(), node, wall: Arc::clone(effects.wall()),
             stop: Box::new(move || {
                 let agent = Arc::clone(&stopping);
@@ -1835,7 +1835,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let IngressSections { cell, listen, options } = sections;
     let IngressProviders { effects, identity, certification, clients, registers: store, network } = providers;
     if identity.scope().cell.as_str() != cell.as_str() {
-        return Err(Anomaly::from_code(rtdb_cell::errors::CERTIFICATE_ROLE, "The edge needs the identity of this cell's ingress"));
+        return Err(Anomaly::from_code(rtdb_cell_registers::errors::CERTIFICATE_ROLE, "The edge needs the identity of this cell's ingress"));
     }
     let tls = identity.ingress_listener_config(&clients)?;
     let wall = Arc::clone(effects.wall());
@@ -2025,7 +2025,7 @@ mod tests {
         let as_member = node_spec_from_yaml(&media, reader_cache.path(), reader_yaml);
         assert_eq!(
             assemble(as_member, media.providers("analytics").await.unwrap()).await.err().map(|error| error.code),
-            Some(rtdb_cell::errors::CERTIFICATE_ROLE),
+            Some(rtdb_cell_registers::errors::CERTIFICATE_ROLE),
             "a member certificate cannot start a stateless analytical node",
         );
         let reader_providers = media.analytical_providers("analytics").await.unwrap();

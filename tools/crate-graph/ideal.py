@@ -93,7 +93,7 @@ USES = {
     'dr-export': 'tx',
     'writer-retention': 'tx',
     'writer-index': 'tx',
-    'cell-custody': 'pool-feed cell cell-membership cell-registers',
+    'cell-custody': 'pool-feed cell-membership cell-registers',
     'client-api': 'typed-model',  # Typed requests and replies.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
@@ -136,7 +136,7 @@ USES = {
     'database': 'adapter-feeds typed-engine',
     'typed-memory': 'typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
-    'cell-registers': 'cell-records head-look',
+    'cell-registers': 'cell-records head-look pool-feed',
     'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records cell-registers',
@@ -188,6 +188,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
     ('rtdb-dr-export', 'rtdb-writer'): 'Exports read durable history through a private replay seat and cannot reach the serving writer.',

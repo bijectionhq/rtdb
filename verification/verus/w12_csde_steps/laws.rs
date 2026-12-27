@@ -8,7 +8,7 @@ use crate::attached_connection_step;
 use crate::birth_step;
 use crate::cache_step;
 use crate::decide_step;
-use crate::head_access_step;
+use crate::{feed_standing_step, head_access_step};
 use crate::read_progress_step;
 use crate::replica_step;
 use crate::statement_read_step;
@@ -247,8 +247,8 @@ fn decide_step_invariants_hold(base: u64) {
 /// births for version lines, require class/terms/writer agreement on signed
 /// bindings, and verify head/pool/generation on route confirmation.
 fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
-    let fs_end = head_access_step::feed_standing_kind(head_access_step::StandingFeedInput::Ended);
-    let fs_q = head_access_step::feed_standing_kind(head_access_step::StandingFeedInput::Quarantined);
+    let fs_end = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Ended);
+    let fs_q = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Quarantined);
     let ol_b = head_access_step::observed_line_source(true, head_access_step::HeadLineKind::EndWithoutRoot);
     let ol_n = head_access_step::observed_line_source(false, head_access_step::HeadLineKind::EndWithoutRoot);
     let jh_end = head_access_step::judged_head_outcome(true, true, false, false);
@@ -296,7 +296,7 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let sg_bad = head_access_step::signed_binding_terms_valid(true, true, false);
     let rt_bad = head_access_step::route_confirmation_matches(true, true, true, false);
     let pf_no = head_access_step::pool_feed_matches_pool(true, false);
-    assert(fs_end is None && fs_q matches Some(head_access_step::FeedStandingTag::Quarantined));
+    assert(fs_end is None && fs_q matches Some(feed_standing_step::FeedStandingTag::Quarantined));
     assert(ol_b is SignedBirth && ol_n is None);
     assert(jh_end is ReadEnded && jh_unk is Unknown && jh_err is PropagateError && !of_no && of_ok);
     assert(!rc_no && !sb_no && qe_yes && (af <==> in_force > current_floor) && !un_no && !sg_bad && !rt_bad && !pf_no);

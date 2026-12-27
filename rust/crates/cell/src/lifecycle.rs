@@ -2,10 +2,7 @@
 //! and node head authority ([`pool_heads::PoolHeads`] + [`seats::Seats`] via [`node_heads::NodeHeads`])
 //! (Pass C §1.2–§1.3, §3.2–§3.3).
 
-use std::sync::Arc;
 use std::time::Duration;
-
-use super::PoolLogs;
 
 pub mod acts;
 pub mod awaited_births;
@@ -84,11 +81,6 @@ impl Default for Timing {
     fn default() -> Self {
         Self { bind: Duration::from_secs(300), awake: Duration::from_secs(300) }
     }
-}
-
-pub struct LifecycleLogs {
-    pub pools: Arc<dyn PoolLogs>,
-    pub parent_roots: Option<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>>,
 }
 
 #[cfg(test)]

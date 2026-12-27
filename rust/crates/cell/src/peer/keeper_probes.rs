@@ -1,7 +1,7 @@
 //! What another node of the pool says about the keepers, for a node whose served log is broken.
 //!
 //! The node can't tell from its own log whether its segment lost its keepers or the keepers take nothing at all. Another
-//! node can: it places an empty segment of its own ([`crate::probe`]) and says how long ago it began to.
+//! node can: it places an empty segment of its own ([`rtdb_cell_registers::probe`]) and says how long ago it began to.
 
 #[path = "keeper_probes_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -20,15 +20,7 @@ use keeper_probes_step::Selection;
 /// How long one node may take: longer than its roll of the probe log takes at most.
 pub const ASK_WITHIN: Duration = Duration::from_secs(30);
 
-/// What the asked node said.
-pub enum Word {
-    /// The keepers took a segment. Its roll began this long before the answer.
-    Took(Duration),
-    /// It refused, did not answer, or said something else.
-    None,
-    /// The pool has no such node.
-    Nobody,
-}
+use rtdb_cell_registers::probe::{PeerProbes, Word};
 
 /// Passive Object: asks the other nodes of `node`'s pool.
 pub struct KeeperProbes {
@@ -43,14 +35,6 @@ impl KeeperProbes {
     /// `dialer` waits for [`ASK_WITHIN`].
     pub fn new(dialer: Dialer, records: ControlRecords, cell: Cell, pool: Pool, node: NodeId) -> Self {
         Self { dialer, records, cell, pool, node }
-    }
-
-    /// Asks the `nth` other node, in the order that this node's ID ranks them.
-    pub async fn ask(&self, nth: u8) -> Word {
-        self.answer(nth).await.unwrap_or_else(|error| {
-            tracing::warn!(nth, code = %error.code.name, "Another node of the pool did not say that the keepers take a segment");
-            Word::None
-        })
     }
 
     async fn answer(&self, nth: u8) -> Result<Word> {
@@ -87,6 +71,17 @@ impl KeeperProbes {
             | Answer::ReceiptBirthsReclaimed { .. } | Answer::PoolKek(_)
             | Answer::RefusedUnrecorded(_) => Ok(Word::None),
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl PeerProbes for KeeperProbes {
+    /// Asks the `nth` other node, in the order that this node's ID ranks them.
+    async fn ask(&self, nth: u8) -> Word {
+        self.answer(nth).await.unwrap_or_else(|error| {
+            tracing::warn!(nth, code = %error.code.name, "Another node of the pool did not say that the keepers take a segment");
+            Word::None
+        })
     }
 }
 

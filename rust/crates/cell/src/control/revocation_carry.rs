@@ -6,7 +6,8 @@ use tokio_util::sync::CancellationToken;
 use rtdb_effects::HeldSince;
 
 use super::*;
-use crate::passes::{Due, Job, Unfinished, run_job, ticks};
+use rtdb_cell_registers::passes::{Due, Job, Unfinished, run_job};
+use crate::passes::ticks;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revocation_carry_step;

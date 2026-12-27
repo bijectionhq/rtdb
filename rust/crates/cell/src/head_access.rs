@@ -18,14 +18,15 @@ use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use crate::PoolLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
-use rtdb_cell_registers::standing::{Service, Standing};
+use rtdb_cell_registers::standing::Standing;
+use rtdb_cell_registers::feed_standing::decode_feed_standing;
 use rtdb_head_look::told_end::hears_end;
 use crate::floor_evidence::FloorEvidence;
 use rtdb_log::{sealed_frame::SealedRestore, writer_seal::WriterSeal};
@@ -57,35 +58,6 @@ pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, Retain
 pub use table_storage_totals::{ChangedHead, StorageTotals, TotalsAt, TotalsContents, TotalsCut};
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::{TableTotals, Totals};
-
-fn standing_feed_input(standing: &Standing) -> head_access_step::StandingFeedInput {
-    match standing {
-        Standing::Ended(_) => head_access_step::StandingFeedInput::Ended,
-        Standing::Live { quarantine: Some(_), .. } => head_access_step::StandingFeedInput::Quarantined,
-        Standing::Live { service, quarantine: None, .. } => match service {
-            Service::Serving { .. } => head_access_step::StandingFeedInput::Serving,
-            Service::Suspending { .. } | Service::Suspended { .. } => head_access_step::StandingFeedInput::SuspendingOrSuspended,
-            Service::Resuming { .. } => head_access_step::StandingFeedInput::Resuming,
-        },
-    }
-}
-
-/// Opens the control section of a head without an End and supplies the lifecycle state the pool feed needs. How a database
-/// ended comes from the End of its head alone ([`head_evidence::feed_end`]).
-pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
-    let input = standing_feed_input(&Standing::decode(bytes)?);
-    let Some(tag) = head_access_step::feed_standing_kind(input) else {
-        return Err(Anomaly::from_code(
-            rtdb_cell_registers::errors::STANDING_STEP, "A head without an End states that its database ended",
-        ));
-    };
-    Ok(match tag {
-        head_access_step::FeedStandingTag::Quarantined => FeedStanding::Quarantined,
-        head_access_step::FeedStandingTag::Serving => FeedStanding::Serving,
-        head_access_step::FeedStandingTag::Suspended => FeedStanding::Suspended,
-        head_access_step::FeedStandingTag::Resuming => FeedStanding::Resuming,
-    })
-}
 
 pub struct HeadAccess {
     registers: DueStore,
@@ -491,7 +463,7 @@ impl HeadAccess {
         let Ok(logs) = self.logs.of(pool).await else { return Err(quarantined) };
         // A head or an End that cannot be read excuses nothing.
         let Ok(head) = logs.database(db.0).head().await else { return Err(quarantined) };
-        let Ok(end) = head_evidence::feed_end(&head) else { return Err(quarantined) };
+        let Ok(end) = rtdb_log::ended::feed_end(&head) else { return Err(quarantined) };
         let is_lost = matches!(end, Some(HeadEnd::Lost { .. }));
         let is_drop = matches!(end, Some(HeadEnd::Dropped));
         if head_access_step::quarantine_end_excuses(is_lost, is_drop) {
@@ -550,7 +522,7 @@ impl HeadAccess {
 
     /// Refuses a head that is no terminal End with its closing root.
     async fn require_sealed_end(&self, db: Db, head: &Versioned<Head>) -> std::result::Result<(), SealedChangesError> {
-        match head_evidence::feed_end(head)? {
+        match rtdb_log::ended::feed_end(head)? {
             None => return Err(SealedChangesError::NotSealed),
             Some(HeadEnd::Lost { .. }) => {
                 let gone = head_evidence::ended(&self.registers.control_records(), &self.cell, db, head).await?;
@@ -879,7 +851,7 @@ impl HeadAccess {
 
     fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedStanding> {
         match &head.value {
-            Head::Ended { .. } => head_evidence::feed_end(head)?
+            Head::Ended { .. } => rtdb_log::ended::feed_end(head)?
                 .map(FeedStanding::Ended)
                 .ok_or_else(|| keeper_refusal(Refusal::Corrupted)),
             Head::Open { .. } | Head::Sealed { .. } =>

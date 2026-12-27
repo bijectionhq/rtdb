@@ -17,7 +17,7 @@
     "proof::give_up::GiveUp::on": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
     "proof::give_up::GiveUp::step": "rust/crates/cell-custody/src/logkeeper_logs/give_up.rs",
     "proof::exit_limit::exit": "rust/crates/cell-registers/src/records/exit_limit.rs",
-    "proof::pace::reply": "rust/crates/cell/src/probe/pace.rs",
+    "proof::pace::reply": "rust/crates/cell-registers/src/probe/pace.rs",
     "proof::laws::a_log_that_is_back_keeps_its_node": "verification/verus/served_exit/laws.rs",
     "proof::laws::old_words_keep_the_node": "verification/verus/served_exit/laws.rs",
     "proof::laws::an_unknown_exit_is_not_won": "verification/verus/served_exit/laws.rs",
@@ -183,14 +183,14 @@
       "defect": "Each question after a failed probe rolls the probe log again.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/probe/pace.rs",
+          "file": "rust/crates/cell-registers/src/probe/pace.rs",
           "find": "        Some(LastRoll { age, took }) if age < ROLL_EVERY_MILLIS =>",
           "replace": "        Some(LastRoll { age, took }) if took && age < ROLL_EVERY_MILLIS =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/probe/pace.rs",
+          "file": "rust/crates/cell-registers/src/probe/pace.rs",
           "function": "reply",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "The asked node's own served log doesn't work, and it answers with an earlier probe.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/probe/pace.rs",
+          "file": "rust/crates/cell-registers/src/probe/pace.rs",
           "find": "    if !works {\n        return Reply::Refuse;",
           "replace": "    if !works && last.is_none() {\n        return Reply::Refuse;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/probe/pace.rs",
+          "file": "rust/crates/cell-registers/src/probe/pace.rs",
           "function": "reply",
           "category": "postcondition not satisfied"
         }

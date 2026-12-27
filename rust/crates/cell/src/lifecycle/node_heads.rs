@@ -26,7 +26,7 @@ use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
 use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pending, counters_unread};
 use super::tenure::Permit;
-use crate::PoolLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
 use crate::decide::Place;
 use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use rtdb_history::attachment::due::{DueSet, ReportPosition};

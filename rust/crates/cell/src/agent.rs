@@ -38,7 +38,8 @@ use tokio::{sync::watch::Receiver, time::Interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
-use crate::passes::{Due, Job, Ticked, every, run_job, stopped_by};
+use rtdb_cell_registers::passes::{Due, Job, run_job};
+use crate::passes::{Ticked, every, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use crate::maintenance::{due_runner::{DueClaims, DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
@@ -386,7 +387,7 @@ pub struct AgentParts {
     pub wall: Arc<dyn logkeeper_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: DueStore,
-    pub logs: crate::lifecycle::LifecycleLogs,
+    pub logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
     pub databases: Arc<dyn WriterDatabases>,
     /// The storage domain and media that `databases` are opened over.
     pub opened: StorageBinding,

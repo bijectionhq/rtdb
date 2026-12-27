@@ -21,7 +21,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::passes::{Spaced, run_job};
+use rtdb_cell_registers::passes::{Spaced, run_job};
 
 #[path = "store_admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

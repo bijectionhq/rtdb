@@ -532,6 +532,8 @@ It joins the query engine to the write path, so neither of them knows the other.
 `rtdb-pool-feed` owns the passive range reader and one active subscription per subscriber.
 The keeper adapter implements its advance port, and head access supplies the matching head observations.
 `rtdb-cell-custody` implements `PoolLogs`, `KeeperAdvanceSource` and `PoolKeks` for the host.
+`rtdb-cell-registers` owns the shared pool ports, probe state, pass driver and standing projection for `rtdb-pool-feed`.
+The host supplies the peer probe implementation from `rtdb-cell` to custody.
 The cell keeps the requests, answers and ports.
 The custody adapters own keeper release passes, key rotation, the read-only reclaim implementation and the secondary bucket probe.
 `rtdb-cell-ingress` owns the TLS front, the SNI splice and per-worker upstream connections.
@@ -750,6 +752,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | Source | Target | Reason |
 | --- | --- | --- |
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
+| `rtdb-cell-custody` | `rtdb-cell` | Custody implements pool contracts without depending on the lifecycle executor. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |
 | `rtdb-writer-index` | `rtdb-writer` | The staging directory acts on supplied pages and owns no writer seat. |
 | `rtdb-writer-retention` | `rtdb-writer` | Floor projection reads a captured prefix and cannot reach a live writer. |

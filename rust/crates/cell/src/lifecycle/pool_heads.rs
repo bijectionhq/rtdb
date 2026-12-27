@@ -63,7 +63,7 @@ use super::node_heads::waits_for_counters;
 use super::place_run::{self, At};
 use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
-use crate::PoolLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
 use rtdb_cell_registers::records::{ControlRecords, QuarantineEvidenceRecord};
 use rtdb_writer::WriterAdmission;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};

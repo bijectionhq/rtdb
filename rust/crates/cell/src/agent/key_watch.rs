@@ -19,7 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{mover::{Mover, TAKEOVER_WITHIN}, wait_step};
 use crate::lifecycle::{acts::MoveFenceTarget, dispatch_unavailable, succession::{KeyAct, KeyQuestion, key_act}};
-use crate::passes::{Due, Job, run_job, stopped_by};
+use rtdb_cell_registers::passes::{Due, Job, run_job};
+use crate::passes::stopped_by;
 use crate::peer::{Answer, ProbeKeys, Request};
 
 /// How long a node's own tests of its segment keys fail before it asks the successor, and the least time between two

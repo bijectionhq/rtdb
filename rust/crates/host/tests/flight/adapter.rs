@@ -519,7 +519,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_services::cel
     struct NoPoolLogs;
 
     #[async_trait::async_trait]
-    impl rtdb_cell::PoolLogs for NoPoolLogs {
+    impl rtdb_cell_registers::pool_logs::PoolLogs for NoPoolLogs {
         async fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
             Err(rtdb_value::error::Anomaly::from_code(POOL_LOG, format!("No log of {pool} is read here")))
         }
@@ -547,7 +547,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
 
     struct OwnerLogs(CellLogs);
     #[async_trait::async_trait]
-    impl rtdb_cell::PoolLogs for OwnerLogs {
+    impl rtdb_cell_registers::pool_logs::PoolLogs for OwnerLogs {
         async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
             assert_eq!(pool.as_str(), "pool");
             Ok(rtdb_log::PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, CellLogs::scope()))

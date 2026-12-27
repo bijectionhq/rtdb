@@ -271,7 +271,7 @@ fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
         return Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             format!("The key home denied {operation} of {object}"));
     }
-    rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
+    rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_value::error::Anomaly {

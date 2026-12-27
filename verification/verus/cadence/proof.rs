@@ -6,10 +6,10 @@ extern crate self as rtdb_effects;
 pub mod exclusive;
 pub mod actor { pub use crate::exclusive; }
 
-#[path = "../../../rust/crates/cell/src/passes/cadence.rs"]
+#[path = "../../../rust/crates/cell-registers/src/passes/cadence.rs"]
 mod cadence;
 
-#[path = "../../../rust/crates/cell/src/passes/driver.rs"]
+#[path = "../../../rust/crates/cell-registers/src/passes/driver.rs"]
 mod driver;
 
 mod laws;

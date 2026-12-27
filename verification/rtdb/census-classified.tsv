@@ -7701,19 +7701,19 @@ rust/crates/cell/src/node_dues.rs	withdraw_late_birth	shell	thin node-dues wrapp
 rust/crates/cell/src/node_dues.rs	woken	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues/register_disposal.rs	dispose	shell	asks the ranked control replicas in order, at most K, and maps the first answer to the disposal
 rust/crates/cell/src/node_dues/segment_fence.rs	certified_predecessor	shell	tenure-fences checks that only the certified fence of the segment that the head names yields its exact revision
-rust/crates/cell/src/passes.rs	after_a_rest	shell	constructs a Spaced job whose first pass follows a rest
-rust/crates/cell/src/passes.rs	carry_out	shell	runs the single requested pass to completion and reports Passed
+rust/crates/cell-registers/src/passes.rs	after_a_rest	shell	constructs a Spaced job whose first pass follows a rest
+rust/crates/cell-registers/src/passes.rs	carry_out	shell	runs the single requested pass to completion and reports Passed
 rust/crates/cell/src/passes.rs	due	shell	waits for a tick, or for the rest that rests_first asks for
 rust/crates/cell/src/passes.rs	every	shell	answers each tick of the period
-rust/crates/cell/src/passes.rs	from_now	shell	constructs a Spaced job whose first pass is due at once
-rust/crates/cell/src/passes.rs	left	shell	retains the open keys and applies report_time to each last report, recording exactly its returned times
+rust/crates/cell-registers/src/passes.rs	from_now	shell	constructs a Spaced job whose first pass is due at once
+rust/crates/cell-registers/src/passes.rs	left	shell	retains the open keys and applies report_time to each last report, recording exactly its returned times
 rust/crates/cell/src/passes.rs	new	shell	constructs a Ticked job with ticks and its callback
-rust/crates/cell/src/passes.rs	open	shell	iterates keys of the open pass map
+rust/crates/cell-registers/src/passes.rs	open	shell	iterates keys of the open pass map
 rust/crates/cell/src/passes.rs	pass	shell	calls the stored pass callback in both implementations
-rust/crates/cell/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
-rust/crates/cell/src/passes.rs	sources	shell	packages the job's due answer or the stop future as a tagged input for Cadence
+rust/crates/cell-registers/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
+rust/crates/cell-registers/src/passes.rs	sources	shell	packages the job's due answer or the stop future as a tagged input for Cadence
 rust/crates/cell/src/passes.rs	ticks	shell	constructs a Tokio interval configured to delay missed ticks
-rust/crates/cell/src/passes/driver.rs	posture	shell	translates Resting, Working and Ended one for one into the exclusive driver's posture
+rust/crates/cell-registers/src/passes/driver.rs	posture	shell	translates Resting, Working and Ended one for one into the exclusive driver's posture
 rust/crates/cell/src/peer.rs	admit_adapter	shell	supplies the default adapter refusal
 rust/crates/cell/src/peer.rs	admits	shell	supplies role and pool facts to may_ask
 rust/crates/cell/src/peer.rs	admits_adapter	shell	delegates relay admission to opens
@@ -7866,10 +7866,10 @@ rust/crates/cell/src/pool_reads.rs	scope	shell	opens the scope of a database
 rust/crates/cell/src/pool_reads.rs	suspended_read	shell	opens a read at the suspended head
 rust/crates/cell/src/pool_reads.rs	unplaced	shell	tells a caller of this node where a named database went
 rust/crates/cell/src/pool_reads.rs	unserved	shell	reads the route and the birth record in order and asks the verified may_hear
-rust/crates/cell/src/probe.rs	ask	shell	Serializes probe requests, follows pace::reply and records start and confirmation through probe_step.
-rust/crates/cell/src/probe.rs	new	shell	Stores the probe log, revocations and clock with an empty result and an unlocked turn.
-rust/crates/cell/src/probe.rs	no_word	shell	Wraps the supplied probe failure in LOG_UNAVAILABLE.
-rust/crates/cell/src/probe.rs	roll	shell	Forwards the node’s head reader to roll_probe.
+rust/crates/cell-registers/src/probe.rs	ask	shell	Serializes probe requests, follows pace::reply and records start and confirmation through probe_step.
+rust/crates/cell-registers/src/probe.rs	new	shell	Stores the probe log, revocations and clock with an empty result and an unlocked turn.
+rust/crates/cell-registers/src/probe.rs	no_word	shell	Wraps the supplied probe failure in LOG_UNAVAILABLE.
+rust/crates/cell-registers/src/probe.rs	roll	shell	Forwards the node’s head reader to roll_probe.
 rust/crates/cell/src/residency.rs	admit_wake	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency.rs	after	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	attach	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 5 <= 8)

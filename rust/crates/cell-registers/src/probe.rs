@@ -96,3 +96,19 @@ fn no_word(why: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, why)
 }
 
+
+/// What the asked node said.
+pub enum Word {
+    /// The keepers took a segment. Its roll began this long before the answer.
+    Took(Duration),
+    /// It refused, did not answer, or said something else.
+    None,
+    /// The pool has no such node.
+    Nobody,
+}
+
+/// Ask one of the pool's other writers whether its keepers accepted a segment.
+#[async_trait::async_trait]
+pub trait PeerProbes: Send + Sync {
+    async fn ask(&self, nth: u8) -> Word;
+}

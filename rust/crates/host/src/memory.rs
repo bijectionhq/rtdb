@@ -683,7 +683,7 @@ impl SimulatedKeyReader {
         match self.keys.leased_segment_key(self.log.owner.group.as_str(), self.log.log, self.segment).await {
             Ok((_, remaining)) => Ok(Some(remaining)),
             Err(keyhome::Error::Punctured) => Ok(None),
-            Err(error) => Err(Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Lease read: {error:?}"))),
+            Err(error) => Err(Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("Lease read: {error:?}"))),
         }
     }
 }
@@ -695,7 +695,7 @@ impl MemoryMedia {
     ) -> Result<SimulatedKeyReader> {
         let reader = SimulatedKeyReader { keys: self.log_keys.segment_keys().await?, log: log.clone(), segment };
         if !reader.remaining().await?.is_some_and(|left| !left.is_zero() && left <= logkeeper_contract::L_KEY) {
-            return Err(Anomaly::from_code(rtdb_cell::errors::KEY_HOME, "No live lease before primary retirement"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, "No live lease before primary retirement"));
         }
         Ok(reader)
     }
@@ -717,7 +717,7 @@ impl MemoryMedia {
             let mut key = [0; 32];
             self.effects.entropy().fill_bytes(&mut key).map_err(|_| rtdb_value::errors::entropy_failed())?;
             keys.create(log, segment, version, &keyhome::Key32::new(key)).await
-                .map_err(|error| Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
+                .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
             ids.push(segment);
         }
         Ok(ids)

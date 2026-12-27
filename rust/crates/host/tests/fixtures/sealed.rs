@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::Head;
-use rtdb_cell::PoolLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
 use rtdb_cell::lifecycle::{acts::SealOutcome, pool_heads::PoolHeads};
 use rtdb_cell_registers::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
 use rtdb_cell::maintenance::due_store::DueStore;

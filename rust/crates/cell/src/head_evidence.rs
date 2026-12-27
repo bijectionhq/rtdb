@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, DurablePoint, Head, Lsn, SealedCut, Versioned};
 use rtdb_cell_bridge::standing_admission::StandingAdmission;
-use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, head_end}, log_error, scoped_head::HeadObservation};
+use rtdb_log::{DatabaseLog, PoolLog, ended::{HeadEnd, feed_end}, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell_registers::registers::Registers;
 use rtdb_history::attachment::access::AttachmentAccess;
@@ -187,10 +187,6 @@ fn how_of(end: EndRead) -> How {
         EndRead::Unexplained => How::Unexplained,
     }
 }
-
-/// How the pool feed tells the end of `head`. `None` for a head without an End. An End whose memo or succession cannot be read
-/// is refused: nothing then says that another database carries the data on, and it is no drop either.
-pub fn feed_end(head: &Versioned<Head>) -> Result<Option<HeadEnd>> { head_end(head).map_err(log_error) }
 
 /// The record of the loss that `end` states, or what the End says where that record is gone.
 async fn head_loss(records: &ControlRecords, cell: &Cell, db: Db, end: &HeadEnd) -> Result<Option<LossRecord>> {
@@ -390,7 +386,7 @@ async fn life(
 }
 
 pub async fn read(
-    logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
+    logs: &dyn rtdb_cell_registers::pool_logs::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&StoredSealHistory>,
 ) -> Result<ConfirmedHead> {
     let log = logs.of(pool).await?;

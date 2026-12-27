@@ -7,7 +7,8 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess};
+use rtdb_cell_registers::pool_logs::PoolLogs;
+use rtdb_cell::head_access::HeadAccess;
 use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_domain::placement::{DbRef, PoolId, Scope};

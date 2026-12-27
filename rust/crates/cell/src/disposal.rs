@@ -14,7 +14,8 @@ use rtdb_cell_registers::registers_step::{HeadProof, RegistersNext, registers_ne
 use rtdb_erasure::{DisposalStep, DropOrder, RuledDrop};
 use rtdb_reclaim::{EndedBranch, StatementDigest, OrderedHolds};
 
-use crate::{databases::WriterDatabases, head_evidence::feed_end};
+use crate::databases::WriterDatabases;
+use rtdb_log::ended::feed_end;
 use crate::maintenance::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
 
 pub(crate) struct DisposalRunner {

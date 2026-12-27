@@ -5,7 +5,7 @@
 mod pool_kek_step;
 use pool_kek_step as step;
 
-use crate::pool_kek::{PoolKekAnswer, PoolKekRequest};
+use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest};
 
 use super::kek_rotation::{Asked, Ending, Told, asked, ending, replaced_by};
 use super::*;

@@ -1208,7 +1208,7 @@ impl NodeDueExecutor {
     }
 
     async fn dispose_head(&self, db: Db, head: Versioned<Head>, since: Millis) -> Result<FireOutcome> {
-        match crate::head_evidence::feed_end(&head)? {
+        match rtdb_log::ended::feed_end(&head)? {
             Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => {
                 self.dispose_terminal(db, head).await
             }

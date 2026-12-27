@@ -79,13 +79,13 @@ pub struct NodeHandler {
     /// The pool's log over the node's own served log, where it keeps the claims of its pool's readers.
     pub served: rtdb_log::PoolLog,
     /// Shows other nodes of the pool whether its keepers take a new segment.
-    pub keeper_probe: Option<Arc<crate::probe::NodeProbe>>,
+    pub keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     /// The partner Cell's import plane, on the Cell's one designated recovery node.
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
     /// A source Cell's recovery images of the databases whose writer seat this node holds.
     pub images: Option<Arc<crate::lifecycle::region_recovery::shipping::HeldImages>>,
     /// The KEK generations of the node's own pool, which only Control asks for.
-    pub pool_keks: Arc<dyn crate::pool_kek::PoolKeks>,
+    pub pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
     /// How much work each other pool asked this node to arm.
     pub asked: peer::pool_dues::AskedWindows,
     /// The Control processes that this node takes orders from.

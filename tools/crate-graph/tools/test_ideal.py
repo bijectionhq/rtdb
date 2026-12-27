@@ -123,7 +123,9 @@ class Architecture(unittest.TestCase):
             'cell-registers': {'cell-records'},
             'seal-history': {'cell-registers'},
             'cell-bridge': {'cell-registers'},
-            'cell-membership': {'cell-registers'},
+            'cell-membership': {'cell-records', 'cell-registers'},
+            'cell-ingress': {'cell-records'},
+            'cell-custody': {'cell-membership', 'cell-registers'},
             'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-bridge', 'cell-membership'},
         }
         for owner, leaves in contracts.items():
@@ -404,6 +406,7 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-cell-custody', 'rtdb-cell'),
             ('rtdb-cell-custody', 'rtdb-cell-ingress'),
             ('rtdb-cell-ingress', 'rtdb-cell'),
             ('rtdb-dr-export', 'rtdb-writer'),

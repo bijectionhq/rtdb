@@ -9,9 +9,9 @@ pub use join_push::JoinKind;
 #[path = "../../../rust/crates/query/src/join_step.rs"]
 mod join_step;
 
-#[path = "../../../rust/crates/cell/src/passes/cadence.rs"]
+#[path = "../../../rust/crates/cell-registers/src/passes/cadence.rs"]
 mod cadence;
-#[path = "../../../rust/crates/cell/src/passes/due_step.rs"]
+#[path = "../../../rust/crates/cell-registers/src/passes/due_step.rs"]
 mod due_step;
 
 #[path = "../../../rust/crates/value/src/budget.rs"]

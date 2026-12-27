@@ -20,6 +20,11 @@ pub mod grant_roots;
 pub mod name;
 pub mod pool_class;
 pub mod pool_name;
+pub mod pool_kek;
+pub mod pool_logs;
+pub mod probe;
+pub mod passes;
+pub mod feed_standing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_expiry_step;
 pub mod receipt_watermark;

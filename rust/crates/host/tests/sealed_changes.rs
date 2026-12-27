@@ -28,7 +28,8 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::{AdmittedDatabase, HeadAccess}};
+use rtdb_cell_registers::pool_logs::PoolLogs;
+use rtdb_cell::head_access::{AdmittedDatabase, HeadAccess};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;

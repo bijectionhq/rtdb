@@ -28,7 +28,7 @@ use rtdb_log::database_scope::RegionCoverage;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::passes::{Spaced, run_job};
+use rtdb_cell_registers::passes::{Spaced, run_job};
 
 /// How often a node observes the generation.
 const OBSERVE_EVERY: Duration = Duration::from_secs(1);

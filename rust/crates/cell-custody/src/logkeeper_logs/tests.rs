@@ -510,7 +510,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_domain::storage_domain::StorageDomain::new(logkeeper_testkit::TEST_SCOPE).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell_registers::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), None, None, &rtdb_frame_evidence::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).err().unwrap();
-    assert_eq!(refused.code, rtdb_cell::errors::WRITER_KEY_MISMATCH);
+    assert_eq!(refused.code, rtdb_cell_registers::errors::WRITER_KEY_MISMATCH);
 }
 
 #[tokio::test]
@@ -822,7 +822,7 @@ async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
     assert!(gone.keeper_probe().unwrap().ask().await.is_err(), "a birth that comes late is refused");
 
     assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
-    let pool = rtdb_cell::PoolLogs::of(stays.as_ref(), &Pool::new("pool")).await.unwrap();
+    let pool = rtdb_cell_registers::pool_logs::PoolLogs::of(stays.as_ref(), &Pool::new("pool")).await.unwrap();
     let claims = logs.claims();
     assert_eq!(logs.settle(&claims, &pool).await.unwrap(), Claims::Undecided);
     assert!(!logs.end_served(&claims, false).await.unwrap());

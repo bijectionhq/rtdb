@@ -8,9 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::cadence::Cadence::turn": "rust/crates/cell/src/passes/cadence.rs",
-    "proof::cadence::Cadence::priority": "rust/crates/cell/src/passes/cadence.rs",
-    "proof::cadence::report_time": "rust/crates/cell/src/passes/cadence.rs",
+    "proof::cadence::Cadence::turn": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::cadence::Cadence::priority": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::cadence::report_time": "rust/crates/cell-registers/src/passes/cadence.rs",
     "proof::laws::a_stop_preempts_a_due_pass": "verification/verus/cadence/laws.rs",
     "proof::laws::a_report_does_not_repeat_before_the_clock_advances": "verification/verus/cadence/laws.rs",
     "proof::laws::a_pass_is_followed_by_a_rest": "verification/verus/cadence/laws.rs",
@@ -20,12 +20,12 @@
     "cell_due_ties_stop": {
       "defect": "A due job ties the stop for first place.",
       "mutate": [{
-        "file": "rust/crates/cell/src/passes/cadence.rs",
+        "file": "rust/crates/cell-registers/src/passes/cadence.rs",
         "find": "(Self::Resting, CadenceSource::Due) => Some(1),",
         "replace": "(Self::Resting, CadenceSource::Due) => Some(0),"
       }],
       "expect": [{
-        "file": "rust/crates/cell/src/passes/cadence.rs",
+        "file": "rust/crates/cell-registers/src/passes/cadence.rs",
         "function": "priority",
         "category": "postcondition not satisfied"
       }]
@@ -33,12 +33,12 @@
     "cell_pass_report_at_threshold": {
       "defect": "An unfinished pass is reported exactly at its threshold.",
       "mutate": [{
-        "file": "rust/crates/cell/src/passes/cadence.rs",
+        "file": "rust/crates/cell-registers/src/passes/cadence.rs",
         "find": "elapsed as u128 > after_millis",
         "replace": "elapsed as u128 >= after_millis"
       }],
       "expect": [{
-        "file": "rust/crates/cell/src/passes/cadence.rs",
+        "file": "rust/crates/cell-registers/src/passes/cadence.rs",
         "function": "report_time",
         "category": "postcondition not satisfied"
       }]
@@ -64,14 +64,14 @@
       "defect": "A stop during a pass is not heard.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
           "find": "(_, CadenceNews::Stop)",
           "replace": "(Self::Resting, CadenceNews::Stop)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "The next pass starts as soon as the last one ends.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
           "find": "(Self::Working, CadenceNews::Passed) => Self::Resting,",
           "replace": "(Self::Working, CadenceNews::Passed) => Self::Working,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }

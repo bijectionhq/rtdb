@@ -28,8 +28,8 @@
     "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::laws::a_request_takes_only_the_lane_it_spells": "verification/verus/w25_c10_steps/laws.rs",
-    "proof::due_step::news_of": "rust/crates/cell/src/passes/due_step.rs",
-    "proof::due_step::rests_first": "rust/crates/cell/src/passes/due_step.rs",
+    "proof::due_step::news_of": "rust/crates/cell-registers/src/passes/due_step.rs",
+    "proof::due_step::rests_first": "rust/crates/cell-registers/src/passes/due_step.rs",
     "proof::number::compare": "rust/crates/value/src/order/number.rs",
     "proof::number::beside_double": "rust/crates/value/src/order/number.rs",
     "proof::number::beside_decimal": "rust/crates/value/src/order/number.rs",
@@ -192,14 +192,14 @@
       "defect": "A job that is over asks for another pass.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "file": "rust/crates/cell-registers/src/passes/due_step.rs",
           "find": "Due::Over => CadenceNews::Over,",
           "replace": "Due::Over => CadenceNews::Due,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "file": "rust/crates/cell-registers/src/passes/due_step.rs",
           "function": "news_of",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Only the first pass that is due at once waits for a rest.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "file": "rust/crates/cell-registers/src/passes/due_step.rs",
           "find": "let rests = !*at_once;",
           "replace": "let rests = *at_once;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/passes/due_step.rs",
+          "file": "rust/crates/cell-registers/src/passes/due_step.rs",
           "function": "rests_first",
           "category": "postcondition not satisfied"
         }

@@ -2,8 +2,8 @@
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
-use rtdb_cell::PoolLogs;
-use rtdb_cell::lifecycle::LifecycleLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
+use rtdb_cell_registers::pool_logs::LifecycleLogs;
 use rtdb_cell_registers::feed_keys::BirthFeedKeys;
 use rtdb_pool_feed::{AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
     RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
@@ -22,7 +22,7 @@ use rtdb_log::{CellLimits, PoolLog, head_annex::{ControlKind, HeadAnnex}, log_ad
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, retirement_error};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
-use rtdb_cell::probe::{NodeProbe, ProbeLog};
+use rtdb_cell_registers::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_log::node_heads::NodeHeads;
 use rtdb_log::served::{ClaimKeeper, LogDomain, PoolClaims};
@@ -79,7 +79,7 @@ impl KeeperWrites {
         match self {
             Self::Pool(member) => Ok(member),
             Self::Nothing => Err(Anomaly::from_code(
-                rtdb_cell::errors::CERTIFICATE_ROLE, "Only a pool member's certificate writes the pool's databases",
+                rtdb_cell_registers::errors::CERTIFICATE_ROLE, "Only a pool member's certificate writes the pool's databases",
             )),
         }
     }
@@ -237,7 +237,7 @@ impl LogkeeperLogs {
     /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
     fn own_claims(&self) -> Result<&Arc<Revocations<LogDomain>>> {
         self.claims.own().ok_or_else(|| Anomaly::from_code(
-            rtdb_cell::errors::CERTIFICATE_ROLE, "Only a pool member keeps a served log",
+            rtdb_cell_registers::errors::CERTIFICATE_ROLE, "Only a pool member keeps a served log",
         ))
     }
 
@@ -336,7 +336,7 @@ impl LogkeeperLogs {
         readers: Option<Arc<dyn PoolClaims>>,
     ) -> Result<Arc<Self>> {
         if keepers.key() != identity.key().digest() {
-            return Err(Anomaly::from_code(rtdb_cell::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let (cell, own) = placement(identity, storage_domain)?;
         let (writes, keepers) = KeeperWrites::bound(identity, keepers);
@@ -351,13 +351,13 @@ impl LogkeeperLogs {
         let parent_roots = Arc::new(ParentRoots::reading(Arc::clone(&verifier)));
         let config = scale.log_config(LogConfig::new(limits.quiet()));
         let pipeline_depth = NonZeroUsize::new(config.pipeline_depth)
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::LOG_TIER_INPUT, "The pipeline depth is zero"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "The pipeline depth is zero"))?;
         let heads: Arc<dyn logkeeper::Objects> = Arc::new(crate::head_objects::HeadObjects::new(heads, feed_keys.store().space().clone()));
         let tier = LogTier::new(
             keepers, heads.clone(), cell.clone(), own.clone(), limits.quiet_ms(), config, Arc::clone(&verifier), segment_keys,
             rtdb_log::keeper::node_ports(effects),
         )
-        .map_err(|refusal| Anomaly::from_code(rtdb_cell::errors::LOG_TIER_INPUT, refusal.to_string()))?
+        .map_err(|refusal| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, refusal.to_string()))?
         .with_frame_facts(frame_facts)
         .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
         .with_framed_records();
@@ -401,7 +401,7 @@ fn placement(identity: &NodeIdentity, storage_domain: &rtdb_domain::storage_doma
         return Err(Anomaly::from_code(rtdb_cell_registers::errors::POOL, "Only a data-pool certificate names a Logkeeper client"));
     }
     let cell = CellName::try_from(scope.cell.to_owned())
-        .map_err(|_| Anomaly::from_code(rtdb_cell::errors::CELL, "The node certificate names no valid cell"))?;
+        .map_err(|_| Anomaly::from_code(rtdb_cell_registers::errors::CELL, "The node certificate names no valid cell"))?;
     let domain = DomainName::try_from(storage_domain.as_str().to_owned())
         .map_err(|_| Anomaly::from_code(rtdb_cell_registers::errors::POOL_DOMAIN, "The pool's storage domain has no valid name"))?;
     let name = PoolName::try_from(scope.pool.as_str().to_owned())
@@ -419,7 +419,7 @@ fn segment_shipper(history: Option<RecoveryHistory>, keepers: &KeeperBoundary) -
         (RecoveryPlan::Off, _, _) => Ok(None),
         (RecoveryPlan::Ship, Some(history), Some(port)) => Ok(Some(SegmentShipper::new(Arc::clone(port), history))),
         (RecoveryPlan::Ship | RecoveryPlan::Refused, _, _) =>
-            Err(Anomaly::from_code(rtdb_cell::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication")),
+            Err(Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "Recovery history requires standard keeper replication")),
     }
 }
 
@@ -434,7 +434,7 @@ fn claim_keeper(
         (ClaimPlan::Own, _) => own(),
         (ClaimPlan::Pool, Some(pool)) => Ok((ClaimKeeper::Pool(pool), None)),
         (ClaimPlan::Pool | ClaimPlan::Refused, _) => Err(Anomaly::from_code(
-            rtdb_cell::errors::CERTIFICATE_ROLE, "A pool member keeps its own served claims, and any other process asks its pool",
+            rtdb_cell_registers::errors::CERTIFICATE_ROLE, "A pool member keeps its own served claims, and any other process asks its pool",
         )),
     }
 }
@@ -508,7 +508,7 @@ impl LogkeeperLogs {
         Arc::new(rtdb_pool_feed::PoolFeed::new(self.tier.shared_monotonic(), Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
-    pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {
+    pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs<ParentRoots> {
         LifecycleLogs {
             pools: self.clone(),
             parent_roots: Some(Arc::clone(&self.parent_roots)),
@@ -745,12 +745,12 @@ impl LogkeeperLogs {
         })?;
         let birth = observed.birth(&db).map_err(rtdb_log::log_error)
             .and_then(|birth| birth.map(|birth| birth.encode().map(bytes::Bytes::from)).transpose());
-        let standing = match rtdb_cell::head_evidence::feed_end(&observed.head) {
+        let standing = match rtdb_log::ended::feed_end(&observed.head) {
             Ok(Some(end)) => Ok(FeedStanding::Ended(end)),
             Ok(None) => {
                 let bytes = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)
                     .and_then(|annex| annex.control_body(ControlKind::Standing)).map_err(ReadRangeError::KeeperRefused)?;
-                rtdb_cell::head_access::decode_feed_standing(&bytes)
+                rtdb_cell_registers::feed_standing::decode_feed_standing(&bytes)
             }
             Err(error) => Err(error),
         };
@@ -953,8 +953,8 @@ fn replayed_page(
 
 fn tier_error(error: std::io::Error) -> Anomaly {
     let code = match error.kind() {
-        std::io::ErrorKind::InvalidInput => rtdb_cell::errors::LOG_TIER_INPUT,
-        _ => rtdb_cell::errors::LOG_TIER,
+        std::io::ErrorKind::InvalidInput => rtdb_cell_registers::errors::LOG_TIER_INPUT,
+        _ => rtdb_cell_registers::errors::LOG_TIER,
     };
     Anomaly::from_code(code, error.to_string())
 }

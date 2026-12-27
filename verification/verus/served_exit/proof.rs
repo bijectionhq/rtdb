@@ -15,7 +15,7 @@ mod give_up;
 #[path = "../../../rust/crates/cell-registers/src/records/exit_limit.rs"]
 mod exit_limit;
 
-#[path = "../../../rust/crates/cell/src/probe/pace.rs"]
+#[path = "../../../rust/crates/cell-registers/src/probe/pace.rs"]
 mod pace;
 
 mod laws;

@@ -178,7 +178,7 @@ pub enum Request {
     /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
     ArmDues(crate::maintenance::asked_dues::AskedDues),
     /// The control process asks a node for the newest KEK generation of the node's own pool, or to replace it.
-    PoolKek(crate::pool_kek::PoolKekRequest),
+    PoolKek(rtdb_cell_registers::pool_kek::PoolKekRequest),
 }
 
 /// What one proof of a successor's keys is for. The answer repeats it whole.
@@ -290,7 +290,7 @@ pub enum Answer {
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_registers::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
-    PoolKek(crate::pool_kek::PoolKekAnswer),
+    PoolKek(rtdb_cell_registers::pool_kek::PoolKekAnswer),
     /// A birth or an attach was refused, and no attempt under its key had taken effect until then. `Refused` leaves that open.
     RefusedUnrecorded(Anomaly),
 }
@@ -970,7 +970,7 @@ mod tests {
 
     #[test]
     fn only_control_asks_a_pool_for_its_kek() {
-        use crate::pool_kek::PoolKekRequest;
+        use rtdb_cell_registers::pool_kek::PoolKekRequest;
 
         let (pool, other, control) = (certified("pool-a"), certified("pool-b"), certified(CONTROL_POOL));
         for asked in [PoolKekRequest::Newest, PoolKekRequest::Replace { from: 0 }] {

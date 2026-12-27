@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_contract::{LossEvidence, Lsn};
 use rtdb_log::{RootBasis, succession::Successor, terminal::LogEnding};
 use rtdb_served::served::ServedClaim;
-use rtdb_cell::PoolLogs as _;
+use rtdb_cell_registers::pool_logs::PoolLogs as _;
 use rtdb_cell_membership::membership::PoolView;
 use rtdb_cell_registers::records::{MemberRecord, MemberRole};
 use logkeeper_contract::RetirementInventory as _;

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use keyhome::Rotation;
 use key_home_step::{Refusal, refusal};
-use rtdb_cell::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
+use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -45,7 +45,7 @@ fn refused(error: keyhome::Error) -> Anomaly {
         keyhome::Error::Denied { operation, object } => rtdb_log::storage_denied(operation, object),
         error => match refusal(is_unanswered(&error)) {
             Refusal::AskAgain =>
-                Anomaly::from_code(rtdb_cell::errors::KEY_HOME, format!("The key home did not settle the pool's KEK: {error}")),
+                Anomaly::from_code(rtdb_cell_registers::errors::KEY_HOME, format!("The key home did not settle the pool's KEK: {error}")),
             Refusal::Definite =>
                 Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home refused the pool's KEK: {error}")),
         },

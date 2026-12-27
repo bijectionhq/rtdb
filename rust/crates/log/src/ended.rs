@@ -445,3 +445,7 @@ mod tests {
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &drop_head, dropped: &dropped }).unwrap_err().code.name, NOT_ENDED);
     }
 }
+
+/// How the pool feed tells the end of `head`. `None` for a head without an End. An End whose memo or succession cannot be read
+/// is refused: nothing then says that another database carries the data on, and it is no drop either.
+pub fn feed_end(head: &Versioned<Head>) -> Result<Option<HeadEnd>> { head_end(head).map_err(crate::log_error) }

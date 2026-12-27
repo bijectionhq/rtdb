@@ -18,7 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::lifecycle::desk::{move_order::{Judge, Settled}};
-use crate::passes::{Due, Job, Unfinished, run_job, ticks};
+use rtdb_cell_registers::passes::{Due, Job, Unfinished, run_job};
+use crate::passes::ticks;
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
 use rtdb_cell_registers::records::move_claim::{LeftMove, left_move};

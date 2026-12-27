@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell_registers::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvidence};
 
 use super::*;
-use crate::passes::{Due, Job, run_job};
+use rtdb_cell_registers::passes::{Due, Job, run_job};
 
 #[path = "reclamation_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

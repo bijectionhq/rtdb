@@ -108,7 +108,7 @@ impl Seats {
     /// the published route (which can change pools), then check the live
     /// binding, the branch under that same head, and that the child has a root in the store.
     async fn published_branch(
-        &self, parent: Db, child: Db, pools: &dyn crate::PoolLogs,
+        &self, parent: Db, child: Db, pools: &dyn rtdb_cell_registers::pool_logs::PoolLogs,
     ) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
         let Some(pool) = self.published_pool(child).await? else { return Ok(None) };
         let log = pools.of(&pool).await?.database(child.0);
@@ -133,7 +133,7 @@ impl Seats {
         db: Db,
         expected_version: u64,
         evidence: &TerminalSealEvidenceRecord,
-        pools: &dyn crate::PoolLogs,
+        pools: &dyn rtdb_cell_registers::pool_logs::PoolLogs,
     ) -> Result<()> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
         if observed.head.version.0 != expected_version {

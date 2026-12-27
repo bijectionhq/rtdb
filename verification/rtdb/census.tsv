@@ -833,9 +833,9 @@ rust/crates/cell/src/node_dues/node_dues_step.rs	rust/crates/cell	kernel	20	13	0
 rust/crates/cell/src/node_dues/register_disposal.rs	rust/crates/cell	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-
 rust/crates/cell/src/node_dues/segment_fence.rs	rust/crates/cell	kernel+test	6	0	0	1	0	1	0	0	4	0	0	0	-
 rust/crates/cell/src/passes.rs	rust/crates/cell	kernel+test	27	0	0	2	0	0	1	15	9	0	0	0	-
-rust/crates/cell/src/passes/cadence.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	3	0	cadence;w25_c10_steps
-rust/crates/cell/src/passes/driver.rs	rust/crates/cell	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
-rust/crates/cell/src/passes/due_step.rs	rust/crates/cell	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w25_c10_steps
+rust/crates/cell-registers/src/passes/cadence.rs	rust/crates/cell-registers	kernel	7	3	0	0	0	0	0	0	0	4	3	0	cadence;w25_c10_steps
+rust/crates/cell-registers/src/passes/driver.rs	rust/crates/cell-registers	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
+rust/crates/cell-registers/src/passes/due_step.rs	rust/crates/cell-registers	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w25_c10_steps
 rust/crates/cell/src/peer.rs	rust/crates/cell	kernel+test	87	0	0	3	0	1	5	36	36	6	0	0	-
 rust/crates/cell/src/peer/ask_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	ask_step;peer_opening;peer_order
 rust/crates/cell/src/peer/control_client.rs	rust/crates/cell	kernel	27	0	0	1	0	0	0	25	0	1	0	0	-
@@ -862,7 +862,7 @@ rust/crates/cell/src/peer/refusal_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	
 rust/crates/cell/src/peer/relay_admission.rs	rust/crates/cell	kernel	5	4	0	0	0	0	0	0	0	1	4	0	relay_admission
 rust/crates/cell/src/peer/served_claims.rs	rust/crates/cell	kernel	12	0	0	0	0	0	0	12	0	0	0	0	-
 rust/crates/cell/src/peer/served_claims_step.rs	rust/crates/cell	kernel+test	14	8	0	0	0	0	0	0	2	4	8	0	w25_c09_steps
-rust/crates/cell/src/pool_kek.rs	rust/crates/cell	kernel	2	0	0	0	0	0	0	0	0	2	0	0	-
+rust/crates/cell-registers/src/pool_kek.rs	rust/crates/cell-registers	kernel	2	0	0	0	0	0	0	0	0	2	0	0	-
 rust/crates/cell/src/pool_reads.rs	rust/crates/cell	kernel+test	45	0	0	2	0	0	0	27	16	0	0	0	-
 rust/crates/cell/src/pool_reads/pool_reads_step.rs	rust/crates/cell	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w16_c07_steps
 rust/crates/cell/src/pool_reads/reach_step.rs	rust/crates/cell	kernel	3	2	0	0	0	0	0	0	0	1	2	0	pool_reach
@@ -2957,7 +2957,7 @@ rust/crates/log/src/parked_root.rs	rust/crates/log	kernel+test	22	0	0	10	0	0	0	9
 rust/crates/log/src/parked_root/closing.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	compared_end
 rust/crates/log/src/parked_root/rewind_step.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c03_steps
 rust/crates/log/src/probe.rs	rust/crates/log	kernel+test	7	0	0	1	0	0	1	4	1	0	0	0	-
-rust/crates/cell/src/probe/pace.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	served_exit
+rust/crates/cell-registers/src/probe/pace.rs	rust/crates/cell-registers	kernel	2	1	0	0	0	0	0	0	0	1	1	0	served_exit
 rust/crates/log/src/probe_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
 rust/crates/log/src/recovery_history.rs	rust/crates/log	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
 rust/crates/log/src/recovery_history/segments.rs	rust/crates/log	kernel	7	0	0	1	0	1	0	5	0	0	0	0	-

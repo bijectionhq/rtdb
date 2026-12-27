@@ -204,7 +204,7 @@ impl LookedEnd {
 
     async fn read_settled(settled: &SettledHead, loss: Option<&LossRecord>) -> Self {
         let SettledHead { pool, head, .. } = settled;
-        let end = match crate::head_evidence::feed_end(head) {
+        let end = match rtdb_log::ended::feed_end(head) {
             Ok(end) => end,
             Err(error) => return Self::silent(HeadLook::Unread, pool, Some(error)),
         };

@@ -18,7 +18,6 @@ verus = [
     "logkeeper-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
-    "rtdb-cell/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
@@ -49,7 +48,6 @@ parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
-rtdb-cell.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true

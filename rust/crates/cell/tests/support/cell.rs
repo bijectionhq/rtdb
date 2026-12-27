@@ -20,7 +20,7 @@ pub(crate) use rtdb_log::log_address;
 pub(crate) use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 pub(crate) use parking_lot::Mutex;
 pub(crate) use rtdb_budget::memory::MemoryBudget;
-pub(crate) use rtdb_cell::PoolLogs;
+pub(crate) use rtdb_cell_registers::pool_logs::PoolLogs;
 pub(crate) use rtdb_cell::databases::WriterDatabases;
 pub(crate) use {rtdb_cell::decide::LossEvidence, rtdb_cell_records::outcome::Outcome};
 pub(crate) use {rtdb_cell::maintenance::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};

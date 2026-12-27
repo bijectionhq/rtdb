@@ -225,7 +225,7 @@ fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
 
 /// Refuses a head that ended.
 fn require_live(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<()> {
-    if crate::head_evidence::feed_end(head)?.is_some() {
+    if rtdb_log::ended::feed_end(head)?.is_some() {
         return Err(Anomaly::gone("The database has ended"));
     }
     Ok(())

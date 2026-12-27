@@ -7,7 +7,8 @@ use rtdb_adapter_services::cell::heads::{
 };
 use rtdb_adapter_services::protocol::decode::data::DecodedSealedChanges;
 use rtdb_adapter_services::verbs;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess};
+use rtdb_cell_registers::pool_logs::PoolLogs;
+use rtdb_cell::head_access::HeadAccess;
 use rtdb_cell_registers::records::{NameRecord, NamedRecord};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};

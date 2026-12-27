@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use logkeeper_effects::WallClock;
-use rtdb_cell::peer::keeper_probes::{KeeperProbes, Word};
+use rtdb_cell_registers::probe::{PeerProbes, Word};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::{NodeId, Pool};
@@ -27,7 +27,7 @@ const TRY_EVERY: Duration = Duration::from_secs(60);
 /// What a node needs to end itself.
 pub struct Leaving {
     pub watch: Arc<ServedLogWatch>,
-    pub probes: KeeperProbes,
+    pub probes: Box<dyn PeerProbes>,
     pub records: ControlRecords,
     pub pool: Pool,
     pub node: NodeId,

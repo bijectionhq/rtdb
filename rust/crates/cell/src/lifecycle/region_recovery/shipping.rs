@@ -36,7 +36,8 @@ use super::{
     pass_step::{Image, Tell, image_outlives, period_micros, tell},
     source::{SourceCapture, WriterImageSource},
 };
-use crate::passes::{Ticked, run_job};
+use rtdb_cell_registers::passes::run_job;
+use crate::passes::Ticked;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

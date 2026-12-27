@@ -165,7 +165,7 @@ impl logkeeper::Objects for NodeObjects {
 struct OneLog(PoolLog);
 
 #[async_trait::async_trait]
-impl crate::PoolLogs for OneLog {
+impl rtdb_cell_registers::pool_logs::PoolLogs for OneLog {
     async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
 }
 

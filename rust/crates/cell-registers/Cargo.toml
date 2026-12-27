@@ -23,6 +23,8 @@ verus = [
     "rtdb-head-look/verus",
     "rtdb-history/verus",
     "rtdb-recovery-proof/verus",
+    "rtdb-pool-feed/verus",
+    "rtdb-served/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-value/verus",
@@ -51,6 +53,8 @@ rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true
 rtdb-recovery-proof.workspace = true
+rtdb-pool-feed.workspace = true
+rtdb-served.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
 rtdb-value.workspace = true

@@ -16,7 +16,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::PoolLogs;
+use rtdb_cell_registers::pool_logs::PoolLogs;
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell_records::outcome::Outcome;

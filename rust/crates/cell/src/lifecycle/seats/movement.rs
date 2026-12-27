@@ -173,7 +173,7 @@ impl Seats {
 
     /// Pulls a parked source head, and then arms in this pool what the head owes. A retry arms the rest.
     pub async fn adopt(
-        &self, db: Db, expected_version: u64, from: &Pool, authority: &MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
+        &self, db: Db, expected_version: u64, from: &Pool, authority: &MoveAuthority, pools: Arc<dyn rtdb_cell_registers::pool_logs::PoolLogs>,
     ) -> Result<SealOutcome> {
         let from_log = pools.of(from).await?.database(db.0);
         let log = self.log(db);
@@ -338,7 +338,7 @@ impl Seats {
 
     /// Selects the source cut in the keeper register before the destination can adopt it.
     pub(in crate::lifecycle) async fn prepare_pool_move(
-        &self, db: Db, to: &Pool, authority: MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
+        &self, db: Db, to: &Pool, authority: MoveAuthority, pools: Arc<dyn rtdb_cell_registers::pool_logs::PoolLogs>,
     ) -> Result<SealOutcome> {
         pools.of(to).await?;
         let id = crate::lifecycle::move_fence::move_id(db, &authority)?;

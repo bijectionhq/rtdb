@@ -58,28 +58,17 @@ pub mod kept_seal;
 pub mod seat;
 pub mod lifecycle;
 pub mod followers;
-pub mod passes;
-pub mod pool_kek;
+mod passes;
 pub mod pool_reads;
 pub mod peer;
-pub mod probe;
 pub mod residency;
 pub mod store_admission;
 pub mod zone_peers;
 
-use rtdb_log::PoolLog;
-use rtdb_store::register::Pool;
 use rtdb_value::error::Result;
 
 fn fresh_uuid(entropy: &dyn logkeeper_effects::Entropy) -> Result<uuid::Uuid> {
     rtdb_effects::entropy::uuid_from(entropy).map(uuid::Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
-}
-
-/// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
-/// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
-#[async_trait::async_trait]
-pub trait PoolLogs: Send + Sync {
-    async fn of(&self, pool: &Pool) -> Result<PoolLog>;
 }
 
 #[cfg(test)]

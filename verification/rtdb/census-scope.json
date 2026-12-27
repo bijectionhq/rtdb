@@ -710,7 +710,7 @@
       "model": "CellConcurrency",
       "test": "rust/crates/cell/src/peer.rs::only_a_reader_of_the_pool_asks_a_node_to_keep_its_served_claims"
     },
-    "rust/crates/cell/src/probe.rs::ask": {
+    "rust/crates/cell-registers/src/probe.rs::ask": {
       "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving"
     },
     "rust/crates/cell/src/seat.rs::runtime": {

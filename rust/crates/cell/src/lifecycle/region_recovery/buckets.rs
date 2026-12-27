@@ -43,7 +43,8 @@ use super::{
     pass_step::{Needs, OVERDUE_AFTER, bucket_needs, cadence_covers, overdue, raise_floor},
 };
 use crate::databases::WriterDatabases;
-use crate::passes::{Ticked, run_job};
+use rtdb_cell_registers::passes::run_job;
+use crate::passes::Ticked;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_ledger_step;
