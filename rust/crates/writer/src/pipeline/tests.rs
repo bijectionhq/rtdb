@@ -6463,7 +6463,7 @@ fn until(mut write: GuardedWrite, horizon: i64) -> GuardedWrite {
 #[tokio::test]
 async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_already_reached() {
     use rtdb_tx_contract::errors::KEY_EXPIRED;
-    use rtdb_tx::errors::KEY_WINDOW_TOO_LONG;
+    use rtdb_tx_contract::errors::KEY_WINDOW_TOO_LONG;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

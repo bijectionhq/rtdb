@@ -37,7 +37,6 @@ rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-store.workspace = true
-rtdb-tx.workspace = true
 rtdb-typed.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true

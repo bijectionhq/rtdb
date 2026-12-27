@@ -160,7 +160,7 @@ impl LifecycleDesk {
     pub(crate) async fn raise_stale_work_bound(
         &self, caller: &CallerScope, founder: Db, request: rtdb_cell_records::records::FounderRaise,
         receipt: &ReceiptKey, now_millis: i64, control: &rtdb_identity::NodeIdentity,
-    ) -> Result<rtdb_tx::founder_authority::FounderAuthority> {
+    ) -> Result<rtdb_cell_records::founder_declaration::FounderAuthority> {
         if caller.as_control(Some(receipt)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to raise this founder's bound"));
         }

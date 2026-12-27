@@ -666,7 +666,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             custody: if request.standalone { rtdb_history::disposal::Custody::Standalone } else { rtdb_history::disposal::Custody::Managed },
             custody_edep: request.custody_edep,
             stale_work_bound_micros: request.stale_work_bound_micros,
-            ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
+            ordering: rtdb_cell_records::records::DatabaseOrdering::Shared,
             name,
             pool_class,
             history_window: request.window_micros.map(Duration::from_micros),

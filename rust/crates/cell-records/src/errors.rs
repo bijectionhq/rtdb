@@ -48,6 +48,12 @@ pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(In
 pub const EXTENSION_UNSUPPORTED: Code =
     Code::new("rtdb.cell/extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(IncorrectKind::Invalid));
+/// The bytes of a founder entry are not the canonical body that Control signs.
+pub const FOUNDER_DECLARATION: Code = Code::new("rtdb.cell/founder-declaration", Kind::Fault(FaultKind::Internal));
+/// A policy of a pool gives a history window that no database can keep.
+pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+/// The cut that a loss of its region leaves has no durable point yet.
+pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::ForkAttachSelected));

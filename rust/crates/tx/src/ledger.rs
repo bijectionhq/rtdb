@@ -16,10 +16,8 @@ use std::{sync::Arc, time::Duration};
 use rtdb_fold_persisted::head::HeadState;
 use {rtdb_value::{coord::Cut, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
 
-use rtdb_tx_contract::{receipt::Receipt, retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired}};
+use rtdb_tx_contract::{receipt::Receipt, retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long}};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod binding_horizon;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_admission;
 
@@ -64,15 +62,8 @@ impl From<SubmitRefusal> for Anomaly {
         match refusal {
             SubmitRefusal::KeyConflict { receipt } => conflicting_key_with(&receipt),
             SubmitRefusal::KeyExpired { not_after } => key_expired(not_after),
-            SubmitRefusal::KeyWindowTooLong { not_after, max_window } => Anomaly::from_code(
-                crate::errors::KEY_WINDOW_TOO_LONG,
-                "The retry key's horizon exceeds the configured maximum retry window",
-            )
-            .with_context("not-after-micros", not_after.0.into())
-            .with_context(
-                "max-window-micros",
-                ledger_step::window_micros(max_window.as_micros()).into(),
-            ),
+            SubmitRefusal::KeyWindowTooLong { not_after, max_window } =>
+                key_window_too_long(not_after, ledger_step::window_micros(max_window.as_micros())),
         }
     }
 }
@@ -125,20 +116,6 @@ pub fn admit_key(
     }
 }
 
-/// How far the wall clock that judges a binding may lie behind the writer's witnessed time.
-const BINDING_CLOCK_SKEW: Duration = Duration::from_secs(60);
-
-/// Judges a key before its birth is first bound, by the wall clock of the process that binds it. The writer admits no
-/// horizon further ahead than [`DEFAULT_MAX_RETRY_WINDOW`], so a binding past it would answer no write and would stay
-/// until that horizon.
-pub fn admit_binding(horizon: Timestamp, wall: Timestamp) -> std::result::Result<(), SubmitRefusal> {
-    let ahead = (DEFAULT_MAX_RETRY_WINDOW + BINDING_CLOCK_SKEW).as_micros() as u64;
-    if !binding_horizon::is_within(horizon.0, wall.0, ahead) {
-        return Err(SubmitRefusal::KeyWindowTooLong { not_after: horizon, max_window: DEFAULT_MAX_RETRY_WINDOW });
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,18 +134,6 @@ mod tests {
             reservation_guard: None, admission: None, decision: None,
             cancelled_deadlines: Vec::new(),
         }
-    }
-
-    #[test]
-    fn a_binding_is_judged_by_the_longest_window_and_the_clock_skew() {
-        let latest = 3_660_000_000;
-        for wall in [0, 5_000_000] {
-            assert_eq!(admit_binding(Timestamp(wall + latest), Timestamp(wall)), Ok(()));
-            assert_eq!(admit_binding(Timestamp(wall + latest + 1), Timestamp(wall)), Err(SubmitRefusal::KeyWindowTooLong {
-                not_after: Timestamp(wall + latest + 1), max_window: DEFAULT_MAX_RETRY_WINDOW,
-            }));
-        }
-        assert_eq!(admit_binding(Timestamp::MAX, Timestamp::MAX), Ok(()));
     }
 
     #[test]

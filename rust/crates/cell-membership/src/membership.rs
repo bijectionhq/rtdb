@@ -2025,10 +2025,24 @@ mod tests {
         assert_eq!(membership.writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline).await, NamedWriter::Live);
     }
 
+    /// What a binary that knows one schema reads and writes.
+    fn one_schema() -> rtdb_history::admission::SchemaInventory {
+        struct Known;
+        impl rtdb_value::schema::Schema for Known {
+            const NAME: &'static str = "rtdb.test.Known";
+            const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([8; 32]);
+            fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+            fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+        }
+        let mut inventory = rtdb_history::admission::SchemaInventory::default();
+        inventory.add::<Known>().unwrap();
+        inventory
+    }
+
     #[test]
     fn a_planned_move_goes_only_to_a_node_that_reads_the_admitted_schemas() {
         let (cell, pool, source) = (Cell::new("cell-a"), Pool::new("pool-a"), NodeId::new("source"));
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let inventory = one_schema();
         let admission = AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
         let admitted = AdmittedSchemas::default().apply(admission, &inventory).unwrap();
         let reads = |name: &str| {
@@ -2494,7 +2508,7 @@ mod tests {
 
     #[test]
     fn workers_participate_in_schema_eligibility_without_taking_ring_slots() {
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let inventory = one_schema();
         let advertised = inventory.advertised();
         let admitted = AdmittedSchemas::default();
         let node = NodeId::new("node");
@@ -2635,7 +2649,7 @@ mod tests {
         membership.refresh_authority(&registers, &pool).await.unwrap();
         assert!(Arc::ptr_eq(&first, &membership.pool(&pool).unwrap()));
         assert_eq!(first.workers.len(), 1);
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let inventory = one_schema();
         let required = AdmittedSchemas::default()
             .apply(AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
             .unwrap();

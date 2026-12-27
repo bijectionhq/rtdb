@@ -325,7 +325,7 @@ pub(super) fn receipt_of(bytes: &[u8]) -> Result<Receipt> {
 const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
     (proto::RecordedRefusalCode::WindowExpired as i32, crate::errors::WINDOW_EXPIRED),
     (proto::RecordedRefusalCode::KeyExpired as i32, rtdb_tx_contract::errors::KEY_EXPIRED),
-    (proto::RecordedRefusalCode::KeyWindowTooLong as i32, crate::errors::KEY_WINDOW_TOO_LONG),
+    (proto::RecordedRefusalCode::KeyWindowTooLong as i32, rtdb_tx_contract::errors::KEY_WINDOW_TOO_LONG),
     (proto::RecordedRefusalCode::InvalidWindow as i32, crate::errors::INVALID_WINDOW),
     (proto::RecordedRefusalCode::InvalidRequirement as i32, crate::errors::INVALID_REQUIREMENT),
     (proto::RecordedRefusalCode::RequirementFailed as i32, crate::errors::REQUIREMENT_FAILED),

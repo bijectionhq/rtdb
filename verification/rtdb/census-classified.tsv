@@ -33463,12 +33463,12 @@ rust/crates/tx/src/follower.rs	finish_step	shell	Installs the successful prefix 
 rust/crates/tx/src/follower.rs	from_cold	shell	Forwards the opened root to Committed::from_cold and wraps its result with from_committed.
 rust/crates/tx/src/follower.rs	from_committed	shell	binds the frame facts of the log to the prefix and starts without a fault; open callee: SegmentLog::facts (log/src/segment_log.rs)
 rust/crates/tx/src/follower.rs	set_recorded_cut	shell	Forwards the recorded cut to the loaded prefix when present.
-rust/crates/tx/src/founder_authority.rs	apply	shell	translates the four outcomes of raise and preserves the signed identity
-rust/crates/tx/src/founder_authority.rs	birth	shell	checks the reserved database ID and assembles the initial revision under the founder authority rule
-rust/crates/tx/src/founder_authority.rs	canonical_body	shell	serializes the founder identity and entry fields with prost
-rust/crates/tx/src/founder_authority.rs	from_canonical_body	shell	decodes the typed fields and rejects a reserved identity or a different canonical encoding
-rust/crates/tx/src/founder_authority.rs	positive	shell	maps a refused NonZeroU64 construction to the founder error
-rust/crates/tx/src/founder_authority.rs	signing_bytes	shell	supplies the signature domain and nonzero trust revision to signed_body
+rust/crates/cell-records/src/founder_declaration.rs	apply	shell	translates the four outcomes of raise and preserves the signed identity
+rust/crates/cell-records/src/founder_declaration.rs	birth	shell	checks the reserved database ID and assembles the initial revision under the founder authority rule
+rust/crates/cell-records/src/founder_declaration.rs	canonical_body	shell	serializes the founder identity and entry fields with prost
+rust/crates/cell-records/src/founder_declaration.rs	from_canonical_body	shell	decodes the typed fields and rejects a reserved identity or a different canonical encoding
+rust/crates/cell-records/src/founder_declaration.rs	positive	shell	maps a refused NonZeroU64 construction to the founder error
+rust/crates/cell-records/src/founder_declaration.rs	signing_bytes	shell	supplies the signature domain and nonzero trust revision to signed_body
 rust/crates/tx/src/hold_copies.rs	hold_copy_namespace	shell	Hashes the fixed hold-copy receipt domain with SHA-256
 rust/crates/tx/src/index_derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx/src/index_derive.rs	beside	shell	gives an erase no room and any other record the bound
@@ -33508,7 +33508,7 @@ rust/crates/tx/src/index_settlement.rs	require_later_counts_fit	shell	index_sett
 rust/crates/tx/src/index_settlement.rs	settle_write	shell	derives the SQL and the typed entries at one predecessor and joins them
 rust/crates/tx/src/index_settlement.rs	uncountable_write	shell	puts the index, the table and the limit into the refusal
 rust/crates/tx/src/index_settlement.rs	write_routers	shell	index_settlement_step::router_read decides; the committed routers are read where it asks
-rust/crates/tx/src/ledger.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
+rust/crates/tx-contract/src/retry_key.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
 rust/crates/tx/src/ledger.rs	admit_key	shell	maps the admission verdict to the matching horizon and window refusal
 rust/crates/tx/src/ledger.rs	conflicting_key_with	shell	translates a durable outcome into conflict context fields
 rust/crates/tx/src/ledger.rs	expired_key	shell	words the refusal KeyExpired and says that an earlier use is unknown

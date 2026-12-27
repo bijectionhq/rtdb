@@ -4,10 +4,13 @@ use std::num::NonZeroU64;
 
 use prost::Message;
 use rtdb_crypto::signed::SigningDomain;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result, Wording};
 use rtdb_domain::names::CellName;
 
-use crate::family::{array, decode, invalid, proto};
+/// The body that Control signs. Its bytes are what the signature covers, so a change of this schema changes each of them.
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.cell.rs"));
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise;
@@ -21,7 +24,6 @@ pub struct FounderAuthority {
     entry_revision: NonZeroU64,
 }
 
-#[path = "founder_authority_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod founder_authority_step;
 use rtdb_tx_contract::stale_work::StaleWorkBound;
@@ -84,9 +86,10 @@ impl FounderAuthority {
     }
 
     pub fn from_canonical_body(body: &[u8]) -> Result<Self> {
-        let wire: proto::FounderAuthority = decode(body)?;
+        let wire = proto::FounderAuthority::decode(body).map_err(|error| invalid(error.to_string()))?;
         let cell = CellName::try_from(wire.cell)?;
-        let founder = array(wire.founder_database_id, "founder database")?;
+        let founder = rtdb_value::record_field::fixed(&wire.founder_database_id)
+            .ok_or_else(|| invalid("A founder database is not an ID of 16 bytes"))?;
         let entry_revision = positive(wire.entry_revision, "entry revision")?;
         let stale_work_bound = founder_authority_step::read_bound(wire.stale_work_bound_micros);
         let value = Self { cell, founder, stale_work_bound, entry_revision };
@@ -99,6 +102,10 @@ impl FounderAuthority {
 
 pub fn signing_bytes(canonical_body: &[u8], trust_revision: NonZeroU64) -> Vec<u8> {
     founder_authority_step::signed_body(SigningDomain::FounderAuthority.as_bytes(), trust_revision.get(), canonical_body)
+}
+
+fn invalid(message: impl Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::FOUNDER_DECLARATION, message)
 }
 
 fn positive(value: u64, field: &'static str) -> Result<NonZeroU64> {

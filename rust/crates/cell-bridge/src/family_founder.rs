@@ -3,7 +3,7 @@
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_lineage::birth_records;
 use rtdb_store::register::{Cell, Db};
-use rtdb_tx::founder_authority::FounderAuthority;
+use rtdb_cell_records::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 

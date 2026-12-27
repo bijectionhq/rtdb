@@ -332,7 +332,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:f8d4cf945c0ff371bf69f47889b740953cffdf1fe924439add7cfa79a8202215",
+   "schema_id": "proto:d29d4561a37262f36e588f4dcea4860438177bfca384ac4653178451e94a5a8f",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.DecisionBinding": {
@@ -519,6 +519,7 @@
    "rtdb.cell/due-stopped",
    "rtdb.cell/extension-unsupported",
    "rtdb.cell/family-elsewhere",
+   "rtdb.cell/founder-declaration",
    "rtdb.cell/genesis-database-conflict",
    "rtdb.cell/grant-root-change",
    "rtdb.cell/grant-root-write",
@@ -1557,6 +1558,7 @@
    "rtdb.query/scan-task-size",
    "rtdb.query/set-size",
    "rtdb.query/set-state",
+   "rtdb.query/shared-charge",
    "rtdb.query/shared-plan-size",
    "rtdb.query/sleep-arity",
    "rtdb.query/small-integer-sum",
@@ -2845,6 +2847,10 @@
    "rtdb.admission.v1.PermitProvenance.version=1",
    "rtdb.admission.v1.WriteAdmission.client_tag=2",
    "rtdb.admission.v1.WriteAdmission.provenance=1",
+   "rtdb.cell.FounderAuthority.cell=1",
+   "rtdb.cell.FounderAuthority.entry_revision=5",
+   "rtdb.cell.FounderAuthority.founder_database_id=2",
+   "rtdb.cell.FounderAuthority.stale_work_bound_micros=3",
    "rtdb.cell.v1.AdmittedKey.erase=2",
    "rtdb.cell.v1.AdmittedKey.export=3",
    "rtdb.cell.v1.AdmittedKey.key=1",
@@ -6879,10 +6885,6 @@
    "rtdb.tx.FoldedExpiry.place=2",
    "rtdb.tx.FoldedExpiry.projection=3",
    "rtdb.tx.FoldedExpiry.table=1",
-   "rtdb.tx.FounderAuthority.cell=1",
-   "rtdb.tx.FounderAuthority.entry_revision=5",
-   "rtdb.tx.FounderAuthority.founder_database_id=2",
-   "rtdb.tx.FounderAuthority.stale_work_bound_micros=3",
    "rtdb.tx.GroupEquals.column=1",
    "rtdb.tx.GroupEquals.value=2",
    "rtdb.tx.GroupedCount.column=1",
@@ -7721,6 +7723,7 @@
    "rtdb.admission.v1.ClientAdmissionTag",
    "rtdb.admission.v1.PermitProvenance",
    "rtdb.admission.v1.WriteAdmission",
+   "rtdb.cell.FounderAuthority",
    "rtdb.cell.v1.AdmittedKey",
    "rtdb.cell.v1.ArmedDeadline",
    "rtdb.cell.v1.ArmedDeadlinesCursor",
@@ -8758,7 +8761,6 @@
    "rtdb.tx.FoldedExpiry",
    "rtdb.tx.FoldedExpiry.Event",
    "rtdb.tx.FoldedExpiry.Group",
-   "rtdb.tx.FounderAuthority",
    "rtdb.tx.GroupEquals",
    "rtdb.tx.GroupedCount",
    "rtdb.tx.Guard",
@@ -21408,6 +21410,16 @@
     "proto.message rtdb.data.v1.Query.Within"
    ],
    "reason": "Promoted wire-identically from Query nested messages in read.proto to rtdb.data.v1 package scope in types.proto so Filter.Spatial, Query.Spatial, and Query.SpatialJoin share one definition with unchanged field numbers and wire encoding."
+  },
+  {
+   "names": [
+    "proto.field rtdb.tx.FounderAuthority.cell=1",
+    "proto.field rtdb.tx.FounderAuthority.entry_revision=5",
+    "proto.field rtdb.tx.FounderAuthority.founder_database_id=2",
+    "proto.field rtdb.tx.FounderAuthority.stale_work_bound_micros=3",
+    "proto.message rtdb.tx.FounderAuthority"
+   ],
+   "reason": "The body of the founder register is a schema of the cell registers, and no fold family names it"
   }
  ]
 }

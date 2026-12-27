@@ -25,7 +25,7 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub custody_edep: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_work_bound_micros: Option<u64>,
-    pub ordering: rtdb_typed::reservation::DatabaseOrdering,
+    pub ordering: rtdb_cell_records::records::DatabaseOrdering,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
     pub database: Db,

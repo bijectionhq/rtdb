@@ -2,18 +2,17 @@
 
 use std::num::NonZeroU64;
 
-use rtdb_typed::reservation::ChargingLimits;
 use serde::{Deserialize, Serialize};
 
 use super::bounds_step::{Charges, EditAdmission, LimitRead, admit_edit, effective_limits, limit_read, repeats_edit};
-use super::{Anomaly, Cell, ControlFamily, ControlRecords, Db, Register, RegisterKey, Result};
+use super::{Anomaly, Cell, ControlFamily, ControlRecords, Db, Register, RegisterKey, ReservationLimits, Result};
 use rtdb_store::register::NumberedEdit;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReservationLimitRecord {
     pub revision: NonZeroU64,
-    pub limits: Option<ChargingLimits>,
+    pub limits: Option<ReservationLimits>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -28,7 +27,7 @@ impl ControlRecords {
     }
 
     pub async fn set_reservation_limits(
-        &self, cell: &Cell, db: Db, expected: u64, limits: Option<ChargingLimits>,
+        &self, cell: &Cell, db: Db, expected: u64, limits: Option<ReservationLimits>,
     ) -> Result<ReservationLimitEdit> {
         let ceiling = self.named(cell, db).await?.and_then(|birth| birth.value.ordering.dedicated())
             .ok_or_else(|| Anomaly::from_code(crate::errors::CONFIGURATION, "Reservation limits require dedicated ordering"))?;
@@ -55,7 +54,7 @@ impl ControlRecords {
     }
 
     /// The limits in force for `db`: the override that Control recorded, or else the provision of its birth.
-    pub async fn effective_reservation_limits(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>> {
+    pub async fn effective_reservation_limits(&self, cell: &Cell, db: Db) -> Result<Option<ReservationLimits>> {
         let ordering = self.named(cell, db).await?.map(|birth| birth.value.ordering.dedicated());
         let provision = match limit_read(ordering) {
             LimitRead::MissingBirth => return Err(Anomaly::from_code(
@@ -69,7 +68,7 @@ impl ControlRecords {
     }
 }
 
-fn charges(limits: ChargingLimits) -> Charges {
+fn charges(limits: ReservationLimits) -> Charges {
     Charges {
         attempt_micros: limits.attempt_lease_micros.get(), stock_count: limits.stock.count.get(),
         stock_micros: limits.stock.lease_micros.get(),

@@ -896,6 +896,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(cell-records,cell-bridge,tx,tx-contract,typed,log)!: the registers of a cell link no data plane (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read `cell-records/proto/founder_authority.proto`.
+  Owes `cargo test --locked` of `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-bridge`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-writer`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
+  Owes a new pin of `rtdb.fold.TxBatch` in `placed-only-descriptors-frozen.json`, because the founder body left the closure of `outcome.proto`. The source digest of `outcome.proto` was computed with `shell_gate.proto_source_digest`.
+  Owes the Verus areas `binding_horizon`, `founder_raise` and `w24_c16_steps`, and the in-place proofs of `rtdb-cell-records`, `rtdb-tx` and `rtdb-tx-contract`, whose source paths moved.
+  Owes `python3 verification/rtdb/shell_gate.py` with `--selftest`, because the rules of `authz-receipt-birth`, `founder-authority` and `suspension` changed, and the regenerated census, inventory and trace.
 - refactor(cell-bridge,cell-records,cell,adapter-server,host)!: the ports of a writer and the evidence of a head stand above the registers (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-due`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
   Owes the Verus areas `history_page`, `restore_spans`, `w19_c19_steps` and `w28_c13_steps`, the dependency area `restore_pages`, the link area `history_page`, and the in-place proofs of `rtdb-cell-bridge` and `rtdb-cell-records`, whose source paths moved.

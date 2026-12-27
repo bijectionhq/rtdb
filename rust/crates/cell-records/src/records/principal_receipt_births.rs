@@ -795,7 +795,7 @@ impl ControlRecords {
             if let Some(original) = read_birth(&register, &key, &owner).await? {
                 return Ok(original);
             }
-            rtdb_tx::ledger::admit_binding(owner.issued_key.horizon(), now)?;
+            rtdb_tx_contract::retry_key::admit_binding(owner.issued_key.horizon(), now)?;
 
             let realm = CellName::try_from(cell.as_str().to_owned())?;
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
@@ -1002,7 +1002,7 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         let far = ReceiptBirthOwner { issued_key: BoundedIdentity::new(Timestamp(LIVE.0 + 60_000_001), [1; 32]).unwrap(), ..owner("ada", 1) };
         let refused = records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_tx::errors::KEY_WINDOW_TOO_LONG);
+        assert_eq!(refused.code, rtdb_tx_contract::errors::KEY_WINDOW_TOO_LONG);
         assert_eq!(records.receipt_birth(&cell, &far).await.unwrap(), None);
 
         assert_eq!(records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(1)).await.unwrap(), original);

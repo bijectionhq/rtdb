@@ -164,7 +164,7 @@ pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind
 pub const WORKLOAD_GRANT: Code =
     Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITER_EPOCH_STALE: Code =
-    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
+    rtdb_log::errors::WRITER_EPOCH_STALE;
 /// `writer_epoch` of `database` in the pool and the cell of `db`.
 pub(crate) fn held_scope(db: &rtdb_domain::placement::DbRef, database: [u8; 16], writer_epoch: u64) -> rtdb_value::error::HeldScope {
     rtdb_value::error::HeldScope { database, writer_epoch, pool: db.pool.name.as_str().to_owned(), cell: db.cell.as_str().to_owned() }
@@ -185,7 +185,6 @@ pub const WRITE_PIPELINE_CLOSED: Code =
     Code::new("rtdb/write-pipeline-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 
 pub const STREAM_COORDINATES: Code = Code::new("rtdb.multi/stream-coordinates", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A writerless boundary root (Logkeeper SPEC §4 WB1–WB4) could not be derived yet: the sealed predecessor's keepers
 /// did not answer every record through its end, or the head left the observed hot segment before an erase the sealed
 /// records owe was marked. No root was published; retried.

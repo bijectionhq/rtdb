@@ -1086,7 +1086,7 @@ The commit's footprint does not grow, so Bijection should read this row with `re
 - `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
 - `ledger`, `time_window`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.
-- `publication`, `request`, `founder_authority`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
+- `publication`, `request`, and `adapter` encode and frame submissions strictly above `model`, `family`, `typed`, and `time_window`.
 - `transact`, `decide`, `log_entry`, `replay`, and `follower` sit at the top of the crate, calling downward into `model`, `family`, `ledger`, `time_window`, `adapter`, and `index_settlement` for conflict resolution, log-record emission, and replay application.
 
 ## Parallel Flight SQL analytical tickets

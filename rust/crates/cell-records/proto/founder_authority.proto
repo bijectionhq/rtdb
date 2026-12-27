@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package rtdb.cell;
+
+// Behavioural spec: spec/control-plane.allium
+
+// The Cell Control–signed founder register and its shared compare-and-swap revision.
+message FounderAuthority {
+  reserved 4;
+  reserved "escrow_issuer";
+  string cell = 1;
+  bytes founder_database_id = 2;
+  optional uint64 stale_work_bound_micros = 3;
+  uint64 entry_revision = 5;
+}

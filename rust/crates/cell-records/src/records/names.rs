@@ -781,7 +781,7 @@ impl ControlRecords {
     /// leaves the one that was recorded.
     pub async fn record_loss_cut(&self, cell: &Cell, lost: Db, cut: super::LossRecord) -> Result<()> {
         let pending = || Anomaly::from_code(
-            rtdb_writer::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published",
+            crate::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published",
         );
         if self.named(cell, lost).await?.is_none() {
             return Err(pending());

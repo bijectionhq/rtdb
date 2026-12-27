@@ -988,7 +988,8 @@ async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_cu
     use rtdb_adapter_api::{OperatorClient, operator::v1::{ReservationLimits, SetReservationLimitsRequest}};
     use rtdb_cell_records::records::{ControlRecords, NamedRecord};
     use rtdb_store::register::{Db, Pool};
-    use rtdb_typed::reservation::{ChargingLimits, DatabaseOrdering, StockLimit};
+    use rtdb_cell_records::records::{ReservationLimits, StockLimits};
+    use rtdb_cell_records::records::DatabaseOrdering;
 
     let media = media();
     let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
@@ -1001,9 +1002,9 @@ async fn operator_reservation_limits_require_a_routed_dedicated_birth_and_the_cu
     let cell = Cell::new(MEMORY_CELL);
     let database = Db(uuid::Uuid::from_u128(12));
     let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
-    birth.ordering = DatabaseOrdering::DedicatedFifo(ChargingLimits {
+    birth.ordering = DatabaseOrdering::DedicatedFifo(ReservationLimits {
         attempt_lease_micros: 10.try_into().unwrap(),
-        stock: StockLimit { count: 3.try_into().unwrap(), lease_micros: 100.try_into().unwrap() },
+        stock: StockLimits { count: 3.try_into().unwrap(), lease_micros: 100.try_into().unwrap() },
     });
     records.create_named(&cell, database, &birth).await.unwrap().applied().unwrap();
     let edit = |expected_revision, count: Option<u32>| SetReservationLimitsRequest {

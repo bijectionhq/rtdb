@@ -31,24 +31,6 @@ mod stored;
 pub use book::{AfterConflict, Book, Check, ConflictId, Grant, Refusal, Reservation, RestoreFence, Rival, Succession, Ticket};
 pub use stock::{ChargingLimits, Limits, LiveCharge, StockLimit};
 
-/// The authenticated ordering contract fixed at database birth.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DatabaseOrdering {
-    #[default]
-    Shared,
-    DedicatedFifo(ChargingLimits),
-}
-
-impl DatabaseOrdering {
-    pub fn dedicated(self) -> Option<ChargingLimits> {
-        match self {
-            Self::Shared => None,
-            Self::DedicatedFifo(limits) => Some(limits),
-        }
-    }
-}
-
 /// A hosted decision's authenticated input for the next attempt's reservation.
 /// The adapter seals these bytes under a database-bound purpose before returning them to the caller.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -179,12 +179,12 @@ impl OperatorService {
     }
 
     async fn limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, WriteStatus> {
-        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+        use rtdb_cell_records::records::{ReservationLimits, StockLimits};
         let limits = told(|| body.limits.map(|l| {
             let invalid = |_| invalid_request_status("Reservation limits must be positive");
-            Ok::<_, Status>(ChargingLimits {
+            Ok::<_, Status>(ReservationLimits {
                 attempt_lease_micros: l.attempt_lease_micros.try_into().map_err(invalid)?,
-                stock: StockLimit {
+                stock: StockLimits {
                     count: l.count.try_into().map_err(invalid)?, lease_micros: l.lease_micros.try_into().map_err(invalid)?,
                 },
             })

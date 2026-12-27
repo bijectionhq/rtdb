@@ -109,7 +109,7 @@ impl RestoreStatement {
                 service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
             }) => identity.refusal(cut, &current.pool, &current.cell),
             (Refusal::OtherStanding, Standing::Live { .. }) => Anomaly::from_code(
-                rtdb_writer::errors::WRITER_EPOCH_STALE, format!("{id} is not in the suspension that the restore names; nothing was undone"),
+                rtdb_log::errors::WRITER_EPOCH_STALE, format!("{id} is not in the suspension that the restore names; nothing was undone"),
             ).with_held_scope(&HeldScope {
                 database: *id.0.as_bytes(), writer_epoch: current.r#ref.writer_epoch,
                 pool: current.pool.as_str().to_owned(), cell: current.cell.as_str().to_owned(),

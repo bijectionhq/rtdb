@@ -8735,10 +8735,10 @@ rust/crates/tx/src/follower.rs	control_order	verus	keep	r-w1-core	The follower c
 rust/crates/tx/src/follower.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower. (w21_c02_steps)	inferred	active
 rust/crates/tx/src/follower/step.rs	control_order	verus	keep	r-w1-core	Head reads, sticky faults and prefix recovery for a passive log follower (control_order)	design	active
 rust/crates/tx/src/follower/step.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower. (w21_c02_steps)	design	active
-rust/crates/tx/src/founder_authority.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
-rust/crates/tx/src/founder_authority.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	inferred	active
-rust/crates/tx/src/founder_authority/raise.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
-rust/crates/tx/src/founder_authority_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
+rust/crates/cell-records/src/founder_declaration.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+rust/crates/cell-records/src/founder_declaration.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	inferred	active
+rust/crates/cell-records/src/founder_declaration/raise.rs	founder_raise	verus	keep	r-w1-core	The bound only grows and each raise takes the next revision (founder_raise)	design	active
+rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	area direct_archive_plan deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	retire	r-w4-temporal	input deleted at 9b2705d06a; was: RTDB.Core.History / RTDB.Core.Temporal	design	retired
@@ -8753,7 +8753,7 @@ rust/crates/tx/src/index_settlement_step.rs	w21_c01_steps	verus	keep	r-w1-core	W
 rust/crates/tx/src/ledger.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 rust/crates/tx/src/ledger.rs	retry_identity	verus	keep	r-w1-core	Caller of RTDB.Core.Resolve.Retained.checkWindow and expiry before lookup [P6-08]	design	active
 rust/crates/tx/src/ledger.rs	w23_c19_steps	verus	keep	r-w1-core	W23-C19: Pure steps for point page caching, retry receipts, loss declarations, recovery claims, log scans and Arrow scalars. (w23_c19_steps)	inferred	active
-rust/crates/tx/src/ledger/binding_horizon.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+rust/crates/tx-contract/src/retry_key/binding_horizon.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 rust/crates/tx/src/ledger/key_admission.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.KeyHorizon.admission: a key is admitted only if its horizon lies past both lower bounds and at most one hour and one history window ahead (judge_key)	design	active
 rust/crates/tx/src/ledger_step.rs	w23_c19_steps	verus	keep	r-w1-core	W23-C19: Pure steps for point page caching, retry receipts, loss declarations, recovery claims, log scans and Arrow scalars. (w23_c19_steps)	design	active
 rust/crates/tx/src/log_entry.rs	codec	verus	keep	r-w2-fold	Caller projects the entry, charge, digest and imported birth from one decode	design	active

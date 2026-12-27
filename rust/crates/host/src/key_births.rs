@@ -205,8 +205,9 @@ impl ControlKeyBirths {
         }
         // Control judges it again. Here the lookup has just shown that no request ran under this key, so the refusal is definite.
         if let Some(horizon) = births_step::judged_horizon(existing.is_some(), key.horizon().map(|horizon| horizon.0)) {
-            rtdb_tx::ledger::admit_binding(rtdb_value::timestamp::Timestamp(horizon), rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()))
-                .map_err(Anomaly::from)?;
+            rtdb_tx_contract::retry_key::admit_binding(
+                rtdb_value::timestamp::Timestamp(horizon), rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()),
+            )?;
         }
         let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(self.caller(principal)?, key, current.clone()).await?;

@@ -136,6 +136,8 @@ mod restore;
 pub(crate) mod restore_step;
 pub use restore_step::{AdmittedRestore, RestoreRefusal, SuspensionOrder};
 mod reservation_limits;
+mod ordering;
+pub use ordering::{DatabaseOrdering, ReservationLimits, StockLimits};
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod pool_kek;
 pub use pool_kek::{OperatorRequest, PoolKekOrder};
@@ -269,7 +271,7 @@ impl HistoryPolicy {
         if !history_window::bounds_admitted(
             DEFAULT_MAX_RETRY_WINDOW.as_nanos(), most.as_nanos(), default_window.as_nanos(), max_window.as_nanos(),
         ) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
+            return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
         }
         Ok(Self { default_window, max_window })
     }
@@ -282,7 +284,7 @@ impl HistoryPolicy {
         if !history_window::window_admitted(
             DEFAULT_MAX_RETRY_WINDOW.as_nanos(), self.max_window.as_nanos(), window.as_nanos(),
         ) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
+            return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, format!(
                 "A history window is at least {} s, the longest horizon of a retry key, and at most {} s in this pool; {:?} was asked",
                 DEFAULT_MAX_RETRY_WINDOW.as_secs(), self.max_window.as_secs(), window,
             )));
@@ -423,7 +425,7 @@ pub struct ForkPreparation {
 pub struct NamedRecord {
     /// Fixed by Control at creation. Missing custody is never treated as standalone.
     pub custody: rtdb_history::disposal::Custody,
-    pub ordering: rtdb_typed::reservation::DatabaseOrdering,
+    pub ordering: DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
     /// The lineage policy the database was created with, fixed at birth. A record without one does not decode.
@@ -472,7 +474,7 @@ impl NamedRecord {
     pub fn at_birth(name: Option<String>, statement: Option<BirthStatement>) -> Self {
         Self {
             custody: rtdb_history::disposal::Custody::Standalone,
-            ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
+            ordering: DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
             lineage_policy: LineagePolicy::Mutable,

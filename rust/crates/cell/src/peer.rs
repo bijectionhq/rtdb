@@ -1070,7 +1070,7 @@ mod tests {
         };
         let create = Request::CreatePlaced { order: order.clone(), proof: proof.clone(), request: PlacedCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
+            custody_edep: None, ordering: rtdb_cell_records::records::DatabaseOrdering::Shared,
             stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),

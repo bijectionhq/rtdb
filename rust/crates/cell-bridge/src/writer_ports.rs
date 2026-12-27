@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use rtdb_cell_records::records::ControlRecords;
+use rtdb_cell_records::records::{ControlRecords, ReservationLimits};
 use rtdb_domain::principal_revocation::PrincipalRevocations;
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed::reservation::ChargingLimits;
+use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 use rtdb_value::error::Result;
 use rtdb_writer::{CensusFenceReader, PrincipalRevocationReader, ReservationLimitsReader};
 
@@ -33,6 +33,10 @@ impl PrincipalRevocationReader for WriterPorts {
 #[async_trait::async_trait]
 impl ReservationLimitsReader for WriterPorts {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<ChargingLimits>> {
-        self.0.effective_reservation_limits(cell, db).await
+        Ok(self.0.effective_reservation_limits(cell, db).await?.map(charging))
     }
+}
+
+fn charging(ReservationLimits { attempt_lease_micros, stock }: ReservationLimits) -> ChargingLimits {
+    ChargingLimits { attempt_lease_micros, stock: StockLimit { count: stock.count, lease_micros: stock.lease_micros } }
 }

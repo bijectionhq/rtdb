@@ -7,17 +7,17 @@ mod founder_authority_step;
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
-use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
 use rtdb_tx_contract::stale_work::StaleWorkBound;
-use rtdb_lineage::birth_records::{self, CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_recovery_proof::replaced::{CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
 use rtdb_domain::{names::CellName};
-use rustls::pki_types::CertificateDer;
+use rustls_pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{settlement::entry_settles, standing::ReceiptKey};
+use crate::{
+    founder_declaration::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes}, settlement::entry_settles, standing::ReceiptKey,
+};
 use rtdb_history::lineage::AudienceSeed;
 use super::founder_step::{
     FreshRaise, Raise, RaiseAction, Rotate, Rotation, continues_history, decided, live_decision, raise_action,

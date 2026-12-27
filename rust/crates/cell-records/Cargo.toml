@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-cell-records"
-description = "RTDB Cell register families, durable records and head evidence"
+description = "The register families of a Cell, their records and their codecs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,15 +18,13 @@ verus = [
     "rtdb-attachment/verus",
     "rtdb-blob/verus",
     "rtdb-domain/verus",
-    "rtdb-erasure/verus",
-    "rtdb-fold-persisted/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-head-look/verus",
     "rtdb-history/verus",
+    "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed/verus",
     "rtdb-value/verus",
 ]
 
@@ -40,28 +38,22 @@ futures.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 parking_lot.workspace = true
+prost.workspace = true
 rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
-rtdb-erasure.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
-rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
-rtdb-reclaim-ledger.workspace = true
+rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
-rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed.workspace = true
-rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
-rtdb-writer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -69,7 +61,11 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = "1"
+
+[build-dependencies]
+prost-build.workspace = true
+protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-blob = { workspace = true, features = ["test-support"] }

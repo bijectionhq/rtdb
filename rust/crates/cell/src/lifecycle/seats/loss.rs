@@ -398,7 +398,7 @@ impl Seats {
             return Err(Anomaly::gone(format!("{lost} has ended")));
         }
         let (durable, given_up) = self.loss_durable(lost, &observed).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         if let (Some(_), Head::Open { genesis, .. }) = (&given_up, &observed.head.value) {
             self.give_up_replaced(lost, &observed, genesis, durable.through, evidence).await?;
         }

@@ -44,6 +44,9 @@ pub use rtdb_frame_evidence::errors::REPLICATION_DIFFERS;
 /// The code of a head slot that holds a database retired before its birth.
 pub const RETIRED_UNBORN: Code = Code::new("RETIRED_UNBORN", Kind::NotFound(NotFoundKind::Database));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
+/// A call or an order names a writer epoch that does not serve the database.
+pub const WRITER_EPOCH_STALE: Code =
+    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =
     Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Quarantined));

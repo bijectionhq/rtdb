@@ -19,7 +19,7 @@ mod index_key;
 mod range;
 #[path = "../../../rust/crates/value/src/place/selector.rs"]
 mod selector;
-#[path = "../../../rust/crates/tx/src/founder_authority_step.rs"]
+#[path = "../../../rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs"]
 mod founder_authority_step;
 #[path = "../../../rust/crates/tx-contract/src/stale_work.rs"]
 mod stale_work;

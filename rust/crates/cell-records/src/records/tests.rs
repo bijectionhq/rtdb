@@ -208,7 +208,7 @@ fn a_window_shorter_than_the_longest_retry_horizon_is_refused() {
     let policy = HistoryPolicy::default();
     policy.check(hour).unwrap();
     for refused in [policy.check(short), policy.asked(Some(short)).map(drop), policy.resolve(Some(short)).map(drop)] {
-        assert_eq!(refused.unwrap_err().code, rtdb_fold_persisted::errors::HISTORY_WINDOW);
+        assert_eq!(refused.unwrap_err().code, crate::errors::HISTORY_WINDOW);
     }
     assert!(HistoryPolicy::new(short, 24 * hour).is_err());
     assert!(HistoryPolicy::new(short, short).is_err());
@@ -220,7 +220,7 @@ fn a_policy_admits_no_window_that_storage_does_not_keep() {
     let most = rtdb_history::history_pin::MAX_HISTORY_WINDOW;
     let policy = HistoryPolicy::default();
     policy.check(most).unwrap();
-    assert_eq!(policy.check(most + Duration::from_secs(1)).unwrap_err().code, rtdb_fold_persisted::errors::HISTORY_WINDOW);
+    assert_eq!(policy.check(most + Duration::from_secs(1)).unwrap_err().code, crate::errors::HISTORY_WINDOW);
     assert!(HistoryPolicy::new(most, most + Duration::from_secs(1)).is_err());
 }
 
@@ -306,7 +306,15 @@ fn receipt_key_enforces_watermark_and_skew() {
 
 #[test]
 fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
-    let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+    struct Known;
+    impl rtdb_value::schema::Schema for Known {
+        const NAME: &'static str = "rtdb.test.Known";
+        const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([8; 32]);
+        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+    }
+    let mut inventory = rtdb_history::admission::SchemaInventory::default();
+    inventory.add::<Known>().unwrap();
     let advertised = inventory.advertised();
     let current = rtdb_history::admission::AdmittedSchemas::default()
         .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
@@ -1002,14 +1010,13 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 #[tokio::test]
 async fn named_records_keep_the_first_birth_ordering() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{ChargingLimits, DatabaseOrdering, StockLimit};
 
     let records = ControlRecords::on(RegisterStore::in_memory());
     let cell = Cell::new("c");
     let db = Db(Uuid::from_u128(1));
-    let ordering = DatabaseOrdering::DedicatedFifo(ChargingLimits {
+    let ordering = DatabaseOrdering::DedicatedFifo(ReservationLimits {
         attempt_lease_micros: NonZeroU64::MIN,
-        stock: StockLimit { count: NonZeroU32::MIN, lease_micros: NonZeroU64::MIN },
+        stock: StockLimits { count: NonZeroU32::MIN, lease_micros: NonZeroU64::MIN },
     });
     let created = NamedRecord { ordering, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, db, &created).await.unwrap().applied().unwrap();
@@ -1340,15 +1347,14 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
 
 #[tokio::test]
 async fn reservation_limits_require_a_routed_dedicated_birth_and_preserve_its_ceilings() {
-    use rtdb_typed::reservation::{ChargingLimits, StockLimit, DatabaseOrdering};
     let records = ControlRecords::on(RegisterStore::in_memory());
     let cell = Cell::new("one");
     let db = Db(Uuid::from_u128(12));
     let pool = Pool::new("orders");
     let mut birth = NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
-    let policy = |count| ChargingLimits {
+    let policy = |count| ReservationLimits {
         attempt_lease_micros: 10.try_into().unwrap(),
-        stock: StockLimit { count: std::num::NonZeroU32::new(count).unwrap(), lease_micros: 100.try_into().unwrap() },
+        stock: StockLimits { count: std::num::NonZeroU32::new(count).unwrap(), lease_micros: 100.try_into().unwrap() },
     };
     birth.ordering = DatabaseOrdering::DedicatedFifo(policy(3));
     records.create_named(&cell, db, &birth).await.unwrap();

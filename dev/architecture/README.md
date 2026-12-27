@@ -486,6 +486,7 @@ It joins the query engine to the write path, so neither of them knows the other.
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 `rtdb-cell-records::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 `rtdb-cell-records` defines the class-based register families, their codecs, and lifecycle retry records.
+It also owns the body of a founder entry that Control signs (`founder_declaration`) and the ordering that a birth fixes (`DatabaseOrdering`), and it links neither the write path nor a TLS stack.
 `rtdb-cell-bridge` stands between those records and the write path.
 It answers the read ports of a writer from the registers (`WriterPorts`), judges a call by the standing of its database, and reads the exact seals, the restores and the restorable floor that a head is told with.
 `rtdb-head-look` decides how a database ended and who is told, and reads the End on one head with the credentials of its caller.
@@ -731,6 +732,16 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-pgwire` | `rtdb-tx` | The session provides the protocol translator's write ports. |
 | `rtdb-pgwire` | `rtdb-unit-store` | The database serving layer owns access to stored objects. |
 | `rtdb-pgwire` | `rtdb-writer` | The session provides the protocol translator's write ports. |
+| `rtdb-cell-records` | `rtdb-database` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-erasure` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-fold-persisted` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-lineage` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-reclaim-ledger` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-tx` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-typed` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
+| `rtdb-cell-records` | `rustls` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |
 | `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |

@@ -1311,7 +1311,7 @@ mod tests {
     fn placed_create(harness: &TestControlHarness, database: Db, name: &str) -> PlacedCreate {
         PlacedCreate {
             statement: BirthStatement::new([0x5a; 32]).unwrap(), custody_edep: None,
-            ordering: rtdb_typed::reservation::DatabaseOrdering::Shared, stale_work_bound_micros: None,
+            ordering: rtdb_cell_records::records::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
             custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             audience: TenantSelectors::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),

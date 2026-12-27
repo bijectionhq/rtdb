@@ -300,7 +300,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a binding is refused past the longest window that a writer admits",
              "if !binding_horizon::is_within(horizon.0, wall.0, ahead) {", "if false {"),
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
-             "rtdb_tx::ledger::admit_binding(owner.issued_key.horizon(), now)?;", ""),
+             "rtdb_tx_contract::retry_key::admit_binding(owner.issued_key.horizon(), now)?;", ""),
             ("a node tells when Control has not deleted the expired key births for an hour",
              "if behind > KEY_BIRTHS_LATE {", "if false {"),
             ("only a bound that Control answers ends the delay of the key births",

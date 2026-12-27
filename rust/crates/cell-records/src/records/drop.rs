@@ -87,7 +87,7 @@ impl DropBasis {
             Some(restore) => format!(
                 "A restore that nobody can finish hides the head of {database}, and the drop's statement does not name it. The restore \
                  undoes commits, so what allowed the drop can be undone. Decide again over the state that the restore leaves, and \
-                 name the restore {} in the statement", rtdb_reclaim_ledger::collection::hex(&restore),
+                 name the restore {} in the statement", rtdb_value::ordered_hex::hex_bytes(&restore),
             ),
             None => format!(
                 "The statement for the drop of {database} was made over a restore that no longer hides its head: the restore was \
