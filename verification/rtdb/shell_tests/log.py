@@ -2179,6 +2179,10 @@ class LogShellTests(ShellCase):
                 shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),
             )
         for law, original, mutant in (
+            ("`authenticate_roll` judges kept evidence in 2 places",
+             "successor.verify_kept(verifier)?;", "successor.verify(verifier.now())?;"),
+            ("`authenticate_roll` judges kept evidence in 2 places",
+             "!prior.verify_kept_writer_binding(verifier)", "false"),
             ("`probe_stored_nowhere` judges kept evidence",
              "segment.genesis.verify_kept(self.verifier.as_ref())", "Ok(())"),
             ("`checked_segment` judges kept evidence in 2 places",

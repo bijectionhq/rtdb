@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
-        "log waiters take the applied and target LSN": "struct AppliedWatch \\{\\s*applied: tokio::sync::watch::Receiver<Lsn>,[\\s\\S]*?fn wait_local_at_least\\(&mut self, target: Lsn\\)[\\s\\S]*?wait_for\\(\\|&applied\\| applied >= target\\)",
+        "log waiters take the applied and target LSN": "struct AppliedWatch \\{\\s*clock: std::sync::Arc<dyn logkeeper_effects::Monotonic>,\\s*applied: tokio::sync::watch::Receiver<Lsn>,[\\s\\S]*?fn wait_local_at_least\\(&mut self, target: Lsn\\)[\\s\\S]*?wait_for\\(\\|&applied\\| applied >= target\\)",
         "log freshness compares the head of the log with the committed position": "struct QuorumHead \\{\\s*pub head: Lsn,\\s*\\}[\\s\\S]*?fn agrees_through\\(self, committed: Lsn\\)[\\s\\S]*?round_step::agrees\\(self\\.head\\.0,\\s*committed\\.0\\)"
       }
     },

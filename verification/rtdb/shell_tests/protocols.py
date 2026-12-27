@@ -1343,7 +1343,8 @@ class ProtocolsShellTests(ShellCase):
     def test_v4_entries_preserve_epoch_witnesses_and_payload(self):
         law = "plaintext replay preserves epoch, folded positions and the selected record length"
         for original, changed in (
-            ("        if record.len() > MAX_DECODED_RECORD_BYTES", "        if false"),
+            ("        if record_step::over_limit(record.len(), MAX_DECODED_RECORD_BYTES)", "        if false"),
+            ("record_step::try_compression(record.len(), APPEND_BYTES)", "false"),
             ("encode_entry(masking, epoch.0, &witnessed, record, candidate.as_deref())",
              "encode_entry(masking, epoch.0, &[], record, candidate.as_deref())"),
             ("(folded.through.0, lo, hi)", "(folded.through.0, lo, lo)"),
@@ -1636,7 +1637,7 @@ class ProtocolsShellTests(ShellCase):
             ("the prior writer authenticates under the retained trust policy",
              " || !prior.verify_kept_writer_binding(verifier)", ""),
             ("a roll delegates its retained evidence to Logkeeper and propagates refusal",
-             "self.verify_kept(verifier).map_err(|why| match why {", "Ok(()).map_err(|why| match why {"),
+             "successor.verify_kept(verifier)?;", "let _ = successor.verify_kept(verifier);"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
