@@ -40933,6 +40933,7 @@ rust/crates/typed-model/src/replication/population.rs	corrected	shell	applies th
 rust/crates/typed-model/src/replication/population.rs	image	shell	copies a population into its image
 rust/crates/typed-model/src/replication/population.rs	restore	shell	checks the cut and the order of an image, then completes it
 rust/crates/typed-model/src/reservation.rs	census_probes	shell	collects predecessor occupancy reads over authenticated census ranges
+rust/crates/typed-model/src/reservation.rs	changed	shell	checks replacements, applies row_conflict and supplies posting_read to the signed dependency matcher
 rust/crates/typed-model/src/reservation.rs	codec	shell	applies the bounded fixed-width footprint codec and maps its refusals
 rust/crates/typed-model/src/reservation.rs	decode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
 rust/crates/typed-model/src/reservation.rs	decode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
@@ -40942,6 +40943,7 @@ rust/crates/typed-model/src/reservation.rs	defer_with_occupancy	shell	delegates 
 rust/crates/typed-model/src/reservation.rs	encode	shell	adapts the authenticated header codec to the guard and payload checks in reservation_step
 rust/crates/typed-model/src/reservation.rs	encode_all	shell	applies the bounded fixed-width footprint codec and maps its refusals
 rust/crates/typed-model/src/reservation.rs	footprint	shell	hands out the held footprint or the held refusal
+rust/crates/typed-model/src/reservation.rs	image_touch	shell	checks the prepared spatial tests on each image and projects signed rows into touches, returning no verdict on a read error
 rust/crates/typed-model/src/reservation.rs	occupancy_probes	shell	collects predecessor occupancy reads over authenticated census ranges
 rust/crates/typed-model/src/reservation.rs	predicate	shell	borrows the predicate shared by both footprint variants
 rust/crates/typed-model/src/reservation.rs	widened	shell	collects the named tables and sections and materializes whole table and range predicates

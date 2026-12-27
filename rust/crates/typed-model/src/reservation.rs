@@ -153,30 +153,38 @@ impl Footprint {
         }
     }
 
+    fn image_touch(&self, change: &TableChanges) -> Option<bool> {
+        let predicate = self.predicate();
+        let tests = crate::filter::SpatialTests::new(predicate).ok()?;
+        for (_, row) in &change.images {
+            let selected = tests.check(row).ok()?;
+            let hit = match self {
+                Self::Predicate(_) => selected,
+                Self::Signed { dependency, .. } => touches(&dependency.parts_at(&row.place), Asked {
+                    selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
+                }),
+            };
+            if hit { return Some(true); }
+        }
+        Some(false)
+    }
+
     /// Whether the candidate changes what this guard reads.
     fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
-        let predicate = self.predicate();
-        let change = changes.get(&predicate.table);
-        if change.is_some_and(|change| change.wholesale.is_some()) { return true; }
-        let row_changed = change.is_some_and(|change| {
-            let Ok(tests) = crate::filter::SpatialTests::new(predicate) else { return true };
-            change.images.iter().any(|(_, row)| {
-                let Ok(selected) = tests.check(row) else { return true };
-                let Self::Signed { dependency, .. } = self else { return selected };
-                touches(&dependency.parts_at(&row.place), Asked {
-                    selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
-                })
-            })
-        });
-        let Self::Signed { dependency, .. } = self else { return row_changed };
-        let registry_replaced = dependency.memberships()
-            .any(|membership| TableName::new(&membership.section.table.schema, &membership.section.table.table)
-                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some()));
-        // A posting that expired before the instant the guard read at was never in its answer.
-        let read = |section: &SectionKey, entry: &SignedEntry| dependency.live_at(section).is_none_or(|instant| {
-            entry.temporal_bounds().is_none_or(|(_, expires)| instant.0 < expires)
-        });
-        registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck
+        if let Some(change) = changes.get(&self.predicate().table) {
+            if change.wholesale.is_some() || reservation_step::row_conflict(self.image_touch(change)) { return true; }
+        }
+        let Self::Signed { dependency, .. } = self else { return false };
+        if dependency.memberships().any(|membership| {
+            TableName::new(&membership.section.table.schema, &membership.section.table.table)
+                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
+        }) { return true; }
+        let read = |section: &SectionKey, entry: &SignedEntry| {
+            let at = dependency.live_at(section);
+            let expires = at.and_then(|_| entry.temporal_bounds().map(|(_, expires)| expires));
+            reservation_step::posting_read(at.map(|instant| instant.0), expires)
+        };
+        dependency.matcher(Use::Unchanged).commit(delta, read) == Effect::Recheck
     }
 }
 

@@ -86,3 +86,34 @@ pub(crate) fn encode_guard(guard: usize, size: u64, limit: u64) -> Option<u32> {
 pub(crate) fn decode_guard(guard: u32, size: u64, limit: u64) -> Option<usize> {
     if valid_payload(size, limit) { Some(guard_index(guard)) } else { None }
 }
+
+/// A failed preparation or row check cannot establish a definite miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> touched == Some(false)))]
+pub(super) fn row_conflict(touched: Option<bool>) -> bool {
+    !matches!(touched, Some(false))
+}
+
+/// Only a known expiry at or before the guard instant excludes a posting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> match (at, expires) {
+        (Some(t), Some(end)) => end <= t,
+        _ => false,
+    },
+))]
+pub(super) fn posting_read(at: Option<i64>, expires: Option<i64>) -> bool {
+    match (at, expires) {
+        (Some(t), Some(end)) => t < end,
+        _ => true,
+    }
+}
+
+#[test]
+fn unknown_evidence_cannot_clear_a_guard() {
+    assert!(row_conflict(None));
+    assert!(row_conflict(Some(true)));
+    assert!(!row_conflict(Some(false)));
+    assert!(posting_read(None, Some(1)));
+    assert!(posting_read(Some(1), None));
+    assert!(!posting_read(Some(1), Some(1)));
+    assert!(posting_read(Some(1), Some(2)));
+}

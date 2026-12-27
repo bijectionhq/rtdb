@@ -135559,6 +135559,8 @@
         "rtdb_typed_model::reservation::reservation_step::guard_index": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::has_footprint": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::header_bytes": "rust/crates/typed-model/src/reservation_step.rs",
+        "rtdb_typed_model::reservation::reservation_step::posting_read": "rust/crates/typed-model/src/reservation_step.rs",
+        "rtdb_typed_model::reservation::reservation_step::row_conflict": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::valid_payload": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::wire_guard": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::within_budget": "rust/crates/typed-model/src/reservation_step.rs",
@@ -136920,6 +136922,20 @@
           "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "fn compared(units: &[&[u8]]) -> usize {",
           "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
+        },
+        "reservation_step_posting_read": {
+          "function": "rtdb_typed_model::reservation::reservation_step::posting_read",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "find": "        (Some(t), Some(end)) => t < end,",
+          "replace": "        (Some(t), Some(end)) => t <= end,",
+          "defect": "A posting expiring at the guard instant is counted as live."
+        },
+        "reservation_step_row_conflict": {
+          "function": "rtdb_typed_model::reservation::reservation_step::row_conflict",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "find": "    !matches!(touched, Some(false))",
+          "replace": "    matches!(touched, Some(true))",
+          "defect": "A failure to read geometry is treated as a definite miss."
         },
         "row_boundary__empty_page_can_retreat": {
           "function": "rtdb_typed_model::query::row_admission_step::admits_row_boundary",

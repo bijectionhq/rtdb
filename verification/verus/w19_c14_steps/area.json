@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reservation_step::posting_read": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::row_conflict": "rust/crates/typed-model/src/reservation_step.rs",
     "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
@@ -97,6 +99,40 @@
     "proof::laws::a_possible_zone_has_room_for_both_numbers": "verification/verus/w19_c14_steps/laws.rs"
   },
   "controls": {
+    "w19_c14_steps_posting_read": {
+      "defect": "A posting expiring at the guard instant is counted as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "find": "        (Some(t), Some(end)) => t < end,",
+          "replace": "        (Some(t), Some(end)) => t <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "function": "posting_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c14_steps_row_conflict": {
+      "defect": "A failure to read geometry is treated as a definite miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "find": "    !matches!(touched, Some(false))",
+          "replace": "    matches!(touched, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
+          "function": "row_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "family_parts_transposed": {
       "defect": "The scale is compared in the precision field.",
       "mutate": [{
