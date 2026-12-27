@@ -12,22 +12,28 @@ The same kernel owns the spatial operation grammar, typed operand evaluation, ra
 Native value and WKB inputs share admission through borrowed views.
 Cube-face cell covers supply both index keys and geometry generator covers.
 `rtdb-sql-indexes` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
-An unpartitioned spatial claim with a usable cover seeks its encoded key intervals and the residual prefix at each owned place.
-Partitioned declarations scan each owned place and apply the cover after the encoded partition values.
+Every SQL spatial claim with a usable cover seeks its half-open posting ranges and the residual prefix at each owned place.
+The section fetch for the home place spans the envelope of those ranges, while the posting iterator skips the gaps.
+The catalog's `partition_columns` populate `Projection.filters` in declaration order.
+Both covering and residual postings carry their SQL atoms before the expiry trailer.
+The key holds the place, the covering marker and cell or the residual marker, then the IID, version and valid slice.
+The projection identity hashes filters and key partitions separately, so a change of layout changes the identity.
 `append_cover_ranges` adds shape descendants and all coarser singleton keys directly to the point ranges before one sort and merge.
 `RTDB.Query.spatial_merge_seek` derives separation and closed membership for the nonempty sorted input, including a singleton adjacent to the previous end.
 Without its ancestor singleton, a small query inside a coarse indexed shape can miss the only posting.
 An empty interval list still seeks residuals.
-The merged intervals are sorted and disjoint, so `meets_cover` can binary search their inclusive ends and compare one start (`RTDB.Query.spatial_interval`).
-SQL predicate equality does not constrain the partition prefix used by this reader.
-The SQL reader takes signed posting keys from the active declaration at the admitted capture.
-Each posting is identified by its version, partition values and cover key.
-`Candidates::insert_if` checks membership once before deciding whether to decode the cover.
+The SQL reader takes signed postings from the active declaration at the admitted capture.
+For each declared field the claim can carry one necessary equality or positive `IN` conjunct with literal or parameter operands.
+A short SQL `IN` list becomes an `OR` of equalities, so every branch must constrain the same field.
+The reader binds parameters once per partition and checks any subset of declared fields before IID admission.
+Null equality cannot pass.
+Different comparison families, unordered values and floating bounds such as signed zero leave the decision to SQL.
+`Candidates::insert_if` tests the posting only for an in-scope IID that has yet to qualify.
 `RTDB.Query.spatial_insert_iff` characterizes the successful set by existence of an in-scope hit, so a miss followed by a hit differs from two misses.
 A hit followed by a repeat pays once and still resolves every occurrence of the IID.
-A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.
-The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
-The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
+A null location contributes no posting, and a non-null location without a derivable cover contributes a residual posting subject to the same filters.
+The reader visits the whole place only when the operation has no usable cover or preparation fails.
+The SQL evaluator rechecks every predicate, including the exact `spatial_match`, on the resolved rows at the same cut.
 The transaction resolver and the reads of a read-write transaction plan with `SideIndexes::for_decisions`, which holds no spatial reader, so each spatial condition there tests every row.
 That a cover holds every cell of its area rests on rounding bounds that are not proved, and an `ERASE` that trusted the postings would leave an area that they miss.
 `nominate` applies the same inclusive IID confinement as resolution to both cover and residual postings.
@@ -158,4 +164,3 @@ An adapter exposing a continuation to an untrusted caller must authenticate the 
 A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `NearGeometry`, `Knn` or `Intersects` with XY WKB and an optional distance) and may filter on any subset of declared `filter_fields` (equality, membership or covered predicates).
 A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly. A spatial join names both sides' tables, indexes and selections; a pair's right fact meets the left fact's geometry or lies within the join's distance of it.
 Postings a region drops before reading their rows spend no candidate; the section budget bounds them.
-A partitioned SQL spatial declaration still scans each owned place and filters covers after the partition values, because SQL predicate equality does not constrain its partition prefix.

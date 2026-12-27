@@ -44,7 +44,7 @@ fn projection_of(kind: &KindId) -> Maintained {
 
 /// The signed-section projections a SQL declaration maintains under a table incarnation.
 pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
-    let (kinds, partitions) = match projection_of(&declaration.kind) {
+    let (kinds, filters) = match projection_of(&declaration.kind) {
         Maintained::Ordered => (vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })], Vec::new()),
         Maintained::Search => (text_projections(declaration)?, Vec::new()),
         Maintained::Vector => (vec![vector_projection(declaration)?], Vec::new()),
@@ -52,8 +52,7 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         Maintained::Nothing => return Ok(Vec::new()),
     };
     kinds.into_iter().map(|kind| {
-        let partitions = partitions.clone();
-        let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), typed_recipe: None };
+        let projection = Projection { kind, filters: filters.clone(), partitions: Vec::new(), sums: Vec::new(), typed_recipe: None };
         projection.validate()?;
         Ok(IndexTarget::unrouted(declaration.table.clone(), generation, projection))
     }).collect()
@@ -75,6 +74,7 @@ fn vector_projection(declaration: &IndexDeclaration) -> Result<Kind> {
 }
 
 fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind> {
+    SpatialSpec::validate_partition_columns(&declaration.partition_columns)?;
     SpatialSpec::decode(&declaration.spec)?;
     let [column] = declaration.columns.as_slice() else {
         return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
@@ -802,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_spatial_sections_retain_rows_without_a_cover_and_retract_old_partitions() {
+    fn sql_spatial_sections_retain_residuals_and_retract_the_old_inline_filters() {
         use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
         use rtdb_index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
         use rtdb_value::spatial_geometry::SpatialValue;
@@ -817,9 +817,11 @@ mod tests {
             spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
         };
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
+        assert_eq!(target.projection.filters, declaration.partition_columns);
+        assert!(target.projection.partitions.is_empty());
         declaration.partition_columns.clear();
         assert_ne!(target.key, targets(&declaration, 0).unwrap()[0].key);
-        assert_identity(&target, "079df0545ef7219d0247023b5703a3ac516f9aad55bc15e7debf92152233be83");
+        assert_identity(&target, "ec08e5e9e7e8ce972e175ec601f0d358735f92233270c3fd8ec4178a5f084ef0");
 
         let put = |at, zone: &str, location, valid_time| StoredEvent {
             admission: None,
@@ -888,8 +890,10 @@ mod tests {
 
         let scan = |zone, tag, system, valid| {
             let mut prefix = ordered_place(b"");
-            KeyCodec::encode_atom(AtomRef::Text(zone), &mut prefix);
             prefix.push(tag);
+            let mut payload = Vec::new();
+            KeyCodec::encode_atom(AtomRef::Text(zone), &mut payload);
+            payload.extend_from_slice(&i64::MAX.to_be_bytes());
             let bounds = TemporalBounds {
                 system_time: Interval::from_micros(system, system + 1).unwrap(),
                 valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
@@ -897,6 +901,7 @@ mod tests {
             let mask = EraseMask::default();
             IndexRead::new(&sections, 2, &mask)
                 .entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 20)
+                .filter(|entry| entry.payload == payload)
                 .map(|entry| entry.version).collect::<Vec<_>>()
         };
         assert_eq!(scan("west", COVERING_GEOMETRY, 10, 15), [version_of(&first)]);

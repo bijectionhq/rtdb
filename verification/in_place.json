@@ -100575,7 +100575,7 @@
         "rtdb_sql_indexes::spatial::spatial_step::posting_kind": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::read_whole": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::spatial::spatial_step::registered_scalar": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
-        "rtdb_sql_indexes::spatial::spatial_step::seeks_cover": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+        "rtdb_sql_indexes::spatial::spatial_step::may_equal": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::asks_routers": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::components_end": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
         "rtdb_sql_indexes::vector::read::read_step::exceptions_first": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
@@ -100666,11 +100666,11 @@
           "find": "    matching || distance\n",
           "replace": "    matching && distance\n"
         },
-        "w14_c08_spatial_seeks_cover": {
-          "function": "rtdb_sql_indexes::spatial::spatial_step::seeks_cover",
+        "w14_c08_spatial_may_equal": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::may_equal",
           "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
-          "find": "    partitions == 0\n",
-          "replace": "    partitions <= 1\n"
+          "find": "    !null && (!comparable || equal)\n",
+          "replace": "    !null && (comparable && equal)\n"
         },
         "w15_c04_common_declares": {
           "function": "rtdb_sql_indexes::common::common_step::declares",

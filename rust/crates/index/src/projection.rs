@@ -463,12 +463,17 @@ impl Projection {
         Some(prefix)
     }
 
-    /// The payload every entry of a version starts with: each filter field's ordered value, so the scan checks a read's
-    /// filter on the entry without reading the row. A filter value no key holds is carried as null.
+    /// SQL spatial filters use the row's SQL atom codec, including its unordered sentinel.
+    /// Typed filters retain the stored field bits, including NaN payloads.
     fn filter_payload(&self, row: &dyn RowImage) -> Vec<u8> {
+        let form = match self.kind {
+            Kind::Spatial { encoding: SpatialEncoding::SqlCover { .. }, .. } => KeyForm(Form::Ordered),
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::SqlText { .. } | Kind::Vector { .. }
+            | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. } => KeyForm(Form::Retained),
+        };
         let mut payload = Vec::new();
         for filter in &self.filters {
-            if !retained_field(&row.field(filter), &mut payload) {
+            if !form.append(row, filter, &mut payload) {
                 retained_field(&FieldValue::Null, &mut payload);
             }
         }
@@ -651,6 +656,9 @@ impl Projection {
     fn validate_kind(&self) -> Result<()> {
         match &self.kind {
             Kind::Ordered(ordered) => validate_ordered_kind(ordered),
+            Kind::Spatial { encoding: SpatialEncoding::SqlCover { .. }, .. } if !self.partitions.is_empty() => {
+                Err(invalid_projection("SQL spatial postings require the cover key immediately after the place"))
+            }
             Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => {
                 if column.is_empty() {
                     return Err(invalid_projection("An index projection has an empty column or model declaration"));
@@ -900,6 +908,19 @@ mod tests {
         }
         assert!(vector(1).validate().is_ok());
         assert!(vector(MAX_DIMENSIONS).validate().is_ok());
+    }
+
+    #[test]
+    fn sql_spatial_filters_cannot_precede_the_cover_key() {
+        let mut sql = projection(Kind::Spatial {
+            column: "geom".into(), encoding: SpatialEncoding::SqlCover { spec: b"\x01\x0dtagged-wkb-v1".to_vec() },
+        });
+        sql.filters.push("district".into());
+        sql.validate().unwrap();
+        let filtered = sql.identity();
+        sql.partitions = std::mem::take(&mut sql.filters);
+        assert_ne!(filtered, sql.identity());
+        assert_eq!(sql.validate().unwrap_err().code, crate::errors::INVALID_PROJECTION);
     }
 
     #[test]

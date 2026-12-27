@@ -140,3 +140,105 @@ async fn a_read_inside_a_read_write_transaction_finds_each_stored_area() {
     drop(session);
     placed.stop().await;
 }
+
+#[tokio::test]
+async fn spatial_reads_seek_compacted_and_live_postings_with_any_subset_of_declared_filters() {
+    let placed = Placed::start(local()).await;
+    let table = TableRef::new("public", "areas");
+    let declared = placed.transact("rtdb", [CatalogEffect::Declare {
+        table: table.clone(),
+        change: Declaration::SideIndex(SideIndexDeclaration {
+            prepare: None, name: "areas_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+            partition_columns: vec!["district".into(), "band".into()],
+            spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+        }),
+    }]).await;
+    assert!(matches!(declared.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    let area = |id, district: &str, band, shape| StructFields::from([
+        ("_id".into(), Value::I64(id)), ("district".into(), Value::Utf8(district.into())),
+        ("band".into(), Value::I64(band)), ("shape".into(), shape),
+    ]);
+    let empty = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
+    placed.put("rtdb", "areas", vec![
+        area(1, "a", 1, Value::Binary(polygon(&AREA))),
+        area(2, "b", 2, Value::Binary(polygon(&AREA))),
+        area(3, "a", 3, Value::Binary(polygon(&ELSEWHERE))),
+        area(4, "a", 2, empty.clone()),
+        area(5, "a", 2, Value::Null),
+    ]).await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    let head = placed.head_with_table("rtdb", &table).await;
+    let definition = head.meta.definition_at_version(&table, head.applied_version()).unwrap();
+    let declaration = definition.side_indexes.get("areas_shape").unwrap();
+    let targets = rtdb_fold_persisted::index::sql::targets(declaration, definition.generation).unwrap();
+    assert_eq!(targets[0].projection.filters, declaration.partition_columns);
+    assert!(targets[0].projection.partitions.is_empty());
+    assert!(head.snapshot().trie_catalog_ref().current_tries(&table).into_iter()
+        .any(|trie| trie.index_sections().runs(&targets[0].key).next().is_some()));
+    drop(head);
+
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let met = format!("SPATIAL_MATCH(shape, X('{}'), 'intersects')", region());
+    let select = format!("SELECT _id FROM areas WHERE {met}");
+    assert_eq!(read(&mut session, &select).await, [1, 2]);
+    assert_eq!(read(&mut session, &format!("{select} AND 'a' = district")).await, [1]);
+    assert_eq!(read(&mut session, &format!("{select} AND band IN (2, 3)")).await, [2]);
+    let disjoint = format!("SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, X('{}'), 'disjoint') AND band = 3", region());
+    assert_eq!(read(&mut session, &disjoint).await, [3]);
+    assert_eq!(read(&mut session, &format!("{select} AND (district = 'a' OR band = 2)")).await, [1, 2]);
+    let filtered = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'intersects') AND district = ? AND band IN (1, ?)";
+    let args = || vec![Value::Binary(polygon(&INSIDE)), Value::Utf8("a".into()), Value::I64(2)];
+    assert_eq!(ids(session.query_sql(filtered, args()).await.unwrap()).await, [1]);
+    let equals = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'equals') AND band = 2";
+    assert_eq!(ids(session.query_sql(equals, vec![empty.clone()]).await.unwrap()).await, [4]);
+    let intersects = "SELECT _id FROM areas WHERE SPATIAL_MATCH(shape, ?, 'intersects')";
+    assert!(ids(session.query_sql(intersects, vec![empty]).await.unwrap()).await.is_empty());
+
+    // Band 3 exists in the same file, but only outside the cover.
+    let mut explain = session.query_sql(&format!("EXPLAIN ANALYZE {select} AND band = 3"), vec![]).await.unwrap();
+    let mut claimed = false;
+    while let Some(batch) = explain.next_batch().await.unwrap() {
+        let batch = batch.as_record_batch();
+        for row in 0..batch.num_rows() {
+            if let Value::Struct(scan) = read_value(batch.schema().field(2), batch.column(2).as_ref(), row).unwrap() {
+                assert_eq!(scan.get("scan_access_path"), Some(&Value::Utf8("side-index".into())));
+                assert_eq!(scan.get("scan_pages_used"), Some(&Value::I64(0)));
+                claimed = true;
+            }
+        }
+    }
+    assert!(claimed);
+    drop(explain);
+
+    placed.put("rtdb", "areas", vec![
+        area(1, "b", 2, Value::Binary(polygon(&AREA))),
+        area(3, "a", 2, Value::Binary(polygon(&AREA))),
+    ]).await;
+    assert_eq!(ids(session.query_sql(filtered, args()).await.unwrap()).await, [3]);
+    assert_eq!(read(&mut session, &format!("{select} AND district = 'b'")).await, [1, 2]);
+    placed.delete("rtdb", "areas", vec![rtdb_value::id::EntityId::Integer(2)], None).await;
+    assert_eq!(read(&mut session, &select).await, [1, 3]);
+    let history = format!("SELECT DISTINCT _id FROM areas FOR ALL SYSTEM_TIME WHERE {met} AND band = 1");
+    assert_eq!(read(&mut session, &history).await, [1]);
+    placed.cell.pass_writes();
+    commit(&mut session, TxOp::sql("ERASE FROM areas WHERE _id = 1".into(), None)).await;
+    assert!(read(&mut session, &history).await.is_empty());
+
+    placed.put("rtdb", "areas", vec![area(6, "bad", 4, Value::Binary(vec![9]))]).await;
+    assert_eq!(ids(session.query_sql(filtered, args()).await.unwrap()).await, [3]);
+    let bad = format!("{select} AND district = 'bad'");
+    let error = match session.query_sql(&bad, vec![]).await {
+        Err(error) => error,
+        Ok(mut cursor) => loop {
+            match cursor.next_batch().await {
+                Err(error) => break error,
+                Ok(Some(_)) => continue,
+                Ok(None) => panic!("a matching residual must reach exact geometry evaluation"),
+            }
+        },
+    };
+    assert_eq!(error.code, rtdb_value::errors::INVALID_GEOMETRY);
+    drop(session);
+    placed.stop().await;
+}

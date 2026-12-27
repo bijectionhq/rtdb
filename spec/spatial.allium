@@ -55,17 +55,20 @@ rule SpatialCandidatesNarrowExactResolution {
     -- An autocommit read, a read-only transaction and every typed read outside a transaction still use the index.
     -- The exact predicates and distances choose their edges by boxes that hold each arc whole, so they never miss a crossing.
     -- Admission uses the same boxes, so it refuses a ring whose edges cross under the highest point of a short arc.
-    -- An unpartitioned SQL spatial index with a usable cover seeks the covered half-open posting ranges and the residual prefix at each owned place.
-    -- A partitioned SQL spatial index scans its owned places and filters covering postings after the partition keys.
-    -- Only the first merged interval ending at or beyond the key can contain it.
+    -- SQL spatial postings key the cover or residual marker immediately after the place.
+    -- Each posting carries the declared partition columns as inline SQL atoms in declaration order.
+    -- With a usable cover, seek only its half-open posting ranges and the residual prefix at each owned place, even when no declared column is constrained.
+    -- A scan may test equality or positive membership against literals or bound parameters on any subset of these columns before nominating an IID.
+    -- A disjunction can narrow one column only when every alternative constrains that column.
+    -- Null equality never passes, and a comparison the atom codec cannot settle remains for exact evaluation.
     -- Intersect nominations including residuals with the inclusive partition and worker IID interval.
-    -- A missed cell cannot suppress a later hit for the same IID.
-    -- Only a fresh in-scope IID requires a cover test and only its first successful nomination pays the set charge.
-    -- A failed required cover test or admission refuses the read before the candidate set is returned.
+    -- A missed cell or a rejected posting cannot suppress a later hit for the same IID.
+    -- Only a fresh in-scope IID requires a posting test and only its first successful nomination pays the set charge.
+    -- A required posting decode or admission failure refuses the read before the candidate set is returned.
     -- Deduplicate successful nominations only, retaining every resolved occurrence for the exact predicate.
-    -- A non-null location without a derivable cover enters the candidate set for exact evaluation.
-    -- An operation without a usable cover tests every indexed non-null location.
-    -- Exact refinement runs on the resolved rows at the same cut.
+    -- A non-null location without a derivable cover contributes a residual posting subject to the same inline tests.
+    -- An operation without a usable cover visits every indexed non-null location.
+    -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
     when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)
     -- A missing or damaged file section is rebuilt from the captured history or the scan refuses.
     -- The geometry premise concerns intersecting keys, independent of signed visibility or IID nomination.

@@ -138,12 +138,13 @@ pub(crate) fn coverable(bounded: bool, nearest: bool) -> bool {
     bounded && !nearest
 }
 
-/// Partition values precede the geometry key, so a cover alone cannot bound the keys of a partitioned index.
+/// SQL equality cannot hold on null. Mixed families and bounds such as
+/// signed zero need exact SQL comparison even when their atoms differ.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (partitions == 0),
+    ensures out <==> !null && (comparable ==> equal),
 ))]
-pub(crate) fn seeks_cover(partitions: usize) -> bool {
-    partitions == 0
+pub(crate) fn may_equal(null: bool, comparable: bool, equal: bool) -> bool {
+    !null && (!comparable || equal)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

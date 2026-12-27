@@ -1,19 +1,21 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
     SystemColumn,
     derived::{IndexDeclaration, IndexSpec, KindId},
-    ordered_index_key::KeyCodec,
+    ordered_index_key::{Atom, AtomRef, KeyCodec},
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
 use rtdb_geometry::GeometryWork;
 use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
+use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{KeyRange, ordered_place, prefix_range, split_instant, split_ordered_place, successor},
+    error::{Anomaly, Result}, id::{Iid, TableRef},
+    index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_instant, split_ordered_place_cow, split_wide_field, successor},
     numeric, time::TemporalBounds, value::Value,
 };
 
@@ -151,7 +153,7 @@ fn operand(expr: &Expr) -> Option<Operand> {
 }
 
 fn resolve<'a>(
-    operand: &'a Operand, partition: &'a PartitionReadContext<'_>,
+    operand: &'a Operand, parameters: &'a BoundParameters,
 ) -> Result<Option<SpatialLiteral<&'a [u8], &'a str>>> {
     Ok(match operand {
         Fixed::Literal(literal) => Some(match literal {
@@ -160,7 +162,7 @@ fn resolve<'a>(
             SpatialLiteral::Number(number) => SpatialLiteral::Number(*number),
             SpatialLiteral::Null => SpatialLiteral::Null,
         }),
-        Fixed::Parameter(index) => SpatialLiteral::from_value(partition.parameters.get(*index)?),
+        Fixed::Parameter(index) => SpatialLiteral::from_value(parameters.get(*index)?),
     })
 }
 
@@ -194,54 +196,111 @@ fn decode_operand(bytes: &mut &[u8]) -> Result<Operand> {
     })
 }
 
+/// A necessary equality or membership test on one declared field.
+/// SQL lowers short IN lists to OR, so every branch must constrain the same column.
+fn alternatives(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option<Vec<Fixed<Atom>>> {
+    let names = |expr: &Expr| matches!(expr, Expr::Column { id, .. } if context.column_name(*id) == Some(column));
+    let mut pending = vec![expr];
+    let mut values = Vec::new();
+    while let Some(expr) = pending.pop() {
+        match expr {
+            Expr::Binary { op: BinaryOp::Or, left, right } => {
+                pending.push(right);
+                pending.push(left);
+            }
+            Expr::Binary { op: BinaryOp::Eq, left, right } => {
+                let other = if names(left) { right } else if names(right) { left } else { return None };
+                values.push(fixed_operand(other, Atom::of)?);
+            }
+            Expr::In { expr, values: items, negated: false } if names(expr) && !items.is_empty() => {
+                for item in items { values.push(fixed_operand(item, Atom::of)?); }
+            }
+            _ => return None,
+        }
+    }
+    Some(values)
+}
+
 /// The operands of a claimed spatial predicate, resolved at read time.
 #[derive(Clone, Debug, PartialEq)]
 struct SpatialClaimPayload {
     region: Operand,
     operation: Operand,
     radius: Option<Operand>,
+    /// One list per declared column in payload order. An empty list leaves that column unconstrained.
+    filters: Vec<Vec<Fixed<Atom>>>,
 }
 
 impl SpatialClaimPayload {
     fn encode(&self) -> Vec<u8> {
-        let mut out = vec![2];
+        let mut out = vec![3, u8::from(self.radius.is_some())];
         encode_operand(&self.region, &mut out);
         encode_operand(&self.operation, &mut out);
         if let Some(radius) = &self.radius {
             encode_operand(radius, &mut out);
         }
+        for filter in &self.filters {
+            let mut list = Vec::new();
+            for value in filter {
+                encode_fixed(value, &mut list, |atom, out| KeyCodec::encode_atom(atom.borrowed(), out));
+            }
+            write_bytes(&list, &mut out);
+        }
         out
     }
 
-    fn decode(mut bytes: &[u8]) -> Result<Self> {
-        if read_array::<1>(&mut bytes)? != [2] {
-            return Err(invalid_claim());
-        }
+    fn decode(mut bytes: &[u8], width: usize) -> Result<Self> {
+        let has_radius = match read_array::<2>(&mut bytes)? {
+            [3, 0] => false,
+            [3, 1] => true,
+            _ => return Err(invalid_claim()),
+        };
         let region = decode_operand(&mut bytes)?;
         let operation = decode_operand(&mut bytes)?;
-        let radius = if spatial_step::read_whole(bytes.len()) { None } else { Some(decode_operand(&mut bytes)?) };
+        let radius = if has_radius { Some(decode_operand(&mut bytes)?) } else { None };
+        let mut filters = Vec::new();
+        for _ in 0..width {
+            let mut list = read_bytes(&mut bytes)?;
+            let mut values = Vec::new();
+            while !list.is_empty() {
+                values.push(decode_fixed(&mut list, KeyCodec::decode_atom).map_err(|_| invalid_claim())?);
+            }
+            filters.push(values);
+        }
         if !spatial_step::read_whole(bytes.len()) {
             return Err(invalid_claim());
         }
-        Ok(Self { region, operation, radius })
+        Ok(Self { region, operation, radius, filters })
     }
 
-    /// The payload of a `spatial_match(column, region, operation[, radius])` conjunct over `column`.
-    fn of(expr: &Expr, column: &str, context: &ClaimContext<'_>) -> Option<Self> {
+    /// A spatial_match conjunct and the filter operands available on its scan.
+    fn of(expr: &Expr, declaration: &IndexDeclaration, context: &ClaimContext<'_>) -> Option<Self> {
         let Expr::Call { dispatch, args, .. } = expr else { return None; };
         if dispatch.scalar_id() != ScalarId::SpatialMatch {
             return None;
         }
         let names_radius = spatial_step::names_radius(args.len())?;
         let [Expr::Column { id, .. }, region, operation, rest @ ..] = args.as_slice() else { return None; };
-        if context.column_name(*id) != Some(column) {
+        if context.column_name(*id)? != declaration.columns.first()?.as_str() {
             return None;
         }
         Some(Self {
             region: operand(region)?,
             operation: operand(operation)?,
             radius: if names_radius { Some(operand(rest.first()?)?) } else { None },
+            filters: declaration.partition_columns.iter().map(|name| {
+                conjuncts(context.predicates).find_map(|expr| alternatives(expr, name, context)).unwrap_or_default()
+            }).collect(),
         })
+    }
+
+    fn bind_filters<'a>(&'a self, parameters: &'a BoundParameters) -> Result<Vec<Vec<AtomRef<'a>>>> {
+        self.filters.iter().map(|filter| {
+            filter.iter().map(|value| Ok(match value {
+                Fixed::Literal(atom) => atom.borrowed(),
+                Fixed::Parameter(index) => AtomRef::of(parameters.get(*index)?).unwrap_or(AtomRef::Unordered),
+            })).collect()
+        }).collect()
     }
 }
 
@@ -253,8 +312,7 @@ impl ClaimProvider for SpatialClaimProvider {
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
         let mut claims = Vec::new();
         for declaration in declarations(context, SPATIAL_KIND) {
-            let Some(column) = declaration.columns.first() else { continue; };
-            if let Some(payload) = conjuncts(context.predicates).find_map(|expr| SpatialClaimPayload::of(expr, column, context)) {
+            if let Some(payload) = conjuncts(context.predicates).find_map(|expr| SpatialClaimPayload::of(expr, declaration, context)) {
                 claims.push(claim(declaration, ClaimShape::Narrow, 25, payload.encode()));
             }
         }
@@ -266,23 +324,23 @@ pub struct SpatialReader;
 
 /// Computes a conservative cover when the scalar can use one.
 fn cover(
-    payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>,
+    payload: &SpatialClaimPayload, parameters: &BoundParameters, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
     let (Some(SpatialLiteral::Binary(region)), Some(SpatialLiteral::Text(operation))) =
-        (resolve(&payload.region, partition)?, resolve(&payload.operation, partition)?)
+        (resolve(&payload.region, parameters)?, resolve(&payload.operation, parameters)?)
     else { return Ok(None); };
-    let Some(radius) = radius_of(payload, partition)? else { return Ok(None); };
+    let Some(radius) = radius_of(payload, parameters)? else { return Ok(None); };
     let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(None); };
     if !spatial_step::coverable(predicate.cover_predicate().is_some(), matches!(predicate, Predicate::Nearest { .. })) {
         return Ok(None);
     }
-    Ok(region_cover(region, predicate, partition))
+    Ok(region_cover(region, predicate, memory))
 }
 
 /// The radius of a claim, where null names none. None if its operand is no radius at all.
-fn radius_of(payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>) -> Result<Option<Option<f64>>> {
+fn radius_of(payload: &SpatialClaimPayload, parameters: &BoundParameters) -> Result<Option<Option<f64>>> {
     let Some(operand) = &payload.radius else { return Ok(Some(None)); };
-    Ok(match resolve(operand, partition)? {
+    Ok(match resolve(operand, parameters)? {
         Some(SpatialLiteral::Null) => Some(None),
         Some(SpatialLiteral::Number(number)) => Some(Some(number)),
         _ => None,
@@ -290,8 +348,8 @@ fn radius_of(payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>
 }
 
 /// The cover of `region` within the budget of one read. Without one the read visits every key.
-fn region_cover(region: &[u8], predicate: Predicate, partition: &PartitionReadContext<'_>) -> Option<Vec<rtdb_geometry::KeyRange>> {
-    let _work_reservation = partition.memory.try_reserve(WORK_BYTES)?;
+fn region_cover(region: &[u8], predicate: Predicate, memory: &Arc<MemoryBudget>) -> Option<Vec<rtdb_geometry::KeyRange>> {
+    let _work_reservation = memory.try_reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let region = Location::decode(region, &mut work).ok()?;
     predicate.validate_region(&region).ok()?;
@@ -329,36 +387,52 @@ fn spatial_entries<'read, 'section>(
     places: &'read [Vec<u8>],
     bounds: TemporalBounds,
     now: i64,
-    seek_cover: Option<&'read [rtdb_geometry::KeyRange]>,
+    cover: Option<&'read [rtdb_geometry::KeyRange]>,
 ) -> impl Iterator<Item = &'section SignedEntry> + 'read {
-    place_entries(read, places, bounds, now, move |place| spatial_ranges(place, seek_cover))
+    place_entries(read, places, bounds, now, move |place| spatial_ranges(place, cover))
 }
 
-fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geometry::KeyRange]>) -> Result<bool> {
-    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
-    let mut rest = posting_key(entry)?;
-    for _ in 0..partitions { KeyCodec::decode_atom(&mut rest)?; }
-    let (marker, posting) = rest.split_first().ok_or_else(corrupt)?;
-    let (key, id) = match spatial_step::posting_kind(*marker, GEOMETRY_RESIDUAL, COVERING_GEOMETRY) {
-        PostingKind::Residual => (None, posting),
-        PostingKind::Covering => {
-            let (key, id) = split_instant(posting).ok_or_else(corrupt)?;
-            (Some(key), id)
-        }
+/// The seek has already established cover membership. Check the posting frame and
+/// its inline SQL atoms before admitting the first matching version of an IID.
+fn matches_posting(entry: &SignedEntry, filters: &[Vec<AtomRef<'_>>]) -> Result<bool> {
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial posting");
+    let (marker, posting) = posting_key(entry)?.split_first().ok_or_else(corrupt)?;
+    let id = match spatial_step::posting_kind(*marker, GEOMETRY_RESIDUAL, COVERING_GEOMETRY) {
+        PostingKind::Residual => posting,
+        PostingKind::Covering => split_instant(posting).ok_or_else(corrupt)?.1,
         PostingKind::Corrupt => return Err(corrupt()),
     };
-    let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
-    if !spatial_step::read_whole(rest.len()) { return Err(corrupt()); }
-    Ok(key.is_none_or(|key| cover.is_none_or(|ranges| rtdb_geometry::holds_key(ranges, key))))
+    let (iid, rest) = split_ordered_place_cow(id).ok_or_else(corrupt)?;
+    if iid.as_ref() != entry.version.iid.as_slice() || !spatial_step::read_whole(rest.len()) { return Err(corrupt()); }
+
+    let (mut payload, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
+    for filter in filters {
+        if filter.is_empty() {
+            payload = skip_ordered_field(payload).or_else(|| split_wide_field(payload).map(|(_, rest)| rest))
+                .ok_or_else(corrupt)?;
+            continue;
+        }
+        let stored = KeyCodec::decode_atom(&mut payload).map_err(|_| corrupt())?;
+        if !filter.iter().any(|&bound| {
+            spatial_step::may_equal(
+                matches!(stored, Atom::Null) || matches!(bound, AtomRef::Null),
+                stored.family() == bound.family() && bound.is_bound(),
+                stored.borrowed() == bound,
+            )
+        }) {
+            return Ok(false);
+        }
+    }
+    if !spatial_step::read_whole(payload.len()) { return Err(corrupt()); }
+    Ok(true)
 }
 
 fn nominate(
-    entry: &SignedEntry, population: IndexPopulation, partitions: usize,
-    cover: Option<&[rtdb_geometry::KeyRange]>, candidates: &mut Candidates,
+    entry: &SignedEntry, population: IndexPopulation, filters: &[Vec<AtomRef<'_>>], candidates: &mut Candidates,
 ) -> Result<()> {
     let iid = Iid(entry.version.iid);
     if population.may_contain(iid) {
-        candidates.insert_if(iid, || meets_cover(entry, partitions, cover))?;
+        candidates.insert_if(iid, || matches_posting(entry, filters))?;
     }
     Ok(())
 }
@@ -376,19 +450,17 @@ impl IndexReader for SpatialReader {
         if !matches!(claim.shape, ClaimShape::Narrow) {
             return Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Spatial claims only narrow candidates"));
         }
-        let payload = SpatialClaimPayload::decode(&claim.payload)?;
+        let payload = SpatialClaimPayload::decode(&claim.payload, declaration.partition_columns.len())?;
         check_cancellation(partition)?;
-        let cover = cover(&payload, partition)?;
-        let partitions = declaration.partition_columns.len();
-        // Partition values precede the geometry key. A spatial predicate alone cannot bind those prefixes.
-        let (seek_cover, filter_cover) = if spatial_step::seeks_cover(partitions) { (cover.as_deref(), None) } else { (None, cover.as_deref()) };
-        let home_range = home_range(seek_cover);
+        let cover = cover(&payload, partition.parameters, partition.memory)?;
+        let filters = payload.bind_filters(partition.parameters)?;
+        let home_range = home_range(cover.as_deref());
         let held = capture(partition, declaration, 0, &home_range).await?;
         let read = held.read();
         let mut candidates = Candidates::new(partition.memory)?;
-        for entry in spatial_entries(&read, held.places(), partition.bounds, partition.index_clock(), seek_cover) {
+        for entry in spatial_entries(&read, held.places(), partition.bounds, partition.index_clock(), cover.as_deref()) {
             check_cancellation(partition)?;
-            nominate(entry, partition.population, partitions, filter_cover, &mut candidates)?;
+            nominate(entry, partition.population, &filters, &mut candidates)?;
         }
         candidates.finish()
     }
@@ -425,52 +497,157 @@ mod tests {
     use rtdb_plan::ParameterIndex;
 
     #[test]
-    fn signed_spatial_candidates_match_inclusive_cover_and_keep_residual_rows() {
-        use rtdb_format::ordered_index_key::AtomRef;
+    fn spatial_filters_admit_only_the_first_in_scope_hit_and_keep_uncertain_comparisons() {
+        use rtdb_format::ordered_index_key::float_order;
         use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}};
         use rtdb_value::index_key::ordered_bytes;
 
         let version = VersionId { iid: [7; 16], system_from: 10, version: 0, ordinal: 1 };
-        let posting = |body: &[u8]| {
+        let posting = |body: &[u8], atom: AtomRef<'_>| {
             let mut key = ordered_place(b"");
-            KeyCodec::encode_atom(AtomRef::Text("east"), &mut key);
             key.extend_from_slice(body);
             ordered_bytes(&version.iid, &mut key);
             version.encode(&mut key);
             ValidSlice { from: 0, to: 50 }.append(&mut key);
-            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+            let mut payload = Vec::new();
+            KeyCodec::encode_atom(atom, &mut payload);
+            payload.extend_from_slice(&i64::MAX.to_be_bytes());
+            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload, summary: Summary::default() }
         };
-        let cover = [rtdb_geometry::KeyRange { start: 5, end: 15 }];
-        assert!(meets_cover(&posting(&covering_key(5)), 1, Some(&cover)).unwrap());
-        assert!(meets_cover(&posting(&covering_key(15)), 1, Some(&cover)).unwrap());
-        assert!(!meets_cover(&posting(&covering_key(16)), 1, Some(&cover)).unwrap());
-        assert!(meets_cover(&posting(&covering_key(16)), 1, None).unwrap());
-        assert!(meets_cover(&posting(&[GEOMETRY_RESIDUAL]), 1, Some(&[])).unwrap());
-        assert!(meets_cover(&posting(&[2]), 1, None).is_err());
-        let east = rtdb_geometry::spatial_index::point_key(&[180.0, 12.5], None).unwrap();
-        let west = rtdb_geometry::spatial_index::point_key(&[-180.0, 12.5], None).unwrap();
-        let seam = [rtdb_geometry::KeyRange { start: east, end: east }];
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let cell = covering_key(5);
+        let hit = posting(&cell, AtomRef::Integer(1));
+        let miss = posting(&cell, AtomRef::Integer(2));
+        let residual = posting(&[GEOMETRY_RESIDUAL], AtomRef::Integer(1));
+        let bad = posting(&[2], AtomRef::Integer(1));
+        let filters = [vec![AtomRef::Integer(1), AtomRef::Null]];
+        assert!(!matches_posting(&posting(&cell, AtomRef::Null), &filters).unwrap());
+        assert!(matches_posting(&posting(&cell, AtomRef::Unordered), &filters).unwrap());
+        assert!(matches_posting(&hit, &[vec![AtomRef::FloatOrder(float_order(1.0))]]).unwrap());
+        let zero = posting(&cell, AtomRef::FloatOrder(float_order(-0.0)));
+        assert!(matches_posting(&zero, &[vec![AtomRef::FloatOrder(float_order(0.0))]]).unwrap());
+        assert!(matches_posting(&bad, &filters).is_err());
+        assert!(matches_posting(&hit, &[]).is_err());
+        let mut truncated = hit.clone();
+        truncated.payload.truncate(8);
+        assert!(matches_posting(&truncated, &filters).is_err());
+
+        let memory = MemoryBudget::new(1 << 20);
         let mut candidates = Candidates::new(&memory).unwrap();
         let iid = Iid(version.iid);
         let outside = IndexPopulation::Residual(Some((Iid([8; 16]), Iid([9; 16]))));
         let inside = IndexPopulation::Residual(Some((iid, iid)));
-        nominate(&posting(&[GEOMETRY_RESIDUAL]), outside, 1, Some(&seam), &mut candidates).unwrap();
-        nominate(&posting(&covering_key(5)), inside, 1, Some(&seam), &mut candidates).unwrap();
+        let initial = memory.used_bytes();
+        nominate(&residual, outside, &filters, &mut candidates).unwrap();
+        nominate(&miss, inside, &filters, &mut candidates).unwrap();
         assert!(!candidates.contains(iid));
-        nominate(&posting(&covering_key(west)), inside, 1, Some(&seam), &mut candidates).unwrap();
+        assert_eq!(memory.used_bytes(), initial);
+        nominate(&hit, inside, &filters, &mut candidates).unwrap();
         assert!(candidates.contains(iid));
         let charged = memory.used_bytes();
-        nominate(&posting(&[2]), inside, 1, Some(&seam), &mut candidates).unwrap();
+        nominate(&bad, inside, &filters, &mut candidates).unwrap();
+        nominate(&residual, inside, &filters, &mut candidates).unwrap();
         assert_eq!(memory.used_bytes(), charged);
-        nominate(&posting(&[GEOMETRY_RESIDUAL]), inside, 1, Some(&seam), &mut candidates).unwrap();
         let IndexAnswer::Candidates(ids) = candidates.finish().unwrap() else { panic!("expected spatial candidates") };
         assert_eq!(ids.len(), 1);
-        let sparse = [cover[0], rtdb_geometry::KeyRange { start: 17, end: 17 }];
-        for key in [4, 5, 15, 16, 17, 18] {
-            assert_eq!(meets_cover(&posting(&covering_key(key)), 1, Some(&sparse)).unwrap(),
-                matches!(key, 5 | 15 | 17));
+    }
+
+    #[test]
+    fn partitioned_sql_claims_seek_the_same_cells_before_testing_any_subset_of_inline_filters() {
+        use rtdb_fold_persisted::index::sql::{WrittenRows, targets, write_entries};
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+        use rtdb_index::section::{EraseMask, Section};
+        use rtdb_plan::{ColumnId, Field, QualifiedTable, TableBinding};
+        use rtdb_value::{
+            id::PlacementClass, logical::{LogicalType, ScalarType}, ordered::StructFields, position::TxId,
+            spatial_geometry::SpatialValue, time::{EventPosition, Interval}, timestamp::Timestamp,
+        };
+
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "places"), name: "by_location".into(), kind: SPATIAL_KIND,
+            columns: vec!["geom".into()], partition_columns: vec!["zone".into(), "level".into()],
+            generation: 1, spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+        };
+        let targets = targets(&declaration, 0).unwrap();
+        let point = |coords| {
+            let geometry = Geometry::new(Kind::Point, coords, GeometrySpace::wgs84_xy());
+            Value::Binary(SpatialValue::Geometry(&geometry.wkb()).encode().unwrap())
+        };
+        let east = point(Coords::Point([180.0, 12.5]));
+        let west = point(Coords::Point([-180.0, 12.5]));
+        let empty = point(Coords::Empty);
+        let put = |id: u8, zone: &str, level, geom| StoredEvent {
+            admission: None, position: Some(EventPosition { transaction: TxId(1), ordinal: id.into() }),
+            origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(id.into())), ("geom".into(), geom),
+                ("zone".into(), Value::Utf8(zone.into())), ("level".into(), Value::I64(level)),
+            ])),
+        };
+        let rows = WrittenRows::read(vec![
+            put(1, "a", 1, east.clone()), put(2, "b", 2, west), put(3, "a", 2, point(Coords::Point([0.0, 0.0]))),
+            put(4, "a", 2, Value::Binary(vec![9])), put(5, "a", 2, empty.clone()), put(6, "a", 2, Value::Null),
+            put(7, "a", 2, east.clone()),
+        ], Timestamp::MIN, |_, _, _| Ok(Vec::new())).unwrap();
+        let mut delta = write_entries(&targets, &rows, &PlacementClass::Home).unwrap();
+        let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
+        let erased = sections[0].entries().iter().find(|entry| entry.version.iid == [7; 16]).unwrap().version;
+        let mask = EraseMask::new([erased]);
+        let read = IndexRead::new(&sections, 1, &mask);
+        let field = |id, name: &str, scalar| Field {
+            id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(scalar),
+        };
+        let columns = [field(0, "geom", ScalarType::Binary), field(1, "zone", ScalarType::Utf8), field(2, "level", ScalarType::I64)];
+        let table = TableBinding::new(
+            QualifiedTable { database: "rtdb".into(), table: declaration.table.clone() }, None,
+            columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect::<StructFields<_>>(),
+        );
+        let memory = MemoryBudget::new(32 << 20);
+        let parameters = BoundParameters::bind(&[], vec![Value::I64(2)]).unwrap();
+        let scan = |region: &Value, operation: &str, mut predicates: Vec<Expr>| {
+            predicates.push(Expr::call(ScalarId::SpatialMatch, vec![
+                columns[0].expression(), Expr::Literal(region.clone()), Expr::Literal(Value::Utf8(operation.into())),
+            ]).unwrap());
+            let claims = SpatialClaimProvider.propose(&ClaimContext {
+                table: &table, columns: &columns, predicates: &predicates, order_by: None, top_k: None,
+                declarations: std::slice::from_ref(&declaration),
+            });
+            let [claim] = claims.as_slice() else { panic!("expected one spatial claim") };
+            let payload = SpatialClaimPayload::decode(&claim.payload, 2).unwrap();
+            let filters = payload.bind_filters(&parameters).unwrap();
+            let cover = cover(&payload, &parameters, &memory).unwrap();
+            assert_eq!(cover.is_none(), operation == "disjoint");
+            let mut visited = Vec::new();
+            let mut candidates = Candidates::new(&memory).unwrap();
+            for entry in spatial_entries(&read, &[Vec::new()], TemporalBounds::default(), 10, cover.as_deref()) {
+                visited.push(entry.version.iid[0]);
+                nominate(entry, IndexPopulation::Residual(None), &filters, &mut candidates).unwrap();
+            }
+            visited.sort_unstable();
+            let IndexAnswer::Candidates(ids) = candidates.finish().unwrap() else { panic!("expected candidates") };
+            (visited, ids.iter().map(|iid| iid.0[0]).collect::<Vec<_>>())
+        };
+        let zone = Expr::binary(BinaryOp::Eq, Expr::Literal(Value::Utf8("a".into())), columns[1].expression());
+        let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) };
+        let level = Expr::binary(BinaryOp::Eq, columns[2].expression(), parameter.clone());
+        let either = Expr::binary(BinaryOp::Or, level.clone(),
+            Expr::binary(BinaryOp::Eq, columns[2].expression(), Expr::Literal(Value::I64(3))));
+        let member = Expr::In { expr: Box::new(columns[2].expression()), values: vec![parameter], negated: false };
+        let visited = vec![1, 2, 4];
+        assert_eq!(scan(&east, "intersects", vec![]), (visited.clone(), visited.clone()));
+        assert_eq!(scan(&east, "intersects", vec![zone.clone()]), (visited.clone(), vec![1, 4]));
+        for test in [level.clone(), either, member] {
+            assert_eq!(scan(&east, "intersects", vec![test]), (visited.clone(), vec![2, 4]));
         }
+        let mixed = Expr::binary(BinaryOp::Or, zone.clone(), level.clone());
+        assert_eq!(scan(&east, "intersects", vec![mixed]), (visited.clone(), visited.clone()));
+        let both = Expr::binary(BinaryOp::And, zone.clone(), level);
+        assert_eq!(scan(&east, "intersects", vec![both]), (visited, vec![4]));
+        assert_eq!(scan(&empty, "equals", vec![zone.clone()]), (vec![4, 5], vec![4, 5]));
+        assert_eq!(scan(&empty, "intersects", vec![]), (vec![4], vec![4]));
+        assert_eq!(scan(&east, "disjoint", vec![zone]), (vec![1, 2, 3, 4, 5], vec![1, 3, 4, 5]));
     }
 
     #[test]
@@ -557,16 +734,27 @@ mod tests {
             region: Fixed::Literal(SpatialLiteral::Binary(vec![0, 1, 2])),
             operation: Fixed::Literal(SpatialLiteral::Text("within_distance".into())),
             radius: Some(Fixed::Parameter(ParameterIndex(3))),
+            filters: vec![vec![], vec![Fixed::Literal(Atom::Text("east".into())), Fixed::Parameter(ParameterIndex(1))]],
         };
-        assert_eq!(SpatialClaimPayload::decode(&within.encode()).unwrap(), within);
+        assert_eq!(SpatialClaimPayload::decode(&within.encode(), 2).unwrap(), within);
+        assert!(SpatialClaimPayload::decode(&within.encode(), 1).is_err());
+        let mut truncated = within.encode();
+        truncated.pop();
+        assert!(SpatialClaimPayload::decode(&truncated, 2).is_err());
+        assert!(within.bind_filters(&BoundParameters::empty()).is_err());
         let intersects = SpatialClaimPayload {
             region: Fixed::Parameter(ParameterIndex(0)),
             operation: Fixed::Literal(SpatialLiteral::Text("intersects".into())),
             radius: None,
+            filters: vec![],
         };
-        assert_eq!(SpatialClaimPayload::decode(&intersects.encode()).unwrap(), intersects);
-        assert!(SpatialClaimPayload::decode(&[]).is_err());
-        assert!(SpatialClaimPayload::decode(&[1, 9]).is_err());
+        assert_eq!(SpatialClaimPayload::decode(&intersects.encode(), 0).unwrap(), intersects);
+        assert!(SpatialClaimPayload::decode(&intersects.encode(), 1).is_err());
+        let mut extended = intersects.encode();
+        encode_operand(&intersects.region, &mut extended);
+        assert!(SpatialClaimPayload::decode(&extended, 0).is_err());
+        assert!(SpatialClaimPayload::decode(&[], 0).is_err());
+        assert!(SpatialClaimPayload::decode(&[1, 9], 0).is_err());
     }
 }
 

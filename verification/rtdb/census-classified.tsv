@@ -30197,6 +30197,8 @@ rust/crates/sql-indexes/src/search.rs	validate_columns	shell	hands the counts of
 rust/crates/sql-indexes/src/search.rs	version_scores	shell	sums the scores of each version
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	cover	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	builds a claim or cover where spatial_step admits one
+rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cover where spatial_step admits one
 rust/crates/sql-indexes/src/spatial.rs	decode	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
@@ -30207,7 +30209,7 @@ rust/crates/sql-indexes/src/spatial.rs	from_value	shell	claim codec over the lit
 rust/crates/sql-indexes/src/spatial.rs	home_range	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	into_owned	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	kind	shell	constructs or looks up one registry value
-rust/crates/sql-indexes/src/spatial.rs	meets_cover	shell	walks postings of the kinds and covers that spatial_step names
+rust/crates/sql-indexes/src/spatial.rs	matches_posting	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	nominate	shell	walks postings of the kinds and covers that spatial_step names
 rust/crates/sql-indexes/src/spatial.rs	of	shell	builds a claim or cover where spatial_step admits one
 rust/crates/sql-indexes/src/spatial.rs	operand	shell	claim codec over the literal tags of spatial_step
