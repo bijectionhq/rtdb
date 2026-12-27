@@ -11428,6 +11428,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   The persisted-name check reports 60 removals or changes, and 102 references in the proof and documentation trees fail to resolve.
   Review the affected formats and references at their owners and rerun the gates without raising the baselines.
   No compiler, linter, code generator, simulation or prover ran for R3.
+  On 5a216a8405a, the persisted-name gate reported 76 additions and 162 removals or changes, and 115 references failed to resolve.
+  The subsequent cell register split cut the Rustls path from cell records.
+  Verify the cell register refusals, seal-history contract and control-plane tests after the split.
 - **R3 error vocabulary (2026-12-27, unverified).** IPC, format and frame evidence share the Foundation codes of the readers, values and histories they validate.
   Owes a check against resolved workspace metadata and the targeted IPC, format and retained-page Rust tests.
 - **R3 storage vocabulary (2026-12-27, unverified).** The transaction codec names the stored hold at its import boundary and retains the protobuf message and fields.

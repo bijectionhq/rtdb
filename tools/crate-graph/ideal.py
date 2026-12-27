@@ -27,7 +27,7 @@ BANDS = {
                     'query-operators query-scan sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-bridge cell-membership cell-due cell head-look',
+    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs s3 store-fs telemetry',
@@ -127,15 +127,16 @@ USES = {
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
-    'cell-records': 'head-look',
-    'cell-bridge': 'cell-records',  # It answers the ports of the write path from the registers.
-    'cell-membership': 'cell-records',
-    'cell-due': 'cell-records cell-membership',
-    'cell': 'cell-bridge cell-records cell-membership cell-due database head-look',
+    'cell-registers': 'cell-records head-look',
+    'seal-history': 'cell-registers',
+    'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
+    'cell-membership': 'cell-registers',
+    'cell-due': 'cell-records cell-registers cell-membership',
+    'cell': 'cell-bridge cell-records cell-registers cell-membership cell-due database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-bridge cell-records delivery grpc identity log net trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-records cell-registers delivery grpc identity log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'delivery grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
