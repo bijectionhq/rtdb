@@ -22,7 +22,7 @@ use crate::PoolLogs;
 use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
-use rtdb_pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
+use crate::pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
 use rtdb_history::continuation::{Continuation, LiveWriter, continuation};
 use rtdb_cell_records::standing::{Service, Standing};
 use rtdb_head_look::told_end::hears_end;
@@ -964,7 +964,7 @@ impl HeadAccess {
             db: log.db.clone(),
             feed_key: feed_key.into(),
             head_version: head.version.0,
-            kind: rtdb_pool_feed::classify_head(&head.value, &annex, &standing, None)?,
+            kind: crate::pool_feed::classify_head(&head.value, &annex, &standing, None)?,
             head: head.value.clone(),
             source_id: 0,
             source_seq: 0,

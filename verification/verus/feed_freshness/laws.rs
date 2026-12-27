@@ -1,4 +1,4 @@
-// What a follower may conclude from its own head reads (`pool-feed/src/head_read.rs`).
+// What a follower may conclude from its own head reads (`cell/src/pool_feed/head_read.rs`).
 //
 // Two consecutive reads are enough: the first saw `head`, the follower held `before` then and holds `after` when the second
 // is due. Between them the owners answered whatever they liked, so nothing here is assumed of them.

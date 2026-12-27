@@ -6,7 +6,7 @@ extern crate self as rtdb_effects;
 pub mod exclusive;
 pub mod actor { pub use crate::exclusive; }
 
-#[path = "../../../rust/crates/pool-feed/src/following.rs"]
+#[path = "../../../rust/crates/cell/src/pool_feed/following.rs"]
 mod following;
 
 mod laws;

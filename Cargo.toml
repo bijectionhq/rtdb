@@ -77,7 +77,6 @@ default-members = [
     "rust/crates/pg-codec",
     "rust/crates/pgwire",
     "rust/crates/plan",
-    "rust/crates/pool-feed",
     "rust/crates/principal",
     "rust/crates/query",
     "rust/crates/query-operators",
@@ -262,7 +261,6 @@ rtdb-cell-membership = { path = "rust/crates/cell-membership" }
 rtdb-cell-bridge = { path = "rust/crates/cell-bridge" }
 rtdb-cell-records = { path = "rust/crates/cell-records" }
 rtdb-head-look = { path = "rust/crates/head-look" }
-rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
 rtdb-sim = { path = "rust/crates/sim" }

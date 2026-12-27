@@ -5,10 +5,8 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use crate::PoolLogs;
 use crate::lifecycle::LifecycleLogs;
 use rtdb_cell_records::feed_keys::BirthFeedKeys;
-use rtdb_pool_feed::{
-    AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
-    RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
-};
+use crate::pool_feed::{AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
+    RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{PoolId, Scope}};
 use rtdb_fold_persisted::durable_roots::ParentRoots;
 use logkeeper::LogConfig;
@@ -502,8 +500,8 @@ impl LogkeeperLogs {
     /// What this process measured of its wall clock, over the keepers of every pool that it addresses.
     pub fn wall_gap(&self) -> &Arc<rtdb_log::wall_gap::WallGap> { &self.wall_gap }
 
-    pub fn pool_feed(self: &Arc<Self>) -> Arc<rtdb_pool_feed::PoolFeed> {
-        Arc::new(rtdb_pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
+    pub fn pool_feed(self: &Arc<Self>) -> Arc<crate::pool_feed::PoolFeed> {
+        Arc::new(crate::pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
     pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {

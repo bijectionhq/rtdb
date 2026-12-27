@@ -3306,7 +3306,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-observe",
- "rtdb-pool-feed",
  "rtdb-principal",
  "rtdb-trust",
  "rtdb-tx-contract",
@@ -3537,7 +3536,6 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
- "rtdb-pool-feed",
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
@@ -4879,25 +4877,6 @@ dependencies = [
  "serde",
  "serde_json",
  "stacker",
-]
-
-[[package]]
-name = "rtdb-pool-feed"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "futures",
- "logkeeper-contract",
- "rtdb-domain",
- "rtdb-effects",
- "rtdb-history",
- "rtdb-log",
- "rtdb-value",
- "serde",
- "serde_json",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]

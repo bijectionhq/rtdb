@@ -1,4 +1,4 @@
-//! The error codes `rtdb-pool-feed` raises, each bound to its `Kind` at declaration (Pass N §3.2).
+//! The error codes the pool feed raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
 

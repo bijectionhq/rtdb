@@ -537,7 +537,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 
 #[tokio::test]
 async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
-    use rtdb_pool_feed::{IncompleteHistory, PoolFeedVerifier};
+    use crate::pool_feed::{IncompleteHistory, PoolFeedVerifier};
     use logkeeper_contract::Predecessor;
 
     let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));

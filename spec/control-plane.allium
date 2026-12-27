@@ -1179,7 +1179,7 @@ entity FollowedDatabase {
     periods_since_seen: Integer
 
     invariant NoAdvanceStaysHidden {
-        -- `rtdb_pool_feed::HeadReads` (Verus `feed_freshness`): what one head read saw is delivered by the next, or the subscriber is told that its history is incomplete.
+        -- `rtdb_cell::pool_feed::HeadReads` (Verus `feed_freshness`): what one head read saw is delivered by the next, or the subscriber is told that its history is incomplete.
         -- A head read that finds nothing missing clears what was seen.
         (seen_version != null and periods_since_seen >= 1 and not told_incomplete)
             implies (delivered_version >= seen_version and delivered_position >= seen_position)
@@ -1221,7 +1221,7 @@ entity PoolFeedShardHorizon {
         complete_through_us != null implies drained_at_delivered_position
     }
 
-    -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
+    -- `rtdb_cell::pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
     -- The start is taken back by the error of two clocks, so a change that any clock within its bounds saw acknowledged by then is one the sweep read.
     -- The claim is about the time of acknowledgement: a later page can carry a change with an earlier commit time, and no later sweep corrects a claim.
     -- A poll reads no heads and claims nothing.

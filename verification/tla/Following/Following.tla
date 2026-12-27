@@ -1,5 +1,5 @@
 ------------------------------ MODULE Following ------------------------------
-\* A pool feed subscription: FeedSubscription::run in rust/crates/pool-feed/src/lib.rs.
+\* A pool feed subscription: FeedSubscription::run in rust/crates/cell/src/pool_feed.rs.
 \* FollowingTransitions is written by the step that ships (following.rs).
 EXTENDS Naturals, FollowingTransitions
 

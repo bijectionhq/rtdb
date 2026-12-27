@@ -1580,9 +1580,9 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/plan/src/physical.rs::physical_lowering_plans_window_row_number_limit_and_presorted_input"
     },
-    "rust/crates/pool-feed/src/lib.rs::await_advance": {
+    "rust/crates/cell/src/pool_feed.rs::await_advance": {
       "model": "Following",
-      "test": "rust/crates/pool-feed/src/lib.rs::cancellation_wins_over_a_caught_up_advance_wait"
+      "test": "rust/crates/cell/src/pool_feed.rs::cancellation_wins_over_a_caught_up_advance_wait"
     },
     "rust/crates/query-operators/src/keys/batch.rs::distinct": {
       "model": "QueryAndMaintenanceConcurrency",

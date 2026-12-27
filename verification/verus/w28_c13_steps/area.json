@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for feed pages, unnamed labels, floor evidence, dense union legs, audited byte ranges and worker defaults.",
   "caller_sources": [
-    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/cell/src/pool_feed.rs",
     "rust/crates/tx/src/transact/ended_labels.rs",
     "rust/crates/cell-bridge/src/floor_evidence.rs",
     "rust/crates/columnar/src/documents/union.rs",
@@ -16,12 +16,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::range_limit": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::waits_on_range": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::page_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::range_limit": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::waits_on_range": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::gives_seals": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::window_below": "rust/crates/cell/src/pool_feed/page_step.rs",
+    "proof::page_step::pause_factor": "rust/crates/cell/src/pool_feed/page_step.rs",
     "proof::unnamed_label_step::ends_unnamed_labels": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::is_unknown": "rust/crates/tx/src/transact/unnamed_label_step.rs",
     "proof::unnamed_label_step::put_facts": "rust/crates/tx/src/transact/unnamed_label_step.rs",
@@ -44,14 +44,14 @@
       "defect": "Lets a page examine nothing, so its reader never goes on.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    if limit == 0 { 1 } else { limit }\n",
           "replace": "    limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "page_budget",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "Asks a range for no advance.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    if short { 1 } else { remaining }\n",
           "replace": "    if short { 0 } else { remaining }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "range_limit",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Waits on a position without a range.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    live > 0\n",
           "replace": "    live == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "waits_on_range",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "Drops a page of one seal and takes an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    seals > 0\n",
           "replace": "    seals != 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "gives_seals",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "Reads the start of the last window again.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    from - 1\n",
           "replace": "    from\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "window_below",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Never makes a pause longer.",
       "mutate": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "find": "    1u32 << shift\n",
           "replace": "    1u32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
           "function": "pause_factor",
           "category": "postcondition not satisfied"
         }

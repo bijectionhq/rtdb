@@ -18,10 +18,8 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::{decode, read_proof}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::head_access::{Db, FiredRowDue};
-use rtdb_pool_feed::{
-    Claim, Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
-    HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime,
-};
+use rtdb_cell::pool_feed::{Claim, Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
+    HeadSweeps, PoolFeed, PoolFeedVerifier, SealStep, WatchTime};
 use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
 use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};

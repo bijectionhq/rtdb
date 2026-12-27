@@ -87,7 +87,6 @@ logkeeper-durable.workspace = true
 logkeeper-proto.workspace = true
 keyhome.workspace = true
 rtdb-writer.workspace = true
-rtdb-pool-feed.workspace = true
 rtdb-wire.workspace = true
 rtdb-collection.workspace = true
 rtdb-erasure.workspace = true

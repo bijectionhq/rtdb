@@ -66,7 +66,6 @@
         "rtdb_pg_codec": [],
         "rtdb_pgwire": [],
         "rtdb_plan": [],
-        "rtdb_pool_feed": [],
         "rtdb_query": [],
         "rtdb_query_operators": [],
         "rtdb_query_scan": [],

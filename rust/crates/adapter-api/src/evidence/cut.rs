@@ -183,7 +183,7 @@ fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment) -> Result<O
 ///
 /// That a page holds every change between its two positions stays trusted: the keeper range owners say which databases of a
 /// range advanced, no quorum signs that list, and the signing node could shorten it. A database a page has named is also
-/// read at its own head once a period (`rtdb_pool_feed::HeadReads`), which bounds such an omission for it.
+/// read at its own head once a period (`rtdb_cell::pool_feed::HeadReads`), which bounds such an omission for it.
 pub fn pool_page<'p>(
     page: &'p cell::PoolWatchPage, registered: &cell::PoolWatchRequest, held: Option<&cell::PoolWatchPosition>,
     origin: Origin<'_>, slot: &PoolSignerSlot,

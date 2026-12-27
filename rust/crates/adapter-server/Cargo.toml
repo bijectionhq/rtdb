@@ -46,7 +46,6 @@ rtdb-index-witness.workspace = true
 rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-observe.workspace = true
-rtdb-pool-feed.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx-contract.workspace = true
 rtdb-typed.workspace = true

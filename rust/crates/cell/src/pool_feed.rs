@@ -25,11 +25,6 @@
 //!   predecessor's certified tail up to its terminal page, and descends into successors by their
 //!   exact `start_cursors`. A replay refusal produces an explicit
 //!   [`Continuity::Reset`] with [`ResetReason::Gap`] and never advances past the gap silently.
-#![allow(unexpected_cfgs)]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
-
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -146,7 +141,7 @@ impl FeedPosition {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if let Some(mut body) = bytes.strip_prefix(POSITION_TAG_V2) {
             let malformed = || {
-                Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Invalid PoolFeed v2 position body")
+                Anomaly::from_code(crate::pool_feed::errors::MALFORMED_POSITION, "Invalid PoolFeed v2 position body")
             };
             let cursors = decode_cursors(&mut body).ok_or_else(malformed)?;
             let pending_merges = decode_cursors(&mut body).ok_or_else(malformed)?;
@@ -157,9 +152,9 @@ impl FeedPosition {
         }
         if let Some(body) = bytes.strip_prefix(POSITION_TAG_V1) {
             return serde_json::from_slice(body)
-                .map_err(|e| Anomaly::from_code(crate::errors::MALFORMED_POSITION, e.to_string()));
+                .map_err(|e| Anomaly::from_code(crate::pool_feed::errors::MALFORMED_POSITION, e.to_string()));
         }
-        Err(Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Unknown PoolFeed position tag"))
+        Err(Anomaly::from_code(crate::pool_feed::errors::MALFORMED_POSITION, "Unknown PoolFeed position tag"))
     }
 }
 
@@ -184,7 +179,7 @@ fn encode_cursor_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
 }
 
 fn encode_length(out: &mut Vec<u8>, len: usize) -> Result<()> {
-    let len = u32::try_from(len).map_err(|e| Anomaly::from_code(crate::errors::POOL_FEED_CODEC, e.to_string()))?;
+    let len = u32::try_from(len).map_err(|e| Anomaly::from_code(crate::pool_feed::errors::POOL_FEED_CODEC, e.to_string()))?;
     out.put_u32(len);
     Ok(())
 }
@@ -935,9 +930,9 @@ impl FeedEnd {
             Self::StorageDenied { operation, object } => rtdb_log::log_error(Refusal::StorageDenied { operation, object }),
             Self::MalformedRequest => rtdb_log::log_error(Refusal::Malformed),
             Self::Corrupted => rtdb_log::log_error(Refusal::Corrupted),
-            Self::Unavailable { .. } => Anomaly::from_code(crate::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
-            Self::MalformedFrame { detail } => Anomaly::from_code(crate::errors::POOL_FEED_MALFORMED_FRAME, detail),
-            Self::Cancelled => Anomaly::from_code(crate::errors::CANCELLED, "Pool feed subscription cancelled"),
+            Self::Unavailable { .. } => Anomaly::from_code(crate::pool_feed::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
+            Self::MalformedFrame { detail } => Anomaly::from_code(crate::pool_feed::errors::POOL_FEED_MALFORMED_FRAME, detail),
+            Self::Cancelled => Anomaly::from_code(crate::pool_feed::errors::CANCELLED, "Pool feed subscription cancelled"),
         }
     }
 }

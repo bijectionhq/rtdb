@@ -7,9 +7,8 @@ pub(super) use pool_feed_step::{retain_sample, sample_tail};
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_pool_feed::{
-    Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps, SubscriptionConfig,
-};
+use rtdb_cell::pool_feed::{Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps,
+    SubscriptionConfig};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 

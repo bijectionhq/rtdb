@@ -78,7 +78,7 @@ mod commit;
 use commit::{Standing, Unsettled, settle};
 #[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/check.rs"]
 mod check;
-#[path = "../../../../rust/crates/pool-feed/src/advance.rs"]
+#[path = "../../../../rust/crates/cell/src/pool_feed/advance.rs"]
 mod advance;
 #[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]
 mod codec;

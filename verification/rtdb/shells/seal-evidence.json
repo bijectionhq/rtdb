@@ -253,7 +253,7 @@
     },
     {
       "paths": [
-        "rust/crates/pool-feed/src/lib.rs"
+        "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {
         "the first hot feed observation must authenticate its genesis": "(?s)pub fn verify_head\\(.*?Head::Open\\s*\\{ segment, writer, genesis \\} => \\{.*?return self\\.verify_genesis\\(genesis\\);",
