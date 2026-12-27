@@ -34053,9 +34053,7 @@ rust/crates/tx-contract/src/write_intent.rs	put	shell	encodes one value into the
 rust/crates/tx-contract/src/write_intent.rs	rows	shell	hashes the header and each document
 rust/crates/tx-contract/src/write_intent.rs	sql	shell	hashes the header, the binding and each argument row; write_intent_step gives the fields
 rust/crates/tx-contract/src/write_intent.rs	write	shell	feeds the hash and tells that it took every byte
-rust/crates/tx/src/adapter.rs	decide	shell	sets the mark
 rust/crates/tx/src/adapter.rs	from	shell	exhaustive table of the clock refusals
-rust/crates/tx/src/adapter.rs	is_decided	shell	loads the mark
 rust/crates/tx/src/adapter/fingerprint.rs	arm_commitment	shell	passes its arguments to commitment
 rust/crates/tx/src/adapter/fingerprint.rs	bind_fence_fingerprint	shell	executes the unchanged or bound fence plan
 rust/crates/tx/src/adapter/fingerprint.rs	bind_publication	shell	feeds the manifest, submission and optional intent in order when publishing
@@ -34074,7 +34072,6 @@ rust/crates/tx/src/adapter/frame.rs	cancelled_stray	shell	cancelled_stand, never
 rust/crates/tx/src/adapter/frame.rs	capacity_refusal_of	shell	takes only a denial by a bound
 rust/crates/tx/src/adapter/frame.rs	check_empty_order	shell	compares with what expected_empty_order says
 rust/crates/tx/src/adapter/frame.rs	check_metadata_digest	shell	compares the two digests
-rust/crates/tx/src/adapter/frame.rs	condition_adds_stray	shell	condition_adds_stand and counts_up of the verified frame_step decide
 rust/crates/tx/src/adapter/frame.rs	deadlines_stray	shell	rises of the verified frame_step decides; an armed deadline has an event
 rust/crates/tx/src/adapter/frame.rs	decode	shell	OrderFields::open, companions_stand and bounds_stand decide; reads each field once
 rust/crates/tx/src/adapter/frame.rs	denies_bound	shell	asks for a denial by a bound
@@ -34186,8 +34183,6 @@ rust/crates/tx/src/family/refusal.rs	mutation_cause	shell	reads the causes that 
 rust/crates/tx/src/family/refusal.rs	mutation_kind	shell	maps the causes that name only a mutation to their stored kinds
 rust/crates/tx/src/family/refusal.rs	stage_held_of	shell	reads the fields of a held stage; refusal_step::owner_fits decides whether a lease can name the owner
 rust/crates/tx/src/family/refusal.rs	stated_bound_of	shell	reads the fields of a stated bound and refuses the first that is missing
-rust/crates/tx/src/family/refusal.rs	submit_site	shell	names each submission site by its wire value
-rust/crates/tx/src/family/refusal.rs	submit_site_of	shell	names the site of each wire value and refuses any other
 rust/crates/tx/src/family/refusal.rs	table_cause	shell	reads the causes of a table and its indexes
 rust/crates/tx/src/family/refusal.rs	table_kind	shell	maps the causes of a table and its indexes to their stored kinds
 rust/crates/tx/src/family/refusal.rs	unrecorded	shell	the answer to a cause without a record
@@ -34245,11 +34240,9 @@ rust/crates/tx/src/family/request.rs	valid_time_of	shell	translates time and ran
 rust/crates/tx/src/family/request/recorded.rs	anchor	shell	splits the prefix off
 rust/crates/tx/src/family/request/recorded.rs	answered_arm	shell	gives each kept arm its answer
 rust/crates/tx/src/family/request/recorded.rs	arm	shell	puts each value in the field that names it
-rust/crates/tx/src/family/request/recorded.rs	arms_contradict	shell	recorded_step::condition_committed decides; an arm is kept or committed to
 rust/crates/tx/src/family/request/recorded.rs	body_of	shell	kept_arm::arm_of decides which operations are kept
 rust/crates/tx/src/family/request/recorded.rs	client_admission_digest	shell	splits the prefixes off
 rust/crates/tx/src/family/request/recorded.rs	commitments	shell	takes the commitment of the kept arm from the arm
-rust/crates/tx/src/family/request/recorded.rs	condition_agrees	shell	recorded_step::adds_stand and denial_stands decide
 rust/crates/tx/src/family/request/recorded.rs	custody_edep	shell	splits the prefix off
 rust/crates/tx/src/family/request/recorded.rs	decode	shell	recorded_step::custody_stands decides; the record must encode to its own bytes
 rust/crates/tx/src/family/request/recorded.rs	encode	shell	puts each value in the field that names it
@@ -34257,9 +34250,7 @@ rust/crates/tx/src/family/request/recorded.rs	erased_only	shell	recorded_step::a
 rust/crates/tx/src/family/request/recorded.rs	fence_namespace	shell	forms the namespace of the actor
 rust/crates/tx/src/family/request/recorded.rs	fenced_commitments	shell	submit_step::fence_lineage_matches decides
 rust/crates/tx/src/family/request/recorded.rs	fences_agree	shell	recorded_step::fences_named and intent_stands decide
-rust/crates/tx/src/family/request/recorded.rs	has_alternative	shell	recorded_step::has_second decides
 rust/crates/tx/src/family/request/recorded.rs	kept_actor	shell	recorded_step::keeps_actor decides
-rust/crates/tx/src/family/request/recorded.rs	kept_adds	shell	the adds, where the primary arm is kept
 rust/crates/tx/src/family/request/recorded.rs	kind	shell	kept_arm::kind_of decides
 rust/crates/tx/src/family/request/recorded.rs	maintenance	shell	kept_arm::kind_of decides
 rust/crates/tx/src/family/request/recorded.rs	message	shell	puts each value in the field that names it
@@ -34271,14 +34262,10 @@ rust/crates/tx/src/family/request/recorded.rs	refused	shell	records a refusal
 rust/crates/tx/src/family/request/recorded.rs	retained_publication_intent	shell	forms the retained intent of a publication
 rust/crates/tx/src/family/request/recorded.rs	sole	shell	recorded_step::keeps_whole decides
 rust/crates/tx/src/family/request/recorded.rs	submission	shell	gives the typed body
-rust/crates/tx/src/family/request/recorded.rs	withheld_contradicts	shell	recorded_step::lineage_stands decides; compares the binding points of the kept arm with the flag
 rust/crates/tx/src/family/typed.rs	add_result	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	add_result_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	binding_ref	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	binding_refs_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bound_group	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	bound_group_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	branch_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	cancelled_deadline_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	check_index_def_options	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	column_def	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -34287,8 +34274,6 @@ rust/crates/tx/src/family/typed.rs	column_of	shell	thin typed wire-codec shell d
 rust/crates/tx/src/family/typed.rs	column_type_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	columns_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	compare_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	condition	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	condition_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_compound_filter	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_control_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_define_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -34435,12 +34420,9 @@ rust/crates/tx/src/index_settlement.rs	uncountable_write	shell	puts the index, t
 rust/crates/tx/src/index_settlement.rs	write_routers	shell	index_settlement_step::router_read decides; the committed routers are read where it asks
 rust/crates/tx/src/ledger.rs	admit_key	shell	maps the admission verdict to the matching horizon and window refusal
 rust/crates/tx/src/ledger.rs	conflicting_key_with	shell	translates a durable outcome into conflict context fields
-rust/crates/tx/src/ledger.rs	expired_key	shell	words the refusal KeyExpired and says that an earlier use is unknown
 rust/crates/tx/src/ledger.rs	from	shell	attaches the retry refusal fields to their typed anomalies
 rust/crates/tx/src/ledger.rs	project	shell	reads the label-scoped position and rebuilds the receipt cut
 rust/crates/tx/src/ledger.rs	retry_unverifiable	shell	constructs the typed conflict for an erased receipt body
-rust/crates/tx/src/ledger.rs	validate_key	shell	maps the canonical retry decoder failure to the ledger anomaly
-rust/crates/tx/src/lib.rs	overflow	shell	names the anomaly of a position that exceeds its range
 rust/crates/tx/src/log_entry.rs	capture_continuing	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
 rust/crates/tx/src/log_entry.rs	changes_beyond_erasure	shell	log_entry_step judges the generation floors and whether the effects need the erasure check.
 rust/crates/tx/src/log_entry.rs	check_idle_witness	shell	thin log-entry framing and WAL codec shell delegating pure genesis, witness, and erasure decisions to verified log_entry_step
@@ -34521,7 +34503,6 @@ rust/crates/tx/src/model.rs	fence_namespace	shell	Transaction model value/error/
 rust/crates/tx/src/model.rs	fence_read_count	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	from	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	from_iter	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
-rust/crates/tx/src/model.rs	guards	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	guards_held_copies	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	hold_units	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	order_error	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
@@ -34540,21 +34521,16 @@ rust/crates/tx/src/model.rs	with_held_copies	shell	Transaction model value/error
 rust/crates/tx/src/model.rs	with_hold_family	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	with_permit_provenance	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	witness_reads_retention_hold	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
-rust/crates/tx/src/publication.rs	all_guards	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	carries_erasure	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	check_cell	shell	passes scope and branch placement to the row address checks
-rust/crates/tx/src/publication.rs	condition_adds	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	decode	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	encode	shell	encodes the message that publication_part makes; open callees: publication_part (this file)
-rust/crates/tx/src/publication.rs	fragment	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	gather	shell	projects part fields for the condition, gather and wire codecs
-rust/crates/tx/src/publication.rs	guards	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	is_writer_control	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	join	shell	Checks the expected incarnation of each part and gathers guards and operations in manifest order.
 rust/crates/tx/src/publication.rs	manifest_digest	shell	feeds canonical part and admission data into the publication commitments
 rust/crates/tx/src/publication.rs	new	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	new_units	shell	enumerates staged operations, binding coordinates and carried units in arm order
-rust/crates/tx/src/publication.rs	ops	shell	enumerates staged operations, binding coordinates and carried units in arm order
 rust/crates/tx/src/publication.rs	publication_part	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	publication_part_of	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	publish_intent	shell	feeds canonical part and admission data into the publication commitments
@@ -34564,7 +34540,6 @@ rust/crates/tx/src/publication.rs	receipt_key	shell	asks receipt_key about its p
 rust/crates/tx/src/publication.rs	require_expected_incarnation	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	require_interest_admission	shell	Forwards all part operations to the typed interest admission check.
 rust/crates/tx/src/publication.rs	retained_intent	shell	feeds canonical part and admission data into the publication commitments
-rust/crates/tx/src/publication.rs	share	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	stage_binding_refs	shell	enumerates staged operations, binding coordinates and carried units in arm order
 rust/crates/tx/src/publication.rs	stage_class	shell	passes scope and branch placement to the row address checks
 rust/crates/tx/src/publication.rs	unit_writes	shell	enumerates staged operations, binding coordinates and carried units in arm order
@@ -34587,7 +34562,6 @@ rust/crates/tx/src/record_effect.rs	held_tables	shell	gathers the tables of the 
 rust/crates/tx/src/record_effect.rs	is_erase	shell	Forwards the recorded kind to EffectKind::erases in record_effect/kind.rs.
 rust/crates/tx/src/record_effect.rs	is_live_binding_put	shell	is_lasting, is_same and is_keyed_live of the verified effect_step decide
 rust/crates/tx/src/record_effect.rs	is_tally	shell	Forwards the recorded kind to EffectKind::is_tally in record_effect/kind.rs.
-rust/crates/tx/src/record_effect.rs	key_bytes	shell	gives the storage key of an id
 rust/crates/tx/src/record_effect.rs	kind	shell	Projects each recorded effect to its own EffectKind before applying the append guard, bound by suspension.json.
 rust/crates/tx/src/record_effect.rs	ledger_change	shell	ledger_part of the verified kind decides; gathers what each part carries
 rust/crates/tx/src/record_effect.rs	marks_a_closure	shell	is_marker_table decides over the table of a put
@@ -34600,7 +34574,6 @@ rust/crates/tx/src/record_effect.rs	stages_row	shell	Forwards the recorded kind 
 rust/crates/tx/src/record_effect.rs	version_change	shell	version_entry of the verified kind and shows of the verified effect_step decide; records each effect once
 rust/crates/tx/src/record_effect.rs	version_entry	shell	version_entry of the verified kind and is_keyed of the verified effect_step decide; names the row of each effect
 rust/crates/tx/src/record_effect.rs	writes_held_copies	shell	names the one step that writes copies ahead
-rust/crates/tx/src/record_effect.rs	written_bucket	shell	gives the bucket of a cell that a put writes
 rust/crates/tx/src/record_effect.rs	written_table	shell	names the table that each effect writes
 rust/crates/tx/src/record_effect.rs	written_units	shell	gathers the units of each put and delete; receipts are left out
 rust/crates/tx/src/replay.rs	admit_application_sections	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -34740,18 +34713,6 @@ rust/crates/tx/src/request.rs	resolution_namespace	shell	hashes the resolution r
 rust/crates/tx/src/request.rs	retry	shell	supplies exact resolution coordinates to resolution_payload or held work to retry_held_copies, bound by suspension
 rust/crates/tx/src/request.rs	retry_held_copies	shell	hashes the canonical fields and creates the perpetual receipt key
 rust/crates/tx/src/request.rs	tables	shell	dispatches to the write tables or fixed maintenance table sets for each request family, bound by suspension
-rust/crates/tx/src/resolution.rs	arrow	shell	writes the shared header and streams one checked document per Arrow row
-rust/crates/tx/src/resolution.rs	document_verb	shell	maps the three Arrow write variants to the corresponding intent tags
-rust/crates/tx/src/resolution.rs	fingerprint	shell	passes the request operations and options to the canonical digest
-rust/crates/tx/src/resolution.rs	flush	shell	the digest holds no pending output
-rust/crates/tx/src/resolution.rs	intent_fingerprint	shell	streams the domain, option fields, metadata and operations to the digest in request order
-rust/crates/tx/src/resolution.rs	new	shell	wraps client inputs, returned batch storage or the already resolved effects
-rust/crates/tx/src/resolution.rs	operation	shell	dispatches each operation to its canonical field encoder
-rust/crates/tx/src/resolution.rs	push	shell	delegates retention and reservation of one returned batch to PaidVec
-rust/crates/tx/src/resolution.rs	put	shell	sends one canonical field to bincode and translates its error
-rust/crates/tx/src/resolution.rs	rows	shell	writes the shared document header and walks the row values
-rust/crates/tx/src/resolution.rs	sql	shell	streams the binding and argument headers followed by each argument row
-rust/crates/tx/src/resolution.rs	write	shell	feeds the full byte slice into the digest and acknowledges its length
 rust/crates/tx/src/restore_proof.rs	authenticates_restore	shell	authentic_step::is_empty_cut decides genesis; hands a frame to is_signed_cut and a fork birth to SealedBirth
 rust/crates/tx/src/restore_proof.rs	is_signed_cut	shell	decodes the seal and the frame; authentic_step::may_have_frame decides the empty cut, and the rest compares what they name
 rust/crates/tx/src/restore_proof.rs	matches_folded_basis	shell	Projects the proof kind and folded ancestry into basis::agrees. Replay separately calls authenticates_restore for the evidence.
@@ -34925,7 +34886,6 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	family_hold_versions	
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	fmt	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	generation_floor	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	global_generation	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	if_known	shell	names the refusal that unless_it_waits takes for a missing answer
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	indexed_guard_selection	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	is_erased	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	lacks	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -34936,7 +34896,6 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	of	shell	thin predece
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	preload_unit_bindings	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_answer_guard	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_arm	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_asked_and_closed_units	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_assigned_state	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	read_bound_rows	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -34988,9 +34947,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_put	shell	find
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_bound_reclaim	shell	page_step::names_in_order decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_carrier	shell	compares the units of a carrier with the puts of its row
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_changes	shell	walks the writes of an arm; Rulings::allow answers for each
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_condition_adds	shell	walks the adds beside their results and writes
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_delete	shell	compares one stored delete; change_step::delete_fits decides
-rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_disclosed	shell	replay_w32_step::discloses decides; projects the ordinals and the room of a disclosure
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_premises	shell	record_step::premise_holds decides on each premise
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_sweep	shell	walks the page beside its writes; page_step::sweeps decides
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	check_typed_identity	shell	compares the slot and the digest of the request
@@ -35118,7 +35075,6 @@ rust/crates/tx/src/transact/answer_replay/ranked.rs	text_statistics	shell	reads 
 rust/crates/tx/src/transact/answer_replay/ranked.rs	text_statistics_label	shell	hands the label to the lineage keys
 rust/crates/tx/src/transact/answer_replay/ranked.rs	vector_routing	shell	states the calibrated routing of a replay
 rust/crates/tx/src/transact/candidate.rs	addressed	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate.rs	admit_domain	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	admit_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	admit_put_cells	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	affect_labels	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -35520,7 +35476,6 @@ rust/crates/tx/src/transact/outcome.rs	decode_refusal	shell	decodes one message 
 rust/crates/tx/src/transact/outcome.rs	effect	shell	encodes the row effects and hands any other to erase_kind
 rust/crates/tx/src/transact/outcome.rs	effect_of	shell	decodes the row effects and hands any other kind to erase_effect_of
 rust/crates/tx/src/transact/outcome.rs	encode	shell	encodes one message of the record family
-rust/crates/tx/src/transact/outcome.rs	encode_for_entry	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	encode_refusal	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	encode_tx	shell	encodes one message of the record family
 rust/crates/tx/src/transact/outcome.rs	ended_labels_of	shell	wire fields refused as outcome_step says
@@ -35574,7 +35529,6 @@ rust/crates/tx/src/transact/receipts.rs	lookup	shell	loads the selected receipt 
 rust/crates/tx/src/transact/receipts.rs	lookup_view	shell	loads the selected receipt and dependencies and forwards read misses
 rust/crates/tx/src/transact/receipts.rs	new	shell	adapts stored fields and retention evidence to the receipt codecs and disclosure steps
 rust/crates/tx/src/transact/receipts.rs	of	shell	adapts stored fields and retention evidence to the receipt codecs and disclosure steps
-rust/crates/tx/src/transact/receipts.rs	optional_receipt	shell	adapts stored fields and retention evidence to the receipt codecs and disclosure steps
 rust/crates/tx/src/transact/receipts.rs	original_receipt	shell	routes a retry to the selected lookup and projects its receipt or typed error
 rust/crates/tx/src/transact/receipts.rs	project_write	shell	routes a retry to the selected lookup and projects its receipt or typed error
 rust/crates/tx/src/transact/receipts.rs	read_until	shell	loads the selected receipt and dependencies and forwards read misses
@@ -35588,7 +35542,6 @@ rust/crates/tx/src/transact/receipts.rs	retry_publication	shell	maps publication
 rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of the request to retry_receipt_at; open callees: retry_receipt_at (this file)
 rust/crates/tx/src/transact/receipts.rs	retry_receipt_at	shell	routes a retry to the selected lookup and projects its receipt or typed error
 rust/crates/tx/src/transact/receipts.rs	row	shell	adapts stored fields and retention evidence to the receipt codecs and disclosure steps
-rust/crates/tx/src/transact/receipts.rs	same_recorded_decision	shell	compares durable decision fields without request-local reservations
 rust/crates/tx/src/transact/receipts.rs	tx_status	shell	routes a retry to the selected lookup and projects its receipt or typed error
 rust/crates/tx/src/transact/receipts.rs	unknown_receipt	shell	constructs the typed ledger anomaly
 rust/crates/tx/src/transact/receipts/vacant.rs	read	shell	Propagates a failed lookup and wraps its exact row or a vacancy scoped to the view. The decision-lookup check pins both constructors.
@@ -35644,7 +35597,6 @@ rust/crates/tx/src/transact/state.rs	check_adapter_rebind_post	shell	thin transa
 rust/crates/tx/src/transact/state.rs	check_adapter_rebind_pre	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	check_adapter_rebind_unchanged	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	check_decision_time	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
-rust/crates/tx/src/transact/state.rs	check_rebindable_alternative	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	check_rebindable_mutation	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	check_rebindable_typed_guard	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	checked_after	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35735,7 +35687,6 @@ rust/crates/tx/src/transact/state.rs	rebind_adapter_parallel	shell	thin transact
 rust/crates/tx/src/transact/state.rs	rebind_order	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	rebind_plain_judged	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	rebind_plain_order	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
-rust/crates/tx/src/transact/state.rs	rebindable_add_plain	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	rebindable_delete_plain	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	rebindable_put_row_plain	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	rebuild_adapter_row_addresses	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
