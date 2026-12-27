@@ -79723,6 +79723,7 @@
         "rtdb_plan::bound_reach::bounded_sort_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::child_order": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::literal_rows": "rust/crates/plan/src/bound_reach.rs",
+        "rtdb_plan::bound_reach::projected_order_step": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::row_count": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::rows_wanted": "rust/crates/plan/src/bound_reach.rs",
         "rtdb_plan::bound_reach::scan_rows": "rust/crates/plan/src/bound_reach.rs",
@@ -80916,6 +80917,13 @@
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "| RelationNode::Extend { input, .. } => &**input,",
           "replace": "=> &**input,"
+        },
+        "plan_projected_order_step": {
+          "function": "rtdb_plan::bound_reach::projected_order_step",
+          "file": "rust/crates/plan/src/bound_reach.rs",
+          "find": "match translated {\n        Some(keys) => OrderStep::Project(keys),",
+          "replace": "match translated {\n        Some(_) => OrderStep::Stop,",
+          "defect": "A projection drops a translated ordering request."
         },
         "plan_reachable_drop": {
           "function": "rtdb_plan::backfill_span::reachable_drop",
