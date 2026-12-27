@@ -5741,18 +5741,23 @@ dependencies = [
 name = "rtdb-sim"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bijection-effects",
  "dst-engine",
  "logkeeper-contract",
+ "logkeeper-keeper",
  "mimalloc",
+ "parking_lot",
  "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-cell",
  "rtdb-cell-records",
+ "rtdb-client-api",
  "rtdb-columnar",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-embedded",
  "rtdb-history",
  "rtdb-host",
  "rtdb-identity",

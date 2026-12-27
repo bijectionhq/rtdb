@@ -196,6 +196,24 @@ Only an unrestricted authority reads an archive.
   It verifies the statement of the admitted pool before it decodes anything, and it never sends again because of a reply that it could not verify.
   The cell holds nothing after its reply, so the installation supplies a `ReleaseAuthority`: it names the epoch of the writer that the release stands on, and holds the release until the callback has returned.
 
+## The simulated database
+
+`rtdb-sim` answers `Database` and `ArchiveSource` for the deterministic tests of a caller.
+A suite needs `rtdb-sim` and `rtdb-client-api`, and no server crate of RTDB or Logkeeper.
+
+`SimDatabase` is the embedded database over Logkeeper's simulated disk.
+One seed decides its identity, its key, its random draws and every fault.
+The log runs on one thread, and its waits end when nothing else is left to run, so no wait takes real time and the same calls take the same turns.
+
+- `SimHandle` stands at the caller's end of a link, which can lose a request or an answer, delay it, or be cut. A lost call is `Unknown`, and a cut link applies nothing.
+- `FaultController` sets the chances, crashes and restarts the machine, breaks the disk, and moves the clocks.
+- `EffectTrace` tells each call with its end, the head after it and what it did to the disk. `divergence` finds where two runs of one seed part.
+
+A crash goes through the disk: what was not synced may be lost, torn or reordered.
+Expiry, deadlines and checkpoints run only in `SimDatabase::tend`, as they do in a host of the embedded database.
+
+It is one database without a cell. Placement, pools, failover, a keeper quorum and `rtdb.data.v1` are not in it, and a test of those still needs the cluster simulation of `rtdb-host`.
+
 ## What may depend on what
 
 `rtdb-client-api` is Foundation, and depends on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
@@ -208,6 +226,7 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 - The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
   It supplies the authority and signature policy, runs the multiplexed watch tasks and owns the tenant-specific operations beyond `Database`.
-- Bijection does not use the archive facade yet, and still pins `rtdb-derivation` and `rtdb-history`.
+- Bijection does not use the archive facade or `rtdb-sim` yet, and still pins `rtdb-derivation` and `rtdb-history`.
+- No facade simulates a cell with several nodes. `rtdb-host` is still the only way to one.
 - `ArchiveHandle` does not end a copy that was never published, and does not maintain a population.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.

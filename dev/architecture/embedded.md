@@ -16,7 +16,7 @@ Work that the host does on the database itself, such as a sweep or a checkpoint,
 
 A session with an unrestricted scope also lends its [archive](client.md#archives-and-replication): it holds the database while the custodian of a copy publishes.
 `DirectoryJournal` keeps the private image of one derived copy in a directory of its own, sealed under its own key.
-[`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that a run repeats from its seed.
+[`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
 
 ## The decision log
 

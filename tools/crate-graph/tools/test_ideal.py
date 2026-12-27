@@ -152,6 +152,16 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
 
+    def test_the_simulation_facade_links_the_embedded_database_and_no_server(self):
+        for name in ('client-api', 'effects', 'embedded', 'typed', 'value'):
+            self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
+        for name in ('host', 'cell', 'tx', 'log', 'keys', 'blob', 'adapter-server', 'history', 'derivation'):
+            self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
+            self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'dev'), name)
+        self.assertFalse(ideal.permits('rtdb-sim', 'rtdb-embedded', 'build'))
+        for name in ('rtdb-cli', 'rtdb-ffi', 'rtdb-host'):
+            self.assertFalse(ideal.permits(name, 'rtdb-sim', 'normal'), name)
+
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         rows = [f'{name}\t{repo}\tpinned' for name, repo in sorted(ideal.INTERNAL_DEBT)]

@@ -1927,7 +1927,7 @@
     {
       "prefix": "rust/crates/sim/",
       "tier": "not-shipped",
-      "reason": "the cluster simulation",
+      "reason": "the simulated database for the tests of callers, and the cluster simulation",
       "rule": {
         "file": "tools/crate-graph/production_features.py",
         "list": "TEST_PACKAGES"

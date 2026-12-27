@@ -1386,13 +1386,13 @@ impl WallClock for VirtualTime {
 
 #[cfg(any(test, feature = "deterministic"))]
 /// Passive deterministic PRNG (SplitMix64) seeded from [`Seed`].
-struct SeededEntropy {
+pub struct SeededEntropy {
     state: Mutex<u64>,
 }
 
 #[cfg(any(test, feature = "deterministic"))]
 impl SeededEntropy {
-    fn new(seed: Seed) -> Self {
+    pub fn new(seed: Seed) -> Self {
         Self {
             state: Mutex::new(seed.0),
         }

@@ -129,6 +129,7 @@ rtdb-head-look = { path = "rust/crates/head-look" }
 rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
+rtdb-sim = { path = "rust/crates/sim" }
 rtdb-derivation = { path = "rust/crates/derivation" }
 rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }

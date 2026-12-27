@@ -113,7 +113,6 @@ USES = {
     'deploy': 'host',
     'ffi': 'engine',
     'host': 'engine',
-    'sim': 'host',
     'cli': 'deploy engine host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
@@ -122,6 +121,9 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 EXCLUSIVE = {
     'log-release': {'log', 'reclaim-ledger'},
 }
+# Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
+# embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
+SIM_USES = {'client-api', 'effects', 'embedded', 'typed', 'value'}
 # Foundation crates that own the storage model. Another repository reaches an archive, a pin or a replication cursor through
 # `rtdb-client-api`, and names neither crate.
 INTERNAL = {'rtdb-derivation', 'rtdb-history'}
@@ -234,11 +236,13 @@ def permits(src_crate, dst_crate, kind):
     if dst == 'ffi':
         return False  # A C library is a leaf, for tests as well.
     if dst == 'embedded':
-        # The C ABI is the one artifact that ships the embedded composition.
-        return (src in {'conformance', 'ffi'} and kind == 'normal'
+        # The C ABI is the one artifact that ships the embedded composition. The other two are for tests.
+        return (src in {'conformance', 'ffi', 'sim'} and kind == 'normal'
                 or src in {'typed-memory', 'host'} and kind == 'dev')
     if src == 'ffi' and kind != 'dev':
         return target == 'Foundation' or dst in FFI_USES
+    if src == 'sim' and kind != 'dev':
+        return dst in SIM_USES
     if dst in EXCLUSIVE:
         return src in EXCLUSIVE[dst]
     if dst in TEST_SUPPORT:
