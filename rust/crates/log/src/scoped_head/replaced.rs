@@ -23,12 +23,16 @@ use super::{
 };
 use crate::head_annex::{control, HeadAnnex};
 
-/// Only [`ScopedHeadRegisters::head_object`] and [`ScopedHeadRegisters::commit_head`] form one.
+/// Only [`ScopedHeadRegisters::head_object`], [`ScopedHeadRegisters::published`] and
+/// [`ScopedHeadRegisters::commit_head`] form one.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct HeadObject {
     key: String,
     stored: Bytes,
     tag: Tag,
+    /// The generation of the birth gate that `tag` names, while `stored` is the initial head inside it. A write finishes
+    /// that birth before it replaces the head.
+    gate: Option<u64>,
 }
 
 impl HeadObject {
@@ -39,6 +43,9 @@ impl HeadObject {
     pub(super) fn tag(&self) -> &Tag { &self.tag }
 
     pub(super) fn into_tag(self) -> Tag { self.tag }
+
+    /// Whether the birth of this head is still unfinished, so its annex slots may be missing.
+    pub(super) fn is_gated(&self) -> bool { self.gate.is_some() }
 }
 
 pub(super) struct Replaced<'a>(Over<&'a str, &'a HeadObject>);
@@ -78,10 +85,17 @@ fn leaves_tenure(before: &[u8], next: &[u8]) -> Result<bool, RegisterError> {
 }
 
 impl ScopedHeadRegisters {
-    /// The tagged head object at `key`, completing any interrupted birth first.
+    /// The tagged head object at `key`. It writes nothing: under a birth gate it is the initial head with the gate's tag.
     pub(super) async fn head_object(&self, key: &str) -> Result<Option<HeadObject>, RegisterError> {
-        let read = replaced_step::bind(key, self.load_head(key).await?);
-        Ok(read.map(|(key, stored, tag)| HeadObject { key: key.to_owned(), stored, tag }))
+        let read = replaced_step::bind(key, self.load_head(key).await?.map(|read| ((read.head, read.gate), read.tag)));
+        Ok(read.map(|(key, (stored, gate), tag)| HeadObject { key: key.to_owned(), stored, tag, gate }))
+    }
+
+    /// The same head once its birth is finished, so its annex slots stand. `Lost` when another head replaced it.
+    pub(super) async fn published(&self, object: HeadObject) -> Result<HeadObject, RegisterError> {
+        let Some(generation) = object.gate else { return Ok(object) };
+        let tag = self.publish_read_birth(&object.key, generation, &object.stored, &object.tag).await?;
+        Ok(HeadObject { tag, gate: None, ..object })
     }
 
     /// The revision comes from the complete object named by the condition.
@@ -107,13 +121,16 @@ impl ScopedHeadRegisters {
             revision::Failure::Short => malformed(),
             revision::Failure::Exhausted => revision_exhausted(),
         })?;
-        let condition = held.map_or(Condition::Absent, |object| Condition::Matches(object.tag.clone()));
+        let condition = match held {
+            None => Condition::Absent,
+            Some(object) => Condition::Matches(self.published(object.clone()).await?.tag),
+        };
         let stored = next.freeze();
         let tag = match condition {
             Condition::Absent => self.publish_birth_head(key, stored.clone()).await?,
             condition => put_if_exact(self.store.as_ref(), key, stored.clone(), condition).await?,
         };
-        Ok(HeadObject { key: key.to_owned(), stored, tag })
+        Ok(HeadObject { key: key.to_owned(), stored, tag, gate: None })
     }
 
     /// Leave for `envelope` to install `next` over the head in `object`. The judged head is decoded here, from the bytes

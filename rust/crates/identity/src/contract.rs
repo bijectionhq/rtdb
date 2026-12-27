@@ -32,7 +32,7 @@ mod tests {
         error::Anomaly,
     };
     use rtdb_domain::{
-        names::NodeId,
+        names::{DomainName, NodeId},
     };
 
     use super::*;
@@ -42,7 +42,7 @@ mod tests {
         NodeSubject::member(
             NodeId::try_from(uuid::Uuid::from_bytes([7; 16])).unwrap(),
             PoolAddress::new("cell-a", "pool-a").unwrap(),
-        )
+        ).with_domain(DomainName::try_from("blue".to_owned()).unwrap()).unwrap()
     }
 
     #[test]

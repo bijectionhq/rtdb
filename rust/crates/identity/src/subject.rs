@@ -326,7 +326,8 @@ pub trait SubjectCodec: Send + Sync {
 
 /// The certificate namespace of a cell: Logkeeper's subject URIs, with RTDB's follower and analytical reader roles beside
 /// them. Logkeeper grants a data-pool certificate no caller unless it states exactly one access
-/// (`urn:logkeeper:role:writer` or `:reader`).
+/// (`urn:logkeeper:role:writer` or `:reader`) and exactly one storage domain (`urn:logkeeper:domain:<domain>`), and
+/// [`SubjectCodec::decode`] refuses the same certificates.
 pub struct UrnSubjectCodec(());
 
 const PREFIX: &str = "urn:logkeeper:";
@@ -382,7 +383,12 @@ impl SubjectCodec for UrnSubjectCodec {
         let role = pool_role::stated(scope.pool.kind(), named, names_step::stated_access(read.access))
             .ok_or_else(|| invalid("The certificate must state its Logkeeper access exactly as its pool role has it"))?;
         let placement = names_step::placement(scope.pool.kind(), read.domain.is_some(), read.zone.is_some())
-            .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process a domain at most, and any other neither"))?;
+            .ok_or_else(|| invalid("A keeper names its zone alone, a data pool's process its domain alone, and any other neither"))?;
+        // An issuer reads the domain of a pool from its binding, so a subject can stand without one until then. A certificate
+        // cannot: Logkeeper derives no caller from it, and two pools of one name would take each other.
+        if scope.is_data() && matches!(placement, Placement::Nothing) {
+            return Err(invalid("A data pool's certificate names the storage domain of its pool"));
+        }
         finish_decoded_subject(node, cell, scope, role, placement, read.domain, read.zone)
     }
 }
@@ -483,8 +489,33 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 mod tests {
     use super::*;
 
-    fn subject(pool: &str) -> NodeSubject {
+    fn unbound(pool: &str) -> NodeSubject {
         NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::new("cell-a", pool).unwrap())
+    }
+
+    fn in_blue(subject: NodeSubject) -> NodeSubject {
+        subject.with_domain(DomainName::try_from("blue".to_owned()).unwrap()).unwrap()
+    }
+
+    /// The subject that an issuer certifies: a data pool's names its storage domain.
+    fn subject(pool: &str) -> NodeSubject {
+        let subject = unbound(pool);
+        if subject.scope.is_data() { in_blue(subject) } else { subject }
+    }
+
+    #[test]
+    fn a_data_pool_certificate_without_a_storage_domain_names_nobody() {
+        let codec = UrnSubjectCodec::logkeeper();
+        let member = unbound("orders");
+        let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
+        let reader = NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap();
+        for process in [member, follower, reader] {
+            let uris = codec.encode(&process);
+            assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err(), "{:?}", process.role);
+            let bound = in_blue(process);
+            let uris = codec.encode(&bound);
+            assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), bound);
+        }
     }
 
     #[test]
@@ -492,7 +523,7 @@ mod tests {
         let codec = UrnSubjectCodec::logkeeper();
         let member = subject("pool-a");
         assert!(codec.encode(&member).iter().all(|uri| !uri.starts_with("urn:rtdb:role:")));
-        let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
+        let follower = in_blue(NodeSubject::follower(member.node, member.scope.clone()).unwrap());
         let uris = codec.encode(&follower);
         assert_eq!(uris.iter().filter(|uri| *uri == "urn:rtdb:role:follower").count(), 1);
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), follower);
@@ -519,7 +550,7 @@ mod tests {
     fn an_analytical_reader_certificate_names_its_own_role_once_and_only_in_a_data_pool() {
         let codec = UrnSubjectCodec::logkeeper();
         let member = subject("pool-a");
-        let reader = NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap();
+        let reader = in_blue(NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap());
         let uris = codec.encode(&reader);
         assert_eq!(uris.iter().filter(|uri| *uri == "urn:rtdb:role:analytical-reader").count(), 1);
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap().role, PoolRole::AnalyticalReader);
@@ -580,8 +611,7 @@ mod tests {
         let codec = UrnSubjectCodec::logkeeper();
         for (pool, extra) in [
             ("orders", &["urn:logkeeper:zone:euw1-az1"][..]),
-            ("orders", &["urn:logkeeper:domain:/invalid"][..]),
-            ("orders", &["urn:logkeeper:domain:one", "urn:logkeeper:domain:two"][..]),
+            ("orders", &["urn:logkeeper:domain:two"][..]),
             ("orders", &["urn:logkeeper:role:worker"][..]),
             ("ingress", &["urn:logkeeper:domain:blue"][..]),
             ("control", &["urn:logkeeper:domain:blue"][..]),
@@ -593,6 +623,8 @@ mod tests {
             let uris = codec.encode(&subject(pool));
             assert!(codec.decode(&mut uris.iter().map(String::as_str).chain(extra.iter().copied())).is_err());
         }
+        let uris = codec.encode(&unbound("orders"));
+        assert!(codec.decode(&mut uris.iter().map(String::as_str).chain(["urn:logkeeper:domain:/invalid"])).is_err());
     }
 
     #[test]
@@ -602,7 +634,7 @@ mod tests {
         let uris = codec.encode(&member);
         assert_eq!(uris.iter().filter(|uri| *uri == "urn:logkeeper:role:writer").count(), 1);
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), member);
-        let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
+        let follower = in_blue(NodeSubject::follower(member.node, member.scope.clone()).unwrap());
         let read_only = codec.encode(&follower);
         assert!(read_only.contains(&"urn:logkeeper:role:reader".to_owned()));
         assert!(!read_only.contains(&"urn:logkeeper:role:writer".to_owned()));

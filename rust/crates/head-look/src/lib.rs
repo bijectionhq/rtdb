@@ -237,8 +237,8 @@ fn read(asked: &AskedHead, bytes: &[u8]) -> std::result::Result<Found, String> {
     if let Some(receipt) = UnbornFenceReceipt::decode(bytes) {
         return if receipt.child.same_database(&asked.0) { Ok(Found::Unborn) } else { Err(foreign()) };
     }
-    let record = rtdb_log::scoped_head::decode_head_record(bytes)
-        .ok_or("The object is damaged, has a format that this build does not know, or has a birth or restore under way")?;
+    let record = rtdb_log::scoped_head::decode_public_head(bytes)
+        .ok_or("The object is damaged or has a format that this build does not know")?;
     if !record.db.same_database(&asked.0) { return Err(foreign()); }
     Ok(Found::Settled(record.into()))
 }

@@ -1,7 +1,7 @@
 //! Adapts the shared conditional bucket to companion generation custody.
 
 use async_trait::async_trait;
-use aws_sdk_s3::error::ProvideErrorMetadata;
+use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use bytes::Bytes;
 use logkeeper_net::S3Objects;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Versioning};
@@ -21,6 +21,7 @@ pub(super) struct CompanionBucket {
 
 impl CompanionBucket {
     pub(super) fn new(client: aws_sdk_s3::Client, bucket: &str) -> Self {
+        let client = rtdb_identity_aws::registers::bounded(&client);
         Self { objects: S3Objects::new(client.clone(), bucket), client }
     }
 
@@ -28,8 +29,8 @@ impl CompanionBucket {
         match acts::get_bucket_replication(&self.client).bucket(self.objects.name()).send().await {
             Ok(_) => Ok(true),
             Err(error) => {
-                let missing = error.code() == Some("ReplicationConfigurationNotFoundError");
-                step::absent_setting(error, missing).map_err(posture_error)
+                let missing = names_missing(&error, "ReplicationConfigurationNotFoundError");
+                step::absent_setting(error, missing).map_err(|error| self.setting_error(&error))
             }
         }
     }
@@ -39,11 +40,33 @@ impl CompanionBucket {
             Ok(output) => Ok(step::object_lock(output.object_lock_configuration()
                 .map(|config| config.object_lock_enabled().is_some()))),
             Err(error) => {
-                let missing = error.code() == Some("ObjectLockConfigurationNotFoundError");
-                step::absent_setting(error, missing).map_err(posture_error)
+                let missing = names_missing(&error, "ObjectLockConfigurationNotFoundError");
+                step::absent_setting(error, missing).map_err(|error| self.setting_error(&error))
             }
         }
     }
+
+    /// A bucket setting that was not read. A denial is as definite here as it is for an object.
+    fn setting_error<E: ProvideErrorMetadata>(&self, error: &SdkError<E>) -> Anomaly {
+        if denied(error) {
+            return object_error(RegisterError::Denied {
+                operation: logkeeper_contract::ObjectOperation::Versioning, object: self.objects.name().to_owned(),
+            });
+        }
+        posture_error(error)
+    }
+}
+
+fn denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    logkeeper_net::s3_denied(
+        error.raw_response().map(|response| response.status().as_u16()),
+        error.as_service_error().and_then(ProvideErrorMetadata::code),
+    )
+}
+
+/// Whether S3 says that the bucket has no such configuration, which a denied caller is never told.
+fn names_missing<E: ProvideErrorMetadata>(error: &SdkError<E>, code: &str) -> bool {
+    !denied(error) && error.as_service_error().and_then(ProvideErrorMetadata::code) == Some(code)
 }
 
 fn posture_error(error: impl std::fmt::Display) -> Anomaly {
@@ -76,7 +99,7 @@ impl KeyBucket for CompanionBucket {
             .bucket(self.objects.name())
             .send()
             .await
-            .map_err(posture_error)?;
+            .map_err(|error| self.setting_error(&error))?;
         let region = head
             .bucket_region()
             .filter(|region| step::region_present(region.len()))
@@ -123,5 +146,37 @@ impl KeyBucket for CompanionBucket {
             Write::Create => Condition::Absent,
         };
         self.objects.put_if(name, Bytes::copy_from_slice(bytes), condition).await.map(drop).map_err(object_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aws_sdk_s3::{
+        config::{BehaviorVersion, Region, http::HttpResponse}, error::ErrorMetadata,
+        operation::get_bucket_replication::GetBucketReplicationError, primitives::SdkBody,
+    };
+
+    use super::*;
+
+    const MISSING: &str = "ReplicationConfigurationNotFoundError";
+
+    fn failed(status: u16, code: &str) -> SdkError<GetBucketReplicationError> {
+        SdkError::service_error(
+            GetBucketReplicationError::generic(ErrorMetadata::builder().code(code).build()),
+            HttpResponse::new(status.try_into().unwrap(), SdkBody::empty()),
+        )
+    }
+
+    #[test]
+    fn a_denied_bucket_setting_is_a_definite_denial_and_never_an_absent_setting() {
+        let config = aws_sdk_s3::Config::builder().behavior_version(BehaviorVersion::latest()).region(Region::new("us-east-1")).build();
+        let bucket = CompanionBucket::new(aws_sdk_s3::Client::from_conf(config), "keys");
+        for (status, code) in [(401, "Unauthorized"), (403, "AccessDenied"), (403, MISSING), (400, "ExpiredToken"), (400, "InvalidToken")] {
+            let error = failed(status, code);
+            assert!(!names_missing(&error, MISSING), "{status} {code}");
+            assert_eq!(bucket.setting_error(&error).retry(), rtdb_value::error::Retry::Never, "{status} {code}");
+        }
+        assert!(names_missing(&failed(404, MISSING), MISSING));
+        assert_eq!(bucket.setting_error(&failed(503, "SlowDown")).code, rtdb_s3::errors::KEY_BUCKET);
     }
 }

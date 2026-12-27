@@ -177,7 +177,8 @@ A certificate names `{node, cell, pool}` and, for a read follower or a stateless
 The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`pool_role::stated`).
 Verus `pool_role` states these decisions: a role is read only from exactly the names that its own certificate has, and a node or a worker runs only under a certificate that states the writer's access (`only_a_member_runs_a_writer`).
 The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
-A data-pool certificate from the AWS issuer also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1).
+A data-pool certificate also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1), and RTDB, as Logkeeper, reads no identity from one that lacks it.
+The local authority names the domain `local` where the subject names none.
 It states its Logkeeper access once, `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader, and a keeper refuses one that states none.
 The keeper transport checks this domain against the node's key home before it opens.
 The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.
@@ -212,8 +213,9 @@ Logkeeper's client takes one verifier for what it keeps and for the reply that i
 So a listed CA would also certify a reply of this moment that states an old time.
 `EvidenceVerifier` in `rtdb-deploy` holds both and is the only reader of the second set, which never enters an identity, a TLS configuration or an operator check.
 It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
+Logkeeper's `CaEvidenceVerifier` judges both sets and refuses at the start a retirement in the future or before the CA's own `notBefore`, a CA named twice and one whose key is still live.
 No signature binds the stated time, so the list does not protect against a leaked key: write access to the registers and buckets does.
-When no configured CA certifies the signer of refused evidence, the process log names the CA once.
+When no configured CA certifies the signer of refused evidence, the process log names the CA once and says that a retired CA belongs in the retired list and never back in the trust bundle.
 Keepers judge predecessor evidence and their pool's directory under their bundle and a list of retired CAs, which RTDB's keeper module does not set ([why](logkeeper-verifier-split.md)).
 
 ### Store network admission

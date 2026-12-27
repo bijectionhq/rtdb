@@ -258,7 +258,7 @@
       ],
       "require": {
         "a pool key is wrapped for its purpose and its path": "\\[self\\.purpose\\.context, path\\.as_bytes\\(\\)\\]\\.concat\\(\\)",
-        "the two copies of a pool key are the same bytes": "Some\\(\\(existing, _\\)\\) if existing == wrapped => Told::Held\\(wrapped\\),"
+        "only the key home writes a pool key, and its primary decides": "(?s)home\\.commit\\(&path, Change::Keep\\)\\.await\\?\\.held.*?home\\.commit\\(&path, Change::Create\\(&wrapped\\)\\)\\.await\\?;\\s*if let Some\\(key\\) = pool_keys_step::own_key\\(settled\\.won, key\\)"
       }
     },
     {

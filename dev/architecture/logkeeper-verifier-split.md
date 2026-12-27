@@ -133,7 +133,7 @@ Keepers have their own list in their own configuration, so both sides change in 
 
 Logkeeper refuses at the start a list that names one CA twice, or one whose key is still live.
 A CA is its key there: a renewed certificate over the same key is the same CA.
-Our own `TrustedCas::open` refuses both too.
+`TrustedCas::open` hands both sets to Logkeeper's `CaEvidenceVerifier`, so the same checks run here, with the one that a CA is not retired before its own certificate begins.
 **Our Terraform checks neither before a deployment.**
 It refuses every entry today, so no node can fail for this now.
 Once entries are allowed, a wrong list would be found only by the processes that do not start.

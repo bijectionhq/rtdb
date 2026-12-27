@@ -164,6 +164,7 @@ mod tests {
             format!("urn:logkeeper:node:{node}"),
             "urn:logkeeper:cell:cell".to_owned(),
             "urn:logkeeper:pool:pool".to_owned(),
+            "urn:logkeeper:domain:blue".to_owned(),
             "urn:logkeeper:role:writer".to_owned(),
         ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
         let leaf_key = KeyPair::generate().unwrap();

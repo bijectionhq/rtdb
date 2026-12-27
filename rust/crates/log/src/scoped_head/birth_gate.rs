@@ -1,6 +1,7 @@
 //! The create-only head comparison decides birth against every other
-//! birth and unborn fence. Until the four permanent annex slots are ready
-//! it holds the exact first head, so any reader can finish the same birth.
+//! birth and unborn fence. Until the two permanent annex slots are ready
+//! it holds the exact first head. A read shows that head and writes nothing.
+//! The first write over it, a losing birth or a recovery finishes the birth.
 //!
 //! A delayed create after a slot is lost must never recreate usable state.
 //! Only a marker is created, once per slot and generation. A fresh gate
@@ -24,15 +25,28 @@ fn marker(generation: u64) -> Bytes {
     [SLOT, &generation.to_be_bytes()].concat().into()
 }
 
-/// Keep our private marker out of Logkeeper's versioned cursor decoder.
-pub(super) fn staged(bytes: &[u8]) -> bool {
-    format_tag::body(SLOT, bytes).is_some()
+fn gated(bytes: &[u8]) -> Result<Option<(u64, &[u8])>, RegisterError> {
+    let Some(body) = format_tag::body(GATE, bytes) else { return Ok(None); };
+    let (generation, raw) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
+    Ok(Some((u64::from_be_bytes(*generation), raw)))
 }
 
 fn open_gate(bytes: &Bytes) -> Result<Option<(u64, Bytes)>, RegisterError> {
-    let Some(body) = format_tag::body(GATE, bytes) else { return Ok(None); };
-    let (generation, raw) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-    Ok(Some((u64::from_be_bytes(*generation), bytes.slice_ref(raw))))
+    Ok(gated(bytes)?.map(|(generation, raw)| (generation, bytes.slice_ref(raw))))
+}
+
+/// The head object that stored register bytes stand for: the initial head inside a birth gate, and otherwise the bytes.
+pub(super) fn logical(bytes: &[u8]) -> Option<&[u8]> {
+    Some(gated(bytes).ok()?.map_or(bytes, |(_, initial)| initial))
+}
+
+/// What one read of a head key found, without a write.
+pub(super) struct Loaded {
+    /// The stored head, or the initial head of a birth that is not finished.
+    pub(super) head: Bytes,
+    pub(super) tag: Tag,
+    /// The generation of the birth gate that `tag` names.
+    pub(super) gate: Option<u64>,
 }
 
 enum Permission {
@@ -55,14 +69,18 @@ fn check_marker(raw: &[u8], gate: u64) -> Result<(), RegisterError> {
 }
 
 impl ScopedHeadRegisters {
-    fn initial_slots(&self, key: &str, initial: &Bytes) -> Result<Vec<(String, Bytes)>, RegisterError> {
+    fn initial_database(key: &str, initial: &[u8]) -> Result<DbRef, RegisterError> {
         let (head, ..) = decode(initial).ok_or_else(malformed)?;
         if key != head_key(&head.db)
             || !annex_step::birth(head.version.0, matches!(head.head, Head::Cold(_)), head.annex.len())
         {
             return Err(malformed());
         }
-        self.birth_slots(&head.db)
+        Ok(head.db)
+    }
+
+    fn initial_slots(&self, key: &str, initial: &[u8]) -> Result<Vec<(String, Bytes)>, RegisterError> {
+        self.birth_slots(&Self::initial_database(key, initial)?)
     }
 
     pub(super) async fn publish_birth_head(&self, key: &str, initial: Bytes) -> Result<Tag, RegisterError> {
@@ -71,9 +89,14 @@ impl ScopedHeadRegisters {
             Ok(_) => match self.finish_birth(key, &initial, slots, Permission::Create(0)).await {
                 Ok(tag) => return Ok(tag),
                 Err(RegisterError::Lost | RegisterError::Ambiguous) => {}
+                Err(error @ (RegisterError::Denied { .. } | RegisterError::Busy)) => return Err(error),
                 Err(_) => return Err(RegisterError::Ambiguous),
             },
             Err(RegisterError::Ambiguous) => {}
+            Err(RegisterError::Lost) => {
+                self.finish_winner(key).await;
+                return Err(RegisterError::Lost);
+            }
             Err(error) => return Err(error),
         }
         self.settled_birth(key, initial).await
@@ -82,15 +105,39 @@ impl ScopedHeadRegisters {
     /// Once the gate may have won, a failed helper or a later head
     /// cannot establish a definite loss. Only the exact head wins.
     async fn settled_birth(&self, key: &str, initial: Bytes) -> Result<Tag, RegisterError> {
-        match self.load_head(key).await {
+        match self.finish_head(key).await {
             Ok(Some((observed, tag))) if observed == initial => Ok(tag),
             _ => Err(RegisterError::Ambiguous),
         }
     }
 
-    pub(super) async fn load_head(&self, key: &str) -> Result<Option<(Bytes, Tag)>, RegisterError> {
+    /// The logical head at `key`. It never writes, so it leaves a standing birth gate as it is.
+    pub(super) async fn load_head(&self, key: &str) -> Result<Option<Loaded>, RegisterError> {
+        let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
+        let Some((generation, initial)) = open_gate(&bytes)? else {
+            return Ok(Some(Loaded { head: bytes, tag, gate: None }));
+        };
+        Self::initial_database(key, &initial)?;
+        Ok(Some(Loaded { head: initial, tag, gate: Some(generation) }))
+    }
+
+    /// The head at `key` for a writer, after it finished any interrupted birth there.
+    pub(super) async fn finish_head(&self, key: &str) -> Result<Option<(Bytes, Tag)>, RegisterError> {
         let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
         self.past_gate(key, bytes, tag).await.map(Some)
+    }
+
+    /// The loss is definite whatever becomes of the winner, and the next writer finishes a birth that this call could not.
+    pub(super) async fn finish_winner(&self, key: &str) {
+        let _ = self.finish_head(key).await;
+    }
+
+    /// Finish the birth whose gate was read as `head` under `tag`, and answer the tag of that same head once it is published.
+    pub(super) async fn publish_read_birth(
+        &self, key: &str, generation: u64, head: &Bytes, tag: &Tag,
+    ) -> Result<Tag, RegisterError> {
+        let (published, tag) = self.past_gate(key, gate(generation, head), tag.clone()).await?;
+        if published == *head { Ok(tag) } else { Err(RegisterError::Lost) }
     }
 
     /// Finish the birth of every gate that stands at the key, until a head does.
@@ -206,7 +253,6 @@ mod tests {
         assert_eq!(store.keys(), vec![key.clone()]);
         assert_eq!(store.get(&key).await.unwrap(), Some((before, tag)));
         assert!(registers.installations_clear(&head.db).await.is_err());
-        assert!(registers.get_cursor(&head.db, MaintenanceCursor::Retirement).await.is_err());
     }
 
     #[tokio::test]
@@ -223,15 +269,14 @@ mod tests {
             assert_eq!(store.get(&name).await.unwrap().unwrap().0, marker(0));
         }
         assert!(registers.installations_clear(&head.db).await.is_err());
-        assert!(registers.get_cursor(&head.db, MaintenanceCursor::Orphan).await.is_err());
     }
 
     #[tokio::test]
-    async fn competing_readers_finish_an_interrupted_birth_before_returning_its_tag() {
+    async fn competing_writers_finish_an_interrupted_birth_that_readers_only_show() {
         let head = cold();
         let key = head_key(&head.db);
         let initial = stored(&head);
-        for ready in 0..=4 {
+        for ready in 0..=2 {
             let store = Arc::new(MemoryRegisters::new());
             let registers = ScopedHeadRegisters::new(store.clone());
             store.put_if(&key, gate(2, &initial), Condition::Absent).await.unwrap();
@@ -240,14 +285,89 @@ mod tests {
                 let value = if index % 2 == 0 { marker(1) } else { empty.clone() };
                 store.put_if(name, value, Condition::Absent).await.unwrap();
             }
-            let (left, right) = tokio::join!(registers.get(&key), registers.head_object(&key));
-            let (raw, tag) = left.unwrap().unwrap();
+            let standing = store.get(&key).await.unwrap().unwrap();
+            let names = store.keys();
+            let (raw, read) = registers.get(&key).await.unwrap().unwrap();
             assert_eq!(raw, Bytes::from(head.bytes()));
-            assert_eq!(right.unwrap().unwrap().into_tag(), tag);
+            assert_eq!(registers.head_object(&key).await.unwrap().unwrap().into_tag(), read);
+            assert_eq!(registers.read(&head.db, None).await.unwrap().head, head.clone().into());
+            assert!(registers.installed_keepers(&head.db).await.unwrap().is_empty());
+            assert_eq!(store.get(&key).await.unwrap().unwrap(), standing);
+            assert_eq!(store.keys(), names);
+
+            let (left, right) = tokio::join!(registers.finish_head(&key), registers.finish_head(&key));
+            let (raw, tag) = left.unwrap().unwrap();
+            assert_eq!(raw, initial);
+            assert_eq!(right.unwrap().unwrap().1, tag);
             assert_eq!(store.get(&key).await.unwrap(), Some((initial.clone(), tag)));
             for (name, empty) in slots {
                 assert_eq!(store.get(&name).await.unwrap().unwrap().0, empty);
             }
+        }
+    }
+
+    #[test]
+    fn a_reader_of_stored_bytes_sees_the_public_head_of_an_unfinished_birth_and_a_pending_restore() {
+        let head = cold();
+        let initial = stored(&head);
+        let working = stored(&HeadRecord { version: HeadVersion(2), ..cold() });
+        let pending = PendingRestore { retry: [4; 32], base: &initial, working: &working }.encode().unwrap();
+        for bytes in [initial.clone(), gate(3, &initial), pending] {
+            assert_eq!(decode_public_head(&bytes), Some(head.clone()));
+            assert_eq!(decode_written_birth(&head.db, &bytes), Ok(None));
+        }
+        assert_eq!(decode_public_head(&marker(0)), None);
+        assert_eq!(decode_public_head(&gate(3, &marker(0))), None);
+    }
+
+    #[tokio::test]
+    async fn an_annex_write_over_the_tag_of_a_gate_finishes_that_birth_first() {
+        let store = Arc::new(MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let head = cold();
+        let key = head_key(&head.db);
+        store.put_if(&key, gate(0, &stored(&head)), Condition::Absent).await.unwrap();
+        let (_, tag) = registers.get(&key).await.unwrap().unwrap();
+        let next = HeadRecord { version: HeadVersion(2), ..head.clone() };
+        registers.put_if(&key, next.bytes().into(), Condition::Matches(tag.clone())).await.unwrap();
+        assert_eq!(registers.get(&key).await.unwrap().unwrap().0, Bytes::from(next.bytes()));
+        for (name, empty) in registers.birth_slots(&head.db).unwrap() {
+            assert_eq!(store.get(&name).await.unwrap().unwrap().0, empty);
+        }
+        assert_eq!(registers.put_if(&key, next.bytes().into(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
+    }
+
+    /// A store that answers the creation of every annex slot with `error`.
+    struct RefusedSlots {
+        inner: MemoryRegisters,
+        error: RegisterError,
+    }
+
+    impl Objects for RefusedSlots {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+            Objects::get(&self.inner, key)
+        }
+
+        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                if format_tag::body(SLOT, &bytes).is_some() { return Err(self.error.clone()); }
+                Objects::put_if(&self.inner, key, bytes, condition).await
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_birth_keeps_the_denial_or_backoff_of_its_provisioning() {
+        let head = cold();
+        let key = head_key(&head.db);
+        let denied = RegisterError::Denied { operation: logkeeper_contract::ObjectOperation::Put, object: key.clone() };
+        for (error, answer) in [
+            (denied.clone(), denied),
+            (RegisterError::Busy, RegisterError::Busy),
+            (RegisterError::Failed("reset".into()), RegisterError::Ambiguous),
+        ] {
+            let registers = ScopedHeadRegisters::new(Arc::new(RefusedSlots { inner: MemoryRegisters::new(), error }));
+            assert_eq!(registers.put_if(&key, head.bytes().into(), Condition::Absent).await, Err(answer));
         }
     }
 
@@ -295,10 +415,10 @@ mod tests {
         let key = head_key(&head.db);
         let pending = gate(1, &stored(&head));
         store.put_if(&key, pending.clone(), Condition::Absent).await.unwrap();
-        let name = MaintenanceCursor::Retirement.key(&head.db);
-        let conflict = Bytes::from(MaintenanceCursor::Retirement.encode(SegmentId(9)));
+        let (name, _) = registers.birth_slots(&head.db).unwrap().remove(0);
+        let conflict = Bytes::from_static(b"another record");
         store.put_if(&name, conflict.clone(), Condition::Absent).await.unwrap();
-        assert_eq!(registers.get(&key).await, Err(malformed()));
+        assert_eq!(registers.finish_head(&key).await, Err(malformed()));
         assert_eq!(store.get(&name).await.unwrap().unwrap().0, conflict);
         let held = store.get(&key).await.unwrap().unwrap().0;
         assert_eq!(open_gate(&held).unwrap().unwrap().1, stored(&head));

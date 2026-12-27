@@ -60,15 +60,6 @@ proof fn growth_fits_the_remaining_slots(used: usize)
 {
 }
 
-proof fn retirement_only_admits_kept_evidence(at: u64, through: u64)
-    requires at <= through,
-    ensures
-        evidence_step::covered(at, through) && evidence_step::fallback(true, false),
-        !evidence_step::fallback(false, false),
-        !evidence_step::fallback(true, true),
-{
-}
-
 proof fn an_issuer_is_reported_at_most_once(named: usize, limit: usize)
     requires evidence_step::report(named, limit, false),
     ensures !evidence_step::report((named + 1) as usize, limit, true),

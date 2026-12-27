@@ -2987,7 +2987,7 @@ rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuat
 rust/crates/blob/src/object.rs	read_staged_file	shell	chooses the filesystem reader for the runtime
 rust/crates/blob/src/object.rs	reader_sha256	shell	streams file chunks to the digest and counts bytes
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
-rust/crates/blob/src/object.rs	strong_entity_tag	shell	trims the tag and delegates syntax to is_strong
+rust/crates/blob/src/object.rs	strong_entity_tag	shell	refuses a tag with blanks around it and delegates syntax to is_strong
 rust/crates/blob/src/object.rs	update	shell	feeds bytes and runs eight CRC rounds per byte
 rust/crates/blob/src/object.rs	verify_namespace	shell	checks the stored namespace and reports a foreign token
 rust/crates/blob/src/object.rs	wrong_size	shell	constructs the immutable length error
@@ -10102,14 +10102,13 @@ rust/crates/deploy/src/providers.rs	registers	shell	wraps the store that registe
 rust/crates/deploy/src/providers.rs	storage_media	shell	holds_retirement decides; opens each medium in order
 rust/crates/deploy/src/providers.rs	worker_providers	shell	opens each provider of a worker in order
 rust/crates/deploy/src/providers.rs	worker_storage_media	shell	storage_media opens the storage of a reader
-rust/crates/deploy/src/providers/evidence.rs	epoch_millis	shell	converts elapsed wall time with evidence_step and rejects pre-epoch samples
-rust/crates/deploy/src/providers/evidence.rs	judge	shell	invokes the live verifier and applies evidence_step fallback policy
-rust/crates/deploy/src/providers/evidence.rs	kept_caller	shell	supplies the retained signature check to the time-bounded verifier
-rust/crates/deploy/src/providers/evidence.rs	kept_identity	shell	supplies the retained signature check to the time-bounded verifier
-rust/crates/deploy/src/providers/evidence.rs	kept_keeper_node	shell	supplies the retained signature check to the time-bounded verifier
+rust/crates/deploy/src/providers/evidence.rs	diagnosed	shell	passes the verdict on and asks for a diagnosis only of a refused signature
+rust/crates/deploy/src/providers/evidence.rs	kept_caller	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
+rust/crates/deploy/src/providers/evidence.rs	kept_identity	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
+rust/crates/deploy/src/providers/evidence.rs	kept_keeper_node	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
 rust/crates/deploy/src/providers/evidence.rs	name_missing_ca	shell	checks signer chains and logs an issuer under the bounded naming policy
-rust/crates/deploy/src/providers/evidence.rs	new	shell	opens the certificate stores after key and retirement checks
-rust/crates/deploy/src/providers/evidence.rs	open	shell	opens the certificate stores after key and retirement checks
+rust/crates/deploy/src/providers/evidence.rs	open	shell	logkeeper_net::CaEvidenceVerifier::new checks keys, retirement and certificate begin
+rust/crates/deploy/src/providers/evidence.rs	retired_ca	shell	encodes the anchors for logkeeper_net::RetiredCa::from_pem
 rust/crates/deploy/src/providers/evidence.rs	snapshot	shell	exposes the immutable verifier configuration
 rust/crates/deploy/src/providers/evidence.rs	unchanging	shell	exposes the immutable verifier configuration
 rust/crates/deploy/src/providers/evidence.rs	verify_caller	shell	delegates fresh signature checking to the live verifier
@@ -10151,6 +10150,9 @@ rust/crates/deploy/src/providers/key_home/companion.rs	posture	shell	collects re
 rust/crates/deploy/src/providers/key_home/companion.rs	posture_error	shell	formats the bucket error with the KEY_BUCKET anomaly code
 rust/crates/deploy/src/providers/key_home/companion.rs	replace	shell	applies the conditional write selected by replacement to the observed object tag
 rust/crates/deploy/src/providers/key_home/companion.rs	replication	shell	reads replication configuration and applies absent_setting only to the missing configuration code
+rust/crates/deploy/src/providers/key_home/companion.rs	setting_error	shell	a denial goes to object_error and every other failure to posture_error; open callees: denied (this file)
+rust/crates/deploy/src/providers/key_home/companion.rs	denied	shell	logkeeper_net::s3_denied decides
+rust/crates/deploy/src/providers/key_home/companion.rs	names_missing	shell	the missing-configuration code of a reply that is no denial
 rust/crates/deploy/src/providers/recovery.rs	activation	shell	the gate of the activation decides; tells a configured deployment that it is closed
 rust/crates/deploy/src/providers/recovery.rs	control_ports	shell	mounts the recovery ports of Control once the activation is open
 rust/crates/deploy/src/providers/recovery.rs	get	shell	unread of the verified read_step and is_absent of the verified loss_step decide; one read, and a listing after a denial
@@ -20181,6 +20183,8 @@ rust/crates/identity-aws/src/network.rs	value_or_default	shell	thin AWS SDK/IO s
 rust/crates/identity-aws/src/registers.rs	read	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/registers.rs	unavailable	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
 rust/crates/identity-aws/src/registers.rs	unread	shell	thin AWS SDK/IO shell delegating attestation, CA, register, and origin rules to verified aws_step
+rust/crates/identity-aws/src/registers.rs	bounded	shell	keeps the limits that the client names and sets the others
+rust/crates/identity-aws/src/registers.rs	whole_record	shell	counts the body as it arrives; register_size_valid decides
 rust/crates/identity-issuer/src/main.rs	configure	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/main.rs	configure_client_domain	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
 rust/crates/identity-issuer/src/main.rs	configure_keepers	shell	thin shell delegating issuer startup and domain decisions to verified issuer_step
@@ -20261,6 +20265,7 @@ rust/crates/identity/src/local.rs	renew	shell	passes the key to issue; open call
 rust/crates/identity/src/local.rs	serving	shell	passes its arguments to build with a client domain
 rust/crates/identity/src/local.rs	serving_with_seed	shell	derives the root key from the seed and passes it to build_with_key
 rust/crates/identity/src/local.rs	sign	shell	fills in and signs a leaf; local_step::leaf_holder and the usages say what it grants
+rust/crates/identity/src/local.rs	uris	shell	names the local storage domain for a data pool whose subject states none, and encodes with the codec
 rust/crates/identity/src/local.rs	verify	shell	Trust::verify decides; open callees: verify (identity/src/port.rs)
 rust/crates/identity/src/network_caps/cell.rs	admit	shell	may_connect of the verified peer_step decides; reads the presented chain at the paired sample of the handshake
 rust/crates/identity/src/network_caps/cell.rs	check_live	shell	check_peer_lifetime decides; open callees: check_peer_lifetime (net/src/lib.rs)
@@ -23263,9 +23268,9 @@ rust/crates/log/src/scoped_head.rs	fenced_page	shell	thin adapter delegating to 
 rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	from_register_input	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	from_seal	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/scoped_head.rs	get	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get	shell	reads the head this seal selected, or the head slot
 rust/crates/log/src/scoped_head.rs	get_cursor	shell	refuses a private birth marker before returning the tagged cursor bytes
-rust/crates/log/src/scoped_head.rs	get_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get_directory	shell	reads the directory key of the served domain
 rust/crates/log/src/scoped_head.rs	get_for_seal	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	get_with_register_input	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/scoped_head.rs	give_up	shell	head_step::seal_over decides; thin async I/O shell over log ports
@@ -23302,8 +23307,8 @@ rust/crates/log/src/scoped_head.rs	prepare_move_control	shell	annex_step::select
 rust/crates/log/src/scoped_head.rs	private_seal	shell	restore::staging_epoch and seal_room decide; check_installed judges a proposed head
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	publish_last_restore	shell	Repeats write_last_restore over a fresh head until it lands or the attempts are used up.
-rust/crates/log/src/scoped_head.rs	put_cursor	shell	head_step::cursor_put_valid decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	put_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	put_cursor	shell	compares and swaps a cursor that decodes as its kind; Logkeeper creates it
+rust/crates/log/src/scoped_head.rs	put_directory	shell	compares and swaps a directory position that decodes
 rust/crates/log/src/scoped_head.rs	put_for_seal	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	put_if	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	quarantine_register_refusal	shell	thin log engine shell
@@ -23348,7 +23353,7 @@ rust/crates/log/src/scoped_head.rs	withdraw_unmarked_restores	shell	thin async I
 rust/crates/log/src/scoped_head.rs	write_last_restore	shell	Writes one restore over the head that it read; head_step::restored_past decides whether it is still due.
 rust/crates/log/src/scoped_head.rs	written_policy	shell	head_step::combine_policy_fits, head_step::readable decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	written_under	shell	head_step::readable decides; thin structural adapter
-rust/crates/log/src/scoped_head/annex_records.rs	birth_slots	shell	names the two cursor slots, seal preparations and installation directory with their initial encodings
+rust/crates/log/src/scoped_head/annex_records.rs	birth_slots	shell	names the seal preparations and the installation directory with their initial encodings
 rust/crates/log/src/scoped_head/annex_records.rs	check_park_birth	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	checked_control_body	shell	tagged codec or digest of one record
 rust/crates/log/src/scoped_head/annex_records.rs	control_record_key	shell	tagged codec or digest of one record
@@ -23380,14 +23385,20 @@ rust/crates/log/src/scoped_head/annex_records.rs	tagged_json	shell	tagged codec 
 rust/crates/log/src/scoped_head/annex_records.rs	told	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	update_preparations	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/birth_gate.rs	check_marker	shell	reads the generation of a marker; birth_step::marker_stands decides
+rust/crates/log/src/scoped_head/birth_gate.rs	finish_head	shell	reads the key for a writer and passes what it holds to past_gate
+rust/crates/log/src/scoped_head/birth_gate.rs	finish_winner	shell	finishes the birth that a definite loss found; the loss stands whatever that does
 rust/crates/log/src/scoped_head/birth_gate.rs	finish_birth	shell	stages each slot, reads the gate again and replaces only exact tags; check_marker refuses a later marker
+rust/crates/log/src/scoped_head/birth_gate.rs	gated	shell	splits the generation and the initial head behind the gate tag
 rust/crates/log/src/scoped_head/birth_gate.rs	gate	shell	encodes the generation and exact stamped initial head behind the gate tag
-rust/crates/log/src/scoped_head/birth_gate.rs	initial_slots	shell	validates the database key and reuses annex_step::birth before deriving slot names
-rust/crates/log/src/scoped_head/birth_gate.rs	load_head	shell	reads the key and passes what it holds to past_gate
+rust/crates/log/src/scoped_head/birth_gate.rs	initial_database	shell	validates the database key and reuses annex_step::birth
+rust/crates/log/src/scoped_head/birth_gate.rs	initial_slots	shell	derives the slot names of a validated initial head
+rust/crates/log/src/scoped_head/birth_gate.rs	logical	shell	answers the initial head inside a gate, and any other bytes as they are
+rust/crates/log/src/scoped_head/birth_gate.rs	load_head	shell	reads the key once and shows the initial head of a gate under its tag, without a write
 rust/crates/log/src/scoped_head/birth_gate.rs	marker	shell	encodes one generation behind the private slot tag
 rust/crates/log/src/scoped_head/birth_gate.rs	open_gate	shell	decodes the generation and initial head slice behind the gate tag
 rust/crates/log/src/scoped_head/birth_gate.rs	past_gate	shell	finishes the gate that stands at the key and reads again after a loss, a bounded number of times
-rust/crates/log/src/scoped_head/birth_gate.rs	publish_birth_head	shell	creates the gate and finishes its birth; every doubt goes to settled_birth
+rust/crates/log/src/scoped_head/birth_gate.rs	publish_birth_head	shell	creates the gate and finishes its birth; every doubt goes to settled_birth, and a denial or backoff is returned
+rust/crates/log/src/scoped_head/birth_gate.rs	publish_read_birth	shell	finishes a gate read earlier and answers its tag only for the same head
 rust/crates/log/src/scoped_head/birth_gate.rs	settled_birth	shell	reads the key again and accepts only the exact head
 rust/crates/log/src/scoped_head/birth_gate.rs	slot_turn	shell	reads one slot, and raises the gate by one conditional put before a marker may be created
 rust/crates/log/src/scoped_head/birth_gate.rs	stage_slot	shell	one create of a marker; draft_step::provisioned decides what follows
@@ -23485,6 +23496,8 @@ rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs	validate_free	sh
 rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs	validate_paths	shell	walks the staged pages from both roots and visits each slot once; tree_w31_step::staged_here decides
 rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs	validate_segments	shell	reads the pool of each entry and keeps the first refusal
 rust/crates/log/src/scoped_head/replaced.rs	commit_head	shell	checks segments and tenure, stamps the next revision and dispatches a birth or exact replacement
+rust/crates/log/src/scoped_head/replaced.rs	is_gated	shell	reads whether the object still names a birth gate
+rust/crates/log/src/scoped_head/replaced.rs	published	shell	finishes the birth of a gated object and rebinds the same head to its published tag
 rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	binds the tagged result of load_head to the requested key
 rust/crates/log/src/scoped_head/replaced.rs	key	shell	projects the create key or the key of the exact head object that supplies the comparison tag
 rust/crates/log/src/scoped_head/replaced.rs	leaves_tenure	shell	projects the public database, head, epoch, seal and restore state of both objects into ownership::unsealed
@@ -29361,6 +29374,7 @@ rust/crates/s3/src/blob_store.rs	complete_multipart	shell	thin S3 blob-store wra
 rust/crates/s3/src/blob_store.rs	completed	shell	decodes the token and passes its facts to verify_owned_upload; open callees: decode_token (this file), verify_owned_upload (this file)
 rust/crates/s3/src/blob_store.rs	completed_fork	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	condition_status	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
+rust/crates/s3/src/blob_store.rs	confirms	shell	a direct 304 that names no other tag; open callees: condition_status, replayed_failure (this file)
 rust/crates/s3/src/blob_store.rs	confirm_abort_absent	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	create	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	decode	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
@@ -29393,8 +29407,14 @@ rust/crates/s3/src/blob_store.rs	map_sdk_error	shell	thin S3 blob-store wrapper 
 rust/crates/s3/src/blob_store.rs	map_write_error	shell	logkeeper_net::s3_conditional_busy decides whether the write is retryable; every other error goes to map_multipart_error; open callees: map_multipart_error (this file)
 rust/crates/s3/src/blob_store.rs	matches_last_boundary	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	may_hold_versions	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
+rust/crates/s3/src/blob_store.rs	replayed	shell	an Age or Content-Range header marks a reply that may describe another request
+rust/crates/s3/src/blob_store.rs	replayed_failure	shell	replayed on the raw response of a failed call
+rust/crates/s3/src/blob_store.rs	settles	shell	status, tag count and replayed headers of one write reply
+rust/crates/s3/src/blob_store.rs	unsigned	shell	no response and a CredentialsError among the causes
+rust/crates/s3/src/blob_store.rs	write_condition_status	shell	condition_status of a reply that is not replayed
 rust/crates/s3/src/blob_store.rs	missing_object	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	missing_response	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
+rust/crates/s3/src/blob_store.rs	missing_bucket	shell	the 404 whose code names the bucket; open callees: missing_response (this file)
 rust/crates/s3/src/blob_store.rs	missing_unnamed	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	name	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
 rust/crates/s3/src/blob_store.rs	observe	shell	thin S3 blob-store wrapper delegating pure range, error, pagination, and upload checks to blob_store_step
@@ -39062,18 +39082,12 @@ rust/crates/unit-store/src/collection_kind.rs	read	shell	slices the key at check
 rust/crates/unit-store/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
 rust/crates/unit-store/src/crypt/due_signing.rs	open	shell	opens the key and builds its signer
 rust/crates/unit-store/src/crypt/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (unit-store/src/crypt/pool_keys.rs)
-rust/crates/unit-store/src/crypt/pool_keys.rs	act	shell	carries each request to its bucket call; pool_keys_step::write_answer decides
-rust/crates/unit-store/src/crypt/pool_keys.rs	context	shell	joins the wrapping context and the path
-rust/crates/unit-store/src/crypt/pool_keys.rs	draw	shell	draws and wraps a key; pool_keys_step::envelope writes its envelope
-rust/crates/unit-store/src/crypt/pool_keys.rs	key	shell	drives the plan; pool_key_run and pool_keys_step::own_key decide
-rust/crates/unit-store/src/crypt/pool_keys.rs	mirror	shell	stores the second copy or compares the one that is there; pool_keys_step::write_answer decides
-rust/crates/unit-store/src/crypt/pool_keys.rs	new	shell	keeps the clients and the path prefix of the pool
-rust/crates/unit-store/src/crypt/pool_keys.rs	open	shell	asks for a key that only opens
-rust/crates/unit-store/src/crypt/pool_keys.rs	read	shell	one read of a bucket; pool_keys_step::read_answer decides
-rust/crates/unit-store/src/crypt/pool_keys.rs	refused	shell	names the refusal of each end of the plan
-rust/crates/unit-store/src/crypt/pool_keys.rs	stage	shell	asks for a key to seal under
+rust/crates/unit-store/src/crypt/pool_keys.rs	context	shell	joins the wrapping context and the whole object path
+rust/crates/unit-store/src/crypt/pool_keys.rs	home	shell	opens the key home of the domain once
+rust/crates/unit-store/src/crypt/pool_keys.rs	new	shell	keeps the clients and the directory of the pool
+rust/crates/unit-store/src/crypt/pool_keys.rs	open	shell	reads the key home; nothing there is a missing key
+rust/crates/unit-store/src/crypt/pool_keys.rs	stage	shell	keeps or creates the generation through the key home; pool_keys_step::own_key decides whose key it is
 rust/crates/unit-store/src/crypt/pool_keys.rs	unwrap	shell	asks the KMS for the key; pool_keys_step::key_start decides where it begins
-rust/crates/unit-store/src/crypt/pool_keys.rs	write	shell	one conditional put; pool_keys_step::write_answer decides
 rust/crates/unit-store/src/crypt/session_state.rs	open	shell	passes the id to the pool keys
 rust/crates/unit-store/src/crypt/session_state.rs	stage	shell	passes the id to the pool keys; open callees: stage (unit-store/src/crypt/pool_keys.rs)
 rust/crates/unit-store/src/crypt/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.

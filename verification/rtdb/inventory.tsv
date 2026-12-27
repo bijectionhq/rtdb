@@ -2319,7 +2319,6 @@ rust/crates/effects/src/plan/contract.rs	parked_drop_run	verus	keep	r-w1-core	Wh
 rust/crates/effects/src/plan/contract.rs	place_run	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
 rust/crates/effects/src/plan/contract.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/effects/src/plan/contract.rs	point_run	verus	keep	r-w1-core	A declared loss gives up the hot segment alone, or the one before it after its keepers gave a recovery nothing, and never an older one (point_run)	design	active
-rust/crates/effects/src/plan/contract.rs	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
 rust/crates/effects/src/plan/contract.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
 rust/crates/effects/src/plan/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
 rust/crates/effects/src/plan/contract.rs	puncture_run	verus	keep	r-w1-core	In which order the keys of a covered segment's records are destroyed (puncture_run)	design	active
@@ -9484,8 +9483,6 @@ rust/crates/unit-store/src/cache/cache_step.rs	w12_csde_steps	verus	keep	r-w1-co
 rust/crates/unit-store/src/collection_kind.rs	w23_c11_steps	verus	keep	r-w1-core	W23-C11: Pure decisions for descendant grants, collection keys, quarantine evidence, stored event positions, kept totals and point reads. (w23_c11_steps)	inferred	active
 rust/crates/unit-store/src/collection_kind_step.rs	w23_c11_steps	verus	keep	r-w1-core	W23-C11: Pure decisions for descendant grants, collection keys, quarantine evidence, stored event positions, kept totals and point reads. (w23_c11_steps)	design	active
 rust/crates/unit-store/src/copy_trust.rs	copy_trust	verus	keep	r-w1-core	A copy of a unit is never the last word of a read (copy_trust)	design	active
-rust/crates/unit-store/src/crypt/pool_key_run.rs	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-rust/crates/unit-store/src/crypt/pool_keys.rs	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
 rust/crates/unit-store/src/crypt/pool_keys.rs	w22_c01_steps	verus	keep	r-w1-core	W22-C01: Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs. (w22_c01_steps)	inferred	active
 rust/crates/unit-store/src/crypt/pool_keys_step.rs	w22_c01_steps	verus	keep	r-w1-core	W22-C01: Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs. (w22_c01_steps)	design	active
 rust/crates/unit-store/src/crypt/token_keys.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	inferred	active
@@ -18487,12 +18484,6 @@ verification/verus/pool_envelope/laws.rs	-	verus	keep	r-w1-core	An envelope name
 verification/verus/pool_envelope/laws.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	-	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 verification/verus/pool_envelope/proof.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
-verification/verus/pool_key_run/area.json	-	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-verification/verus/pool_key_run/area.json	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-verification/verus/pool_key_run/laws.rs	-	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-verification/verus/pool_key_run/laws.rs	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-verification/verus/pool_key_run/proof.rs	-	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
-verification/verus/pool_key_run/proof.rs	pool_key_run	verus	keep	r-w3-reclaim	One generation of a pool has one key, whatever one bucket loses	design	active
 verification/verus/pool_reach/area.json	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
 verification/verus/pool_reach/area.json	pool_reach	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active
 verification/verus/pool_reach/laws.rs	-	verus	keep	r-w2-fold	Which pool answers a read, and who hears where a database went (no Lean rule)	design	active

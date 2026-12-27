@@ -58,7 +58,6 @@
     "proof::head_step::publish_birth_eligible": "rust/crates/log/src/head_step.rs",
     "proof::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
     "proof::head_step::read_slot_receipt": "rust/crates/log/src/head_step.rs",
-    "proof::head_step::cursor_put_valid": "rust/crates/log/src/head_step.rs",
     "proof::head_step::recovered_cut_in_range": "rust/crates/log/src/head_step.rs",
     "proof::seat_step::send_precheck": "rust/crates/log/src/seat_step.rs",
     "proof::seat_step::send_failure_mark": "rust/crates/log/src/seat_step.rs",
@@ -288,11 +287,6 @@
       "defect": "Unborn receipt returned during a restore turn instead of Busy.",
       "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if has_turn {\n        ReceiptSlotAction::Busy", "replace": "} else if has_turn {\n        ReceiptSlotAction::ReturnReceipt"}],
       "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "read_slot_receipt", "category": "postcondition not satisfied"}]
-    },
-    "cursor_put_allows_absent": {
-      "defect": "Cursor put accepts Condition::Absent.",
-      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    !is_absent && decoded\n}", "replace": ") -> bool {\n    decoded\n}"}],
-      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "cursor_put_valid", "category": "postcondition not satisfied"}]
     },
     "recovered_cut_accepts_below_base": {
       "defect": "Recovered cut accepts position below segment base.",

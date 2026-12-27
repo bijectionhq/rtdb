@@ -251,15 +251,6 @@ pub fn read_slot_receipt(key_matches: bool, has_turn: bool) -> ReceiptSlotAction
     }
 }
 
-/// Validation for a maintenance cursor conditional write.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> !is_absent && decoded,
-))]
-pub fn cursor_put_valid(is_absent: bool, decoded: bool) -> bool {
-    !is_absent && decoded
-}
-
 /// Checks whether a recovered-cut segment base admits position `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

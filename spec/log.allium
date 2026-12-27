@@ -287,7 +287,7 @@
 -- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
 -- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
 -- Missing required register data is a permanent integrity failure.
--- Scoped maintenance writes require the prior tag in the selected database and cursor kind.
+-- A maintenance cursor that was never written reads as absent, and its first write is create-only. Every later write requires the prior tag in the selected database and cursor kind.
 -- Retirement stores exactly a 16-byte lower bound.
 -- Only the orphan slot may extend that bound with a Logkeeper link checkpoint (2048 bytes total at most).
 -- The adapter checks shape, leaving the installation and ordered page binding to Logkeeper under intact protocol-only writes.
@@ -619,7 +619,9 @@ value SegmentGenesis {
 -- Keeper store version 7 keeps each checkpointed tombstone's genesis scope and writer key; version 6 stores do not open.
 -- The head register is the authority RTDB's scoped judge implements; a plain object store serves only as its backend.
 -- Birth and unborn retirement contend on the same head key using create-only writes.
--- The winning birth gate names the initial head. Scoped readers can finish the four annex slots before publishing it.
+-- The winning birth gate names the initial head. A scoped read returns that head from the gate and writes nothing.
+-- The next write over the head, its seal, another birth or a recovery finishes the four annex slots and publishes it under the gate tag.
+-- A denial or a busy answer while a birth is finished is reported as itself, never as an unknown outcome.
 -- Only a gate generation winner creates slot markers. A helper rereads the same birth after observing markers and activates them by tag.
 -- A duplicate create cannot reopen provisioning after publication.
 -- A call to a genesis member requires its TLS certificate to agree with the recorded zone.
@@ -627,6 +629,8 @@ value SegmentGenesis {
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.
 -- An ambiguous scoped head write succeeds on readback only if the stored bytes match the attempted write exactly.
 -- A conditional head write judges the Move and Resume gates on the same register bytes and tag it compares and swaps.
+-- A seal that selects a Move is refused before any keeper is fenced when the head is Hot or its move control is missing or does not match.
+-- A judge's refusal of an unchanged head is definite and never reads as a lost comparison.
 -- Scoped head evidence longer than its 32-bit length field is refused rather than written.
 -- Every head write leaves the versions the database needs to end: two after a hot head (Park, End) and one after a cold head (End).
 -- No End is admitted while a Move or a Resume is selected, so selecting a Move keeps three versions above it (adoption, finish, End) and selecting a Resume four (seat, completion, Park, End).

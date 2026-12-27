@@ -1206,8 +1206,8 @@ class ProtocolsShellTests(ShellCase):
             ("the terminal End CAS refuses a keeper retry at a later predecessor",
              "if envelope.is_some() && !annex_step::successor(",
              "if false && !annex_step::successor("),
-            ("a successor or split End without prepared evidence is indeterminate",
-             ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or(RegisterError::Ambiguous)?;",
+            ("a successor or split End without prepared evidence is refused",
+             ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or_else(|| judge_refusal(\"The End selects no terminal evidence\"))?;",
              ".control_digest.unwrap();"),
             ("a successor or split End never rebases the exact evidence predecessor",
              "if end_step::needs_its_control(self.scoped_heads().is_some(), head_acts::after(&next)) {", "if false {"),
@@ -1664,9 +1664,9 @@ class ProtocolsShellTests(ShellCase):
             ("the compared object and its key both come from the same replacement",
              "replaced_step::object(self.0)", "None"),
             ("the compared bytes and tag belong to the requested head key",
-             "replaced_step::bind(key, self.load_head(key).await?)", 'replaced_step::bind("", self.load_head(key).await?)'),
+             "replaced_step::bind(key, self.load_head(key).await?", 'replaced_step::bind("", self.load_head(key).await?'),
             ("the compared bytes and tag belong to the requested head key",
-             "replaced_step::bind(key, self.load_head(key).await?)", 'replaced_step::bind(key, self.load_head("").await?)'),
+             "replaced_step::bind(key, self.load_head(key).await?", 'replaced_step::bind(key, self.load_head("").await?'),
             ("the compared object and its key both come from the same replacement",
              "Over::Nothing(key) => key,", 'Over::Nothing(_) => "",'),
             ("unsealed replacement compares both public heads at their writer epoch and last seal",
@@ -1716,7 +1716,7 @@ class ProtocolsShellTests(ShellCase):
             ("only a matching hot predecessor at the unchanged position requests full preservation",
              "page.record(genesis, Update::Preserve)", "page.record(genesis, Update::Register(Origin::Public))"),
             ("the write is conditioned on the tag of the object that was judged",
-             "Condition::Matches(object.tag.clone())", "Condition::Absent"),
+             "Condition::Matches(self.published(object.clone()).await?.tag)", "Condition::Absent"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

@@ -31347,15 +31347,10 @@
         "rtdb_deploy::iam::right_step::scope_of": "rust/crates/deploy/src/iam/right_step.rs",
         "rtdb_deploy::iam::right_step::shields": "rust/crates/deploy/src/iam/right_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::evidence_time": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::prior_issuers": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::retired_only": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::retirement_due": "rust/crates/deploy/src/providers/evidence_step.rs",
-        "rtdb_deploy::providers::evidence::evidence_step::try_retired": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::birth_request": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::bound": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::decoded": "rust/crates/deploy/src/providers/head_look_step.rs",
@@ -31799,12 +31794,6 @@
           "find": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms <= through_ms\n",
           "replace": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms < through_ms\n"
         },
-        "w19_c15_evidence_evidence_time": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::evidence_time",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    seconds as u128 * 1000 + millis as u128\n",
-          "replace": "    seconds as u128 * 1000\n"
-        },
         "w19_c15_evidence_has_room": {
           "function": "rtdb_deploy::providers::evidence::evidence_step::has_room",
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
@@ -31823,35 +31812,11 @@
           "find": "    !accepted\n",
           "replace": "    accepted\n"
         },
-        "w19_c15_evidence_prior_issuers": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::prior_issuers",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    index\n",
-          "replace": "    _count\n"
-        },
         "w19_c15_evidence_report_issuer": {
           "function": "rtdb_deploy::providers::evidence::evidence_step::report_issuer",
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
           "find": "    has_room(count, limit) && !known\n",
           "replace": "    has_room(count, limit)\n"
-        },
-        "w19_c15_evidence_retired_only": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::retired_only",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !shares_live_key\n",
-          "replace": "    shares_live_key\n"
-        },
-        "w19_c15_evidence_retirement_due": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::retirement_due",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    match now_ms {\n        Some(now) => (through_ms as u128) <= now,\n        None => false,\n    }\n",
-          "replace": "    match now_ms {\n        Some(now) => (through_ms as u128) < now,\n        None => false,\n    }\n"
-        },
-        "w19_c15_evidence_try_retired": {
-          "function": "rtdb_deploy::providers::evidence::evidence_step::try_retired",
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    kept && !accepted\n",
-          "replace": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    !accepted\n"
         },
         "w21_c18_register_access_denials": {
           "function": "rtdb_deploy::iam::register_access::register_access_step::denials",
@@ -74928,7 +74893,6 @@
         "rtdb_log::head_step::check_floor_presence": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::control_rejection": "rust/crates/log/src/head_step.rs",
-        "rtdb_log::head_step::cursor_put_valid": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::expose_matches_expected": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::floor_boundary_bounds": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::move_head_precheck": "rust/crates/log/src/head_step.rs",
@@ -126107,16 +126071,10 @@
         "rtdb_unit_store::collection_kind::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::copy_trust::stands": "rust/crates/unit-store/src/copy_trust.rs",
-        "rtdb_unit_store::crypt::pool_key_run::PoolKeyRun::step": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
-        "rtdb_unit_store::crypt::pool_key_run::begin": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
         "rtdb_unit_store::crypt::pool_keys::pool_keys_step::envelope": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
         "rtdb_unit_store::crypt::pool_keys::pool_keys_step::has_format": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
         "rtdb_unit_store::crypt::pool_keys::pool_keys_step::key_start": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
         "rtdb_unit_store::crypt::pool_keys::pool_keys_step::own_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::read_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::same_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::stages": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::write_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::begun": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::is_foreign": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::may_follow": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
@@ -127068,32 +127026,8 @@
         "w22_c01_pool_keys_own_key": {
           "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::own_key",
           "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "if kept { Some(key) } else { None }",
-          "replace": "Some(key)"
-        },
-        "w22_c01_pool_keys_read_answer": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::read_answer",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "ReadAnswer::Failed(error) },\n    }\n}",
-          "replace": "ReadAnswer::Silent(error) },\n    }\n}"
-        },
-        "w22_c01_pool_keys_same_key": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::same_key",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "!has_format(own, kept) { return false; }",
-          "replace": "!has_format(own, kept) { return true; }"
-        },
-        "w22_c01_pool_keys_stages": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::stages",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "Purpose::Open => false",
-          "replace": "Purpose::Open => true"
-        },
-        "w22_c01_pool_keys_write_answer": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::write_answer",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "WriteAnswer::Failed(error) },\n    }\n}",
-          "replace": "WriteAnswer::Taken },\n    }\n}"
+          "find": "if won { Some(drawn) } else { None }",
+          "replace": "Some(drawn)"
         },
         "w22_c02_scoped_path_begins_with": {
           "function": "rtdb_unit_store::scoped_path::scoped_path_step::begins_with",

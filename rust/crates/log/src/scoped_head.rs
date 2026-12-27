@@ -1114,8 +1114,8 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
-        let Some((bytes, _)) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
-        decode_head_birth(db, &bytes, self.replication)
+        let Some(read) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
+        decode_head_birth(db, &read.head, self.replication)
     }
 
     pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -1338,9 +1338,9 @@ impl ScopedHeadRegisters {
     /// The log's erasure fence needs both heads from one read. Keep
     /// the working head here until the log has settled its segment.
     pub(crate) async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Head, Head, bool)>> {
-        let Some((bytes, _)) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
-        if !restore::marked(&bytes) { return Ok(None); }
-        let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
+        let Some(read) = self.load_head(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
+        if !restore::marked(&read.head) { return Ok(None); }
+        let pending = restore::decode(&read.head).ok_or(Refusal::Corrupted)?;
         let (base, working) = pending.heads(db, self.replication)?;
         Ok(Some((base.value, working.value, restore::untouched(&pending))))
     }
@@ -1643,14 +1643,23 @@ fn check_installed(
     Ok(())
 }
 
+/// The settled head in the stored register `bytes`, and nothing for an unfinished birth or a pending restore.
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _, _)| record)
+}
+
+/// The public head in the stored register `bytes`, as [`ScopedHeadRegisters`] reads them. An unfinished birth shows its initial
+/// head, and a pending restore the parked head it hides.
+pub fn decode_public_head(bytes: &[u8]) -> Option<HeadRecord> {
+    let (public, _) = restore::select(birth_gate::logical(bytes)?, true)?;
+    decode(public).map(|(record, ..)| record)
 }
 
 /// The birth in the stored head `bytes` of `db`, as its first writer signed it. `None` before that writer did. Under a restore it
 /// is the birth of the parked head.
 pub fn decode_head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResult<Option<SealedBirth>> {
-    let (births, _) = restore::select(bytes, true).ok_or(Refusal::Corrupted)?;
+    let stored = birth_gate::logical(bytes).ok_or(Refusal::Corrupted)?;
+    let (births, _) = restore::select(stored, true).ok_or(Refusal::Corrupted)?;
     let (birth, ..) = split_birth(births).ok_or(Refusal::Corrupted)?;
     decode_birth(db, birth.birth, replication)
 }
@@ -1979,6 +1988,29 @@ fn revision_exhausted() -> RegisterError {
 
 fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head register".into()) }
 
+/// A definite refusal of the judge, made before any write. Logkeeper does not read the head back for it.
+fn judge_refusal(detail: &str) -> RegisterError {
+    RegisterError::Refused { code: crate::errors::REFUSED_CONFLICT.name.to_owned(), detail: detail.to_owned() }
+}
+
+fn selected_move(head: &HeadRecord) -> Result<ControlDigest, RegisterError> {
+    HeadAnnex::decode(&head.annex).ok_or_else(malformed)?.selected_control(ControlKind::Move)
+        .ok_or_else(|| judge_refusal("The head selects no Move"))
+}
+
+/// A Move adopts a parked head under the control that this head selects. Logkeeper closes a Hot head before its write, which
+/// fences the live writer for good, so the seal is judged when it reads the head. Logkeeper itself answers for a head at
+/// another version and for one that ended.
+fn admit_move(head: &HeadRecord, envelope: &SealEnvelope) -> Result<(), RegisterError> {
+    if !matches!(envelope.next(), Next::Move { .. }) || head.version != envelope.expected() { return Ok(()); }
+    match &head.head {
+        Head::End { .. } => Ok(()),
+        Head::Hot { .. } => Err(judge_refusal("A Move cannot adopt a head with a live writer")),
+        Head::Cold(_) if envelope.move_control() == Some(selected_move(head)?.digest) => Ok(()),
+        Head::Cold(_) => Err(judge_refusal("The Move seal does not name the selected Move")),
+    }
+}
+
 /// RTDB's head register: the judge over the plain object store it was built on. It is the head authority a [`Log`]
 /// reads and seals through; it is never itself a plain object store, so no caller reaches the head bytes past it.
 impl logkeeper::HeadRegister for ScopedHeadRegisters {
@@ -2029,9 +2061,11 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            let cursor = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
-            if birth_gate::staged(&cursor.0) { return Err(malformed()); }
-            Ok(Some(cursor))
+            match self.store.get(&key).await {
+                // A principal that cannot list the bucket reads a missing object as denied. Logkeeper then only creates.
+                Err(RegisterError::Denied { .. }) => Ok(None),
+                read => read,
+            }
         })
     }
 
@@ -2040,9 +2074,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            if !crate::head_step::cursor_put_valid(condition == Condition::Absent, kind.decode(&bytes).is_some()) {
-                return Err(malformed());
-            }
+            if kind.decode(&bytes).is_none() { return Err(malformed()); }
             #[cfg(feature = "sim")]
             let last = Self::sim_retirement_last(kind, &bytes);
             let tag = self.store.put_if(&key, bytes, condition).await?;
@@ -2108,12 +2140,17 @@ impl ScopedHeadRegisters {
         Ok(logkeeper::locator::retirement_directory_key(domain))
     }
 
-    fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
+    fn require_served(&self, db: &DbRef) -> Result<(), RegisterError> {
         if self.source.get().is_some_and(|bound| {
             !scoped_head_w32_step::serves_scope(bound.served.cell == db.cell, bound.served.pool.domain == db.pool.domain)
         }) {
             return Err(malformed());
         }
+        Ok(())
+    }
+
+    fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
+        self.require_served(db)?;
         Ok(kind.key(db))
     }
 
@@ -2140,13 +2177,19 @@ impl ScopedHeadRegisters {
     async fn read_head_slot(
         &self, key: &str, turn: Option<&RestoreTurn>, seal: Option<&SealEnvelope>,
     ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
-        let Some((bytes, tag)) = self.load_head(key).await? else { return Ok(None); };
+        let read = match seal {
+            // The seal compares this tag and writes the annex slots, so its read finishes an interrupted birth.
+            Some(_) => self.finish_head(key).await?,
+            None => self.load_head(key).await?.map(|read| (read.head, read.tag)),
+        };
+        let Some((bytes, tag)) = read else { return Ok(None); };
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
             if key != head_key(&receipt.child) { return Err(malformed()); }
             if turn.is_some() { return Err(RegisterError::Busy); }
             return Ok(Some((bytes, tag)));
         }
         let (head, epoch, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
+        if let Some(envelope) = seal { admit_move(&head, envelope)?; }
         // After the comparison loses, Logkeeper must still read the
         // new version to settle the earlier seal without fencing again.
         if let Some(envelope) = seal
@@ -2166,7 +2209,9 @@ impl ScopedHeadRegisters {
                 HeadSlot::RetiredUnborn(receipt) => {
                     if key != head_key(&receipt.child) || condition != Condition::Absent
                         || !matches!(write, HeadWrite::Direct) { return Err(malformed()); }
-                    return self.store.put_if(key, bytes, condition).await;
+                    let put = self.store.put_if(key, bytes, condition).await;
+                    if put == Err(RegisterError::Lost) { self.finish_winner(key).await; }
+                    return put;
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
@@ -2239,9 +2284,9 @@ impl ScopedHeadRegisters {
             let prepared = if let Some((head, ..)) = before.as_ref()
                 && (head.db.pool != next.db.pool || envelope.is_some_and(|seal| matches!(seal.next(), Next::Move { .. })))
             {
-                let Some(seal) = envelope else { return Err(RegisterError::Lost); };
-                let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
-                let control = annex.selected_control(ControlKind::Move).ok_or(RegisterError::Lost)?;
+                // The tag matched, so each refusal here is about this head and a read-back would find it unchanged.
+                let Some(seal) = envelope else { return Err(judge_refusal("Only a Move seal changes the pool of a head")); };
+                let control = selected_move(head)?;
                 let adopting = ownership::MoveSeal {
                     names_destination: matches!(seal.next(), Next::Move { to } if *to == next.db.pool),
                     keeps_annex: matches!(seal.annex(), SealAnnex::Keep),
@@ -2258,7 +2303,7 @@ impl ScopedHeadRegisters {
                 };
                 match ownership::adopts(adopting, destination, unchanged) {
                     ownership::Adoption::Adopted => Some(seal),
-                    ownership::Adoption::Lost => return Err(RegisterError::Lost),
+                    ownership::Adoption::Lost => return Err(judge_refusal("The Move seal does not adopt the selected Move")),
                     ownership::Adoption::Malformed => return Err(malformed()),
                 }
             } else {
@@ -2352,7 +2397,7 @@ impl ScopedHeadRegisters {
                 HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;
                 let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
                 let control = annex.selected_control(crate::head_annex::ControlKind::Terminal)
-                    .ok_or(RegisterError::Ambiguous)?;
+                    .ok_or_else(|| judge_refusal("The End selects no terminal evidence"))?;
                 #[derive(serde::Deserialize)]
                 struct TerminalPredecessor {
                     predecessor: u64,
@@ -2390,7 +2435,15 @@ impl ScopedHeadRegisters {
             let (cut, birth) = if let (Some((current, ..)), Head::Cold(image)) = (before.as_ref(), &next.head)
                 && matches!(&current.head, Head::Hot { .. })
             {
-                let (cut, attached) = self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?;
+                let opened = self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await;
+                let (cut, attached) = match opened {
+                    Err(refused @ RegisterError::Refused { .. }) => {
+                        // A seal that won since the first comparison retires the preparation. Then this one lost.
+                        self.matching_head(key, held.ok_or_else(malformed)?.tag()).await?;
+                        return Err(refused);
+                    }
+                    opened => opened?,
+                };
                 if attached.is_empty() {
                     (cut, birth)
                 } else {
@@ -3082,8 +3135,13 @@ mod tests {
             let (_, chain) = walk.save(SegmentId(0), None, &older).unwrap();
             let payload = |chain: &[u8]| Bytes::from(MaintenanceCursor::encode_orphan(SegmentId(0), chain));
             let (cut_short, payload) = (payload(&chain[..chain.len() - 1]), payload(&chain));
-            let (zero, tag) = registers.get_cursor(&db, Orphan).await.unwrap().unwrap();
-            let (_, retirement) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
+            assert_eq!(registers.get_cursor(&db, Orphan).await, Ok(None), "Logkeeper creates its cursors");
+            assert_eq!(registers.put_cursor(&db, Orphan, cut_short.clone(), Condition::Absent).await, Err(malformed()));
+            let zero = Bytes::from(Orphan.encode(SegmentId(0)));
+            let tag = registers.put_cursor(&db, Orphan, zero.clone(), Condition::Absent).await.unwrap();
+            assert_eq!(registers.put_cursor(&db, Orphan, zero.clone(), Condition::Absent).await, Err(RegisterError::Lost));
+            let retirement = registers.put_cursor(&db, Retirement, Retirement.encode(SegmentId(0)).into(), Condition::Absent)
+                .await.unwrap();
             for other in [Bytes::from_static(&[0; 16]), zero.clone()] {
                 assert_eq!(registers.put_cursor(&db, Retirement, other, Condition::Matches(retirement.clone())).await, Err(malformed()));
             }
@@ -3200,8 +3258,9 @@ mod tests {
         let key = head_key(&db);
         registers.put_if(&key, cold.bytes().into(), Condition::Absent).await.unwrap();
         let head = registers.get(&key).await.unwrap();
-        let (zero, tag) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
-        assert_eq!(Retirement.decode(&zero), Some((SegmentId(0), None)), "a birth starts the scan at zero");
+        assert_eq!(registers.get_cursor(&db, Retirement).await, Ok(None), "a birth leaves the cursors to Logkeeper");
+        let zero = Bytes::from(Retirement.encode(SegmentId(0)));
+        let tag = registers.put_cursor(&db, Retirement, zero.clone(), Condition::Absent).await.unwrap();
         let next = Bytes::from(Retirement.encode(SegmentId(9)));
         registers.put_cursor(&db, Retirement, next.clone(), Condition::Matches(tag.clone())).await.unwrap();
         assert_eq!(registers.put_cursor(&db, Retirement, zero.clone(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
@@ -3209,7 +3268,7 @@ mod tests {
         let reopened = ScopedHeadRegisters::new(store);
         assert_eq!(reopened.put_if(&key, cold.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
         assert_eq!(reopened.get_cursor(&db, Retirement).await.unwrap().unwrap().0, next);
-        assert_eq!(reopened.get_cursor(&db, Orphan).await.unwrap().unwrap().0, zero);
+        assert_eq!(reopened.get_cursor(&db, Orphan).await, Ok(None));
         assert_eq!(reopened.get(&key).await.unwrap(), head);
     }
 
@@ -3457,8 +3516,10 @@ mod tests {
         let control = destination.scoped_heads().unwrap().move_seal_control(&destination.db, &fenced, id).await.unwrap();
         let envelope = SealEnvelope::new(&destination.db, fenced.head.version, Next::Move { to: destination.db.pool.clone() });
 
-        assert!(destination.heads().seal(envelope.clone()).await.is_err());
-        assert!(destination.heads().seal(envelope.clone().with_move_control([0; 32])).await.is_err());
+        let judged = |sealed: WriteResult<Sealed>| matches!(sealed,
+            Err(WriteError::Definite(Refusal::JudgeRefused { code, .. })) if code == crate::errors::REFUSED_CONFLICT.name);
+        assert!(judged(destination.heads().seal(envelope.clone()).await));
+        assert!(judged(destination.heads().seal(envelope.clone().with_move_control([0; 32])).await));
         let envelope = envelope.with_move_control(control);
         assert!(destination.heads().seal(envelope.clone().with_annex(fenced.head.annex.clone())).await.is_err());
         assert_eq!(source.observe_head().await.unwrap().head, fenced.head);
@@ -3469,6 +3530,30 @@ mod tests {
         assert_eq!(head.pool, destination.db.pool);
         assert_eq!(head.annex, fenced.head.annex);
         assert_eq!(head.value, fenced.head.value);
+    }
+
+    #[test]
+    fn a_move_over_a_hot_head_is_refused_before_its_writer_is_fenced() {
+        use logkeeper::HeadRegister;
+
+        with_scoped_cell(async |cell| {
+            let scope = cell.scope();
+            let db = DbRef { cell: scope.cell, pool: scope.pool, db: DbId(42) };
+            let (log, registers) = cell.scoped_handle(1, Arc::new(logkeeper_contract::NoRoots), |_| Ok(None));
+            let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+            let wake = SealEnvelope::new(&db, cold.version, Next::Hot { checkpoint: None, last_allowed: None });
+            let (_, writer) = log.seal(wake).await.unwrap().into_parts();
+            let writer = writer.unwrap();
+            let head = writer.installed_head();
+            let refused = judge_refusal("A Move cannot adopt a head with a live writer");
+            for control in [None, Some([7; 32])] {
+                let next = Next::Move { to: logkeeper_testkit::test_pool("other") };
+                let mut envelope = SealEnvelope::new(&db, head.version, next);
+                if let Some(control) = control { envelope = envelope.with_move_control(control); }
+                assert_eq!(registers.get_for_seal(&head_key(&db), &envelope).await, Err(refused.clone()));
+            }
+            assert!(writer.reseal(None).await.is_ok(), "the writer still owns its segment");
+        });
     }
 
     #[tokio::test]
@@ -3559,7 +3644,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_terminal_end_without_selected_evidence_is_indeterminate() {
+    async fn a_terminal_end_without_selected_evidence_is_refused() {
         let registers = ScopedHeadRegisters::new(Arc::new(MemoryRegisters::new()));
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let key = head_key(&db);
@@ -3595,7 +3680,7 @@ mod tests {
             let request = SealEnvelope::new(&db, cold.version, Next::End(ending));
             assert_eq!(logkeeper::HeadRegister::put_for_seal(
                 &registers, &key, end.bytes().into(), Condition::Matches(tag.clone()), &request,
-            ).await, Err(RegisterError::Ambiguous));
+            ).await, Err(judge_refusal("The End selects no terminal evidence")));
             assert_eq!(registers.read(&db, None).await.unwrap().head, cold.clone().into());
         }
     }

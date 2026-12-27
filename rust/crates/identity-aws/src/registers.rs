@@ -1,11 +1,32 @@
 //! Bounded point reads of the home cell's admission records.
 
-use aws_sdk_s3::{config::http::HttpResponse, error::SdkError, operation::get_object::GetObjectError};
+use std::time::Duration;
+
+use aws_sdk_s3::{
+    config::{http::HttpResponse, timeout::TimeoutConfig}, error::{ProvideErrorMetadata, SdkError},
+    operation::get_object::GetObjectError, primitives::ByteStream,
+};
 use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
 use rtdb_domain::cell_account::AccountId;
 use rtdb_value::error::{Anomaly, Result};
 
 const MAX_RECORD_BYTES: i64 = 4096;
+/// What the body of one record may take after its headers. The limits of the SDK end at them.
+const BODY_LIMIT: Duration = Duration::from_secs(10);
+
+/// `client` with a limit on every request, as `logkeeper_net::S3Objects` sets it: a limit that the client names is kept, and
+/// one that it lacks is set. The SDK alone bounds only the connect, so a peer that never answers would hold its caller.
+pub fn bounded(client: &aws_sdk_s3::Client) -> aws_sdk_s3::Client {
+    let held = client.config().timeout_config();
+    let limit = |named: fn(&TimeoutConfig) -> Option<Duration>, ours: u64| held.and_then(named).unwrap_or(Duration::from_secs(ours));
+    let limits = TimeoutConfig::builder()
+        .connect_timeout(limit(TimeoutConfig::connect_timeout, 3))
+        .read_timeout(limit(TimeoutConfig::read_timeout, 10))
+        .operation_attempt_timeout(limit(TimeoutConfig::operation_attempt_timeout, 15))
+        .operation_timeout(limit(TimeoutConfig::operation_timeout, 45))
+        .build();
+    aws_sdk_s3::Client::from_conf(client.config().to_builder().timeout_config(limits).build())
+}
 
 pub struct S3IssuerRegisters {
     client: aws_sdk_s3::Client,
@@ -15,7 +36,7 @@ pub struct S3IssuerRegisters {
 
 impl S3IssuerRegisters {
     pub fn new(client: aws_sdk_s3::Client, bucket: String, owner: AccountId) -> Self {
-        Self { client, bucket, owner }
+        Self { client: bounded(&client), bucket, owner }
     }
 
     pub async fn read(&self, relative_key: &str) -> Result<Option<Vec<u8>>> {
@@ -39,20 +60,36 @@ impl S3IssuerRegisters {
         if !crate::aws_step::register_size_valid(has_len, len, MAX_RECORD_BYTES) {
             return Err(unavailable("Invalid issuer register size"));
         }
-        let bytes = object.body.collect().await.map_err(unavailable)?.into_bytes();
-        Ok(Some(bytes.to_vec()))
+        tokio::time::timeout(BODY_LIMIT, whole_record(object.body)).await
+            .map_err(|_| unavailable("The issuer register's body did not end in time"))?
+            .map(Some)
     }
 }
 
-/// A point read that returned no object. Only S3's own 404 `NoSuchKey` answer is absence. A 403 is the one typed storage
-/// permission denial, definite and never retried: the issuer never lists to turn a denial into absence, so a record
-/// Control has not provisioned refuses issuance as a denial instead of reading as missing. Anything else is a retryable
-/// issuance outage.
+/// The bytes of one record, counted as they arrive: a body may go on past the length that its headers declare.
+async fn whole_record(mut body: ByteStream) -> Result<Vec<u8>> {
+    let mut record = Vec::new();
+    while let Some(chunk) = body.next().await {
+        record.extend_from_slice(&chunk.map_err(unavailable)?);
+        let read = i64::try_from(record.len()).unwrap_or(i64::MAX);
+        if !crate::aws_step::register_size_valid(true, read, MAX_RECORD_BYTES) {
+            return Err(unavailable("Invalid issuer register size"));
+        }
+    }
+    Ok(record)
+}
+
+/// A point read that returned no object. Only S3's own 404 `NoSuchKey` answer is absence. A refusal of the caller's
+/// authority (`logkeeper_net::s3_denied`: any 401 or 403, and a token, key or signature code under any status) is the one
+/// typed storage permission denial, definite and never retried: the issuer never lists to turn a denial into absence, so a
+/// record Control has not provisioned refuses issuance as a denial instead of reading as missing. Anything else is a
+/// retryable issuance outage.
 fn unread(error: &SdkError<GetObjectError, HttpResponse>, key: &str) -> Result<Option<Vec<u8>>> {
-    match error.raw_response().map(|response| response.status().as_u16()) {
-        Some(403) => Err(Anomaly::from(rtdb_blob::Error::PermissionDenied {
-            key: key.to_owned(), message: error.to_string(),
-        })),
+    let status = error.raw_response().map(|response| response.status().as_u16());
+    if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {
+        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));
+    }
+    match status {
         Some(404) if matches!(error.as_service_error(), Some(GetObjectError::NoSuchKey(_))) => Ok(None),
         _ => Err(unavailable(error)),
     }
@@ -86,6 +123,40 @@ mod tests {
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
         assert_eq!(denied.retry(), Retry::Never);
         assert_eq!(denied.context["key"], KEY);
+    }
+
+    #[test]
+    fn a_refused_token_or_signature_is_a_denial_under_any_status() {
+        let coded = |code: &str| GetObjectError::generic(ErrorMetadata::builder().code(code).build());
+        for (status, code) in [
+            (401, "Unauthorized"), (400, "ExpiredToken"), (400, "InvalidToken"), (400, "TokenRefreshRequired"),
+            (404, "InvalidAccessKeyId"), (503, "SignatureDoesNotMatch"),
+        ] {
+            let denied = unread(&failed(status, coded(code)), KEY).unwrap_err();
+            assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED, "{status} {code}");
+        }
+        assert_eq!(unread(&failed(400, coded("InvalidRequest")), KEY).unwrap_err().code, crate::errors::ISSUANCE);
+    }
+
+    #[tokio::test]
+    async fn a_record_that_goes_on_past_the_limit_is_refused() {
+        let limit = usize::try_from(MAX_RECORD_BYTES).unwrap();
+        assert_eq!(whole_record(ByteStream::from(vec![7; limit])).await.unwrap().len(), limit);
+        assert_eq!(whole_record(ByteStream::from(vec![7; limit + 1])).await.unwrap_err().code, crate::errors::ISSUANCE);
+    }
+
+    #[test]
+    fn a_client_without_limits_gets_them_and_keeps_its_own() {
+        use aws_sdk_s3::config::{BehaviorVersion, Region};
+
+        let config = || aws_sdk_s3::Config::builder().behavior_version(BehaviorVersion::latest()).region(Region::new("us-east-1"));
+        let limits = |config: aws_sdk_s3::config::Builder| {
+            bounded(&aws_sdk_s3::Client::from_conf(config.build())).config().timeout_config().unwrap().clone()
+        };
+        let ours = limits(config());
+        assert!(ours.read_timeout().is_some() && ours.operation_attempt_timeout().is_some() && ours.operation_timeout().is_some());
+        let named = TimeoutConfig::builder().operation_timeout(Duration::from_secs(7)).build();
+        assert_eq!(limits(config().timeout_config(named)).operation_timeout(), Some(Duration::from_secs(7)));
     }
 
     #[test]

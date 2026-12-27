@@ -656,8 +656,8 @@ impl DatabaseHeads for HeadRegisters {
             // disposal in the pool that reserved the birth has to see it, because no other one forgets that birth's record.
             return Ok(Some(ObservedHead::RetiredUnborn(receipt)));
         }
-        let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
-            .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
+        let record = rtdb_log::scoped_head::decode_public_head(&bytes).filter(|record| record.db.same_database(&address))
+            .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} holds no head of it")))?;
         if record.db.pool != address.pool { return Ok(None); }
         let head: Versioned<Head> = record.into();
         let mut drop = None;

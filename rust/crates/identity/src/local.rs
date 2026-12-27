@@ -24,10 +24,15 @@ use crate::{
     Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::{CertificateAuthority, IssuableSubject},
 };
+use rtdb_domain::names::DomainName;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_step;
 use local_step::Holder;
+
+/// The storage domain to which this authority binds a data pool whose subject names none. An issuer over a deployment reads
+/// it from the pool's binding.
+const LOCAL_DOMAIN: &str = "local";
 
 /// Ordinary, always-compiled in-memory certificate authority bound to an injected [`WallClock`].
 pub struct LocalAuthority {
@@ -164,6 +169,17 @@ impl LocalAuthority {
         Ok(identity)
     }
 
+    /// The names of a certificate for `identity`. As every issuer does, it names a storage domain for a data pool's process.
+    fn uris(&self, identity: &IssuableSubject) -> Result<Vec<String>> {
+        match identity.process() {
+            Some(subject) if subject.scope.is_data() && subject.domain().is_none() => {
+                let bound = subject.clone().with_domain(DomainName::try_from(LOCAL_DOMAIN.to_owned())?)?;
+                Ok(self.codec.encode(&bound))
+            }
+            _ => Ok(identity.uris(self.codec.as_ref())),
+        }
+    }
+
     fn sign(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
@@ -175,7 +191,7 @@ impl LocalAuthority {
         params
             .distinguished_name
             .push(DnType::CommonName, identity.common_name());
-        params.subject_alt_names = identity.uris(self.codec.as_ref())
+        params.subject_alt_names = self.uris(identity)?
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
             .chain(
@@ -321,7 +337,9 @@ mod tests {
         let now = std::time::SystemTime::now();
         let identity = NodeIdentity::obtain(&authority.caller(follower.clone()), authority.trust(), now).await.unwrap();
         assert_eq!(identity.role(), crate::PoolRole::Follower);
-        assert_eq!(identity.certified().subject(), follower);
+        assert_eq!(identity.certified().subject(), follower.clone().with_domain(
+            rtdb_domain::names::DomainName::try_from("local".to_owned()).unwrap(),
+        ).unwrap(), "the authority binds a pool that states no domain");
         let renewed = authority.caller(follower).renew(identity.key()).await.unwrap();
         identity.install(renewed, now).unwrap();
         assert_eq!(identity.role(), crate::PoolRole::Follower);

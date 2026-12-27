@@ -1,22 +1,21 @@
-//! Immutable key generations of one pool for one purpose, each wrapped under the storage domain's KMS key and kept in
-//! both key buckets before it is used (Pass M: pool keys are durable in both replicas).
+//! Immutable key generations of one pool for one purpose, each wrapped under the storage domain's KMS key and kept in the
+//! domain's key home before it is used (Pass M: pool keys are durable in both replicas).
+//!
+//! The key home alone writes below `keys/<domain>/`. The primary bucket decides which key a generation has, the replica only
+//! follows it, and a primary that lost a key is told apart from one that never had it. The replica answers a read only while
+//! the primary cannot be reached.
 
 #[path = "pool_keys_step.rs"]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_keys_step;
 
-use std::{convert::Infallible, sync::Arc};
+use std::sync::Arc;
 
-use bytes::Bytes;
-use keyhome::{Error, Key32, Kms, Result};
-use bijection_effects::Entropy;
-use logkeeper_proto::{Bucket, Condition};
+use futures::lock::Mutex;
+use keyhome::{Change, Error, Held, Key32, KeyHome, KeyRuntime, Kms, Result};
+use logkeeper_proto::Bucket;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
-use rtdb_effects::plan::{drive, lent};
-
-use super::pool_key_run::{self, Ask, Refusal, Told};
-use pool_keys_step::{Purpose, ReadAnswer, WriteAnswer};
 
 /// What a pool key is for: its path segment under the domain's keys, its envelope format and its wrapping context.
 pub(crate) struct PoolKeyPurpose {
@@ -28,107 +27,70 @@ pub(crate) struct PoolKeyPurpose {
 /// The key generations of one pool for one [`PoolKeyPurpose`].
 pub(crate) struct PoolKeys {
     purpose: &'static PoolKeyPurpose,
-    prefix: String,
+    domain: String,
+    /// The directory of the generations, relative to the domain's keys.
+    directory: String,
     primary: Arc<dyn Bucket>,
     replica: Arc<dyn Bucket>,
     kms: Arc<dyn Kms>,
-    entropy: Arc<dyn Entropy>,
+    runtime: KeyRuntime,
+    /// Opened at the first use, because opening asks both buckets whether they keep versions.
+    home: Mutex<Option<Arc<KeyHome>>>,
 }
 
 impl PoolKeys {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         purpose: &'static PoolKeyPurpose, domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, entropy: Arc<dyn Entropy>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, runtime: KeyRuntime,
     ) -> Self {
-        Self { purpose, prefix: format!("keys/{domain}/{}/v1/{cell}/{pool}", purpose.name), primary, replica, kms, entropy }
-    }
-
-    pub(crate) fn path(&self, version: u64) -> String { format!("{}/{version}", self.prefix) }
-
-    pub(crate) fn context(&self, path: &str) -> Vec<u8> { [self.purpose.context, path.as_bytes()].concat() }
-
-    /// Stages generation `version` in both buckets, generating it if neither holds it: every caller gets the one key.
-    pub(crate) async fn stage(&self, version: u64) -> Result<Key32> { self.key(version, Purpose::Seal).await }
-
-    /// Opens staged generation `version`, from the replica bucket where the primary does not answer or lost it.
-    pub(crate) async fn open(&self, version: u64) -> Result<Key32> { self.key(version, Purpose::Open).await }
-
-    async fn key(&self, version: u64, purpose: Purpose) -> Result<Key32> {
-        let path = &self.path(version);
-        let port = |(ask, mut drawn): (Ask<Bytes>, Option<(Bytes, Key32)>)| async move {
-            let told = self.act(path, ask, &mut drawn).await;
-            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), drawn))
-        };
-        let Ok((end, drawn)) = drive(lent(pool_key_run::begin(pool_keys_step::stages(purpose)), None), port).await;
-        let wrapped = end.map_err(|refusal| self.refused(refusal))?;
-        match pool_keys_step::own_key(drawn.map(|(own, key)| (pool_keys_step::same_key(&own, &wrapped), key))) {
-            Some(key) => Ok(key),
-            None => self.unwrap(path, &wrapped).await,
+        Self {
+            purpose, domain: domain.to_string(), directory: format!("{}/v1/{cell}/{pool}", purpose.name),
+            primary, replica, kms, runtime, home: Mutex::new(None),
         }
     }
 
-    fn refused(&self, refusal: Refusal<Error>) -> Error {
-        match refusal {
-            Refusal::Missing | Refusal::Stray => self.missing(),
-            Refusal::Disagree => Error::Corrupt(format!("The pool's {} key replicas disagree", self.purpose.name)),
-            Refusal::Failed(error) => error,
+    /// The path of generation `version` in the key home.
+    pub(crate) fn path(&self, version: u64) -> String { format!("{}/{version}", self.directory) }
+
+    /// The wrapping context names the whole object path, which the KMS grants of a node are bound to.
+    pub(crate) fn context(&self, path: &str) -> Vec<u8> {
+        let path = format!("keys/{}/{path}", self.domain);
+        [self.purpose.context, path.as_bytes()].concat()
+    }
+
+    async fn home(&self) -> Result<Arc<KeyHome>> {
+        let mut opened = self.home.lock().await;
+        if let Some(home) = opened.as_ref() { return Ok(Arc::clone(home)); }
+        let home = KeyHome::open(&self.domain, Arc::clone(&self.primary), Arc::clone(&self.replica), self.runtime.clone()).await?;
+        Ok(Arc::clone(opened.insert(Arc::new(home))))
+    }
+
+    /// Stages generation `version` in both buckets, generating it if the primary never held it: every caller gets the one key.
+    pub(crate) async fn stage(&self, version: u64) -> Result<Key32> {
+        let (home, path) = (self.home().await?, self.path(version));
+        match home.commit(&path, Change::Keep).await?.held {
+            Held::Live(stored) => return self.unwrap(&path, stored.payload()).await,
+            Held::Retired => return Err(Error::Punctured),
+            Held::Absent => {}
+        }
+        let key = Key32::draw(self.runtime.entropy.as_ref())?;
+        let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
+        let wrapped = pool_keys_step::envelope(self.purpose.format, &ciphertext);
+        let settled = home.commit(&path, Change::Create(&wrapped)).await?;
+        if let Some(key) = pool_keys_step::own_key(settled.won, key) { return Ok(key); }
+        match settled.held {
+            Held::Live(stored) => self.unwrap(&path, stored.payload()).await,
+            Held::Retired => Err(Error::Punctured),
+            Held::Absent => Err(self.missing()),
         }
     }
 
-    /// Carries out one act for the key at `path`. `drawn` keeps the key that this call made, with its wrapped bytes.
-    async fn act(&self, path: &str, ask: Ask<Bytes>, drawn: &mut Option<(Bytes, Key32)>) -> Result<Told<Bytes, Error>> {
-        Ok(match ask {
-            Ask::Primary | Ask::PrimaryAgain => Self::read(self.primary.as_ref(), path).await,
-            Ask::Replica => Self::read(self.replica.as_ref(), path).await,
-            Ask::Draw => {
-                let (wrapped, key) = self.draw(path).await?;
-                *drawn = Some((wrapped.clone(), key));
-                Told::Held(wrapped)
-            }
-            Ask::Keep(wrapped) => match Self::write(self.primary.as_ref(), path, &wrapped).await {
-                WriteAnswer::Stored => Told::Held(wrapped),
-                WriteAnswer::Taken => Told::Taken,
-                WriteAnswer::Failed(error) => Told::Failed(error),
-            },
-            Ask::Mirror(wrapped) => self.mirror(path, wrapped).await?,
-        })
-    }
-
-    /// A new key and its envelope, which no bucket holds yet.
-    async fn draw(&self, path: &str) -> Result<(Bytes, Key32)> {
-        let key = Key32::draw(self.entropy.as_ref())?;
-        let ciphertext = self.kms.wrap(&self.context(path), &key).await?;
-        Ok((Bytes::from(pool_keys_step::envelope(self.purpose.format, &ciphertext)), key))
-    }
-
-    async fn mirror(&self, path: &str, wrapped: Bytes) -> Result<Told<Bytes, Error>> {
-        Ok(match Self::write(self.replica.as_ref(), path, &wrapped).await {
-            WriteAnswer::Stored => Told::Held(wrapped),
-            WriteAnswer::Taken => match self.replica.get(path).await? {
-                Some((existing, _)) if existing == wrapped => Told::Held(wrapped),
-                _ => Told::Other,
-            },
-            WriteAnswer::Failed(error) => Told::Failed(error),
-        })
-    }
-
-    /// Stores the key at `path` where the bucket holds none.
-    async fn write(bucket: &dyn Bucket, path: &str, wrapped: &Bytes) -> WriteAnswer<Error> {
-        let write = bucket.put_if(path, wrapped.clone(), Condition::Absent).await.map_err(Error::from);
-        let conflict = matches!(write, Err(Error::Conflict));
-        pool_keys_step::write_answer(write, conflict)
-    }
-
-    async fn read(bucket: &dyn Bucket, path: &str) -> Told<Bytes, Error> {
-        let read = bucket.get(path).await.map(|held| held.map(|(wrapped, _)| wrapped)).map_err(Error::from);
-        let unavailable = matches!(read, Err(Error::Unavailable(_)));
-        match pool_keys_step::read_answer(read, unavailable) {
-            ReadAnswer::Held(wrapped) => Told::Held(wrapped),
-            ReadAnswer::Nothing => Told::Nothing,
-            ReadAnswer::Silent(error) => Told::Silent(error),
-            ReadAnswer::Failed(error) => Told::Failed(error),
-        }
+    /// Opens staged generation `version`. It writes nothing.
+    pub(crate) async fn open(&self, version: u64) -> Result<Key32> {
+        let (home, path) = (self.home().await?, self.path(version));
+        let stored = home.read(&path).await?.ok_or_else(|| self.missing())?;
+        self.unwrap(&path, stored.payload()).await
     }
 
     async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {
@@ -138,4 +100,39 @@ impl PoolKeys {
     }
 
     fn missing(&self) -> Error { Error::Unavailable(format!("The pool's {} key is missing", self.purpose.name)) }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use keyhome::{MemoryKeyBucket, MemoryKms};
+
+    use super::*;
+
+    /// The two buckets and the KMS of one domain, and the pool in it whose keys a test asks for.
+    pub(crate) struct TestCustody {
+        pub(crate) primary: Arc<MemoryKeyBucket>,
+        pub(crate) replica: Arc<MemoryKeyBucket>,
+        pub(crate) kms: Arc<MemoryKms>,
+        pub(crate) domain: DomainName,
+        pub(crate) cell: CellName,
+        pub(crate) pool: PoolName,
+    }
+
+    impl TestCustody {
+        pub(crate) fn new() -> Self {
+            Self {
+                primary: Arc::new(MemoryKeyBucket::new("primary")), replica: Arc::new(MemoryKeyBucket::new("replica")),
+                kms: Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy())),
+                domain: DomainName::try_from("domain".to_owned()).unwrap(),
+                cell: CellName::try_from("cell".to_owned()).unwrap(),
+                pool: PoolName::try_from("pool".to_owned()).unwrap(),
+            }
+        }
+
+        pub(crate) async fn home(&self) -> KeyHome {
+            KeyHome::open("domain", self.primary.clone(), self.replica.clone(), runtime()).await.unwrap()
+        }
+    }
+
+    pub(crate) fn runtime() -> KeyRuntime { rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()) }
 }

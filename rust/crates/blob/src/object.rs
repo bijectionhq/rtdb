@@ -518,9 +518,10 @@ pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64
     Ok((context.finalize().into(), length))
 }
 
+/// `tag` if it is a strong entity tag as it stands. A tag with blanks around it names no version: the HTTP parser cuts them
+/// from a header value, so one that still has them is not what the store sent.
 pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
-    let trimmed = tag?.trim();
-    is_strong(trimmed.as_bytes()).then(|| trimmed.to_string())
+    tag.filter(|tag| tag.trim().len() == tag.len() && is_strong(tag.as_bytes())).map(str::to_owned)
 }
 
 /// Whether an HTTP/1.1 response says where its body ends, by its length or by its last chunk. The client then fails a body
@@ -546,7 +547,15 @@ pub fn matches_read_response<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response, names_its_end};
+    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response, names_its_end, strong_entity_tag};
+
+    #[test]
+    fn a_strong_entity_tag_is_taken_as_it_stands_or_not_at_all() {
+        assert_eq!(strong_entity_tag(Some("\"v1\"")).as_deref(), Some("\"v1\""));
+        for refused in [None, Some(""), Some(" \"v1\""), Some("\"v1\" "), Some("\t\"v1\""), Some("\"v1\"\r\n"), Some("W/\"v1\"")] {
+            assert_eq!(strong_entity_tag(refused), None, "{refused:?}");
+        }
+    }
 
     #[test]
     fn a_whole_object_is_read_only_from_a_response_that_says_where_it_ends() {

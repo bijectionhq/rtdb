@@ -220,9 +220,12 @@ Logkeeper reopens the exact withdrawal before retiring even a missing key, so a 
 Only the regional retirement receipt can close the withdrawal for journal handover.
 
 [Birth](../../rust/crates/log/src/scoped_head/birth_gate.rs) wins a create-only comparison on the head key before touching the four permanent annex slots.
-The gate contains the exact initial head. A scoped reader can finish interrupted provisioning.
+The gate contains the exact initial head. A scoped read or census returns that head from the gate and writes nothing.
+The next write over the head, the read that starts its seal, a losing birth or a recovery finishes interrupted provisioning.
+A denial or a busy answer on the way is reported as itself, although the head may already be readable from its gate.
 A helper creates unusable markers with a generation it won, rereads the gate and activates only the marker tags it observed.
 Only then does it publish the initial head under the gate tag. A duplicate birth cannot recreate a missing directory on a live database.
+The maintenance cursors have no markers: an unwritten cursor reads as absent and its first write is create-only, as Logkeeper expects.
 
 A public admission keeps the expected version and head tag until a seal protects the current Hot winner before replacing it.
 A journaled attempt absent from the current public head can be excluded once its tag is stale.

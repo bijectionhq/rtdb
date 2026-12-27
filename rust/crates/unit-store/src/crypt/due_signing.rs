@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use keyhome::{Kms, Result};
-use bijection_effects::Entropy;
+use keyhome::{KeyRuntime, Kms, Result};
 use logkeeper_proto::Bucket;
 use rtdb_trust::capability::PoolSigner;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
@@ -22,9 +21,9 @@ pub struct DueSigningKeys {
 impl DueSigningKeys {
     pub fn new(
         domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, entropy: Arc<dyn Entropy>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, runtime: KeyRuntime,
     ) -> Self {
-        Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms, entropy) }
+        Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms, runtime) }
     }
 
     /// Stages a key in both buckets before its public key can be published.
@@ -41,46 +40,54 @@ impl DueSigningKeys {
 
 #[cfg(test)]
 mod tests {
+    use keyhome::{Change, Error, Key32};
+    use logkeeper_proto::Objects as _;
+
     use super::*;
-    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms};
-    use logkeeper_proto::{Condition, Objects as _};
+    use crate::crypt::pool_keys::test_support::{TestCustody, runtime};
+
+    fn keys(at: &TestCustody) -> DueSigningKeys {
+        DueSigningKeys::new(&at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime())
+    }
 
     #[tokio::test]
     async fn concurrent_due_signing_key_staging_keeps_one_wrapped_generation_in_both_buckets() {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
-        let domain = DomainName::try_from("domain".to_owned()).unwrap();
-        let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        let home = || DueSigningKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone(), rtdb_effects::system::entropy());
-        let first = home();
-        let second = home();
+        let at = TestCustody::new();
+        let (first, second) = (keys(&at), keys(&at));
         let (a, b) = tokio::join!(first.stage(1), second.stage(1));
         let slot = a.unwrap().slot();
         assert_eq!(b.unwrap().slot(), slot);
-        assert_eq!(home().open(1).await.unwrap().slot(), slot);
-        assert_ne!(home().stage(2).await.unwrap().slot().key(), slot.key());
-        let path = first.keys.path(1);
-        let stored = primary.get(&path).await.unwrap().unwrap().0;
-        assert_eq!(replica.get(&path).await.unwrap().unwrap().0, stored);
-        assert!(kms.unwrap(&first.keys.context(&first.keys.path(2)), &stored[DUE_SIGNING.format.len()..]).await.is_err());
+        assert_eq!(keys(&at).open(1).await.unwrap().slot(), slot);
+        assert_ne!(keys(&at).stage(2).await.unwrap().slot().key(), slot.key());
+        let path = "keys/domain/due-signing/v1/cell/pool/1";
+        let stored = at.primary.get(path).await.unwrap().unwrap().0;
+        assert_eq!(at.replica.get(path).await.unwrap().unwrap().0, stored);
+        let home = at.home().await;
+        let relative = first.keys.path(1);
+        let held = home.read(&relative).await.unwrap().unwrap();
+        let ciphertext = held.payload().strip_prefix(DUE_SIGNING.format).unwrap();
+        assert!(at.kms.unwrap(&first.keys.context(&relative), ciphertext).await.is_ok());
+        assert!(at.kms.unwrap(&first.keys.context(&first.keys.path(2)), ciphertext).await.is_err());
     }
 
     #[tokio::test]
     async fn due_signing_key_refuses_unframed_ciphertext() {
-        let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
-        let home = DueSigningKeys::new(
-            &DomainName::try_from("domain".to_owned()).unwrap(),
-            &CellName::try_from("cell".to_owned()).unwrap(),
-            &PoolName::try_from("pool".to_owned()).unwrap(),
-            primary.clone(),
-            Arc::new(MemoryKeyBucket::new("replica")), kms.clone(), rtdb_effects::system::entropy(),
-        );
-        let path = home.keys.path(1);
-        let unframed = kms.wrap(&home.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
-        primary.put_if(&path, unframed.into(), Condition::Absent).await.unwrap();
-        assert!(matches!(home.open(1).await, Err(Error::Corrupt(_))));
+        let at = TestCustody::new();
+        let keys = keys(&at);
+        let path = keys.keys.path(1);
+        let unframed = at.kms.wrap(&keys.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
+        at.home().await.commit(&path, Change::Create(&unframed)).await.unwrap();
+        assert!(matches!(keys.open(1).await, Err(Error::Corrupt(_))));
+        assert!(matches!(keys.stage(1).await, Err(Error::Corrupt(_))));
+    }
+
+    #[tokio::test]
+    async fn a_retired_due_signing_key_is_never_drawn_again() {
+        let at = TestCustody::new();
+        let keys = keys(&at);
+        keys.stage(1).await.unwrap();
+        at.home().await.commit(&keys.keys.path(1), Change::Retire).await.unwrap();
+        assert!(matches!(keys.stage(1).await, Err(Error::Punctured)));
+        assert!(matches!(keys.open(1).await, Err(Error::Punctured)));
     }
 }

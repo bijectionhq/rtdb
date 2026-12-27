@@ -67,16 +67,11 @@
     "proof::places::element_index": "rust/crates/lang/src/places.rs",
     "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::reservation_bytes": "rust/crates/lang/src/series_step.rs",
-    "proof::evidence_step::retired_only": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::retirement_due": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::try_retired": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::evidence_time": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::prior_issuers": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::laws::every_nonempty_suffix_makes_progress": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_unfilled_group_cannot_overrun": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::a_tight_budget_cannot_prevent_a_spill": "verification/verus/w19_c15_steps/laws.rs",
@@ -86,7 +81,6 @@
     "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::filtering_preserves_the_reader_decision": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::a_later_head_covers_only_the_hot_round": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::laws::retirement_only_admits_kept_evidence": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
   },
   "controls": {
@@ -738,40 +732,6 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "w19_c15_evidence_retired_only": {
-      "defect": "Permits a retired key that still connects.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !shares_live_key\n",
-          "replace": "    shares_live_key\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "retired_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_retirement_due": {
-      "defect": "Rejects retirement at the current millisecond.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    match now_ms {\n        Some(now) => (through_ms as u128) <= now,\n        None => false,\n    }\n",
-          "replace": "    match now_ms {\n        Some(now) => (through_ms as u128) < now,\n        None => false,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "retirement_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c15_evidence_covers": {
       "defect": "Rejects evidence signed at retirement.",
       "mutate": [
@@ -785,23 +745,6 @@
         {
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
           "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_try_retired": {
-      "defect": "Lets a retired issuer answer a fresh request.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    kept && !accepted\n",
-          "replace": "pub(crate) fn try_retired(kept: bool, accepted: bool) -> bool {\n    !accepted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "try_retired",
           "category": "postcondition not satisfied"
         }
       ]
@@ -870,40 +813,6 @@
         {
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
           "function": "report_issuer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_evidence_time": {
-      "defect": "Rounds the retirement check down to a second.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    seconds as u128 * 1000 + millis as u128\n",
-          "replace": "    seconds as u128 * 1000\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "evidence_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_prior_issuers": {
-      "defect": "Compares a retired CA with itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    index\n",
-          "replace": "    _count\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "prior_issuers",
           "category": "postcondition not satisfied"
         }
       ]

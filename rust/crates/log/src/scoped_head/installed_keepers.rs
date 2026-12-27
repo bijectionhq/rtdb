@@ -333,7 +333,7 @@ impl ScopedHeadRegisters {
     pub(super) async fn matching_head(&self, key: &str, expected: &Tag) -> Result<HeadObject, RegisterError> {
         let object = self.head_object(key).await?.ok_or(RegisterError::Lost)?;
         if object.tag() != expected { return Err(RegisterError::Lost); }
-        Ok(object)
+        self.published(object).await
     }
 
     /// Take the directory tag before checking the head, also on retries. A departure
@@ -580,6 +580,8 @@ impl ScopedHeadRegisters {
     /// After the public head has moved or ended, order its last possible old roster before the census.
     /// The same tagged write fences late installations and attests the pool counts.
     pub(crate) async fn installations_clear(&self, db: &DbRef) -> ReadResult<bool> {
+        // The fence is a write, so an interrupted birth has to provision the directory first.
+        self.finish_head(&head_key(db)).await.map_err(read_error)?;
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (mut directory, tag) = self.edit_directory(db).await.map_err(read_error)?;
             let clear = match directory.clear(self, db).await {

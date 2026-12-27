@@ -54,14 +54,10 @@
     "proof::recorded_step::in_arm": "rust/crates/typed/src/submit/recorded_step.rs",
     "proof::recorded_step::named_place": "rust/crates/typed/src/submit/recorded_step.rs",
     "proof::recorded_step::named_edit": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::pool_keys_step::stages": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
     "proof::pool_keys_step::has_format": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
     "proof::pool_keys_step::key_start": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
     "proof::pool_keys_step::envelope": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::same_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
     "proof::pool_keys_step::own_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::read_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::write_answer": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
     "proof::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
@@ -392,23 +388,6 @@
         }
       ]
     },
-    "w22_c01_pool_keys_stages": {
-      "defect": "Draws a key for a caller that only opens.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "Purpose::Open => false",
-          "replace": "Purpose::Open => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "function": "stages",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c01_pool_keys_has_format": {
       "defect": "Takes an envelope of another format.",
       "mutate": [
@@ -460,70 +439,19 @@
         }
       ]
     },
-    "w22_c01_pool_keys_same_key": {
-      "defect": "Takes the key of another node for the own one.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "!has_format(own, kept) { return false; }",
-          "replace": "!has_format(own, kept) { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "function": "same_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c01_pool_keys_own_key": {
       "defect": "Uses a drawn key that no bucket kept.",
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "if kept { Some(key) } else { None }",
-          "replace": "Some(key)"
+          "find": "if won { Some(drawn) } else { None }\n}",
+          "replace": "Some(drawn)\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
           "function": "own_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_pool_keys_read_answer": {
-      "defect": "Tells a failed read as a bucket that does not answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "ReadAnswer::Failed(error) },\n    }\n}",
-          "replace": "ReadAnswer::Silent(error) },\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "function": "read_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c01_pool_keys_write_answer": {
-      "defect": "Tells a failed write as a key that is there.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "WriteAnswer::Failed(error) },\n    }\n}",
-          "replace": "WriteAnswer::Taken },\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "function": "write_answer",
           "category": "postcondition not satisfied"
         }
       ]

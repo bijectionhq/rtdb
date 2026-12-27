@@ -20,7 +20,7 @@ use aws_credential_types::{
 };
 use aws_sdk_s3::{
     Client,
-    config::{BehaviorVersion, Region, timeout::TimeoutConfig},
+    config::{BehaviorVersion, Region, http::HttpResponse, timeout::TimeoutConfig},
     error::{ProvideErrorMetadata, SdkError},
     operation::{get_bucket_versioning::GetBucketVersioningOutput, list_object_versions::ListObjectVersionsOutput, list_objects_v2::ListObjectsV2Output},
     primitives::{ByteStream, DateTime as AwsDateTime},
@@ -152,6 +152,51 @@ impl aws_sdk_s3::config::Intercept for ObjectReadResponse {
     }
 }
 
+/// Whether a reply may describe another request than this one. A cache marks what it replays with `Age`, and no conditional
+/// request here asks for a range. The absence of both proves no freshness: the provider must still answer directly.
+fn replayed(response: &HttpResponse) -> bool {
+    response.headers().get("age").is_some() || response.headers().get("content-range").is_some()
+}
+
+/// The one reply that says that a conditional write is done. The SDK takes any `2xx` for a success, and a `202` can come
+/// before the effect. What fails here is `Error::Remote`, an unknown outcome.
+#[derive(Clone, Copy, Debug)]
+enum WriteReceipt {
+    /// It names the version that it wrote, once.
+    Put,
+    /// Its tag is in the body.
+    Complete,
+    Delete,
+}
+
+impl WriteReceipt {
+    fn settles(self, response: &HttpResponse) -> bool {
+        let status = response.status().as_u16();
+        let whole = match self {
+            Self::Put => status == 200 && response.headers().get_all("etag").count() == 1,
+            Self::Complete => status == 200,
+            Self::Delete => matches!(status, 200 | 204),
+        };
+        whole && !replayed(response)
+    }
+}
+
+impl aws_sdk_s3::config::Intercept for WriteReceipt {
+    fn name(&self) -> &'static str { "WriteReceipt" }
+
+    fn read_after_deserialization(
+        &self,
+        context: &aws_sdk_s3::config::interceptors::AfterDeserializationInterceptorContextRef<'_>,
+        _: &aws_sdk_s3::config::RuntimeComponents,
+        _: &mut aws_sdk_s3::config::ConfigBag,
+    ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if context.output_or_error().is_ok() && !self.settles(context.response()) {
+            return Err("Incomplete S3 write receipt".into());
+        }
+        Ok(())
+    }
+}
+
 /// Passive native S3 byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct S3BlobStore {
@@ -258,11 +303,10 @@ impl S3BlobStore {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key = key.clone();
-        let conditional = known.is_some();
         let result = self.io.run_async(ctx, async move {
             let response = acts::get_object(&client).bucket(bucket).key(physical.as_str())
-                .set_if_none_match(known.map(|tag| tag.0))
-                .customize().interceptor(ObjectReadResponse(None))
+                .set_if_none_match(known.as_ref().map(|tag| tag.0.clone()))
+                .customize().interceptor(ObjectReadResponse(None)).interceptor(CompleteS3Read)
                 .send().await;
             match response {
                 Ok(out) => {
@@ -273,7 +317,12 @@ impl S3BlobStore {
                     })?.into_bytes();
                     Ok(TaggedObject::Changed(bytes, tag))
                 }
-                Err(error) if conditional && condition_status(&error) == Some(304) => Ok(TaggedObject::Unchanged),
+                Err(error) if known.as_ref().is_some_and(|known| confirms(&error, known)) => Ok(TaggedObject::Unchanged),
+                // A cache can replay an absence too.
+                Err(error) if replayed_failure(&error) && !sdk_denied(&error) => Err(Error::Remote {
+                    key: key.to_string(),
+                    message: format!("A cached or ranged S3 answer: {}", describe_sdk_error(&error)),
+                }),
                 Err(error) => Err(map_sdk_error(&key, error)),
             }
         }).await;
@@ -592,6 +641,38 @@ fn condition_status<E: ProvideErrorMetadata>(error: &SdkError<E>) -> Option<u16>
     sdk_status(error).filter(|status| !sdk_denied(error) && (*status != 404 || missing_object(error)))
 }
 
+fn replayed_failure<E>(error: &SdkError<E>) -> bool {
+    error.raw_response().is_some_and(replayed)
+}
+
+/// [`condition_status`] of a write. A reply that may describe another request proves nothing of this one.
+fn write_condition_status<E: ProvideErrorMetadata>(error: &SdkError<E>) -> Option<u16> {
+    condition_status(error).filter(|_| !replayed_failure(error))
+}
+
+/// Whether a failed read says that the object still has the version `known`: a direct `304` that names no other version. S3
+/// may leave the tag out.
+fn confirms<E: ProvideErrorMetadata>(error: &SdkError<E>, known: &Tag) -> bool {
+    if condition_status(error) != Some(304) || replayed_failure(error) { return false; }
+    let Some(response) = error.raw_response() else { return false };
+    let mut tags = response.headers().get_all("etag");
+    match (tags.next(), tags.next()) {
+        (None, _) => true,
+        (Some(tag), None) => tag == known.0,
+        (Some(_), Some(_)) => false,
+    }
+}
+
+/// Whether no credentials were found to sign the request, so it was never sent.
+fn unsigned<E: ProvideErrorMetadata + StdError + 'static>(error: &SdkError<E>) -> bool {
+    error.raw_response().is_none()
+        && std::iter::successors(error.source(), |&cause| cause.source()).any(|cause| cause.is::<CredentialsError>())
+}
+
+fn missing_bucket<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
+    missing_response(error, &["NoSuchBucket"]) && sdk_status(error) == Some(404)
+}
+
 fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkError<E>) -> String {
     let status = sdk_status(error);
     let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
@@ -659,21 +740,30 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
 /// Single-send conditional PUT and DELETE only. No generic read error
 /// (missing object, range failure or throttling) proves non-application.
 fn map_write_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    if logkeeper_net::s3_conditional_busy(sdk_status(&error), error.as_service_error().and_then(ProvideErrorMetadata::code)) {
+    if !replayed_failure(&error)
+        && logkeeper_net::s3_conditional_busy(sdk_status(&error), error.as_service_error().and_then(ProvideErrorMetadata::code))
+    {
         return Error::IoLaneFull;
     }
     map_multipart_error(key, error)
 }
 
-/// A multipart conflict cannot exclude concurrent completion. Only a
-/// denial or pre-admission throttle positively refuses this send.
+/// A multipart conflict cannot exclude concurrent completion. Only missing
+/// credentials, a denial, a pre-admission throttle or a missing bucket
+/// positively refuses this send. Any other transport fault may have come
+/// after it, so its cause is not read here.
 fn map_multipart_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    if condition_status(&error) == Some(429) {
+    if unsigned(&error) && let Some(mapped) = map_error_cause(key, &error) {
+        return mapped;
+    }
+    if write_condition_status(&error) == Some(429) {
         return Error::IoLaneFull;
     }
     let message = describe_sdk_error(&error);
     if sdk_denied(&error) {
         Error::PermissionDenied { key: key.to_string(), message }
+    } else if missing_bucket(&error) && !replayed_failure(&error) {
+        Error::probe_refused("s3", format!("The bucket of {key} does not exist: {message}"))
     } else {
         Error::Remote { key: key.to_string(), message }
     }
@@ -951,10 +1041,10 @@ impl BlobStore for S3BlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             match acts::create_object(&client).bucket(bucket).key(physical.as_str())
                 .body(ByteStream::from(bytes))
-                .customize().config_override(single_send()).send().await
+                .customize().config_override(single_send()).interceptor(WriteReceipt::Put).send().await
             {
                 Ok(out) => Ok(CreateOutcome::Created(require_strong_etag(&key, out.e_tag())?)),
-                Err(error) if condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
+                Err(error) if write_condition_status(&error) == Some(412) => Ok(CreateOutcome::Occupied),
                 Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
@@ -969,10 +1059,10 @@ impl BlobStore for S3BlobStore {
         self.io.run_async(&ReadContext::foreground(), async move {
             match acts::replace_object(&client, tag.0).bucket(bucket).key(physical.as_str())
                 .body(ByteStream::from(bytes))
-                .customize().config_override(single_send()).send().await
+                .customize().config_override(single_send()).interceptor(WriteReceipt::Put).send().await
             {
                 Ok(out) => Ok(ReplaceOutcome::Replaced(require_strong_etag(&key, out.e_tag())?)),
-                Err(error) if matches!(condition_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
+                Err(error) if matches!(write_condition_status(&error), Some(404 | 412)) => Ok(ReplaceOutcome::Conflict),
                 Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
@@ -986,11 +1076,11 @@ impl BlobStore for S3BlobStore {
         let bucket = self.bucket.clone();
         self.io.run_async(&ReadContext::foreground(), async move {
             match acts::delete_object_tagged(&client, tag.0).bucket(bucket).key(physical.as_str())
-                .customize().config_override(single_send()).send().await
+                .customize().config_override(single_send()).interceptor(WriteReceipt::Delete).send().await
             {
                 Ok(_) => Ok(DeleteOutcome::Deleted),
-                Err(error) if condition_status(&error) == Some(404) => Ok(DeleteOutcome::Missing),
-                Err(error) if condition_status(&error) == Some(412) => Ok(DeleteOutcome::Conflict),
+                Err(error) if write_condition_status(&error) == Some(404) => Ok(DeleteOutcome::Missing),
+                Err(error) if write_condition_status(&error) == Some(412) => Ok(DeleteOutcome::Conflict),
                 Err(error) => Err(map_write_error(&key, error)),
             }
         }).await
@@ -1552,13 +1642,14 @@ async fn complete_multipart(
         .multipart_upload(multipart)
         .customize()
         .config_override(single_send().timeout_config(TimeoutConfig::builder().read_timeout(COMPLETE_LIMIT).build()))
+        .interceptor(WriteReceipt::Complete)
         .send()
         .await
     {
         Ok(out) => Ok(MultipartCompletion::Outcome(CreateOutcome::Created(
             require_strong_etag(key, out.e_tag())?,
         ))),
-        Err(error) if condition_status(&error) == Some(412) => {
+        Err(error) if write_condition_status(&error) == Some(412) => {
             Ok(MultipartCompletion::Outcome(CreateOutcome::Occupied))
         }
         Err(error) if missing_response(&error, &["NoSuchUpload"]) => {
@@ -2380,7 +2471,7 @@ pub(crate) mod tests {
 
     #[test]
     fn response_statuses_cannot_turn_denials_into_absence_or_precondition_outcomes() {
-        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
+        use aws_sdk_s3::{error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
 
         let reply = |status: u16, code: &str| {
             let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
@@ -2402,7 +2493,7 @@ pub(crate) mod tests {
 
     #[test]
     fn absence_belongs_to_the_requested_s3_resource() {
-        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
+        use aws_sdk_s3::{error::ErrorMetadata, operation::get_object::GetObjectError, primitives::SdkBody};
 
         let reply = |status: u16, code: &str| {
             let response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
@@ -2433,7 +2524,7 @@ pub(crate) mod tests {
 
     #[test]
     fn response_statuses_preserve_permission_and_throttling() {
-        use aws_sdk_s3::{config::http::HttpResponse, operation::get_object::GetObjectError, primitives::SdkBody};
+        use aws_sdk_s3::{operation::get_object::GetObjectError, primitives::SdkBody};
 
         let key = ObjectKey::new("key").unwrap();
         let reply = |status: u16| {
@@ -2459,6 +2550,87 @@ pub(crate) mod tests {
         let error = SdkError::<GetObjectError>::construction_failure(CredentialsError::not_loaded("fixture"));
         assert!(matches!(map_sdk_error(&ObjectKey::new("key").unwrap(), error),
             Error::PermissionDenied { .. }));
+    }
+
+    #[test]
+    fn a_write_that_was_never_signed_or_has_no_bucket_is_refused_for_good() {
+        use aws_sdk_s3::{error::ErrorMetadata, operation::put_object::PutObjectError, primitives::SdkBody};
+
+        let key = ObjectKey::new("key").unwrap();
+        let unloaded = || SdkError::<PutObjectError>::construction_failure(CredentialsError::not_loaded("fixture"));
+        let no_bucket = || SdkError::service_error(
+            PutObjectError::generic(ErrorMetadata::builder().code("NoSuchBucket").build()),
+            HttpResponse::new(404u16.try_into().unwrap(), SdkBody::empty()),
+        );
+        for (unsigned, bucketless) in [
+            (map_write_error(&key, unloaded()), map_write_error(&key, no_bucket())),
+            (map_multipart_error(&key, unloaded()), map_multipart_error(&key, no_bucket())),
+        ] {
+            assert!(matches!(unsigned, Error::PermissionDenied { .. }) && !unsigned.is_unknown_write());
+            assert!(matches!(bucketless, Error::ProbeRefused { .. }) && !bucketless.is_unknown_write());
+        }
+        // A transport that failed says nothing of what it had sent.
+        let lost = SdkError::<PutObjectError>::construction_failure(rtdb_value::error::Anomaly::from_code(
+            rtdb_blob::error::PERMISSION_DENIED, "fixture transport",
+        ));
+        assert!(map_write_error(&key, lost).is_unknown_write());
+    }
+
+    #[test]
+    fn a_cached_or_ranged_reply_settles_no_conditional_write() {
+        use aws_sdk_s3::{error::ErrorMetadata, operation::put_object::PutObjectError, primitives::SdkBody};
+
+        let reply = |status: u16, headers: &[(&'static str, &'static str)]| {
+            let mut response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
+            for (name, value) in headers { response.headers_mut().append(*name, *value); }
+            response
+        };
+        let tag = ("etag", "\"v1\"");
+        assert!(WriteReceipt::Put.settles(&reply(200, &[tag])));
+        for (status, headers) in [
+            (200, &[][..]), (202, &[tag][..]), (200, &[tag, ("etag", "\"v2\"")][..]),
+            (200, &[tag, ("age", "0")][..]), (200, &[tag, ("content-range", "bytes 0-1/2")][..]),
+        ] {
+            assert!(!WriteReceipt::Put.settles(&reply(status, headers)), "{status} {headers:?}");
+        }
+        assert!(WriteReceipt::Complete.settles(&reply(200, &[])) && WriteReceipt::Delete.settles(&reply(204, &[])));
+        assert!(!WriteReceipt::Delete.settles(&reply(202, &[])) && !WriteReceipt::Delete.settles(&reply(204, &[("age", "1")])));
+
+        let key = ObjectKey::new("key").unwrap();
+        let failed = |status, code: &str, headers: &[(&'static str, &'static str)]| {
+            let metadata = ErrorMetadata::builder().code(code).build();
+            SdkError::service_error(PutObjectError::generic(metadata), reply(status, headers))
+        };
+        for (status, code) in [
+            (412, "PreconditionFailed"), (404, "NoSuchKey"), (404, "NoSuchBucket"), (409, "ConditionalRequestConflict"),
+            (429, "TooManyRequests"),
+        ] {
+            let cached = failed(status, code, &[("age", "1")]);
+            assert_eq!(write_condition_status(&cached), None, "{status} {code}");
+            assert!(map_write_error(&key, cached).is_unknown_write(), "{status} {code}");
+        }
+        assert_eq!(write_condition_status(&failed(412, "PreconditionFailed", &[])), Some(412));
+        assert!(matches!(map_write_error(&key, failed(403, "AccessDenied", &[("age", "1")])), Error::PermissionDenied { .. }));
+    }
+
+    #[test]
+    fn a_not_modified_answer_confirms_only_the_version_that_was_asked_for() {
+        use aws_sdk_s3::{operation::get_object::GetObjectError, primitives::SdkBody};
+
+        let reply = |status: u16, headers: &[(&'static str, &'static str)]| {
+            let mut response = HttpResponse::new(status.try_into().unwrap(), SdkBody::empty());
+            for (name, value) in headers { response.headers_mut().append(*name, *value); }
+            SdkError::<GetObjectError>::response_error("fixture error", response)
+        };
+        let known = Tag("\"old\"".into());
+        let old = ("etag", "\"old\"");
+        assert!(confirms(&reply(304, &[]), &known) && confirms(&reply(304, &[old]), &known));
+        for headers in [
+            &[("etag", "\"new\"")][..], &[old, ("etag", "\"new\"")][..], &[("etag", "W/\"old\"")][..], &[old, ("age", "1")][..],
+        ] {
+            assert!(!confirms(&reply(304, headers), &known), "{headers:?}");
+        }
+        assert!(!confirms(&reply(412, &[old]), &known));
     }
 
     #[test]
@@ -2926,7 +3098,7 @@ pub(crate) mod tests {
 
     #[test]
     fn non_conflict_409_on_s3_write_is_not_classified_as_definite_busy() {
-        use aws_sdk_s3::{config::http::HttpResponse, error::ErrorMetadata, operation::put_object::PutObjectError, primitives::SdkBody};
+        use aws_sdk_s3::{error::ErrorMetadata, operation::put_object::PutObjectError, primitives::SdkBody};
 
         let key = ObjectKey::new("key").unwrap();
         let reply = |code: &str| {

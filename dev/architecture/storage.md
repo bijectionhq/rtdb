@@ -100,6 +100,10 @@ S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter 
 The adapter ends every attempt: a service has 10 s to answer after the upload, which counts at 1 MiB/s, a client can name another limit, and 120 s bound the whole exchange with its body.
 The completion of a multipart upload has 60 s.
 A write whose answer did not come in time has an unknown outcome, as one with a lost reply has, and a conditional write is sent once.
+On S3 a conditional write is done only by a direct `200` with one entity tag, or a direct `200` or `204` for a deletion.
+A reply with an `Age` or `Content-Range` header may describe another request, so it settles no write and proves no absence or unchanged object; a denial stays a denial.
+A `304` confirms the version that was asked for only if it names no other one.
+A write that found no credentials to sign it and a write to a bucket that does not exist are definite failures; a credentials provider that timed out leaves the outcome unknown.
 The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.

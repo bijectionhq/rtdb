@@ -34,11 +34,23 @@ impl ScopedHeadRegisters {
         Ok((directory, tag))
     }
 
+    async fn birth_stands(&self, db: &DbRef) -> ReadResult<bool> {
+        let head = self.head_object(&head_key(db)).await.map_err(reader_refusal)?;
+        Ok(head.is_some_and(|object| object.is_gated()))
+    }
+
     pub(super) async fn installation_entries(
         &self, db: &DbRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
     ) -> ReadResult<(Vec<(Uuid, Installation)>, Option<DepartureCursor>)> {
-        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (directory, _) = self.directory(db).await.map_err(reader_refusal)?;
+        for attempt in 0..MAX_HEAD_CAS_ATTEMPTS {
+            let directory = match self.directory(db).await {
+                Ok((directory, _)) => directory,
+                // A head whose birth is not finished has installed no segment, so its missing directory is an empty one.
+                Err(_) if self.birth_stands(db).await? => return Ok((Vec::new(), None)),
+                // The birth can finish between the two reads.
+                Err(_) if attempt == 0 => continue,
+                Err(error) => return Err(reader_refusal(error)),
+            };
             match directory.entries(self, db, after, limit, only).await {
                 Err(RegisterError::Busy) => continue,
                 other => return other.map_err(reader_refusal),
