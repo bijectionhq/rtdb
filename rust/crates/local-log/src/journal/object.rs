@@ -11,41 +11,16 @@ use std::{borrow::Cow, io};
 
 use zeroize::Zeroizing;
 
+use super::journal_step::{self, Fragment};
+
 fn invalid(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
-
-/// Which part of its decision a record has.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum Part {
-    Whole = 0,
-    First = 1,
-    Middle = 2,
-    Last = 3,
-}
-
-impl Part {
-    fn at(first: bool, last: bool) -> Self {
-        match (first, last) {
-            (true, true) => Self::Whole,
-            (true, false) => Self::First,
-            (false, false) => Self::Middle,
-            (false, true) => Self::Last,
-        }
-    }
-
-    fn read(tag: u8) -> Option<Self> {
-        [Self::Whole, Self::First, Self::Middle, Self::Last].into_iter().find(|part| *part as u8 == tag)
-    }
-}
 
 /// The records of one decision, of at most `limit` bytes each. `limit` has room for more than the tag.
 pub(super) fn records(decision: &[u8], limit: usize) -> impl Iterator<Item = Vec<u8>> {
-    let room = limit.saturating_sub(1).max(1);
-    let count = decision.len().div_ceil(room).max(1);
-    let mut chunks = decision.chunks(room);
+    let mut chunks = decision.chunks(journal_step::chunk_room(limit));
+    let count = journal_step::record_count(chunks.len());
     (0..count).map(move |index| {
-        let part = Part::at(index == 0, index + 1 == count);
-        let mut record = vec![part as u8];
+        let mut record = vec![journal_step::record_tag(index, count)];
         record.extend_from_slice(chunks.next().unwrap_or_default());
         record
     })
@@ -59,16 +34,21 @@ impl Assembly {
     /// The decision that ends with `record`.
     pub(super) fn take<'a>(&mut self, record: &'a [u8]) -> io::Result<Option<Cow<'a, [u8]>>> {
         let (tag, chunk) = record.split_first().ok_or_else(|| invalid("empty journal record"))?;
-        let part = Part::read(*tag).ok_or_else(|| invalid("unknown journal record"))?;
-        let begun = self.0.take();
-        match part {
-            Part::Whole => return Ok(Some(Cow::Borrowed(chunk))),
-            Part::First => self.0 = Some(chunk.to_vec()),
-            Part::Middle | Part::Last => {
-                let mut decision = begun.ok_or_else(|| invalid("a journal decision without its beginning"))?;
+        match journal_step::fragment(*tag, self.0.take()) {
+            Fragment::Whole => return Ok(Some(Cow::Borrowed(chunk))),
+            Fragment::First => self.0 = Some(chunk.to_vec()),
+            Fragment::Middle(mut decision) => {
                 decision.extend_from_slice(chunk);
-                if part == Part::Last { return Ok(Some(Cow::Owned(decision))); }
                 self.0 = Some(decision);
+            }
+            Fragment::Last(mut decision) => {
+                decision.extend_from_slice(chunk);
+                return Ok(Some(Cow::Owned(decision)));
+            }
+            Fragment::Orphan => return Err(invalid("a journal decision without its beginning")),
+            Fragment::Unknown(prior) => {
+                self.0 = prior;
+                return Err(invalid("unknown journal record"));
             }
         }
         Ok(None)
@@ -117,13 +97,14 @@ impl Root {
     /// Delivers the decisions that `bytes` carries behind its prefix, in order.
     pub(super) fn carried(bytes: &[u8], each: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
         let (_, _, mut rest) = Self::split(bytes)?;
-        while let Some((length, behind)) = rest.split_first_chunk::<8>() {
+        while !rest.is_empty() {
+            let (length, behind) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("trailing bytes in a journal root"))?;
             let length = usize::try_from(u64::from_be_bytes(*length)).map_err(io::Error::other)?;
-            let (decision, next) = behind.split_at_checked(length).ok_or_else(|| invalid("a cut decision in a journal root"))?;
+            let (decision, next) = journal_step::root_prefix(behind, length).ok_or_else(|| invalid("a cut decision in a journal root"))?;
             each(decision)?;
             rest = next;
         }
-        if rest.is_empty() { Ok(()) } else { Err(invalid("trailing bytes in a journal root")) }
+        Ok(())
     }
 
     fn split(bytes: &[u8]) -> io::Result<(Self, &[u8], &[u8])> {
@@ -131,7 +112,7 @@ impl Root {
         let (rest, image) = bytes.split_last_chunk::<8>().ok_or_else(malformed)?;
         let (rest, through) = rest.split_last_chunk::<8>().ok_or_else(malformed)?;
         let image = usize::try_from(u64::from_be_bytes(*image)).map_err(io::Error::other)?;
-        let (plain, carried) = rest.split_at_checked(image).ok_or_else(malformed)?;
+        let (plain, carried) = journal_step::root_prefix(rest, image).ok_or_else(malformed)?;
         Ok((Self { through: u64::from_be_bytes(*through), image }, plain, carried))
     }
 }
@@ -166,6 +147,29 @@ mod tests {
         assert!(assembled(&cut[..2]).unwrap().is_empty());
         assert!(assembled(&cut[1..2]).is_err());
         assert!(assembled(&[vec![4, 0]]).is_err() && assembled(&[vec![]]).is_err());
+    }
+
+    #[test]
+    fn only_a_started_decision_accepts_a_continuation() {
+        let mut assembly = Assembly::default();
+        for tag in [2, 3] { assert!(assembly.take(&[tag]).is_err()); }
+        assert!(assembly.take(&[1, 7]).unwrap().is_none());
+        assert!(assembly.take(&[4]).is_err());
+        assert_eq!(assembly.take(&[3, 8]).unwrap().unwrap().as_ref(), &[7, 8]);
+        assert!(assembly.take(&[3]).is_err());
+    }
+
+    #[test]
+    fn a_truncated_length_or_payload_cannot_reach_the_reader() {
+        for cut in 1..10 {
+            let mut writer = RootWriter::new(4, b"");
+            writer.carry(b"ab");
+            writer.bytes.truncate(cut);
+            let mut called = false;
+            let result = Root::carried(&writer.finish(), &mut |_| { called = true; Ok(()) });
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert!(!called);
+        }
     }
 
     #[test]

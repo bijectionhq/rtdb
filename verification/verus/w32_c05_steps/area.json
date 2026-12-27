@@ -2,6 +2,7 @@
   "summary": "Pure decisions for opaque journals, maintained populations, and the pages of joins.",
   "caller_sources": [
     "rust/crates/local-log/src/journal.rs",
+    "rust/crates/local-log/src/journal/object.rs",
     "rust/crates/typed-model/src/replication/population.rs",
     "rust/crates/typed-engine/src/read.rs"
   ],
@@ -35,7 +36,12 @@
     "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_change_leads_from_the_earlier_weight_to_the_later": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_withdrawal_empties_the_key": "verification/verus/w32_c05_steps/laws.rs",
-    "proof::laws::a_corrected_weight_is_a_weight": "verification/verus/w32_c05_steps/laws.rs"
+    "proof::laws::a_corrected_weight_is_a_weight": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::journal_step::chunk_room": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::record_count": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::record_tag": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::fragment": "rust/crates/local-log/src/journal/journal_step.rs",
+    "proof::journal_step::root_prefix": "rust/crates/local-log/src/journal/journal_step.rs"
   },
   "controls": {
     "w32_c05_journal_domain": {
@@ -323,6 +329,91 @@
         {
           "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
           "function": "resumed_fact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_chunk_room": {
+      "defect": "Forgets the byte occupied by the tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "if limit > 1 { limit - 1 }",
+          "replace": "if limit > 1 { limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "chunk_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_record_count": {
+      "defect": "Drops the record for an empty decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "if chunks == 0 { 1 } else { chunks }",
+          "replace": "chunks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "record_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_record_tag": {
+      "defect": "Marks a final continuation as a middle record.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "(false, true) => 3,",
+          "replace": "(false, true) => 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "record_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_fragment": {
+      "defect": "Completes a decision on its first continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "(2, Some(buffer)) => Fragment::Middle(buffer),",
+          "replace": "(2, Some(buffer)) => Fragment::Last(buffer),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "fragment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_local_log_root_prefix": {
+      "defect": "Rejects a payload that ends exactly at the boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "find": "if length > bytes.len() { return None; }",
+          "replace": "if length >= bytes.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/journal/journal_step.rs",
+          "function": "root_prefix",
           "category": "postcondition not satisfied"
         }
       ]

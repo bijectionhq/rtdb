@@ -119,3 +119,82 @@ pub(super) fn checkpoint_standing(at: u64, through: u64, same_image: bool) -> St
 pub(super) fn follows(previous: u64, next: u64) -> bool {
     previous < u64::MAX && next == previous + 1
 }
+
+/// Leave one byte for the tag and keep the chunk size positive even for a degenerate limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= 1,
+    limit > 1 ==> out + 1 == limit,
+    limit <= 1 ==> out == 1,
+))]
+pub(super) fn chunk_room(limit: usize) -> usize {
+    if limit > 1 { limit - 1 } else { 1 }
+}
+
+/// The empty decision still needs a whole record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    chunks == 0 ==> out == 1,
+    chunks > 0 ==> out == chunks,
+))]
+pub(super) fn record_count(chunks: usize) -> usize {
+    if chunks == 0 { 1 } else { chunks }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 0 <==> index == 0 && count == 1,
+    out == 1 <==> index == 0 && count != 1,
+    out == 2 <==> index != 0 && index + 1 != count,
+    out == 3 <==> index != 0 && index + 1 == count,
+))]
+pub(super) fn record_tag(index: usize, count: usize) -> u8 {
+    match (index == 0, count > 0 && index == count - 1) {
+        (true, true) => 0,
+        (true, false) => 1,
+        (false, false) => 2,
+        (false, true) => 3,
+    }
+}
+
+/// A continuation carries the buffer it extends.
+/// A fresh start discards any incomplete decision left by a crash.
+pub(super) enum Fragment<T> {
+    Whole,
+    First,
+    Middle(T),
+    Last(T),
+    Orphan,
+    Unknown(Option<T>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Whole <==> tag == 0,
+    out is First <==> tag == 1,
+    out is Middle <==> tag == 2 && begun is Some,
+    out is Last <==> tag == 3 && begun is Some,
+    out matches Fragment::Middle(buffer) ==> begun == Some(buffer),
+    out matches Fragment::Last(buffer) ==> begun == Some(buffer),
+    out is Orphan <==> (tag == 2 || tag == 3) && begun is None,
+    tag > 3 ==> out == Fragment::Unknown(begun),
+))]
+pub(super) fn fragment<T>(tag: u8, begun: Option<T>) -> Fragment<T> {
+    match (tag, begun) {
+        (0, _) => Fragment::Whole,
+        (1, _) => Fragment::First,
+        (2, Some(buffer)) => Fragment::Middle(buffer),
+        (3, Some(buffer)) => Fragment::Last(buffer),
+        (2 | 3, None) => Fragment::Orphan,
+        (_, prior) => Fragment::Unknown(prior),
+    }
+}
+
+/// Both the root image and each carried decision must fit before the next field.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> length <= bytes@.len(),
+    out matches Some((front, rest)) ==> front@.len() == length && bytes@ == front@ + rest@,
+))]
+pub(super) fn root_prefix(bytes: &[u8], length: usize) -> Option<(&[u8], &[u8])> {
+    if length > bytes.len() { return None; }
+    let (front, rest) = bytes.split_at(length);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= front@ + rest@); }
+    Some((front, rest))
+}

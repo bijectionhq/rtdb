@@ -22812,16 +22812,15 @@ rust/crates/local-log/src/journal.rs	replay	shell	forwards each decision that a 
 rust/crates/local-log/src/journal.rs	root	shell	forwards to one of two logs
 rust/crates/local-log/src/journal.rs	settle	shell	maps a proved standing to its settlement
 rust/crates/local-log/src/journal.rs	withheld_clock	shell	reads the withheld time of the local log
-rust/crates/local-log/src/journal/object.rs	at	shell	maps the first and last chunk flags to the four journal record tags
-rust/crates/local-log/src/journal/object.rs	carried	shell	walks checked length-prefixed decisions in order and rejects leftover bytes
+rust/crates/local-log/src/journal/object.rs	carried	shell	Reads each length and delivers the slice returned by root_prefix in order.
 rust/crates/local-log/src/journal/object.rs	carry	shell	appends a length-prefixed decision to the root buffer
 rust/crates/local-log/src/journal/object.rs	finish	shell	appends the covered position and image length to the root buffer
 rust/crates/local-log/src/journal/object.rs	image	shell	borrows the recorded image prefix or an empty slice when it is unavailable
 rust/crates/local-log/src/journal/object.rs	new	shell	copies the root image and retains its length and covered position
-rust/crates/local-log/src/journal/object.rs	read	shell	looks up a record tag or projects the root from the checked split
-rust/crates/local-log/src/journal/object.rs	records	shell	chunks one decision to the available room and prefixes each chunk with its part tag
-rust/crates/local-log/src/journal/object.rs	split	shell	decodes the two fixed-width suffixes and splits the image at its checked length
-rust/crates/local-log/src/journal/object.rs	take	shell	assembles tagged chunks and returns a decision only at a whole or final record
+rust/crates/local-log/src/journal/object.rs	read	shell	Projects the root from the checked split.
+rust/crates/local-log/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
+rust/crates/local-log/src/journal/object.rs	split	shell	Decodes the two fixed-width suffixes and passes the image length to root_prefix.
+rust/crates/local-log/src/journal/object.rs	take	shell	Borrows or extends the buffer selected by fragment and reports malformed input.
 rust/crates/local-log/src/lib.rs	create	shell	creates the site and the log in it
 rust/crates/local-log/src/lib.rs	new	shell	holds the path
 rust/crates/local-log/src/lib.rs	open	shell	opens the site and the log in it
