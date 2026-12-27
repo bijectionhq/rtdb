@@ -67,13 +67,13 @@ use super::{
     ranked_plan::check_window,
     text_top_k::{
         analyze_text_row, score_text_candidate, stored_text_entry_extra_size, text_candidate_overhead_bytes,
-        ExactTextStep, MaintainedExactTextTopK, TextQuery, TextRowAnalysis, TextStatistics, TextTermSpec,
+        MaintainedExactTextTopK, TextQuery, TextRowAnalysis, TextStatistics, TextTermSpec,
     },
     top_k::{
         checked_entry_bytes, ranked_index_bytes, ExactVectorCounter, MaintainedTopK, PriorRowState, RankedKey,
-        RankedRowChange, RankedRowKey, RefillReason, TopKChange, TopKOrder, TopKStep,
+        RankedRowChange, RankedRowKey, RefillReason, TopKChange, TopKOrder,
     },
-    vector_top_k::{exact_vector_state_from_stored, ExactVectorStep, MaintainedExactVectorTopK, VectorRowState},
+    vector_top_k::{exact_vector_state_from_stored, MaintainedExactVectorTopK, VectorRowState},
 };
 
 /// Upper bound on continuation pages fetched for one leg during seeding or refill
@@ -1995,6 +1995,16 @@ enum FusedLegRuntime {
     },
 }
 
+impl FusedLegRuntime {
+    fn predicate(&self) -> &Predicate {
+        match self {
+            Self::Spatial { leg, .. } => &leg.predicate,
+            Self::Vector { leg, .. } => &leg.predicate,
+            Self::Text { leg, .. } => &leg.predicate,
+        }
+    }
+}
+
 enum RankedInner {
     Spatial {
         leg: SpatialLegSpec,
@@ -2258,11 +2268,7 @@ impl RankedInner {
             Self::Spatial { leg, .. } => &leg.predicate.table == table,
             Self::Vector { leg, .. } => &leg.predicate.table == table,
             Self::Text { leg, .. } => &leg.predicate.table == table,
-            Self::Fused { legs, .. } => legs.iter().any(|leg| match leg {
-                FusedLegRuntime::Vector { leg, .. } => &leg.predicate.table == table,
-                FusedLegRuntime::Text { leg, .. } => &leg.predicate.table == table,
-                FusedLegRuntime::Spatial { leg, .. } => &leg.predicate.table == table,
-            }),
+            Self::Fused { legs, .. } => legs.iter().any(|leg| &leg.predicate().table == table),
             Self::Joined { left, partner, .. } => {
                 &partner.predicate.table == table || left.watches_table(table)
             }
@@ -2332,11 +2338,7 @@ fn step_spatial(
     if changes.is_empty() {
         return Ok(false);
     }
-    match operator.apply_batch(changes, ranked_entry_row_bytes) {
-        TopKStep::Quiet => Ok(false),
-        TopKStep::Changed { .. } => Ok(true),
-        TopKStep::NeedsRefill(reason) => Err(reason),
-    }
+    operator.apply_batch(changes, ranked_entry_row_bytes).into_changed()
 }
 
 fn spatial_changes<R: Clone + PartialEq>(
@@ -2404,11 +2406,7 @@ fn step_vector(
     if batch.is_empty() {
         return Ok(false);
     }
-    match operator.apply_batch(batch, ranked_entry_row_bytes) {
-        ExactVectorStep::Quiet => Ok(false),
-        ExactVectorStep::Changed { .. } => Ok(true),
-        ExactVectorStep::NeedsRefill(reason) => Err(reason),
-    }
+    operator.apply_batch(batch, ranked_entry_row_bytes).into_changed()
 }
 
 fn step_text(
@@ -2422,11 +2420,7 @@ fn step_text(
     if batch.is_empty() {
         return Ok(false);
     }
-    match operator.apply_batch(batch, ranked_entry_row_bytes) {
-        ExactTextStep::Quiet => Ok(false),
-        ExactTextStep::Changed { .. } => Ok(true),
-        ExactTextStep::NeedsRefill(reason) => Err(reason),
-    }
+    operator.apply_batch(batch, ranked_entry_row_bytes).into_changed()
 }
 
 /// The changes of one fused leg, and how many there are.

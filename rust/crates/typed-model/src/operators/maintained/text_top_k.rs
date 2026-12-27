@@ -140,6 +140,16 @@ pub enum ExactTextStep<R> {
     NeedsRefill(RefillReason),
 }
 
+impl<R> ExactTextStep<R> {
+    pub(super) fn into_changed(self) -> Result<bool, RefillReason> {
+        match self {
+            Self::Quiet => Ok(false),
+            Self::Changed { .. } => Ok(true),
+            Self::NeedsRefill(reason) => Err(reason),
+        }
+    }
+}
+
 /// Passive bounded top-k operator for exact pattern-free BM25 text queries.
 pub struct MaintainedExactTextTopK<R> {
     index_version: RankedIndexVersion,

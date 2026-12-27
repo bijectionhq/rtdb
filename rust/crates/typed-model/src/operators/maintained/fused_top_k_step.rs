@@ -67,6 +67,14 @@ pub(crate) fn fused_leg_count_matches(given: usize, expected: usize) -> bool {
     given == expected
 }
 
+/// A vector change can affect eligibility even when its ranked window stays quiet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_ceiling && changes > 0),
+))]
+pub(crate) fn ceiling_batch(has_ceiling: bool, changes: usize) -> bool {
+    has_ceiling && changes != 0
+}
+
 /// Whether a fused batch step must recompute RRF scores and rankings.
 #[cfg_attr(verus_keep_ghost, verus_spec(recompute =>
     ensures

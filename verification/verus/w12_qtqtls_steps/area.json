@@ -100,6 +100,7 @@
     "proof::fused_top_k_step::fused_truncated_flag": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
     "proof::fused_top_k_step::fused_leg_count_matches": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
     "proof::fused_top_k_step::fused_batch_needs_recompute": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::ceiling_batch": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
     "proof::fused_top_k_step::fused_leg_position_rank": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
     "proof::fused_top_k_step::fused_window_truncated": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
     "proof::fused_top_k_step::fused_leg_own_bytes": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
@@ -1471,6 +1472,23 @@
         {
           "file": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
           "function": "fused_leg_count_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_qtqtls_ceiling_batch": {
+      "defect": "A single vector update fails to trigger a ceiling check when ranks stay quiet.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
+          "find": "has_ceiling && changes != 0",
+          "replace": "has_ceiling && changes > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
+          "function": "ceiling_batch",
           "category": "postcondition not satisfied"
         }
       ]

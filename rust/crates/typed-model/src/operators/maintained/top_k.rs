@@ -150,6 +150,16 @@ pub enum TopKStep<S, K, R> {
     NeedsRefill(RefillReason),
 }
 
+impl<S, K, R> TopKStep<S, K, R> {
+    pub(super) fn into_changed(self) -> Result<bool, RefillReason> {
+        match self {
+            Self::Quiet => Ok(false),
+            Self::Changed { .. } => Ok(true),
+            Self::NeedsRefill(reason) => Err(reason),
+        }
+    }
+}
+
 /// A score that a window ranks by. The window keeps its word, which has the same order and gives the score back bit for bit.
 pub trait Score: Copy + PartialEq {
     type Word: Again;

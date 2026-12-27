@@ -111,6 +111,16 @@ pub enum ExactVectorStep<R> {
     NeedsRefill(RefillReason),
 }
 
+impl<R> ExactVectorStep<R> {
+    pub(super) fn into_changed(self) -> Result<bool, RefillReason> {
+        match self {
+            Self::Quiet => Ok(false),
+            Self::Changed { .. } => Ok(true),
+            Self::NeedsRefill(reason) => Err(reason),
+        }
+    }
+}
+
 fn validate_candidate(score: F64, within: Option<F64>) -> Result<(), RefillReason> {
     if !vector_top_k_step::valid_score(score.0.is_finite(), score.0 < 0.0, score.0 > 2.0)
         || crate::query::beyond_ceiling(score, within)

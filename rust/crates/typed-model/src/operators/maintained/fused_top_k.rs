@@ -34,12 +34,12 @@ use crate::operators::query::tuple_expr::WrittenValue;
 pub use super::joined_page::PartnerStored;
 use super::{
     byte_sums::{sum_bytes, times}, fused_top_k_step, joined_buckets::bucket_page, joined_page::JoinedPage,
-    text_top_k::{ExactTextStep, MaintainedExactTextTopK, TextRowAnalysis},
+    text_top_k::{MaintainedExactTextTopK, TextRowAnalysis},
     top_k::{
         ranked_index_bytes, ExactVectorCounter, MaintainedTopK, PriorRowState, RankedRowChange, RankedRowKey,
-        RefillReason, TopKChange, TopKStep,
+        RefillReason, TopKChange,
     },
-    vector_top_k::{ExactVectorStep, MaintainedExactVectorTopK, VectorRowState},
+    vector_top_k::{MaintainedExactVectorTopK, VectorRowState},
 };
 
 /// One exact ranked window inside [`MaintainedExactFusedTopK`].
@@ -319,26 +319,15 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     /// Visit every resident row across all legs without cloning.
     pub fn visit_resident_rows(&self, mut visit: impl FnMut(&TableName, &R)) {
-        if self.poisoned.is_some() {
+        if self.is_poisoned() {
             return;
         }
         for leg in &self.legs {
+            let mut emit = |row: &R| visit(&leg.table, row);
             match &leg.kind {
-                FusedLegKind::Vector(v) => {
-                    for (_, _, row) in v.resident_entries() {
-                        visit(&leg.table, row);
-                    }
-                }
-                FusedLegKind::Spatial { operator, .. } => {
-                    for (_, _, row) in operator.resident_entries() {
-                        visit(&leg.table, row);
-                    }
-                }
-                FusedLegKind::Text(t) => {
-                    for (_, _, row) in t.resident_entries() {
-                        visit(&leg.table, row);
-                    }
-                }
+                FusedLegKind::Vector(v) => v.resident_entries().for_each(|(_, _, row)| emit(row)),
+                FusedLegKind::Spatial { operator, .. } => operator.resident_entries().for_each(|(_, _, row)| emit(row)),
+                FusedLegKind::Text(t) => t.resident_entries().for_each(|(_, _, row)| emit(row)),
             }
         }
     }
@@ -463,26 +452,15 @@ fn step_one_fused_leg<R: Clone + PartialEq, M: Fn(&RankedRowKey, &F64, &R) -> u6
 ) -> Result<(bool, bool), RefillReason> {
     match (&mut leg.kind, changes) {
         (FusedLegKind::Vector(vec_op), FusedLegChange::Vector(batch)) => {
-            let ceiling = leg.has_vector_ceiling && !batch.is_empty();
-            match vec_op.apply_batch(batch, measure_bytes) {
-                ExactVectorStep::Quiet => Ok((false, ceiling)),
-                ExactVectorStep::Changed { .. } => Ok((true, ceiling)),
-                ExactVectorStep::NeedsRefill(reason) => Err(reason),
-            }
+            let ceiling = fused_top_k_step::ceiling_batch(leg.has_vector_ceiling, batch.len());
+            Ok((vec_op.apply_batch(batch, measure_bytes).into_changed()?, ceiling))
         }
         (FusedLegKind::Spatial { operator, .. }, FusedLegChange::Spatial(batch)) => {
-            match operator.apply_batch(batch, |key, rank, row| measure_bytes(key, &rank.score, row)) {
-                TopKStep::Quiet => Ok((false, false)),
-                TopKStep::Changed { .. } => Ok((true, false)),
-                TopKStep::NeedsRefill(reason) => Err(reason),
-            }
+            let step = operator.apply_batch(batch, |key, rank, row| measure_bytes(key, &rank.score, row));
+            Ok((step.into_changed()?, false))
         }
         (FusedLegKind::Text(text_op), FusedLegChange::Text(batch)) => {
-            match text_op.apply_batch(batch, measure_bytes) {
-                ExactTextStep::Quiet => Ok((false, false)),
-                ExactTextStep::Changed { .. } => Ok((true, false)),
-                ExactTextStep::NeedsRefill(reason) => Err(reason),
-            }
+            Ok((text_op.apply_batch(batch, measure_bytes).into_changed()?, false))
         }
         _ => Err(RefillReason::InvalidSeed),
     }
@@ -1237,6 +1215,15 @@ mod tests {
     }
 
     #[test]
+    fn a_single_vector_edit_can_require_recomputing_a_quiet_window() {
+        use fused_top_k_step::{ceiling_batch, fused_batch_needs_recompute};
+
+        assert!(fused_batch_needs_recompute(false, ceiling_batch(true, 1)));
+        assert!(!fused_batch_needs_recompute(false, ceiling_batch(true, 0)));
+        assert!(!fused_batch_needs_recompute(false, ceiling_batch(false, 1)));
+    }
+
+    #[test]
     fn fused_exact_recomputes_rrf_on_rank_shift_and_enforces_vector_within_ceiling() {
         let query_vec = vec![1.0f32, 0.0];
         let within = Some(F64(0.5));
@@ -1325,6 +1312,14 @@ mod tests {
             ceiling_check,
         )
         .unwrap();
+
+        let mut residents = Vec::new();
+        fused.visit_resident_rows(|table, row| {
+            assert_eq!(table, &docs_table());
+            residents.push(row.id.clone());
+        });
+        residents.sort();
+        assert_eq!(residents, [a.id.clone(), a.id.clone(), b.id.clone(), b.id.clone(), no_vec.id.clone()]);
 
         // "novec" has no vector so vector ceiling excludes it even though it was text rank 1!
         let snap = fused.snapshot();

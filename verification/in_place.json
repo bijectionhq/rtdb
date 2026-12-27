@@ -128386,6 +128386,7 @@
         "rtdb_typed_model::operators::maintained::failed_pairs::FailedPairs::settled": "rust/crates/typed-model/src/operators/maintained/failed_pairs.rs",
         "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_all_legs_complete_flag": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
         "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_batch_needs_recompute": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
+        "rtdb_typed_model::operators::maintained::fused_top_k_step::ceiling_batch": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
         "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_leg_count_matches": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
         "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_leg_own_bytes": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
         "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_leg_position_rank": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
@@ -134547,6 +134548,13 @@
           "file": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    !is_poisoned && all_legs_complete\n}",
           "replace": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    let _ = is_poisoned; all_legs_complete\n}"
+        },
+        "w12_qtqtls_ceiling_batch": {
+          "function": "rtdb_typed_model::operators::maintained::fused_top_k_step::ceiling_batch",
+          "file": "rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs",
+          "find": "has_ceiling && changes != 0",
+          "replace": "has_ceiling && changes > 1",
+          "defect": "A single vector update fails to trigger a ceiling check when ranks stay quiet."
         },
         "w12_ftk_batch_recompute_ignores_ceiling": {
           "function": "rtdb_typed_model::operators::maintained::fused_top_k_step::fused_batch_needs_recompute",

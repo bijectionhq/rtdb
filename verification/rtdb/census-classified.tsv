@@ -35868,7 +35868,7 @@ rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	snapshot_bytes_c
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	spatial_window	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_all_fused_legs	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_guard_only_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
-rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_one_fused_leg	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
+rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_one_fused_leg	shell	Pairs a batch with the matching operator and returns into_changed alongside ceiling_batch for vector legs. Mismatched kinds refuse the seed.
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_repaired_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	truncated	shell	asks the held leg; open callees: pre_require_all_truncated (this file)
@@ -35876,7 +35876,7 @@ rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	update_guard_lef
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	validate_partner_buckets	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	verify_one_partner_prior	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	verify_partner_prior_images	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
-rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	visit_resident_rows	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
+rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	visit_resident_rows	shell	Visits the resident entries of each leg with its table in leg order while the fused operator is unpoisoned.
 rust/crates/typed-model/src/operators/maintained/number_sum.rs	extra_bytes	shell	Projects the retained byte count from the active accumulator.
 rust/crates/typed-model/src/operators/maintained/number_sum.rs	linear	shell	Moves out the linear state or restores the decimal state on an incompatible measure.
 rust/crates/typed-model/src/operators/maintained/number_sum.rs	room_for	shell	Dispatches by measure and accumulator, using the admission and growth steps before querying decimal storage.
@@ -36020,7 +36020,7 @@ rust/crates/typed-model/src/operators/maintained/ranked_state.rs	partner_seeds	s
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	partner_table_identity	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	per_table	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	place	shell	partner_row_is_selected and partner_row_fits of the verified steps decide; an uncached key or a differing shared row is refused
-rust/crates/typed-model/src/operators/maintained/ranked_state.rs	predicate	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-model/src/operators/maintained/ranked_state.rs	predicate	shell	Borrows the predicate from the spatial, vector or text leg of a fused specification or runtime.
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	predicate_bytes	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	prior_of_deleted	shell	maps one flag to the prior state that it names
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	prior_state	shell	looks up the prior row state that prior::told names
@@ -36107,7 +36107,7 @@ rust/crates/typed-model/src/operators/maintained/ranked_state.rs	vector_seed	she
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	visit_resident	shell	visits the resident rows of the operator that is held
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	visit_seed_rows	shell	visits the rows held by each ranked seed leg
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	watches_row_of	shell	compares the table of a row event with the tables that this state watches
-rust/crates/typed-model/src/operators/maintained/ranked_state.rs	watches_table	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-model/src/operators/maintained/ranked_state.rs	watches_table	shell	Compares the watched table with each leg predicate and follows both sides of a joined watch.
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	window_progress	shell	seed validation and page planning over ranked_seed_step and ranked_state_step
 rust/crates/typed-model/src/operators/maintained/ranked_state.rs	within_bound	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/operators/maintained/relational.rs	apply	shell	thin maintained-relation shell over verified relational_step and join/group steps
@@ -36208,6 +36208,7 @@ rust/crates/typed-model/src/operators/maintained/text_top_k.rs	invalidate_with	s
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	keeps_epoch	shell	epoch_touch of the verified text_step decides each change
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	prior	shell	names the prior state without its row
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	ranked_changes	shell	a matching row is scored and kept, and any other is deleted
+rust/crates/typed-model/src/operators/maintained/text_top_k.rs	into_changed	shell	Projects the operator result to a change flag and propagates the original refill reason.
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	resident_entries	shell	lists what the operator holds, and nothing once it is poisoned
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	same_text	shell	compares the length and the frequencies of two known rows
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	score_candidate	shell	adds_score of the verified text_step decides which terms add; sums their scores in floating point
@@ -36235,6 +36236,7 @@ rust/crates/typed-model/src/operators/maintained/top_k.rs	record_delete	shell	co
 rust/crates/typed-model/src/operators/maintained/top_k.rs	record_insert	shell	counts one more row by `one_more`
 rust/crates/typed-model/src/operators/maintained/top_k.rs	rescore_all	shell	offers each entry again under its new score
 rust/crates/typed-model/src/operators/maintained/top_k.rs	rescore_complete_then_apply	shell	rescores as `rescoring` says and applies the changes
+rust/crates/typed-model/src/operators/maintained/top_k.rs	into_changed	shell	Projects the operator result to a change flag and propagates the original refill reason.
 rust/crates/typed-model/src/operators/maintained/top_k.rs	resident_entries	shell	the entries in rank order
 rust/crates/typed-model/src/operators/maintained/top_k.rs	retract_changed	shell	removes the entries that a commit changes; `dropped_behind` remembers a loss
 rust/crates/typed-model/src/operators/maintained/top_k.rs	score_of	shell	reads a score back
@@ -36258,6 +36260,7 @@ rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	examined_distan
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	finish_batch	shell	publishes rank or counter changes and clears counters on refill
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	prior_match	shell	compares known prior candidates with the resident score
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	prior_state	shell	reconciles resident scores with the supplied prior image
+rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	into_changed	shell	Projects the operator result to a change flag and propagates the original refill reason.
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	resident_entries	shell	hides resident rows after poisoning
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	row_change	shell	applies prior and final counter contributions before ranking
 rust/crates/typed-model/src/operators/maintained/vector_top_k.rs	seed	shell	validates exact seeds before publishing the ranked buffer
