@@ -28,6 +28,9 @@ message Refusal {
       "fences_unconfirmed", "fences_unenrolled", "fence_lineage_superseded", "global_changed", "binding_closed",
       "binding_conflict", "registry_owners", "binding_proposal_expired", "publication_abandoned", "staged_erased",
       "staged_restored", "hold_unfound";
+  reserved 129, 142, 143, 151, 155, 166, 174;
+  reserved "wakeup_firing_not_pending", "key_column_changed", "layout_generation_stale", "wakeup_authority_revoked",
+      "wakeup_sources_retired", "history_lost", "nothing_lost";
   // Something that the request names no longer stands as it says, and no dedicated arm has more to tell.
   message Conflict {
     // Zero-based index in the selected arm's mutations. Absent if the conflict is of the whole request.

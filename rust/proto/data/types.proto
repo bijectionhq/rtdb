@@ -664,6 +664,8 @@ message SuspensionIdentity {
 
 // Why the writer cannot name the changes of a version: the first of these that holds.
 enum LossReason {
+  reserved 4;
+  reserved "LOSS_REASON_ERASED";
   LOSS_REASON_UNSPECIFIED = 0;
   // It is below the raised history floor.
   LOSS_REASON_BELOW_FLOOR = 1;

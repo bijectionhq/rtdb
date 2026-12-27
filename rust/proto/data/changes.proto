@@ -61,6 +61,8 @@ message Interest {
   }
   // The rows at one place whose ids hash into a range.
   message KeyedRows {
+    reserved 5 to 7;
+    reserved "key", "lane_range", "wakeup", "lane";
     Table table = 1;
     bytes place = 2;
     CoordinateRange range = 3;
@@ -299,6 +301,8 @@ message ChangesCommand {
 // at or above `after`, joined with the feed's later pages, misses no change it
 // selects.
 message InterestRegistered {
+  reserved 5;
+  reserved "lane_cursor";
   uint64 id = 1;
   uint64 after = 2;
   // When the interest's authority lapses unless renewed: its leaf's expiry,

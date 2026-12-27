@@ -185,7 +185,8 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    `ArmedDeadlines`, `FiredDeadlines` and `PendingRowDues` still read it beside `Read`. They become one read of that table, which first has to show a caller only the deadlines of rows that it may read.
 4. **Interests in place of reactions (built, unverified).**
    RTDB keeps a [declared change interest](control-plane.md#declared-change-interests-r73), which arms one row deadline in the commit that changes what it selects.
-   The lanes, their layouts, cursors, guards and debt are gone, and so are repartition, the synthetic row keys below `0xffff` and `0xfffd`, the reserved purposes `wakeup-lane` and `wakeup`, and the three lookup calls.
+   The lanes, their layouts, cursors, guards and debt are gone, and so are repartition, the synthetic row keys below `0xffff` and `0xfffd`, the reserved purposes `wakeup-lane` and `wakeup`, and the three lookup calls `LookupWakeupLane`, `LookupWakeupLayout` and `WakeupDebt`.
+   The numbers and names that they left on the wire are reserved, except the numbers that a change interest took over.
    With them went the re-admission of each source of a firing. What a handler may do with the work of a revoked actor is the handler's rule.
    A scheduler keeps its lanes, cursors and retries in rows of its own, and one submission writes them with its effects.
 5. **Retention holds in place of legal holds (built in `rtdb-lineage`, unverified).**
