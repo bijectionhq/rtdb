@@ -236,6 +236,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "primary_is_ordered": {
+      "defect": "Decodes primary access as an ordered index.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "12 => Some(Access::Primary),",
+          "replace": "12 => Some(Access::Ordered),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "access_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_vector_uses_approximate": {
+      "defect": "Classifies an exact vector search as approximate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "26 => Some(Choice::ExactVector),",
+          "replace": "26 => Some(Choice::ApproximateVector),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "strategy_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

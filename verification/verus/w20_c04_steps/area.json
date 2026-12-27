@@ -773,6 +773,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "catalog_expression_as_index": {
+      "defect": "Decodes pg_get_expr as an index definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "return CatalogName::GetExpr;",
+          "replace": "return CatalogName::IndexDef;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "catalog_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
