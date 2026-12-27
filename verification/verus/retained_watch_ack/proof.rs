@@ -7,7 +7,7 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
-extern crate self as rtdb_format;
+extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_row_deadlines;
@@ -19,6 +19,7 @@ extern crate self as rtdb_domain;
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 mod hash { pub type Digest = [u8; 32]; }
 mod id { pub type TableRef = crate::Payload<31>; }
+mod row_deadline { pub type RowAddress = crate::Payload<33>; }
 mod row_deadlines { pub type MaskedPlaces = crate::Payload<32>; }
 mod fence { pub type FenceState = crate::Payload<0>; }
 mod event { pub type EventAdmission = crate::Payload<1>; }
