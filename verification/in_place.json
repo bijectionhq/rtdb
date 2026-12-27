@@ -35091,9 +35091,10 @@
         "rtdb_fold_persisted::history::owner_counters::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_tenure": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
         "rtdb_fold_persisted::history::owner_counters::step::write_total": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
-        "rtdb_fold_persisted::history::pins::placing::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing.rs",
+        "rtdb_fold_persisted::history::pins::placing::decision::decide": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+        "rtdb_fold_persisted::history::pins::placing::decision::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+        "rtdb_fold_persisted::history::pins::placing::decision::latest_freed": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
         "rtdb_fold_persisted::history::pins::placing::judge": "rust/crates/fold-persisted/src/history/pins/placing.rs",
-        "rtdb_fold_persisted::history::pins::placing::latest_freed": "rust/crates/fold-persisted/src/history/pins/placing.rs",
         "rtdb_fold_persisted::history::pins::placing::placing_step::consult_witness": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
         "rtdb_fold_persisted::history::pins::placing::placing_step::contributes": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
         "rtdb_fold_persisted::history::pins::placing::placing_step::evidence": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
@@ -36555,8 +36556,8 @@
           "replace": "else { end }"
         },
         "a_freed_placement_comes_back": {
-          "function": "rtdb_fold_persisted::history::pins::placing::judge",
-          "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
+          "function": "rtdb_fold_persisted::history::pins::placing::decision::decide",
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
           "find": "if refused { return Placing::Fenced(arm.request); }",
           "replace": ""
         },
@@ -36707,8 +36708,8 @@
         "a_placement_past_its_fence_takes_a_slot": {
           "function": "rtdb_fold_persisted::history::pins::placing::judge",
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
-          "find": " && past_fence(arm, witnessed_lo) {",
-          "replace": " && past_fence(arm, None) {"
+          "find": "past_fence(arm, witnessed_lo)",
+          "replace": "past_fence(arm, None)"
         },
         "a_projected_cut_allows_a_different_database": {
           "function": "rtdb_fold_persisted::persisted::read_demand::search::same_scope",
@@ -36825,16 +36826,16 @@
           "replace": "EventOp::Redacted"
         },
         "a_refusal_fences_for_its_last_placement_only": {
-          "function": "rtdb_fold_persisted::history::pins::placing::latest_freed",
-          "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
+          "function": "rtdb_fold_persisted::history::pins::placing::decision::latest_freed",
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
           "find": "Some(fenced_until(latest, pin.expires))",
           "replace": "Some(pin.expires)"
         },
         "a_renewal_falls_away_in_silence": {
-          "function": "rtdb_fold_persisted::history::pins::placing::judge",
-          "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
-          "find": "if held.is_none() && !pin.holds(witnessed_lo) { return Placing::Nothing; }",
-          "replace": "if !pin.holds(witnessed_lo) { return Placing::Nothing; }"
+          "function": "rtdb_fold_persisted::history::pins::placing::decision::decide",
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+          "find": "if held.is_none() && !live { return Placing::Nothing; }",
+          "replace": "if !live { return Placing::Nothing; }"
         },
         "a_repeated_revocation_takes_a_new_position": {
           "function": "rtdb_fold_persisted::history::principal_revocations::principal_revocations_step::addition",
@@ -36927,8 +36928,8 @@
           "replace": "submessage::append(&mut out, END, seal),"
         },
         "a_second_fence_shortens_the_first": {
-          "function": "rtdb_fold_persisted::history::pins::placing::fenced_until",
-          "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
+          "function": "rtdb_fold_persisted::history::pins::placing::decision::fenced_until",
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
           "find": "if until.0 < standing.0 { standing } else { until }",
           "replace": "{ let _ = standing; until }"
         },
@@ -37149,8 +37150,8 @@
           "replace": "            return Some(at);\n        }\n        return Some(at);\n    }\n"
         },
         "another_request_takes_a_feed_hold": {
-          "function": "rtdb_fold_persisted::history::pins::placing::judge",
-          "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
+          "function": "rtdb_fold_persisted::history::pins::placing::decision::decide",
+          "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
           "find": "if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }",
           "replace": ""
         },

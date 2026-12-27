@@ -15108,9 +15108,7 @@ rust/crates/fold-persisted/src/history/pins.rs	request_refused	shell	asks the re
 rust/crates/fold-persisted/src/history/pins.rs	settle_past_fence	shell	drops the fences that `lapsed` names and settles each request that `past_fence` names
 rust/crates/fold-persisted/src/history/pins.rs	settle_pins	shell	register_step::receipt decides; takes each settled pin through the verified placing
 rust/crates/fold-persisted/src/history/pins.rs	settle_refused	shell	reads the latest end by `latest_freed` before `settle_pins` frees the pins, and fences the request until then
-rust/crates/fold-persisted/src/history/pins/placing.rs	fenced_until	shell	Keeps the later timestamp of the standing and requested fences.
-rust/crates/fold-persisted/src/history/pins/placing.rs	judge	shell	Reads the arming, witness and owner and maps placement evidence to the register action.
-rust/crates/fold-persisted/src/history/pins/placing.rs	latest_freed	shell	Matches the arming to the request and extends the fence only for a contributing placement.
+rust/crates/fold-persisted/src/history/pins/placing.rs	judge	shell	Projects the keeper witness through past_fence and holds, then forwards both answers to decision::decide.
 rust/crates/fold-persisted/src/history/placement_values.rs	from	shell	Projects Home and reads each recorded prefix or cell endpoint in big-endian order under the cell-aligned shell law.
 rust/crates/fold-persisted/src/history/placement_values.rs	of_cells	shell	Passes both endpoints to PlaceRange::of_cells and reads that record through the same From implementation as persisted placements.
 rust/crates/fold-persisted/src/history/principal_revocations.rs	delta	shell	Checks preserves on the full row at every held principal and gathers only the observations selected by addition.

@@ -1,9 +1,12 @@
 {
   "summary": "History pin identity, cursor order, settlement, renewal, register charge and admission by account and class.",
-  "caller_sources": ["rust/crates/history/src/history_pin.rs"],
-  "flags": ["--edition", "2024", "--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "policy", "--verify-module", "history_pin_w29_step", "--verify-module", "history_pin_follow_step", "--verify-module", "history_pin_order_step", "--verify-module", "laws"],
+  "caller_sources": ["rust/crates/history/src/history_pin.rs", "rust/crates/fold-persisted/src/history/pins/placing.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default", "--verify-module", "budget", "--verify-module", "production", "--verify-module", "policy", "--verify-module", "history_pin_w29_step", "--verify-module", "history_pin_follow_step", "--verify-module", "history_pin_order_step", "--verify-module", "placing_step", "--verify-module", "decision", "--verify-module", "laws"],
   "foreign_contracts": ["logkeeper-count-admits-one"],
   "required_functions": {
+    "proof::decision::decide": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+    "proof::decision::fenced_until": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+    "proof::decision::latest_freed": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "proof::policy::charged": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::charges": "rust/crates/history/src/history_pin/policy.rs",
     "proof::policy::closed_pin_holds": "rust/crates/history/src/history_pin/policy.rs",
@@ -58,6 +61,31 @@
     "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
   "controls": {
+    "a_freed_placement_comes_back": {
+      "defect": "A recorded refusal allows its placement to occupy a slot again.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "if refused { return Placing::Fenced(arm.request); }", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "a_refusal_fences_for_its_last_placement_only": {
+      "defect": "A shorter placement erases a longer refusal fence.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "Some(fenced_until(latest, pin.expires))", "replace": "Some(pin.expires)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "function": "latest_freed", "category": "postcondition not satisfied"}]
+    },
+    "a_renewal_falls_away_in_silence": {
+      "defect": "The expiry of an incoming record discards a renewal of a live pin.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "if held.is_none() && !live { return Placing::Nothing; }", "replace": "if !live { return Placing::Nothing; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
+    "a_second_fence_shortens_the_first": {
+      "defect": "A second request fence overwrites a later standing deadline.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "if until.0 < standing.0 { standing } else { until }", "replace": "{ let _ = standing; until }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "function": "fenced_until", "category": "postcondition not satisfied"}]
+    },
+    "another_request_takes_a_feed_hold": {
+      "defect": "A request takes an existing feed hold without owning it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "find": "if pin.after.is_some() && !owns_hold(held, pin.settling) { return Placing::Nothing; }", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs", "function": "decide", "category": "postcondition not satisfied"}]
+    },
     "pin_a_cursor_moves_a_pin_that_has_ended": {
       "defect": "A cursor moves a pin that has ended.",
       "mutate": [{"file": "rust/crates/history/src/history_pin/policy.rs", "find": " || enrolled > position || !history_pin_w29_step::outlasts(witnessed, pin.expires.0)\n", "replace": " || enrolled > position\n"}],

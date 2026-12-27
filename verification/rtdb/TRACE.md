@@ -1463,7 +1463,7 @@ The table says what is registered. A run record says what passed.
 | [`period_relation`](../verus/period_relation/area.json) | 17 | 23 | `rust/crates/value/src/period_relation.rs` |
 | [`physical_admission`](../verus/physical_admission/area.json) | 60 | 40 | `rust/crates/scalar/src/varint.rs`, `rust/crates/unit-store/src/retirement/admission.rs`, `rust/crates/unit-store/src/retirement/codec.rs`, `rust/crates/value/src/submessage.rs` |
 | [`picked_rows`](../verus/picked_rows/area.json) | 24 | 31 | `rust/crates/columnar/src/picks.rs`, `rust/crates/columnar/src/selection_step.rs` |
-| [`pin_charge`](../verus/pin_charge/area.json) | 16 | 15 | `rust/crates/history/src/pin_charge.rs` |
+| [`pin_charge`](../verus/pin_charge/area.json) | 55 | 64 | `rust/crates/fold-persisted/src/history/pins/placing/decision.rs`, `rust/crates/history/src/history_pin/policy.rs`, `rust/crates/history/src/pin_charge.rs` |
 | [`pin_opens`](../verus/pin_opens/area.json) | 10 | 3 | `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/writer-retention/src/retention/floor_step.rs` |
 | [`place_authority`](../verus/place_authority/area.json) | 31 | 18 | `rust/crates/adapter-services/src/data/adapter/authority_step.rs`, `rust/crates/adapter-services/src/protocol/lapse_step.rs`, `rust/crates/adapter-services/src/protocol/renewal_step.rs` |
 | [`place_run`](../verus/place_run/area.json) | 9 | 8 | `rust/crates/cell/src/lifecycle/place_run.rs` |

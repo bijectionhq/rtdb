@@ -309,6 +309,23 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_precedes_expiry_and_a_witness_settles_only_a_new_live_placement() {
+        use rtdb_history::history_pin::{PinClass, SettlesOn};
+
+        let request = [6; 32];
+        let pin = HistoryPinState {
+            time: Timestamp(1), expires: Timestamp(20), at: None, after: None, cursor_started: None,
+            class: PinClass::Read, account: None,
+            settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(10) }),
+        };
+        assert_eq!(judge(pin, None, false, at_least(9)), Placing::Judged);
+        assert_eq!(judge(pin, None, false, at_least(10)), Placing::Settles(request));
+        assert_eq!(judge(pin, Some(pin), false, at_least(10)), Placing::Judged);
+        assert_eq!(judge(pin, None, false, at_least(20)), Placing::Nothing);
+        assert_eq!(judge(pin, None, true, at_least(20)), Placing::Fenced(request));
+    }
+
+    #[test]
     fn a_rejected_placement_cannot_create_or_shorten_a_fence_on_replay() -> Result<()> {
         use crate::sections::HistoryPinRejected;
         use rtdb_history::history_pin::{PinSettling, SettlesOn};

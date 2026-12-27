@@ -18,6 +18,15 @@ mod history_pin_w29_step;
 #[path = "../../../rust/crates/history/src/history_pin/policy.rs"]
 mod policy;
 
+extern crate self as rtdb_history;
+pub mod history_pin {
+    pub use crate::policy::{HistoryPinState, SettlesOn, owned, owns_hold};
+}
+#[path = "../../../rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs"]
+mod placing_step;
+#[path = "../../../rust/crates/fold-persisted/src/history/pins/placing/decision.rs"]
+mod decision;
+
 #[path = "../../../rust/crates/value/src/budget.rs"]
 mod budget;
 #[path = "../../../rust/crates/history/src/pin_charge.rs"]
