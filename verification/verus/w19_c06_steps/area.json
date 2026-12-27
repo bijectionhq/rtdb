@@ -67,7 +67,8 @@
     "proof::laws::a_later_cut_never_ends_its_reader_earlier": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs",
     "proof::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "dependent_scope_omits_input": {
