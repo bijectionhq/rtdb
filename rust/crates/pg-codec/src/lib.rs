@@ -17,6 +17,7 @@ mod numeric;
 mod output;
 pub mod pg_type;
 mod text;
+pub mod transit;
 
 pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
 pub use pg_type::{PgType, PgTypeDescriptor};

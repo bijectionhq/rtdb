@@ -16,9 +16,9 @@ use rtdb_value::temporal_text::{
     time_text, timestamp_with_dialect as timestamp_text,
 };
 
-use crate::codec::TransitCodec;
-use crate::refusal::TransitRefusal;
-use crate::wire::{MAX_DEPTH, TransitValue as T, invalid, stringable};
+use crate::transit::codec::TransitCodec;
+use crate::transit::refusal::TransitRefusal;
+use crate::transit::wire::{MAX_DEPTH, TransitValue as T, invalid, stringable};
 
 /// Writes one Arrow cell in the Transit JSON representation used by PostgreSQL.
 pub fn write_arrow_json(output: &mut impl Write, cell: ArrowCell<'_>) -> Result<()> {
@@ -139,7 +139,7 @@ fn write_struct<'a>(
     if !typed_structs {
         return write_struct_fields(output, cells, false, depth);
     }
-    let mut positions = std::collections::HashMap::new();
+    let mut positions = std::collections::BTreeMap::new();
     let mut unique = Vec::new();
     for cell in cells {
         let position = *positions.entry(cell.field.name()).or_insert(unique.len());

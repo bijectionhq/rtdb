@@ -109,8 +109,18 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-reclaim', 'normal'), name)
             self.assertFalse(ideal.permits('rtdb-reclaim', f'rtdb-{name}', 'normal'), name)
 
-    def test_postgresql_value_codec_is_foundation(self):
-        self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Foundation')
+    def test_a_contract_is_above_foundation_and_the_query_engine_never_takes_the_write_path(self):
+        for name in ideal.BANDS['Data models and wire contracts'].split():
+            self.assertFalse(ideal.permits('rtdb-value', f'rtdb-{name}', 'normal'), name)
+            self.assertTrue(ideal.permits('rtdb-session', f'rtdb-{name}', 'normal'), name)
+        for src in ideal.BANDS['Query engine'].split():
+            for dst in ideal.BANDS['Write path'].split():
+                self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
+        self.assertTrue(ideal.permits('rtdb-resolve', 'rtdb-tx', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-resolve', 'rtdb-writer', 'normal'))
+
+    def test_postgresql_value_codec_is_a_contract(self):
+        self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Data models and wire contracts')
         self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
         self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-eval', 'normal'))
         self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
@@ -127,7 +137,7 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
         for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded', 'rtdb-typed-memory'):
             self.assertFalse(ideal.permits('rtdb-client', name, 'normal'), name)
-        self.assertEqual(ideal.MAP['rtdb-client-api'], 'Foundation')
+        self.assertEqual(ideal.MAP['rtdb-client-api'], 'Data models and wire contracts')
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-client-api', 'normal'))
         for name in ('rtdb-embedded', 'rtdb-ffi'):
             self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)

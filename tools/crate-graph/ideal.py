@@ -17,17 +17,19 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget client-api codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value',
+    'Data models and wire contracts': 'client-api pg-codec wire',
     'Transport and security': 'auth identity identity-aws net outbound principal trust',
     'Storage and log': 'blob cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
-                    'query-operators query-scan resolve sql sql-indexes xtql',
+                    'query-operators query-scan sql sql-indexes xtql',
+    'Write resolution': 'resolve',
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
     'Provider leaves': 'azure gcs s3 store-fs',
     'Assembly': 'deploy engine host',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
@@ -37,6 +39,8 @@ BAND_RANK = {band: number for number, band in enumerate(BANDS)}
 # Neither of these two bands is above the other. They share a rank, and `USES` names every edge between them.
 BAND_RANK['Storage and log'] = BAND_RANK['Transport and security']
 
+# The passive bands: values, and the contracts and codecs over them. Every band above may take both.
+PASSIVE = {'Foundation', 'Data models and wire contracts'}
 BACKENDS = set(BANDS['Provider leaves'].split())
 # The bands that assemble and ship a process. Everything below them is a library that takes its effects as values and ports.
 ROOTS = {'Assembly', 'Artifacts'}
@@ -44,8 +48,8 @@ TEST_SUPPORT = set()
 TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
-PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS
+PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
@@ -59,15 +63,17 @@ FFI_USES = {'adapter-api', 'embedded', 'engine', 'principal', 'session', 'typed-
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
-    'Transport and security': {'Foundation'},
-    'Storage and log': {'Foundation'},
-    'Index': {'Foundation', 'Storage and log'},
-    'Write path': {'Foundation', 'Storage and log', 'Index'},
-    'Query engine': {'Foundation', 'Index'},
-    'Database serving': {'Foundation', 'Transport and security', 'Storage and log', 'Index', 'Write path'},
-    'Control plane': {'Foundation', 'Transport and security', 'Storage and log', 'Index', 'Write path'},
-    'Data plane': {'Foundation'},
-    'Protocols': {'Foundation'},
+    'Data models and wire contracts': {'Foundation'},
+    'Transport and security': PASSIVE,
+    'Storage and log': PASSIVE,
+    'Index': PASSIVE | {'Storage and log'},
+    'Write path': PASSIVE | {'Storage and log', 'Index'},
+    'Query engine': PASSIVE | {'Index'},
+    'Write resolution': PASSIVE | {'Index'},
+    'Database serving': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
+    'Control plane': PASSIVE | {'Transport and security', 'Storage and log', 'Index', 'Write path'},
+    'Data plane': PASSIVE,
+    'Protocols': PASSIVE,
     'Provider leaves': {'Foundation'},
     'Assembly': set(BANDS) - {'Assembly', 'Artifacts'},
     'Artifacts': set(BANDS) - {'Artifacts'},
@@ -105,7 +111,7 @@ USES = {
     'eval': 'lang plan',
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
-    'resolve': 'sql tx',
+    'resolve': 'eval keys plan query sql tx unit-store',  # It implements the writer's resolution port over the query engine.
     'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # Wakeup conversion reads the attached database head.
@@ -223,7 +229,7 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
 # checks, so a dev edge stays.
 LOGKEEPER_INTERFACE = {'logkeeper', 'logkeeper-contract'}
 LOGKEEPER_QUARANTINE = {
-    name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Database serving', 'Data plane', 'Protocols'}
+    name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
 } - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-principal'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
@@ -258,7 +264,7 @@ def permits(src_crate, dst_crate, kind):
         return (src in {'conformance', 'ffi', 'sim'} and kind == 'normal'
                 or src in {'typed-memory', 'host'} and kind == 'dev')
     if src == 'ffi' and kind != 'dev':
-        return target == 'Foundation' or dst in FFI_USES
+        return target in PASSIVE or dst in FFI_USES
     if src == 'sim' and kind != 'dev':
         return dst in SIM_USES
     if dst in EXCLUSIVE:
@@ -282,15 +288,15 @@ def permits(src_crate, dst_crate, kind):
     if src == 'fold-core':
         return target == 'Foundation'
     if source == 'Query engine':
-        if src in PLUGINS | {'query', 'resolve'}:
+        if src in PLUGINS | {'query'}:
             return dst in QUERY_CORE | {'blob', 'delivery', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
-        return target == 'Foundation'
+        return target in PASSIVE
     if src == 'session':
-        return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS | {'resolve'}
+        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'principal', 'session'} or target == 'Foundation'
+        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'principal', 'session'} or target in PASSIVE
     return target in LOWER_LAYERS[source]
 
 

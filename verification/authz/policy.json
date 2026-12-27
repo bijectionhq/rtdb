@@ -99,7 +99,6 @@
           "grpc"
         ],
         "rtdb_writer": [],
-        "rtdb_xtdb_wire": [],
         "rtdb_xtql": []
       },
       "entrypoints": {

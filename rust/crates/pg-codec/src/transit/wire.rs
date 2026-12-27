@@ -309,7 +309,7 @@ fn json_sequence_error(error: serde_json::Error, offending: Option<u8>) -> Anoma
         Some(marker @ (b'}' | b']')) => format!("Unexpected close marker '{}'", marker as char),
         _ => error.to_string(),
     };
-    Anomaly::from_code(crate::errors::JSON_PARSE, message)
+    Anomaly::from_code(crate::transit::errors::JSON_PARSE, message)
 }
 
 /// Reads consecutive top-level values; a truncated trailing value is an error.
@@ -533,7 +533,7 @@ pub(crate) fn stringable(value: &TransitValue) -> bool {
 }
 
 pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_TRANSIT, error.to_string())
+    Anomaly::from_code(crate::transit::errors::INVALID_TRANSIT, error.to_string())
 }
 
 struct JsonPacked(Packed);

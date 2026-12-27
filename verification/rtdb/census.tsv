@@ -5680,11 +5680,11 @@ rust/crates/writer/tests/erasure_suite/differential.rs	rust/crates/writer	test	7
 rust/crates/writer/tests/erasure_suite/erasure.rs	rust/crates/writer	test	277	0	0	0	0	0	0	0	277	0	0	0	-
 rust/crates/writer/tests/erasure_suite/test_support.rs	rust/crates/writer	test	83	0	0	0	0	0	0	0	83	0	0	0	-
 rust/crates/writer/tests/vopr_sync.rs	rust/crates/writer	test	17	0	0	0	0	0	0	0	17	0	0	0	-
-rust/crates/xtdb-wire/src/arrow_json.rs	rust/crates/xtdb-wire	out-of-scope	28	0	0	0	0	0	0	0	28	0	0	0	-
-rust/crates/xtdb-wire/src/codec.rs	rust/crates/xtdb-wire	out-of-scope+test	72	0	0	0	0	0	0	0	72	0	0	0	-
-rust/crates/xtdb-wire/src/interval.rs	rust/crates/xtdb-wire	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
-rust/crates/xtdb-wire/src/refusal.rs	rust/crates/xtdb-wire	out-of-scope	4	0	0	0	0	0	0	0	4	0	0	0	-
-rust/crates/xtdb-wire/src/wire.rs	rust/crates/xtdb-wire	out-of-scope+test	89	0	0	0	0	0	0	0	89	0	0	0	-
+rust/crates/pg-codec/src/transit/arrow_json.rs	rust/crates/xtdb-wire	out-of-scope	28	0	0	0	0	0	0	0	28	0	0	0	-
+rust/crates/pg-codec/src/transit/codec.rs	rust/crates/xtdb-wire	out-of-scope+test	72	0	0	0	0	0	0	0	72	0	0	0	-
+rust/crates/pg-codec/src/transit/interval.rs	rust/crates/xtdb-wire	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
+rust/crates/pg-codec/src/transit/refusal.rs	rust/crates/xtdb-wire	out-of-scope	4	0	0	0	0	0	0	0	4	0	0	0	-
+rust/crates/pg-codec/src/transit/wire.rs	rust/crates/xtdb-wire	out-of-scope+test	89	0	0	0	0	0	0	0	89	0	0	0	-
 rust/crates/xtql/src/ast.rs	rust/crates/xtql	kernel	73	0	0	0	0	0	0	62	0	11	0	0	-
 rust/crates/xtql/src/ast_step.rs	rust/crates/xtql	kernel	15	12	0	0	0	0	0	0	0	3	12	0	w16_c03_steps
 rust/crates/xtql/src/bind.rs	rust/crates/xtql	kernel+test	102	0	0	0	0	0	0	96	5	1	0	0	-

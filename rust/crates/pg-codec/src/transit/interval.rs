@@ -1,6 +1,6 @@
 use rtdb_value::value::Value;
 
-use crate::refusal::TransitRefusal;
+use crate::transit::refusal::TransitRefusal;
 
 pub(crate) fn matches_interval(text: &str) -> bool {
     let Some(text) = text.strip_prefix('-').unwrap_or(text).strip_prefix('P') else { return false; };

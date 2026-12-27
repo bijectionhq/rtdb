@@ -4881,7 +4881,6 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "rtdb-writer",
- "rtdb-xtdb-wire",
  "rustls",
  "serde",
  "serde_json",
@@ -5295,7 +5294,9 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "base64 0.22.1",
  "bigdecimal",
+ "half",
  "num-bigint",
  "num-traits",
  "rtdb-budget",
@@ -5329,7 +5330,6 @@ dependencies = [
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-value",
- "rtdb-xtdb-wire",
  "serde",
  "serde_json",
  "tokio",
@@ -6169,24 +6169,6 @@ dependencies = [
  "uuid",
  "zeroize",
  "zstd",
-]
-
-[[package]]
-name = "rtdb-xtdb-wire"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-schema",
- "base64 0.22.1",
- "half",
- "num-bigint",
- "rtdb-budget",
- "rtdb-columnar",
- "rtdb-pg-codec",
- "rtdb-value",
- "serde",
- "serde_json",
- "uuid",
 ]
 
 [[package]]

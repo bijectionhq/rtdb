@@ -1927,7 +1927,7 @@
       "reason": "pgwire: a deployment choice, process.node.pgwire off. RTDB serves it by default (rust/crates/deploy/src/config.rs:139). With it off, rust/crates/deploy/src/config.rs:425 and rust/crates/host/src/follower.rs:192 build no service"
     },
     {
-      "prefix": "rust/crates/xtdb-wire/",
+      "prefix": "rust/crates/pg-codec/src/transit",
       "tier": "out-of-scope",
       "reason": "Transit codec: only pgwire uses it outside tests (rust/crates/pgwire/Cargo.toml:24), so it is excluded on the same deployment choice as pgwire"
     },

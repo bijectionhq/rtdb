@@ -33,9 +33,9 @@ use rtdb_value::uri::UriParts;
 use rtdb_value::value::Value;
 use rtdb_value::zone::ZoneId;
 
-use crate::interval::{matches_interval, period_duration};
-use crate::refusal::TransitRefusal;
-use crate::wire::{self, MAX_DEPTH, TransitReadBuilder, TransitValue as T};
+use crate::transit::interval::{matches_interval, period_duration};
+use crate::transit::refusal::TransitRefusal;
+use crate::transit::wire::{self, MAX_DEPTH, TransitReadBuilder, TransitValue as T};
 
 /// A decoded native value paired with its retained memory reservation.
 #[derive(Debug)]
@@ -147,7 +147,7 @@ impl TransitCodec {
 }
 
 fn size_error() -> Anomaly {
-    Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Transit allocation exceeds addressable memory")
+    Anomaly::from_code(crate::transit::errors::ALLOCATION_OVERFLOW, "Transit allocation exceeds addressable memory")
 }
 
 fn decode_msgpack_shaped(bytes: &[u8], memory: &Arc<MemoryBudget>, shape: Shape) -> RtdbResult<DecodedTransit> {
@@ -419,7 +419,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             }
             _ => return Err(malformed("Transit UUID requires text or two signed 64-bit words")),
         },
-        "f" => rtdb_pg_codec::read_text(1700, string()?)?,
+        "f" => crate::read_text(1700, string()?)?,
         "r" => {
             let text = string()?;
             UriParts::parse(text)?;
@@ -446,8 +446,8 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
             (value, unit, None) => Value::timestamp(value, unit, None)?,
             _ => return Err(malformed("Local timestamp takes no offset or region")),
         },
-        "time/date" => rtdb_pg_codec::read_text(1082, string()?)?,
-        "time/time" => rtdb_pg_codec::read_text(1083, string()?)?,
+        "time/date" => crate::read_text(1082, string()?)?,
+        "time/time" => crate::read_text(1083, string()?)?,
         "time/duration" => {
             let (value, unit) = DurationLiteral::parse(string()?).map_err(malformed)?.ticks()?;
             Value::Duration { value, unit }
@@ -455,7 +455,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
         "xtdb/interval" => {
             let text = string()?;
             if matches_interval(text) {
-                rtdb_pg_codec::read_text(1186, text)?
+                crate::read_text(1186, text)?
             } else {
                 Value::Null
             }
@@ -495,7 +495,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
                     .or_else(|| text.strip_prefix("0X"))
                     .or_else(|| text.strip_prefix("\\x"))
                     .ok_or_else(|| malformed("Transit byte-array requires a hexadecimal prefix"))?;
-                rtdb_pg_codec::read_text(17, &format!("\\x{hex}"))?
+                crate::read_text(17, &format!("\\x{hex}"))?
             }
             _ => return Err(malformed("Transit byte-array requires hex text or bytes")),
         },

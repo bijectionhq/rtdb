@@ -12,8 +12,6 @@
 use crate::protocol::charge;
 use crate::dispatch::{streaming_route, unary_route};
 
-mod fences;
-mod observation;
 mod wakeup_lanes;
 mod recovery;
 mod family;

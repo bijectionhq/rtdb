@@ -7,7 +7,7 @@ pub(super) fn decode_transit_argument(
     bytes: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    let decoded = rtdb_xtdb_wire::TransitCodec::decode_json_in(bytes, memory)?;
+    let decoded = rtdb_pg_codec::transit::TransitCodec::decode_json_in(bytes, memory)?;
     let logical = decoded.value().logical_type();
     let field = rtdb_columnar::to_field(name, &logical)?;
     // The column holds its own charge until the one for the argument stands.
@@ -33,7 +33,7 @@ pub(super) fn write_cell(
             return out.null_cell();
         }
         let mut payload = DataRowPayload::new(out, true);
-        rtdb_xtdb_wire::write_arrow_json(&mut payload, cell)?;
+        rtdb_pg_codec::transit::write_arrow_json(&mut payload, cell)?;
         return payload.finish();
     }
     let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);

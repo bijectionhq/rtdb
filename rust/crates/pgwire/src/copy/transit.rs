@@ -6,7 +6,7 @@ use arrow_schema::Schema;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::copy_format::CopyFormat;
-use rtdb_xtdb_wire::{DecodedTransit, TransitCodec};
+use rtdb_pg_codec::transit::{DecodedTransit, TransitCodec};
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
@@ -217,7 +217,7 @@ fn compatible(ty: &LogicalType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_xtdb_wire::{TransitValue as T, wire as transit};
+    use rtdb_pg_codec::transit::{TransitValue as T, wire as transit};
     use std::io::Cursor;
 
     const FORMATS: [CopyFormat; 2] = [CopyFormat::TransitJson, CopyFormat::TransitMsgpack];
