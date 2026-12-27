@@ -415,15 +415,10 @@ struct ObservedRoot {
     write: WriteId,
 }
 
-/// The answer of one send of a scheduled root write.
-enum RootSend {
-    /// The provider installed the scheduled bytes.
-    Applied,
-    /// The provider refused the precondition: the scheduled bytes did not land and, sent once, never will.
-    Refused,
-    /// The reply was lost: the scheduled bytes may be persisted now or later, until read-back settles them.
-    Unknown,
-}
+use key_step::{RootOutcome, RootSend};
+use std::ops::ControlFlow;
+
+type RootAnswer = (Option<RegisteredRoot>, Option<StagedRoot>);
 
 /// One scheduled root-register edit: its exact bytes and the observed write it replaces, or none to create.
 ///
@@ -1368,53 +1363,72 @@ impl<'a> CollectionRecords<'a> {
     /// already Cold, so each asks [`Self::admit_park`] before the step it cannot take back.
     async fn edit_roots(
         &self, database: Uuid, epoch: u64, edit: RootEdit<'_>,
-    ) -> Result<(Option<RegisteredRoot>, Option<StagedRoot>)> {
+    ) -> Result<RootAnswer> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
-        let empty = RootRegister::default();
-        let mut in_doubt: Option<(RootWrite, (Option<RegisteredRoot>, Option<StagedRoot>))> = None;
+        let mut in_doubt = None;
         let mut creates = CreateDoubt::none();
         loop {
             backoff.wait().await;
             if rtdb_buggify::buggify!("reclaim_ledger::delay_root_edit") {
                 rtdb_effects::yield_now().await;
             }
-            let observed = match observe_root(self.store, &key).await {
-                Ok(observed) => observed,
-                Err(error) if creates.unknown_on_read_error(in_doubt.is_some()) => return Err(rtdb_store::register::outcome_unknown(
-                    format!("Read-back to settle a root register write for {database} failed: {error}"),
-                )),
-                Err(error) => return Err(error),
+            let observed = match self.read_root_edit(database, &key, &mut creates, in_doubt).await? {
+                ControlFlow::Break(answer) => return Ok(answer),
+                ControlFlow::Continue(observed) => observed,
             };
-            let unanswered = in_doubt.as_ref().is_some_and(|(write, _)| write.predecessor.is_none());
-            let next = creates.read(observed.is_some(), unanswered);
-            let prior = in_doubt.take().map(|(write, answer)| (write.settle(observed.as_ref()), answer));
-            match readback::resume(prior, next) {
-                readback::Resume::Landed(answer) => return Ok(answer),
-                readback::Resume::InFlight => return Err(rtdb_store::register::outcome_unknown(
-                    format!("A root register write for {database} is still in flight over its predecessor"),
-                )),
-                readback::Resume::Exhausted => return Err(rtdb_store::register::outcome_unknown(
-                    format!("{CREATES} creates of the root register of {database} went unanswered, and it is still absent"),
-                )),
-                readback::Resume::Decide => {}
+            match self.send_root_edit(database, &key, epoch, edit, observed, creates.is_open()).await? {
+                ControlFlow::Break(answer) => return Ok(answer),
+                ControlFlow::Continue(pending) => in_doubt = pending,
             }
-            let current = observed.as_ref().map_or(&empty, |held| &held.register);
-            let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
-            let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
-            let answer = (edited.answer(), staged);
-            if edited.register() == current { return Ok(answer); }
-            let write = RootWrite::schedule(&edited, observed.as_ref())?;
-            match write.send(self.store, &key).await {
-                Ok(RootSend::Applied) => return Ok(answer),
-                Ok(RootSend::Refused) => {}
-                Ok(RootSend::Unknown) => in_doubt = Some((write, answer)),
-                // This send is refused, but an earlier create can still land.
-                Err(error) if creates.is_open() => return Err(rtdb_store::register::outcome_unknown(
-                    format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
-                )),
-                Err(error) => return Err(error),
+        }
+    }
+
+    async fn read_root_edit(
+        &self, database: Uuid, key: &ObjectKey, creates: &mut CreateDoubt, in_doubt: Option<(RootWrite, RootAnswer)>,
+    ) -> Result<ControlFlow<RootAnswer, Option<ObservedRoot>>> {
+        let observed = observe_root(self.store, key).await.map_err(|error| {
+            if creates.unknown_on_read_error(in_doubt.is_some()) {
+                rtdb_store::register::outcome_unknown(
+                    format!("Read-back to settle a root register write for {database} failed: {error}"),
+                )
+            } else {
+                error
             }
+        })?;
+        let unanswered = in_doubt.as_ref().is_some_and(|(write, _)| write.predecessor.is_none());
+        let next = creates.read(observed.is_some(), unanswered);
+        let prior = in_doubt.map(|(write, answer)| (write.settle(observed.as_ref()), answer));
+        match readback::resume(prior, next) {
+            readback::Resume::Landed(answer) => Ok(ControlFlow::Break(answer)),
+            readback::Resume::InFlight => Err(rtdb_store::register::outcome_unknown(
+                format!("A root register write for {database} is still in flight over its predecessor"),
+            )),
+            readback::Resume::Exhausted => Err(rtdb_store::register::outcome_unknown(
+                format!("{CREATES} creates of the root register of {database} went unanswered, and it is still absent"),
+            )),
+            readback::Resume::Decide => Ok(ControlFlow::Continue(observed)),
+        }
+    }
+
+    async fn send_root_edit(
+        &self, database: Uuid, key: &ObjectKey, epoch: u64, edit: RootEdit<'_>, observed: Option<ObservedRoot>, open: bool,
+    ) -> Result<ControlFlow<RootAnswer, Option<(RootWrite, RootAnswer)>>> {
+        let empty = RootRegister::default();
+        let current = observed.as_ref().map_or(&empty, |held| &held.register);
+        let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
+        let staged = edit.staging().and_then(|root| edited.staged(database.as_u128(), epoch, root));
+        let answer = (edited.answer(), staged);
+        if edited.register() == current { return Ok(ControlFlow::Break(answer)); }
+        let write = RootWrite::schedule(&edited, observed.as_ref())?;
+        let reply = write.send(self.store, key).await;
+        match key_step::root_reply_step(reply, write, answer, open) {
+            RootOutcome::Applied(answer) => Ok(ControlFlow::Break(answer)),
+            RootOutcome::Retry(pending) => Ok(ControlFlow::Continue(pending)),
+            RootOutcome::Uncertain(error) => Err(rtdb_store::register::outcome_unknown(
+                format!("A root register create for {database} is still in flight, and the next was refused: {error}"),
+            )),
+            RootOutcome::Failed(error) => Err(error),
         }
     }
 

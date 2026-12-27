@@ -17,6 +17,44 @@ pub(crate) enum RootSendReply {
     Fatal,
 }
 
+/// The answer of one send of a scheduled root write.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RootSend {
+    /// The provider installed the scheduled bytes.
+    Applied,
+    /// The provider refused the precondition: the scheduled bytes did not land and, sent once, never will.
+    Refused,
+    /// The reply was lost: the scheduled bytes may be persisted now or later, until read-back settles them.
+    Unknown,
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RootOutcome<W, A, E> {
+    Applied(A),
+    Retry(Option<(W, A)>),
+    Uncertain(E),
+    Failed(E),
+}
+
+/// Save the exact write and its answer only when a read may still confirm this send.
+/// A definite error cannot settle an earlier unanswered create.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match reply {
+    Ok(RootSend::Applied) => out == RootOutcome::<W, A, E>::Applied(answer),
+    Ok(RootSend::Refused) => out == RootOutcome::<W, A, E>::Retry(None),
+    Ok(RootSend::Unknown) => out == RootOutcome::<W, A, E>::Retry(Some((write, answer))),
+    Err(error) => out == if open { RootOutcome::<W, A, E>::Uncertain(error) } else { RootOutcome::<W, A, E>::Failed(error) },
+}))]
+pub(super) fn root_reply_step<W, A, E>(reply: Result<RootSend, E>, write: W, answer: A, open: bool) -> RootOutcome<W, A, E> {
+    match reply {
+        Ok(RootSend::Applied) => RootOutcome::Applied(answer),
+        Ok(RootSend::Refused) => RootOutcome::Retry(None),
+        Ok(RootSend::Unknown) => RootOutcome::Retry(Some((write, answer))),
+        Err(error) if open => RootOutcome::Uncertain(error),
+        Err(error) => RootOutcome::Failed(error),
+    }
+}
+
 /// Whether an observed wire format byte matches the expected collection format version.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (found == expected),
@@ -162,7 +200,17 @@ pub(crate) fn terminal_cursor_step<T>(saved: Option<(bool, Option<T>, bool)>) ->
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{follow_step, terminal_cursor_step};
+    use super::{RootOutcome, RootSend, follow_step, root_reply_step, terminal_cursor_step};
+
+    #[test]
+    fn readback_keeps_only_the_uncertain_write_and_an_open_create_masks_a_later_failure() {
+        let step = |reply, open| root_reply_step(reply, 3, 5, open);
+        assert_eq!(step(Ok(RootSend::Applied), false), RootOutcome::Applied(5));
+        assert_eq!(step(Ok(RootSend::Refused), true), RootOutcome::Retry(None));
+        assert_eq!(step(Ok(RootSend::Unknown), false), RootOutcome::Retry(Some((3, 5))));
+        assert_eq!(step(Err(7), true), RootOutcome::Uncertain(7));
+        assert_eq!(step(Err(7), false), RootOutcome::Failed(7));
+    }
 
     #[test]
     fn only_a_matching_end_resumes_the_position_and_dirty_prefix() {

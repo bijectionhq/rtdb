@@ -91708,6 +91708,7 @@
         "rtdb_reclaim_ledger::collection::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::lease_pending_well_formed": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::log_keys_conflict_ok": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
@@ -92217,6 +92218,27 @@
           "find": "Some(tag) => Told::Hint(tag),",
           "replace": "Some(_) => Told::NoHint,",
           "defect": "Loses a sampled hint before fencing the open row."
+        },
+        "root_reply_loses_unknown": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::root_reply_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "Ok(RootSend::Unknown) => RootOutcome::Retry(Some((write, answer))),",
+          "replace": "Ok(RootSend::Unknown) => RootOutcome::Retry(None),",
+          "defect": "Forgets the identity and answer of a write that may land."
+        },
+        "root_reply_credits_refusal": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::root_reply_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "Ok(RootSend::Refused) => RootOutcome::Retry(None),",
+          "replace": "Ok(RootSend::Refused) => RootOutcome::Applied(answer),",
+          "defect": "Reports the answer of a write that lost its comparison."
+        },
+        "root_reply_forgets_create": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::root_reply_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "Err(error) if open => RootOutcome::Uncertain(error),",
+          "replace": "Err(error) if open => RootOutcome::Failed(error),",
+          "defect": "Reports a definite failure while an earlier create can still land."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

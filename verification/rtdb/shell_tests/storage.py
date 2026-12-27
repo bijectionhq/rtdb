@@ -1688,6 +1688,8 @@ class StorageShellTests(ShellCase):
             ("each contested writer edit uses its own epoch checked register, tag and write identity",
              "write.settle(observed.as_ref()), answer", "TaggedSettlement::Landed, answer"),
             ("a refusal after a create that can still land is told as unknown",
-             "Err(error) if creates.is_open() => return", "Err(error) if false => return"),
+             "edit, observed, creates.is_open()).await?", "edit, observed, false).await?"),
+            ("an edit counts the creates that nobody answered before it sends again",
+             "ControlFlow::Continue(pending) => in_doubt = pending,", "ControlFlow::Continue(_) => in_doubt = None,"),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))

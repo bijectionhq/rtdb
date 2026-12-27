@@ -13,6 +13,7 @@
     "proof::key_step::is_record_empty": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::keep_recorded_seal": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::lease_pending_well_formed": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::root_reply_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_commit_log_tail": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::log_keys_conflict_ok": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
