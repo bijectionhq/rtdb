@@ -2,6 +2,19 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def forkNeedsBirth (position head : Nat) : Prop := position < head
+
+def carryInCut (stamp through : Int) : Prop := stamp ≤ through
+
+theorem retained_fork_without_birth {position head : Nat} (retained : position ≤ head) :
+    ¬ forkNeedsBirth position head ↔ position = head := by
+  unfold forkNeedsBirth
+  omega
+
+theorem carry_survives_later_cut {stamp through later : Int}
+    (kept : carryInCut stamp through) (advance : through ≤ later) : carryInCut stamp later :=
+  Int.le_trans kept advance
+
 def headEdge (earlier first later second : Nat) : Prop := earlier < later ∧ first < second
 
 def expiredHead (position floor : Nat) : Prop := position < floor

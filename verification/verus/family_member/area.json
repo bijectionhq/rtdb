@@ -1,6 +1,7 @@
 {
   "summary": "The probe of one member of a family: the delegation that it stands on, where the member may be read and which points answer it, and the cuts, seals and holds of the family of an embedded engine.",
   "caller_sources": [
+    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/family/transition.rs"
   ],
@@ -38,7 +39,9 @@
     "proof::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::sealing_needs_the_entire_cut": "verification/verus/family_member/laws.rs",
     "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs"
+    "proof::laws::one_child_needs_a_source": "verification/verus/family_member/laws.rs",
+    "proof::family_step::fork_needs_birth": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::carry_in_cut": "rust/crates/typed-memory/src/memory/family_step.rs"
   },
   "controls": {
     "roster_forgets_retirements": {

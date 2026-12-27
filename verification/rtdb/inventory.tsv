@@ -9641,6 +9641,7 @@ rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs	w29_c19_steps	ver
 rust/crates/typed-memory/src/durable/writer/writer_w42_step.rs	w42_a08_steps	verus	keep	r-w1-core	W42-A08: Pool signer selection, WAL admission, publication and reply boundaries. (w42_a08_steps)	design	active
 rust/crates/typed-memory/src/durable_w46_step.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 rust/crates/typed-memory/src/lib.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active
+rust/crates/typed-memory/src/memory.rs	family_member	verus	keep	r-w1-core	Fork birth at historical cuts and inclusive inheritance of settled carries.	design	active
 rust/crates/typed-memory/src/memory.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
 rust/crates/typed-memory/src/memory.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	inferred	active
 rust/crates/typed-memory/src/memory.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	inferred	active

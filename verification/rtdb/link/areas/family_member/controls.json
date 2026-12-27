@@ -1,5 +1,19 @@
 [
   {
+    "name": "head_fork_issues_a_birth",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (position < head)",
+    "replace": "out == (position <= head)",
+    "theorem": "link_fork_needs_birth"
+  },
+  {
+    "name": "lose_settlement_at_the_cut",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "out == (stamp <= through)",
+    "replace": "out == (stamp < through)",
+    "theorem": "link_carry_in_cut"
+  },
+  {
     "name": "terminal_hold_at_expiry",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "None => false, Some(bound) => now < bound",

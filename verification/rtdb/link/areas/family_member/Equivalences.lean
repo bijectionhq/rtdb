@@ -36,6 +36,19 @@ theorem link_permitted_cut (position : Option Nat) (inherited terminal restores 
 #print axioms link_permitted_cut
 #print axioms RTDB.Read.FamilyIntake.pending_evidence_boundaries
 
+theorem link_fork_needs_birth (position head : Nat) :
+    fork_needs_birth position head ↔ RTDB.Read.FamilyIntake.forkNeedsBirth position head := by
+  rfl
+
+theorem link_carry_in_cut (stamp through : Int) :
+    carry_in_cut stamp through ↔ RTDB.Read.FamilyIntake.carryInCut stamp through := by
+  rfl
+
+#print axioms link_fork_needs_birth
+#print axioms link_carry_in_cut
+#print axioms RTDB.Read.FamilyIntake.retained_fork_without_birth
+#print axioms RTDB.Read.FamilyIntake.carry_survives_later_cut
+
 theorem link_increasing_heads (earlier first later second : Nat) :
     increasing_heads earlier first later second ↔ RTDB.Read.FamilyIntake.headEdge earlier first later second := by
   rfl

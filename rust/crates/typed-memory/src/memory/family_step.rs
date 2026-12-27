@@ -2,6 +2,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An exact fork of an older position appends a control frame after the parent head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (position < head)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.forkNeedsBirth
+pub(super) fn fork_needs_birth(position: u64, head: u64) -> bool {
+    head > position
+}
+
+/// Inherited totals and their settlement records share the inclusive cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stamp <= through)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.carryInCut
+pub(super) fn carry_in_cut(stamp: i64, through: i64) -> bool {
+    through >= stamp
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn historical_fork_adds_birth_but_retains_equal_time_settlements() {
+    assert!(fork_needs_birth(4, 5));
+    assert!(!fork_needs_birth(5, 5));
+    assert!(!fork_needs_birth(6, 5));
+    assert!(carry_in_cut(-2, -1));
+    assert!(carry_in_cut(-1, -1));
+    assert!(!carry_in_cut(0, -1));
+}
+
 /// A sparse, cumulative annotation needs only its most recent predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (match predecessor { Some(at) => if at < floor { at } else { floor }, None => floor }),

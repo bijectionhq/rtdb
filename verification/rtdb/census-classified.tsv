@@ -37843,7 +37843,7 @@ rust/crates/typed-memory/src/memory.rs	before_drop	shell	delegates start version
 rust/crates/typed-memory/src/memory.rs	block	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	born	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	boundary_verdict	shell	finds the first end of a row; memory_step::witness_boundary_invalidated decides
-rust/crates/typed-memory/src/memory.rs	cap	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory.rs	cap	shell	Retains totals, groups and settlement records with the same inclusive carry_in_cut predicate.
 rust/crates/typed-memory/src/memory.rs	carries_any	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	change_page	shell	Forwards the selected feed window to read_change_page.
 rust/crates/typed-memory/src/memory.rs	changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -37894,8 +37894,8 @@ rust/crates/typed-memory/src/memory.rs	floor_selection	shell	offers a position t
 rust/crates/typed-memory/src/memory.rs	flush	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	fold_commit	shell	folds the admitted entries of one commit into the matcher or the clock
 rust/crates/typed-memory/src/memory.rs	forget	shell	removes the positions of one feed from the postings
-rust/crates/typed-memory/src/memory.rs	fork	shell	gathers the inputs and acts on the result; engine_step::keeps_receipts decides
-rust/crates/typed-memory/src/memory.rs	fork_locked	shell	builds the child from the inherited state; inherits_restores decides whether it reports the restores of the parent
+rust/crates/typed-memory/src/memory.rs	fork	shell	Uses fork_needs_birth to route older cuts to a birth frame, otherwise opens the exact basis and forks under the family lock.
+rust/crates/typed-memory/src/memory.rs	fork_locked	shell	Admits the fork, joins the child to its parent, inherits restore evidence and redacted receipts, and links retention after purging closed units.
 rust/crates/typed-memory/src/memory.rs	gap_boundary	shell	reads the span of the gap on past a cap inside it
 rust/crates/typed-memory/src/memory.rs	get	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	get_key_value	shell	thin variant projection or dispatch shell over typed enum variants
@@ -37910,7 +37910,7 @@ rust/crates/typed-memory/src/memory.rs	holds_rows	shell	thin projection, arithme
 rust/crates/typed-memory/src/memory.rs	image	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	index	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	index_version	shell	hands the previous and new images to derive_event
-rust/crates/typed-memory/src/memory.rs	inherited_state	shell	copies the retained state and applies the floors, the reflection, the cap and the filter in order
+rust/crates/typed-memory/src/memory.rs	inherited_state	shell	Advances table epochs, reflects erasures and invokes cap if a settlement lies outside carry_in_cut at the inherited time.
 rust/crates/typed-memory/src/memory.rs	insert	shell	delegates points index threshold to memory_step::should_build_points_index
 rust/crates/typed-memory/src/memory.rs	insert_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	interval_erases	shell	gathers the erases of an interval; IntervalErases::whole orders them
@@ -38126,12 +38126,12 @@ rust/crates/typed-memory/src/memory/family.rs	families_of	shell	Groups the check
 rust/crates/typed-memory/src/memory/family.rs	feed_key	shell	Reads the feed key off an origin.
 rust/crates/typed-memory/src/memory/family.rs	fork_members	shell	Copies each family through one detached ledger once family_w30_step::copies_roster accepts its roster.
 rust/crates/typed-memory/src/memory/family.rs	fork_with_birth	shell	Takes the shared ledger lock and forwards the birth to fork_with_birth_locked.
-rust/crates/typed-memory/src/memory/family.rs	fork_with_birth_locked	shell	Opens the retained cut and publishes the child control frame at child_stamp and successor after fork_locked installs inherited state.
+rust/crates/typed-memory/src/memory/family.rs	fork_with_birth_locked	shell	Opens the exact basis, obtains the child stamp and line_start position, then publishes one control frame after fork_locked.
 rust/crates/typed-memory/src/memory/family.rs	fresh	shell	Projects membership in the live and retired maps into fresh_member.
 rust/crates/typed-memory/src/memory/family.rs	from_image	shell	Builds a membership without a lease from the image.
 rust/crates/typed-memory/src/memory/family.rs	head_at	shell	Looks up the member, partitions its retained heads with visible_turn and reads the position at last_visible.
 rust/crates/typed-memory/src/memory/family.rs	holds	shell	Compares the lease of the member with the one that the database holds.
-rust/crates/typed-memory/src/memory/family.rs	insert	shell	Reads the published parent, checks the birth slot through family_step and installs the member and its timer.
+rust/crates/typed-memory/src/memory/family.rs	insert	shell	Copies the ancestry of a known parent or starts a root, checks the child and birth_slot, then records roster membership and the initial head.
 rust/crates/typed-memory/src/memory/family.rs	invalid	shell	Constructs the typed invalid anomaly for the directory and its cursor decoder.
 rust/crates/typed-memory/src/memory/family.rs	is_journaled	shell	Reads the binding under its lock and tests whether it names an independent journal.
 rust/crates/typed-memory/src/memory/family.rs	is_whole	shell	Asks bore_retired of each retired member and accounts_for of each live one.
@@ -38147,7 +38147,7 @@ rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exh
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
 rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
 rust/crates/typed-memory/src/memory/family.rs	parent_cut	shell	Reads the parent cut off a birth.
-rust/crates/typed-memory/src/memory/family.rs	published	shell	Passes the standing of the route to family_w30_step::shown.
+rust/crates/typed-memory/src/memory/family.rs	published	shell	Tests membership in the live directory by database identifier.
 rust/crates/typed-memory/src/memory/family.rs	register	shell	Binds the database and inserts it as a member at its head.
 rust/crates/typed-memory/src/memory/family.rs	reopen	shell	Decodes the image and hands each stored part to its own rule; the first refusal refuses the image.
 rust/crates/typed-memory/src/memory/family.rs	reopen_ancestors	shell	Collects the stored ancestors and accepts the shape that family_step::ancestry_shape does.

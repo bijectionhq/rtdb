@@ -1565,7 +1565,7 @@ impl MemoryDatabase {
     /// before the child can order writes. A direct head copy already starts there.
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32]) -> Result<Self> {
         self.require_detached_lifecycle()?;
-        if at < self.head { return self.fork_with_birth(id, at, token_key); }
+        if family_step::fork_needs_birth(at, self.head) { return self.fork_with_birth(id, at, token_key); }
         let basis = self.open_retained(BasisSelector::Exact(Version(at)))?;
         let at = basis.cut().position();
         let retained = basis.into_coverage();
@@ -1618,7 +1618,7 @@ impl MemoryDatabase {
         Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());
         self.reflect_into(Arc::make_mut(&mut state), family, retained)?;
         let through = state.time.unwrap_or(Timestamp::MIN);
-        if state.carries.settled.values().any(|time| *time > through) {
+        if state.carries.settled.values().any(|time| !family_step::carry_in_cut(time.0, through.0)) {
             let state = Arc::make_mut(&mut state);
             Arc::make_mut(&mut state.carries).cap(through);
         }
@@ -3328,9 +3328,9 @@ impl CarryBook {
     }
 
     fn cap(&mut self, through: Timestamp) {
-        self.kept_counts.retain(|(_, _, at), _| *at <= through);
-        self.grouped.retain(|(_, _, at), _| *at <= through);
-        self.settled.retain(|_, at| *at <= through);
+        self.kept_counts.retain(|(_, _, at), _| family_step::carry_in_cut(at.0, through.0));
+        self.grouped.retain(|(_, _, at), _| family_step::carry_in_cut(at.0, through.0));
+        self.settled.retain(|_, at| family_step::carry_in_cut(at.0, through.0));
     }
 
 }

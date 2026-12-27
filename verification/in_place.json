@@ -103581,9 +103581,11 @@
         "rtdb_typed_memory::memory::family::transition::transition_w30_step::succeeds": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
         "rtdb_typed_memory::memory::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::carry_in_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::drop_tick": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::evidence_baseline": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fork_access": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::fork_needs_birth": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -107510,6 +107512,20 @@
           "find": "if !live { return PinExpiry::Remove; }",
           "replace": "if !live && arming.is_none() { return PinExpiry::Remove; }",
           "defect": "Allows an expired arming to refuse its request when its fence lapses."
+        },
+        "embedded_fork_needs_birth": {
+          "function": "rtdb_typed_memory::memory::family_step::fork_needs_birth",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    head > position\n",
+          "replace": "    head >= position\n",
+          "defect": "Appends an unnecessary birth frame when forking the current head."
+        },
+        "embedded_carry_in_cut": {
+          "function": "rtdb_typed_memory::memory::family_step::carry_in_cut",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "    through >= stamp\n",
+          "replace": "    through > stamp\n",
+          "defect": "Drops a settlement made at the exact inherited cut."
         }
       }
     },
