@@ -143835,10 +143835,6 @@
           "replace": "    64\n}"
         }
       }
-    },
-    "rust/crates/layout": {
-      "required": {},
-      "controls": {}
     }
   }
 }
