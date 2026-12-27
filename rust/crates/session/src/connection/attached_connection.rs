@@ -63,32 +63,36 @@ impl Node {
         authorize_database_request(principal, database, needed, self.now())?;
         let local = match self.catalog().database(database) {
             Ok(local) => local,
-            Err(_) => {
-                let placement = {
-                    let previous = expected.and_then(Weak::upgrade);
-                    let candidate = previous.map(|previous| {
-                        let same = previous.name() == database;
-                        (previous, same)
-                    });
-                    let previous = placement_step::reopen_target(expected.is_some(), candidate).map_err(|why| match why {
-                        placement_step::Refusal::NotAdmitted => catalog_not_admitted(),
-                        placement_step::Refusal::Lost => lost_placement(database),
-                    })?;
-                    self.authorize_attachment(&previous, needed, principal)?;
-                    Arc::clone(previous.attachment_generation())
-                };
-                let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
-                if !self.catalog().reopen_settled(database, &placement, self.monotonic().as_ref(), deadline).await {
-                    return Err(lost_placement(database));
-                }
-                self.catalog().database(database).map_err(|_| lost_placement(database))?
-            }
+            Err(_) => self.reopened_attachment(database, needed, principal, expected).await?,
         };
         let authority = self.authorize_attachment(&local, needed, principal)?;
         if !takes(expected.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&local)))) {
             return Err(lost_placement(database));
         }
         Ok((local, authority))
+    }
+
+    async fn reopened_attachment(
+        &self, database: &str, needed: RightSet, principal: &Principal, expected: Option<&Weak<Database>>,
+    ) -> Result<Arc<Database>> {
+        let placement = {
+            let previous = expected.and_then(Weak::upgrade);
+            let candidate = previous.map(|previous| {
+                let same = previous.name() == database;
+                (previous, same)
+            });
+            let previous = placement_step::reopen_target(expected.is_some(), candidate).map_err(|why| match why {
+                placement_step::Refusal::NotAdmitted => catalog_not_admitted(),
+                placement_step::Refusal::Lost => lost_placement(database),
+            })?;
+            self.authorize_attachment(&previous, needed, principal)?;
+            Arc::clone(previous.attachment_generation())
+        };
+        let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
+        if !self.catalog().reopen_settled(database, &placement, self.monotonic().as_ref(), deadline).await {
+            return Err(lost_placement(database));
+        }
+        self.catalog().database(database).map_err(|_| lost_placement(database))
     }
 
     fn authorize_attachment(&self, database: &Database, needed: impl Into<RightSet>, principal: &Principal) -> Result<DatabaseAdmission> {

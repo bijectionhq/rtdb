@@ -96601,6 +96601,7 @@
         "rtdb_session::serving::held_query_delivery::held_query_delivery_step::not_held": "rust/crates/session/src/serving/held_query_delivery_step.rs",
         "rtdb_session::serving::held_query_delivery::held_query_delivery_step::observe": "rust/crates/session/src/serving/held_query_delivery_step.rs",
         "rtdb_session::serving::held_query_delivery::held_query_delivery_step::plan": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+        "rtdb_session::serving::held_query_delivery::held_query_delivery_step::replacement": "rust/crates/session/src/serving/held_query_delivery_step.rs",
         "rtdb_session::serving::held_query_delivery::held_query_delivery_step::report": "rust/crates/session/src/serving/held_query_delivery_step.rs",
         "rtdb_session::serving::held_query_delivery::held_query_delivery_step::still_used": "rust/crates/session/src/serving/held_query_delivery_step.rs",
         "rtdb_session::serving::multi::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
@@ -97110,6 +97111,12 @@
           "file": "rust/crates/session/src/connection/write_retry_step.rs",
           "find": "Ok(Some(false)) => RetryStatus::WrongKey",
           "replace": "Ok(Some(false)) => RetryStatus::Occupied"
+        },
+        "foreign_replacement_delivers": {
+          "function": "rtdb_session::serving::held_query_delivery::held_query_delivery_step::replacement",
+          "file": "rust/crates/session/src/serving/held_query_delivery_step.rs",
+          "find": "Ok(candidate) => delivery_candidate(Some(candidate))",
+          "replace": "Ok(candidate) => Some(candidate.0)"
         },
         "idle_commit_is_a_write": {
           "function": "rtdb_session::session::commit_result::CommitResult::committed",

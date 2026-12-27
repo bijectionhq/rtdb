@@ -573,8 +573,11 @@ class ProtocolsShellTests(ShellCase):
             ("the bound session checks the name, placement and current proof before waiting",
              "if self.identity.revalidate(self.node.now()).await.is_err()", "if false"),
             ("held egress waits only for its producing placement",
-             "self.catalog.reopen_settled(&self.name, token, deadline).await",
-             "self.catalog.reopen_settled(&self.name, current.attachment_generation(), deadline).await"),
+             "self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await",
+             "self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), self.monotonic.now()).await"),
+            ("held egress waits only for its producing placement",
+             "current.attachment_generation().continues(token)",
+             "current.attachment_generation().continues(current.attachment_generation())"),
         ):
             self.check_rejected_replacements("invisible-name", law, original, (mutant,))
 

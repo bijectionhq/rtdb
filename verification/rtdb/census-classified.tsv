@@ -31058,6 +31058,7 @@ rust/crates/session/src/capture.rs	snapshot	shell	Passes held read presence to s
 rust/crates/session/src/capture.rs	stop	shell	Cancels the token under the watch lock and passes the same work presence to capture_step::is_stopped. The session-state gate checks the token and the lock scope.
 rust/crates/session/src/capture.rs	submits	shell	Replaces the watch under its lock with capture_step::cleared and a detached weak read. The session-state gate binds the handoff.
 rust/crates/session/src/capture_context.rs	open_captured_context	shell	picks the capture to open, refuses one of another attachment and hands its snapshot and delivery guard to build; text held by the view-cache gate
+rust/crates/session/src/connection/attached_connection.rs	admit_attached	shell	Polls revalidation under cancellation and authorizes the name before lookup. A miss goes through reopened_attachment and takes checks the authorized attachment against the binding.
 rust/crates/session/src/connection/attached_connection.rs	admit_await_floor	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_catalog	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
 rust/crates/session/src/connection/attached_connection.rs	admit_retained_statement	shell	revalidates and passes the read to the node, which decides
@@ -31105,6 +31106,7 @@ rust/crates/session/src/connection/attached_connection.rs	query_context	shell	th
 rust/crates/session/src/connection/attached_connection.rs	query_instant	shell	gives back what it holds
 rust/crates/session/src/connection/attached_connection.rs	rebind	shell	passes the database to admitted, which decides
 rust/crates/session/src/connection/attached_connection.rs	reopen_settled	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
+rust/crates/session/src/connection/attached_connection.rs	reopened_attachment	shell	Projects the weak binding and name into reopen_target, authorizes its exact prior attachment and waits on its generation before looking up the database again.
 rust/crates/session/src/connection/attached_connection.rs	require_progress_authority	shell	require_unrestricted_read decides; open callees: require_unrestricted_read (auth/src/lib.rs), reader_scope (session/src/admission.rs)
 rust/crates/session/src/connection/attached_connection.rs	require_writable	shell	require_writable of the node and of the database decide; open callees: require_writable (session/src/node_runtime.rs or session/src/node_runtime/database.rs)
 rust/crates/session/src/connection/attached_connection.rs	restore_resume_token	shell	thin orchestration/IO shell delegating pure decisions to attached_connection_step and verified kernels
@@ -31396,6 +31398,7 @@ rust/crates/session/src/scoped_writer.rs	transact	shell	passes the request to th
 rust/crates/session/src/scoped_writer.rs	tx_status	shell	passes the call on with its own arguments; open callees: receipt (this file)
 rust/crates/session/src/scoped_writer.rs	uses_erasure	shell	passes the call on with its own arguments
 rust/crates/session/src/serving/held_query_delivery.rs	check	shell	Checks attachment currency on both sides of the captured erasure check.
+rust/crates/session/src/serving/held_query_delivery.rs	delivering	shell	Passes producer currency to delivery_candidate and each catalog lookup with its generation check to replacement. All waits use the producing token and the same deadline.
 rust/crates/session/src/serving/held_query_delivery.rs	still_reads	shell	Consults the newest root only for an admitted attachment and reports its finding.
 rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query
 rust/crates/session/src/serving/multi.rs	admit_query	shell	admits one read under the cancellation of the caller; cut_step::micros reports its time

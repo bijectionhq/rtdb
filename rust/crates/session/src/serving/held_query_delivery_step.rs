@@ -128,6 +128,28 @@ pub(super) fn delivery_candidate<A>(candidate: Option<(A, bool)>) -> Option<A> {
     }
 }
 
+/// A catalog miss and a different generation both leave delivery waiting for the producer's reopen.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match lookup {
+        Ok((attachment, true)) => Some(attachment),
+        Ok((_, false)) | Err(_) => None,
+    },
+))]
+pub(super) fn replacement<A, E>(lookup: Result<(A, bool), E>) -> Option<A> {
+    match lookup {
+        Ok(candidate) => delivery_candidate(Some(candidate)),
+        Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_continuing_replacement_can_deliver() {
+    assert_eq!(replacement::<u8, _>(Err(())), None);
+    assert_eq!(replacement::<_, ()>(Ok((7, false))), None);
+    assert_eq!(replacement::<_, ()>(Ok((7, true))), Some(7));
+}
+
 #[cfg(test)]
 #[test]
 fn delivery_keeps_only_a_valid_candidate() {

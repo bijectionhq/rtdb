@@ -59,11 +59,11 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
         let token = &self.token;
         let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT);
         loop {
-            let replacement = self.catalog.database(&self.name).ok().map(|current| {
+            let replacement = self.catalog.database(&self.name).map(|current| {
                 let continues = current.attachment_generation().continues(token);
                 (current, continues)
             });
-            if let Some(current) = step::delivery_candidate(replacement) {
+            if let Some(current) = step::replacement(replacement) {
                 return Ok(current);
             }
             if !self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await {
