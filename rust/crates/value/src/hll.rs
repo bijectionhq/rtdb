@@ -62,12 +62,12 @@ impl Hll {
         let alpha = 0.7213 / (1.0 + 1.079 / count);
         let estimate = alpha * count.powi(2) / accumulator;
         match hll_step::estimator(estimate <= 2.5 * count, zeros, estimate <= HASHES / 30.0) {
-            Estimator::Unseen => count * (count / zeros as f64).ln(),
+            Estimator::Unseen => count * libm::log(count / zeros as f64),
             Estimator::Mean => estimate,
             Estimator::Crowded => {
                 // Among so many values some share a hash. One hash counts as unseen, so that a full sketch stays finite.
                 let seen = (estimate / HASHES).min(1.0 - 1.0 / HASHES);
-                -HASHES * (1.0 - seen).ln()
+                -HASHES * libm::log(1.0 - seen)
             }
         }
     }
@@ -82,4 +82,18 @@ impl Default for Hll {
 /// Merges stored sketches by the maximum of each big-endian register.
 pub fn combine_hll_registers(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
     crate::hll::registers::union_of(left, right).map_err(|why| Anomaly::from_code(crate::errors::CORRUPT_HLL, why.reason()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sparse_and_saturated_corrections_have_stable_bits() -> Result<()> {
+        let sparse = Hll::from_bytes([1_i32, 1, 0, 0].into_iter().flat_map(i32::to_be_bytes).collect())?;
+        let saturated = Hll::from_bytes(31_i32.to_be_bytes().repeat(4))?;
+        assert_eq!(sparse.estimate().to_bits(), 0x4006_2e42_fefa_39ef);
+        assert_eq!(saturated.estimate().to_bits(), 0x4236_2e42_fefa_39ef);
+        Ok(())
+    }
 }

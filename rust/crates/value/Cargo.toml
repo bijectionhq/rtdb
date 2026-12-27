@@ -27,6 +27,7 @@ ciborium.workspace = true
 half = { workspace = true, optional = true }
 imbl.workspace = true
 indexmap.workspace = true
+libm = "=0.2.16"
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true
