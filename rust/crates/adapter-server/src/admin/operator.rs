@@ -7,7 +7,7 @@ use operator_step as step;
 use std::sync::Arc;
 use prost::Message;
 use rtdb_adapter_api::{operator::v1 as proto, operator_paths as path, status::invalid_request_status};
-use rtdb_cell_records::records::{Db, ReservationLimitEdit, StoreAdmissionEdit, StoreAdmissionRecord};
+use rtdb_cell_records::records::{Db, ReservationLimitEdit};
 use rtdb_value::error::MayStand;
 use rtdb_trust::operator::{OperatorEffect, OperatorOperation, OperatorTarget as Target, Permit};
 use sha2::{Digest, Sha256};
@@ -48,14 +48,6 @@ fn node(target: &Option<proto::NodeTarget>) -> Result<Target, Status> {
 
 fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
     maintenance::named_database(bytes).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
-}
-
-fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::StoreAdmission {
-    let cell = cell.to_owned();
-    let Some(record) = record else { return proto::StoreAdmission { cell, ..Default::default() } };
-    proto::StoreAdmission {
-        cell, generation: record.generation, revisions: record.revisions.iter().map(str::to_owned).collect(), floor: record.floor,
-    }
 }
 
 const _: () = assert!(
@@ -165,10 +157,6 @@ impl OperatorService {
             path::SET_RESERVATION_LIMITS => authorized!(SetReservationLimitsRequest, Write,
                 |b| Target::ReservationLimits { database: database_id(&b.database_id)? },
                 |s, r, permit, peer| s.limits(r.into_inner()).await),
-            path::READ_STORE_ADMISSION => reads!(ReadStoreAdmissionRequest, |b| Target::StoreAdmission,
-                |reads, r| reads.store_admission().await.map(|record| store_admission(reads.cell(), record)).map_err(not_applied)),
-            path::SET_STORE_ADMISSION => authorized!(SetStoreAdmissionRequest, Write, |b| Target::StoreAdmission,
-                |s, r, permit, peer| s.admit_stores(r.into_inner()).await),
             path::MOVE => authorized!(MoveRequest, Write, |b| node(&b.target)?, |s, r, permit, peer| {
                 let body = r.into_inner();
                 told(|| database_id(&body.database_id))?;
@@ -220,17 +208,6 @@ impl OperatorService {
                 attempt_lease_micros: l.attempt_lease_micros.get(), count: l.stock.count.get(), lease_micros: l.stock.lease_micros.get(),
             }),
         })
-    }
-
-    async fn admit_stores(&self, body: proto::SetStoreAdmissionRequest) -> Result<proto::SetStoreAdmissionReply, WriteStatus> {
-        let revisions = rtdb_domain::revision::RevisionSet::new(body.revisions)
-            .ok_or_else(|| WriteStatus::refused(invalid_request_status("Expected one to eight full lowercase commits")))?;
-        let edit = self.cell.plane.set_store_admission(body.expected_generation, revisions).await.map_err(WriteStatus::edited)?;
-        let (recorded, record) = step::edit_reply(match edit {
-            StoreAdmissionEdit::Recorded(record) => Ok(record),
-            StoreAdmissionEdit::Conflict(record) => Err(record),
-        });
-        Ok(proto::SetStoreAdmissionReply { recorded, admission: Some(store_admission(self.cell.plane.desk().cell().as_str(), record)) })
     }
 
     async fn retire(&self, permit: &Permit, request: Request<proto::RetirePoolRequest>) -> Result<proto::RetirePoolReply, WriteStatus> {

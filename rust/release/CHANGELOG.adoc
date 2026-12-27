@@ -226,6 +226,11 @@ The signed statement (`destroyed-region/v4`), its record (format 4) and the reco
 * Nobody reads the evidence of an import any more. Control checks it before it admits a replacement.
 * `rtdb failover-region` takes an action: `cut`, `take-over` (the former `rtdb failover-region`) or `destroyed` (the former `rtdb destroyed-region`).
 
+=== No RPC reads or edits the store admission
+
+`rtdb.operator.v1.Operator` no longer has `ReadStoreAdmission` and `SetStoreAdmission`. Which RTDB builds may write in a cell is RTDB's own administration, so an operator reads and edits it with `rtdb store-admission`, which prints what it printed before.
+It uses the requests `read_store_admission` and `set_store_admission` of `Operator.Admin`.
+
 === A record names its actor by one opaque key
 
 `rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.

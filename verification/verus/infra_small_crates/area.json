@@ -50,7 +50,6 @@
     "proof::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::members_pool_matches": "rust/crates/cli/src/cli_step.rs",
     "proof::cli_step::members_settlement": "rust/crates/cli/src/cli_step.rs",
-    "proof::cli_step::store_admission_outcome": "rust/crates/cli/src/cli_step.rs",
     "proof::scratch_step::sealed_size_for": "rust/crates/scratch/src/scratch_step.rs",
     "proof::scratch_step::quota_admitted": "rust/crates/scratch/src/scratch_step.rs",
     "proof::scratch_step::growth_delta": "rust/crates/scratch/src/scratch_step.rs",
@@ -363,23 +362,6 @@
         {
           "file": "rust/crates/cli/src/cli_step.rs",
           "function": "members_settlement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "cli_store_admission_outcome_ignores_unrecorded": {
-      "defect": "Unrecorded store-admission edit is treated as recorded.",
-      "mutate": [
-        {
-          "file": "rust/crates/cli/src/cli_step.rs",
-          "find": "    if recorded {\n        StoreAdmissionOutcome::Recorded\n    } else {\n        StoreAdmissionOutcome::Moved\n    }",
-          "replace": "    StoreAdmissionOutcome::Recorded"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cli/src/cli_step.rs",
-          "function": "store_admission_outcome",
           "category": "postcondition not satisfied"
         }
       ]

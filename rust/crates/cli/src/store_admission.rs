@@ -3,7 +3,8 @@
 //! `set` records the next generation. Repeating it moves the floor: the generation every new append is held to by the
 //! keepers, even from a process that paused before it could observe the edit.
 
-use rtdb_adapter_api::operator::v1 as proto;
+use rtdb_cell::admin::{Reply, Request, RevisionSet};
+use rtdb_cell_records::records::StoreAdmissionRecord;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::arguments::{Arguments, usage};
@@ -15,24 +16,22 @@ const SCHEMA: &str = "rtdb/cell-admission/v1";
 
 pub(crate) async fn store_admission(action: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     let dialer = crate::operator_dialer(arguments, effects).await?;
-    let control = arguments.required("control")?;
-    let admission = match action {
-        "show" => dialer.read_store_admission(control).await?,
-        "set" => {
-            let revisions = arguments.required("revisions")?.split(',').map(str::to_owned).collect();
-            let reply = dialer.set_store_admission(control, arguments.required_number("expected-generation")?, revisions).await?;
-            let current = reply.admission.unwrap_or_default();
-            match rtdb_cli::cli_step::store_admission_outcome(reply.recorded) {
-                rtdb_cli::cli_step::StoreAdmissionOutcome::Recorded => current,
-                rtdb_cli::cli_step::StoreAdmissionOutcome::Moved => {
-                    return Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED,
-                        format!("The cell's store admission is at generation {}; nothing was recorded", current.generation)));
-                }
-            }
-        }
+    let request = match action {
+        "show" => Request::ReadStoreAdmission {},
+        "set" => Request::SetStoreAdmission {
+            expected_generation: arguments.required_number("expected-generation")?,
+            revisions: RevisionSet::new(arguments.required("revisions")?.split(',').map(str::to_owned))
+                .ok_or_else(|| usage("--revisions takes one to eight full lowercase commits".into()))?,
+        },
         _ => return Err(usage(format!("Unknown store-admission action {action}"))),
     };
-    crate::print(&Published::new(admission, effects.wall().now().as_millis()))
+    match dialer.request_admin(arguments.required("control")?, request).await? {
+        Reply::StoreAdmission { cell, admission } => crate::print(&Published::new(cell, admission, effects.wall().now().as_millis())),
+        Reply::StoreAdmissionMoved { admission, .. } => Err(Anomaly::from_code(crate::errors::STORE_ADMISSION_MOVED, format!(
+            "The cell's store admission is at generation {}; nothing was recorded", admission.map_or(0, |record| record.generation),
+        ))),
+        _ => Err(Anomaly::from_code(crate::errors::OPERATOR, "Control did not answer about its store admission")),
+    }
 }
 
 /// The cell's admission as release tooling reads it.
@@ -47,9 +46,12 @@ struct Published {
 }
 
 impl Published {
-    fn new(admission: proto::StoreAdmission, read_at_millis: i64) -> Self {
-        let proto::StoreAdmission { cell, generation, revisions, floor } = admission;
-        Self { schema: SCHEMA, cell, read_at_millis, generation, builds: revisions, floor }
+    /// Generation 0 is a cell without a record. It names no build and admits every one.
+    fn new(cell: String, admission: Option<StoreAdmissionRecord>, read_at_millis: i64) -> Self {
+        let (generation, builds, floor) = admission.map_or_else(Default::default, |record| {
+            (record.generation, record.revisions.iter().map(str::to_owned).collect(), record.floor)
+        });
+        Self { schema: SCHEMA, cell, read_at_millis, generation, builds, floor }
     }
 }
 
@@ -59,10 +61,15 @@ mod tests {
 
     #[test]
     fn a_published_admission_states_its_generation_builds_and_floor() {
-        let admission = proto::StoreAdmission { cell: "one".into(), generation: 8, revisions: vec!["b".repeat(40)], floor: 7 };
-        assert_eq!(serde_json::to_value(Published::new(admission, 5)).unwrap(), serde_json::json!({
+        let admission = StoreAdmissionRecord {
+            generation: 8, revisions: RevisionSet::new(["b".repeat(40)]).unwrap(), floor: 7, closes_after_micros: Some(9),
+        };
+        assert_eq!(serde_json::to_value(Published::new("one".into(), Some(admission), 5)).unwrap(), serde_json::json!({
             "schema": "rtdb/cell-admission/v1", "cell": "one", "read_at_millis": 5,
             "generation": 8, "builds": ["b".repeat(40)], "floor": 7,
+        }));
+        assert_eq!(serde_json::to_value(Published::new("one".into(), None, 5)).unwrap(), serde_json::json!({
+            "schema": "rtdb/cell-admission/v1", "cell": "one", "read_at_millis": 5, "generation": 0, "builds": [], "floor": 0,
         }));
     }
 }

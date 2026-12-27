@@ -36,6 +36,7 @@ fn target_of(request: &Request) -> OperatorTarget {
         Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
         Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } =>
             OperatorTarget::PoolKek { pool: pool.as_str().to_owned() },
+        Request::ReadStoreAdmission {} | Request::SetStoreAdmission { .. } => OperatorTarget::StoreAdmission,
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     }
 }
@@ -97,6 +98,12 @@ mod tests {
         assert_eq!((rotate(0).target, rotate(0).effect), (OperatorTarget::PoolKek { pool: "blue".into() }, OperatorEffect::Write));
         assert_ne!(rotate(0).request, rotate(1).request, "the permit covers one generation");
         assert_eq!(super::operation(&Request::ReadPoolKek { pool: Pool::new("blue") }).effect, OperatorEffect::Read);
+        let builds = |revision: &str| super::operation(&Request::SetStoreAdmission {
+            expected_generation: 1, revisions: crate::admin::RevisionSet::new([revision.repeat(40)]).unwrap(),
+        });
+        assert_eq!((builds("a").target, builds("a").effect), (OperatorTarget::StoreAdmission, OperatorEffect::Write));
+        assert_ne!(builds("a").request, builds("b").request, "the permit covers the exact builds");
+        assert_eq!(super::operation(&Request::ReadStoreAdmission {}).effect, OperatorEffect::Read);
         let accept = Request::AcceptQuarantine { name: "orders".into(), db: Db(uuid::Uuid::from_u128(9)), seal: vec![1] };
         assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),

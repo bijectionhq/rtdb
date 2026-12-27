@@ -1457,6 +1457,17 @@ impl ControlPlane {
             }
             Request::ReadPoolKek { pool } => self.read_pool_kek(&pool, budget).await,
             Request::RotatePoolKek { pool, replaces } => self.rotate_pool_kek(operator, &pool, replaces, budget).await,
+            Request::ReadStoreAdmission {} => Ok(Reply::StoreAdmission {
+                cell: self.control.cell.as_str().to_owned(), admission: self.store_admission().await?,
+            }),
+            Request::SetStoreAdmission { expected_generation, revisions } => {
+                use rtdb_cell_records::records::StoreAdmissionEdit;
+                let cell = self.control.cell.as_str().to_owned();
+                Ok(match self.set_store_admission(expected_generation, revisions).await? {
+                    StoreAdmissionEdit::Recorded(record) => Reply::StoreAdmission { cell, admission: Some(record) },
+                    StoreAdmissionEdit::Conflict(admission) => Reply::StoreAdmissionMoved { cell, admission },
+                })
+            }
             _ => Err(unsupported()),
         }
     }

@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
+pub use rtdb_domain::revision::RevisionSet;
 use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
@@ -165,6 +166,12 @@ pub enum Request {
     /// After a lost answer the unchanged request can be sent again: it finishes the same rotation. A generation that is
     /// neither the newest one nor the one just replaced is refused `rtdb.cell/pool-kek-generation`.
     RotatePoolKek { pool: Pool, replaces: u32 },
+    /// The RTDB builds that may write in the cell.
+    ReadStoreAdmission {},
+    /// Record the generation after `expected_generation`, which lists `revisions`: one to eight full lowercase commits.
+    /// Repeating the edit moves the floor toward its generation. One that names an older generation answers
+    /// `StoreAdmissionMoved` and records nothing.
+    SetStoreAdmission { expected_generation: u64, revisions: RevisionSet },
     /// A critical operation interpreted by the installed operator extension.
     Extension(ExtensionPayload),
 }
@@ -176,12 +183,12 @@ impl Request {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
             | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. }
-            | Self::ReadPoolKek { .. } => Effect::Observes,
+            | Self::ReadPoolKek { .. } | Self::ReadStoreAdmission {} => Effect::Observes,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
-            | Self::RotatePoolKek { .. } => Effect::Decides,
+            | Self::RotatePoolKek { .. } | Self::SetStoreAdmission { .. } => Effect::Decides,
             Self::Extension(_) => Effect::Unknown,
         }
     }
@@ -250,6 +257,10 @@ pub enum Reply {
     },
     /// The successor stands in both key buckets. The order says who asked for it first.
     PoolKekRotated { order: rtdb_cell_records::records::PoolKekOrder },
+    /// The builds that may write in `cell`, read or as an edit left them. A cell without a record admits every build.
+    StoreAdmission { cell: String, admission: Option<rtdb_cell_records::records::StoreAdmissionRecord> },
+    /// Another edit was first. `admission` is what stands, and nothing was recorded.
+    StoreAdmissionMoved { cell: String, admission: Option<rtdb_cell_records::records::StoreAdmissionRecord> },
     Extension(ExtensionPayload),
 }
 
@@ -386,6 +397,18 @@ mod tests {
         assert!(request.mutates());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"settle_member","pool":"p","node":"n","because":"gone"}"#).is_err(),
             "a statement names one instance");
+        let request: Request = serde_json::from_str(r#"{"operation":"read_store_admission"}"#).unwrap();
+        assert_eq!(request, Request::ReadStoreAdmission {});
+        assert!(!request.mutates());
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"read_store_admission","pool":"p"}"#).is_err());
+        let set = |revision: &str| serde_json::from_value::<Request>(serde_json::json!({
+            "operation": "set_store_admission", "expected_generation": 3, "revisions": [revision],
+        }));
+        assert_eq!(set(&"a".repeat(40)).unwrap(), Request::SetStoreAdmission {
+            expected_generation: 3, revisions: RevisionSet::new(["a".repeat(40)]).unwrap(),
+        });
+        assert!(set(&"a".repeat(40)).unwrap().mutates());
+        assert!(set("a").is_err(), "a build is named by its full commit");
         let request: Request = serde_json::from_str(r#"{"operation":"read_pool_kek","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::ReadPoolKek { pool: Pool::new("p") });
         assert!(!request.mutates());

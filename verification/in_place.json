@@ -23220,8 +23220,7 @@
         "rtdb_cli::cli_step::members_settlement": "rust/crates/cli/src/cli_step.rs",
         "rtdb_cli::cli_step::operator_uses_issuer": "rust/crates/cli/src/cli_step.rs",
         "rtdb_cli::cli_step::option_admitted": "rust/crates/cli/src/cli_step.rs",
-        "rtdb_cli::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs",
-        "rtdb_cli::cli_step::store_admission_outcome": "rust/crates/cli/src/cli_step.rs"
+        "rtdb_cli::cli_step::process_log_destination": "rust/crates/cli/src/cli_step.rs"
       },
       "controls": {
         "cli_flag_takes_value_consumes_next_flag": {
@@ -23265,12 +23264,6 @@
           "file": "rust/crates/cli/src/cli_step.rs",
           "find": "    if is_local {\n        LogDestination::Stderr",
           "replace": "    if is_local {\n        LogDestination::Stdout"
-        },
-        "cli_store_admission_outcome_ignores_unrecorded": {
-          "function": "rtdb_cli::cli_step::store_admission_outcome",
-          "file": "rust/crates/cli/src/cli_step.rs",
-          "find": "    if recorded {\n        StoreAdmissionOutcome::Recorded\n    } else {\n        StoreAdmissionOutcome::Moved\n    }",
-          "replace": "    StoreAdmissionOutcome::Recorded"
         }
       }
     },

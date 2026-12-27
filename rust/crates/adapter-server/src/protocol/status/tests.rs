@@ -83,13 +83,14 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
         include_str!("../../../../../proto/rtdb.cell.v1.proto"),
         include_str!("../../../../../proto/rtdb.admin.v1.proto"),
         include_str!("../../../../../proto/rtdb.operator.v1.proto"),
+        include_str!("../../../../../proto/rtdb.peer.family.v1.proto"),
     ].into_iter().flat_map(|source| {
         source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
     }).collect();
     let classified: BTreeSet<_> = Verb::ALL.iter().map(|verb| verb.name()).collect();
     let operator_owned = BTreeSet::from([
-        "Admin", "Drain", "FinishBlock", "Move", "ReadStoreAdmission", "SetReservationLimits", "SetStoreAdmission",
+        "Admin", "Drain", "FailoverRegion", "FinishBlock", "Move", "SetReservationLimits",
     ]);
     assert!(classified.is_disjoint(&operator_owned));
     let covered: BTreeSet<_> = classified.union(&operator_owned).copied().collect();

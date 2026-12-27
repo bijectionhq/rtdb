@@ -2090,9 +2090,10 @@ Clearing the policy disables new grants and leaves already admitted leases and t
 
 Control records which RTDB commits may write in the cell, in the cell-admin `store-admission` family (`StoreAdmissionRecord`).
 A cell without a record is at generation 0, which admits every build.
-`SetStoreAdmission` records exactly the next generation by compare-and-set, answers a repeat of the recorded edit with its record, and refuses an edit that names an older generation.
+The operator's administration request `set_store_admission` (`rtdb store-admission set`) records exactly the next generation by compare-and-set, answers a repeat of the recorded edit with its record, and refuses an edit that names an older generation.
 A rollback is a later generation that lists the earlier commit again.
 A build that states no commit is never listed.
+`rtdb.operator.v1` has no call of its own for the record: which build of RTDB writes is no business of a caller.
 This record is the only authority over which build writes: what a call requires says only what its caller can talk to, and never reaches it.
 
 `rtdb_cell::store_admission::StoreAdmission` is every writing node's `CellWriteFence`, and holds the region-loss enrollment beside its own judgement where a cell has one.
@@ -2112,7 +2113,7 @@ An observation that excludes the build gives no ceiling, whatever an earlier one
 `floor` is the generation below which no observation can still carry an append to a keeper.
 Control fixes the closing instant from a keeper round begun after the generation was recorded: its upper bound, the term, and the keepers' largest lag.
 It moves the floor to the generation once a later round's lower bound is strictly past that instant.
-Repeating `SetStoreAdmission` takes these steps, and a cell whose pools give no keeper time keeps its old floor.
+Repeating the request takes these steps, and a cell whose pools give no keeper time keeps its old floor.
 
 The floor bounds new appends of processes that have this fence.
 A build that predates it ignores the record.

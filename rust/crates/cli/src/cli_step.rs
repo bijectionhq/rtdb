@@ -129,26 +129,3 @@ pub fn members_settlement(cell_matches: bool, pools_equal: bool) -> MembersSettl
         MembersSettlement::Unsettled
     }
 }
-
-/// Result of a `store-admission set` RPC reply.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum StoreAdmissionOutcome {
-    Recorded,
-    Moved,
-}
-
-/// Classifies a `store-admission set` reply as recorded or rejected due to a moved generation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Recorded <==> recorded,
-        out is Moved <==> !recorded,
-))]
-pub fn store_admission_outcome(recorded: bool) -> StoreAdmissionOutcome {
-    if recorded {
-        StoreAdmissionOutcome::Recorded
-    } else {
-        StoreAdmissionOutcome::Moved
-    }
-}

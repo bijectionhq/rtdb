@@ -944,7 +944,6 @@ rust/crates/adapter-server/src/admin/mod.rs	unimplemented	shell	builds the refus
 rust/crates/adapter-server/src/admin/mod.rs	unserved	shell	one text for each absent part
 rust/crates/adapter-server/src/admin/mod.rs	write_state	shell	write_of decides
 rust/crates/adapter-server/src/admin/mod.rs	written	shell	ending decides; gives each ending its status
-rust/crates/adapter-server/src/admin/operator.rs	admit_stores	shell	validates the revision set and reports the store admission edit
 rust/crates/adapter-server/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-server/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
 rust/crates/adapter-server/src/admin/operator.rs	dispatch	shell	binds each RPC to its typed target and permit, passes both codec limits from message_limit and takes the flush credential from flush_account
@@ -954,11 +953,8 @@ rust/crates/adapter-server/src/admin/operator.rs	operator	shell	reads the authen
 rust/crates/adapter-server/src/admin/operator.rs	retire	shell	sends the validated mode, pool, key and chain through the operator permit and encodes the desk outcome or typed order refusal
 rust/crates/adapter-server/src/admin/operator.rs	retirement_chain	shell	reads the capability header and passes the decoded typed reason to retirement_grant after chain_only
 rust/crates/adapter-server/src/admin/operator.rs	retirement_mode	shell	passes the optional epoch, wire tag and both desk commands to retirement and maps rejection to InvalidRequest
-rust/crates/adapter-server/src/admin/operator.rs	store_admission	shell	projects optional store admission into the wire reply
 rust/crates/adapter-server/src/admin/operator_reads.rs	account	shell	reads one account at the desk
 rust/crates/adapter-server/src/admin/operator_reads.rs	accounts	shell	reads one page of accounts at the desk
-rust/crates/adapter-server/src/admin/operator_reads.rs	cell	shell	gives back what it holds; open callees: cell (adapter-server/src/data/adapter/publication.rs)
-rust/crates/adapter-server/src/admin/operator_reads.rs	store_admission	shell	reads the store admission of the cell; open callees: store_admission (adapter-server/src/admin/operator.rs)
 rust/crates/adapter-server/src/admin/root_admin.rs	admit	shell	hands each connection with an accepted handshake to the server and logs any other
 rust/crates/adapter-server/src/admin/root_admin.rs	channel	shell	opens a channel over one stream and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	client	shell	makes one call and words its error
@@ -972,13 +968,11 @@ rust/crates/adapter-server/src/admin/root_admin.rs	poll_read	shell	passes the ca
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_shutdown	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/admin/root_admin.rs	poll_write	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/admin/root_admin.rs	read	shell	makes one call and words its error
-rust/crates/adapter-server/src/admin/root_admin.rs	read_store_admission	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	refusal	shell	gives the encoded refusal and the words of the status to operator_step::worded
 rust/crates/adapter-server/src/admin/root_admin.rs	register	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	remove	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	request_admin	shell	encodes one request, makes one call and decodes its reply
 rust/crates/adapter-server/src/admin/root_admin.rs	serve_operator	shell	builds the server within the limits of operator_step and joins it with the admission of its connections
-rust/crates/adapter-server/src/admin/root_admin.rs	set_store_admission	shell	makes one call and words its error
 rust/crates/adapter-server/src/admin/root_admin.rs	transport_error	shell	words an error under the code of the root admin
 rust/crates/adapter-server/src/admin/root_admin.rs	widen	shell	makes one call and words its error
 rust/crates/adapter-server/src/cell/heads.rs	confirmed	shell	Maps each ConfirmedKind to its wire head or refusal, rendering the same observation's floor, birth and last restore through the evidence codecs

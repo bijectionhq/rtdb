@@ -125,8 +125,6 @@ pub mod operator_paths {
     pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
     pub const FINISH_BLOCK: &str = "/rtdb.operator.v1.Operator/FinishBlock";
     pub const SET_RESERVATION_LIMITS: &str = "/rtdb.operator.v1.Operator/SetReservationLimits";
-    pub const READ_STORE_ADMISSION: &str = "/rtdb.operator.v1.Operator/ReadStoreAdmission";
-    pub const SET_STORE_ADMISSION: &str = "/rtdb.operator.v1.Operator/SetStoreAdmission";
 }
 
 macro_rules! unary {
@@ -466,8 +464,6 @@ where
     unary!(drain, operator_paths::DRAIN, operator::DrainRequest, operator::Completed);
     unary!(finish_block, operator_paths::FINISH_BLOCK, operator::FinishBlockRequest, operator::FinishBlockReply);
     unary!(set_reservation_limits, operator_paths::SET_RESERVATION_LIMITS, operator::SetReservationLimitsRequest, operator::SetReservationLimitsReply);
-    unary!(read_store_admission, operator_paths::READ_STORE_ADMISSION, operator::ReadStoreAdmissionRequest, operator::StoreAdmission);
-    unary!(set_store_admission, operator_paths::SET_STORE_ADMISSION, operator::SetStoreAdmissionRequest, operator::SetStoreAdmissionReply);
 
 }
 
@@ -622,8 +618,6 @@ mod tests {
         client.drain(operator::DrainRequest::default()).await.unwrap_err();
         client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
         client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
-        client.read_store_admission(operator::ReadStoreAdmissionRequest::default()).await.unwrap_err();
-        client.set_store_admission(operator::SetStoreAdmissionRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             operator_paths::SET_CELL_ACCOUNT,
             operator_paths::GET_CELL_ACCOUNT,
@@ -639,8 +633,6 @@ mod tests {
             operator_paths::DRAIN,
             operator_paths::FINISH_BLOCK,
             operator_paths::SET_RESERVATION_LIMITS,
-            operator_paths::READ_STORE_ADMISSION,
-            operator_paths::SET_STORE_ADMISSION,
         ]);
     }
 

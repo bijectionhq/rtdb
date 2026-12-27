@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use rtdb_cell::control::ControlPlane;
-use rtdb_cell_records::records::StoreAdmissionRecord;
 use rtdb_domain::cell_account::{AccountId, CellAccount, CellAccountPage};
 use rtdb_value::error::Result;
 
@@ -22,8 +21,6 @@ impl<'a> OperatorReads<'a> {
         Self { plane: service.plane.as_ref(), home: service.home.as_ref(), roots: roots.as_ref() }
     }
 
-    pub fn cell(&self) -> &'a str { self.plane.desk().cell().as_str() }
-
     /// The account that owns the cell, where the cell manages AWS cell accounts.
     pub fn home(&self) -> Option<&'a AccountId> { self.home }
 
@@ -36,6 +33,4 @@ impl<'a> OperatorReads<'a> {
     pub async fn accounts(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<CellAccountPage> {
         self.plane.desk().list_cell_accounts(home, after, limit).await
     }
-
-    pub async fn store_admission(&self) -> Result<Option<StoreAdmissionRecord>> { self.plane.store_admission().await }
 }

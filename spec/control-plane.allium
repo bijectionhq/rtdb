@@ -3992,6 +3992,7 @@ entity ScopeDueAdvance {
 -- Tenant lifecycle under configured account or capability authority stays on the client plane, including every call of rtdb.admin.v1.Admin.
 -- Operator JSON administration, grant-root edits and reads, terminal revocations, cell accounts, region failover and recovery reads, retirement, reservation limits and store admission require operator authority.
 -- StoreAdmission: Control alone records which RTDB commits may write in a cell, as a generation, a set of one to eight commits and a floor.
+-- Only the operator administration of the cell reads or edits the record, as requests of Operator.Admin.
 -- An absent record is generation 0 and admits every build; a build that states no commit is in no set.
 -- An edit is the next generation by compare-and-set; repeating it answers its record, and an edit naming an older generation changes nothing.
 -- A rollback is a later generation that lists the earlier commit again.
