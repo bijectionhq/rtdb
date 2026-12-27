@@ -29595,7 +29595,7 @@ rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	decode	shell	Decodes the row and checks its format, ordered lease frontiers, coverage and lease count.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	default	shell	Builds the empty retirement row at the current collection format with both frontiers at zero.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_ended_log	shell	Applies the edit through edit_log_retirement and refuses an absent ending.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_log_retirement	shell	Retries the tagged edit on contention, using the row and comparison tag from observation_step together.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_log_retirement	shell	Edits the row paired with its tag by observation_step and retries when finish_edit discards the proposal.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	encode	shell	Serializes the retirement row as JSON bytes and maps encoding failure to malformed_retirement.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_at	shell	Records the first end with its copies and rejects a different end on replay.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_log_for_test	shell	Stores the supplied ending through the retirement row edit for test support.
@@ -29615,7 +29615,7 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_ended_log	she
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	retire_through	shell	Rechecks coverage of the stored frontier before trimming the live log and retiring copies.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	shred_log_keys	shell	Asks Logkeeper to shred only the cut from uncovered_cut_step and records the witnessed deadline.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	tagged_log_retirement	shell	Decodes the tagged read and passes absence or the decoded pair to observation_step.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	trim_log	shell	Trims the original cut, rechecks uncovered_cut_step for the receipt and records only complete trims.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	trim_log	shell	Trims the original cut, rechecks uncovered_cut_step for keys and advances the stored frontier only through completed_trim.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_from	shell	Checks the requested end through Completion::at and wraps its deadline.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_through	shell	Supplies the witnessed deadline predicate to unreadable_where.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_where	shell	Finds the latest expired key coverage and the earliest remaining copy for step::frontier.

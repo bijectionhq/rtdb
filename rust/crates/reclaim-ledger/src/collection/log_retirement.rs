@@ -199,8 +199,12 @@ impl CollectionRecords<'_> {
             let (current, tag) = self.tagged_log_retirement(&key).await?;
             let mut next = current.clone();
             edit(&mut next)?;
-            if current == next { return Ok(next); }
-            if self.write_tagged_bytes(&key, tag.as_ref(), next.encode()?).await? { return Ok(next); }
+            let outcome = if current == next {
+                step::Edit::Unchanged
+            } else {
+                step::Edit::CompareAndSet(self.write_tagged_bytes(&key, tag.as_ref(), next.encode()?).await?)
+            };
+            if let Some(row) = step::finish_edit(outcome, next) { return Ok(row); }
         }
     }
 
@@ -261,8 +265,8 @@ impl CollectionRecords<'_> {
         {
             row = self.record_keys_gone(log, through, until).await?;
         }
-        if trimmed.retirement.is_complete() {
-            row = self.edit_log_retirement(log.database(), |row| { row.trimmed = row.trimmed.max(through.0); Ok(()) }).await?;
+        if let Some(limit) = step::completed_trim(through.0, trimmed.retirement.is_complete()) {
+            row = self.edit_log_retirement(log.database(), |row| { row.trimmed = row.trimmed.max(limit); Ok(()) }).await?;
         }
         Ok(row)
     }

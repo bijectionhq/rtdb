@@ -550,7 +550,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "a log counts as trimmed only once Logkeeper says that its retirement is complete": "if\\s+let\\s+Some\\(limit\\)\\s+=\\s+retirement::completed_trim\\(through\\.0,\\s+trimmed\\.retirement\\.is_complete\\(\\)\\)\\s+\\{\\s+row\\s+=\\s+self\\.edit_log_retirement\\(log\\.database\\(\\),\\s+\\|row\\|\\s+\\{\\s+row\\.trimmed\\s+=\\s+row\\.trimmed\\.max\\(limit\\);\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\.await\\?;\\s+\\}"
+        "a log counts as trimmed only once Logkeeper says that its retirement is complete": "if\\s+let\\s+Some\\(limit\\)\\s+=\\s+step::completed_trim\\(through\\.0,\\s+trimmed\\.retirement\\.is_complete\\(\\)\\)\\s+\\{\\s+row\\s+=\\s+self\\.edit_log_retirement\\(log\\.database\\(\\),\\s+\\|row\\|\\s+\\{\\s+row\\.trimmed\\s+=\\s+row\\.trimmed\\.max\\(limit\\);\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {

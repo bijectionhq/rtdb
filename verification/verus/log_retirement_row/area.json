@@ -1,5 +1,5 @@
 {
-  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
   "flags": [
     "--edition",
     "2024",
@@ -22,7 +22,11 @@
     "proof::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::laws::an_unreadable_record_has_no_key_and_no_copy": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_later_pass_takes_nothing_back": "verification/verus/log_retirement_row/laws.rs",
-    "proof::laws::a_key_that_is_gone_stays_gone": "verification/verus/log_retirement_row/laws.rs"
+    "proof::laws::a_key_that_is_gone_stays_gone": "verification/verus/log_retirement_row/laws.rs",
+    "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::laws::changed_trim_requires_both_receipts": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::recorded_keys_cover_the_confirmed_trim": "verification/verus/log_retirement_row/laws.rs"
   },
   "controls": {
     "a_lower_cut_replaces_a_higher_one": {
@@ -208,6 +212,74 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "function": "uncovered_cut_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_lost_comparison": {
+      "defect": "An edit returns the proposal after another writer won the comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Edit::CompareAndSet(false) => None,",
+          "replace": "Edit::CompareAndSet(false) => Some(next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "finish_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_on_an_incomplete_receipt": {
+      "defect": "A partial receipt advances the trim frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    if complete { Some(through) } else { None }\n}",
+          "replace": "    Some(through)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "completed_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_the_trim_write_result": {
+      "defect": "A complete trim is reported after a failed tagged write.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "finish_edit(Edit::CompareAndSet(written), limit)",
+          "replace": "finish_edit(Edit::Unchanged, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "changed_trim_requires_both_receipts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_the_old_key_cut": {
+      "defect": "Key coverage is checked against itself instead of the confirmed cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "find": "uncovered_cut_step(gone, limit)",
+          "replace": "uncovered_cut_step(gone, gone)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_retirement_row/laws.rs",
+          "function": "recorded_keys_cover_the_confirmed_trim",
           "category": "postcondition not satisfied"
         }
       ]

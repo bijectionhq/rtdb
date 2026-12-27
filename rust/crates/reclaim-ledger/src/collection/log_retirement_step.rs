@@ -23,6 +23,33 @@ pub(super) fn observation_step<R, T>(observed: Option<(R, T)>, empty: R) -> (R, 
     }
 }
 
+/// Only an edit that changes the observed row attempts a tagged write.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Edit {
+    Unchanged,
+    CompareAndSet(bool),
+}
+
+/// A lost comparison discards the proposal. The caller must edit the winner afresh.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if outcome == Edit::CompareAndSet(false) { None } else { Some(next) },
+))]
+pub(super) fn finish_edit<R>(outcome: Edit, next: R) -> Option<R> {
+    match outcome {
+        Edit::Unchanged | Edit::CompareAndSet(true) => Some(next),
+        Edit::CompareAndSet(false) => None,
+    }
+}
+
+/// Only a complete receipt justifies advancing the trim frontier, and only through the requested cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if complete { Some(through) } else { None },
+))]
+pub(super) fn completed_trim(through: u64, complete: bool) -> Option<u64> {
+    if complete { Some(through) } else { None }
+}
+
 /// A racing edit may already have covered the cut, even between shredding and trimming.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if gone < through { Some(through) } else { None },
@@ -111,6 +138,20 @@ mod tests {
         assert_eq!(observation_step(None::<(u64, u64)>, 0), (0, None));
         assert_eq!(observation_step(Some((0, 7)), 0), (0, Some(7)));
         assert_eq!(observation_step(Some((9, 8)), 0), (9, Some(8)));
+    }
+
+    #[test]
+    fn a_lost_comparison_discards_the_proposed_row() {
+        assert_eq!(finish_edit(Edit::Unchanged, 7), Some(7));
+        assert_eq!(finish_edit(Edit::CompareAndSet(true), 8), Some(8));
+        assert_eq!(finish_edit(Edit::CompareAndSet(false), 8), None);
+    }
+
+    #[test]
+    fn only_a_complete_receipt_covers_the_requested_trim() {
+        assert_eq!(completed_trim(9, false), None);
+        assert_eq!(completed_trim(9, true), Some(9));
+        assert_eq!(completed_trim(0, true), Some(0));
     }
 
     #[test]

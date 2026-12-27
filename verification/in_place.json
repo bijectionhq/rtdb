@@ -86150,6 +86150,8 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::given_up_through": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::held": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -86592,6 +86594,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "recorded && readable && named <= capacity\n}",
           "replace": "recorded && named <= capacity\n}"
+        },
+        "log_retirement_confirms_a_different_cut": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    if complete { Some(through) } else { None }\n}",
+          "replace": "    if complete { Some(0) } else { None }\n}"
+        },
+        "log_retirement_retries_a_successful_edit": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::finish_edit",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Edit::Unchanged | Edit::CompareAndSet(true) => Some(next),",
+          "replace": "Edit::Unchanged | Edit::CompareAndSet(true) => None,"
         },
         "log_retirement_forgets_existing_tag": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step",

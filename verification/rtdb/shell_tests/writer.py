@@ -2709,7 +2709,7 @@ class WriterShellTests(ShellCase):
             (stored, "if !basis.covers(&name, through) || !accounted.covers(database, through) {", "if !basis.covers(&name, through) {"),
             (stored, "row.give_up(&segments, log.ships_history());", "row.give_up(&segments, false);"),
             (stored, "let mut row = self.give_up_through(log, basis, accounted, through).await?;", "let mut row = self.log_retirement(database).await?;"),
-            ("a live segment counts as gone only on a receipt that owes nothing", "retirement::completed_trim(through.0, trimmed.retirement.is_complete())", "retirement::completed_trim(through.0, true)"),
+            ("a live segment counts as gone only on a receipt that owes nothing", "step::completed_trim(through.0, trimmed.retirement.is_complete())", "step::completed_trim(through.0, true)"),
             (ended, "row = self.edit_log_retirement(database, |row| row.end_at(end.0, &segments)).await?;", ""),
             (ended, "row.ended.filter(|ended| ended.end == end.0)", "row.ended"),
             (ended, ".map_err(rtdb_log::write_error)?.retirement.is_complete() {", ".is_ok() {"),
@@ -4416,7 +4416,7 @@ class WriterShellTests(ShellCase):
             (given_up, "if !basis.covers(&name, through) || !accounted.covers(database, through) {", "if !basis.covers(&name, through) {"),
             (given_up, "|| !basis.covers(&name, given_up) || !accounted.covers(database, given_up) {", "{"),
             ("a log counts as trimmed only once Logkeeper says that its retirement is complete",
-             "retirement::completed_trim(through.0, trimmed.retirement.is_complete())", "retirement::completed_trim(through.0, true)"),
+             "step::completed_trim(through.0, trimmed.retirement.is_complete())", "step::completed_trim(through.0, true)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 

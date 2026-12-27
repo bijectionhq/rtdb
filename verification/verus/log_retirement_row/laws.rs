@@ -1,6 +1,8 @@
 //! What the row of a log retirement frees stays free, and nothing that can still be read is freed.
 
-use super::log_retirement_step::{frontier, given_up_through, is_unreadable, key_is_gone};
+use super::log_retirement_step::{
+    Edit, completed_trim, finish_edit, frontier, given_up_through, is_unreadable, key_is_gone, uncovered_cut_step,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -32,6 +34,29 @@ fn a_key_that_is_gone_stays_gone(end: u64, gone: u64, later: u64, whole: bool) -
     ensures out.0 ==> out.1,
 {
     (key_is_gone(end, gone, whole), key_is_gone(end, later, whole))
+}
+
+/// LOG-RETIREMENT-4: a changed trim needs both a complete receipt and a successful tagged write.
+fn changed_trim_requires_both_receipts(through: u64, complete: bool, written: bool) -> (out: Option<u64>)
+    ensures out == if complete && written { Some(through) } else { None },
+{
+    match completed_trim(through, complete) {
+        Some(limit) => finish_edit(Edit::CompareAndSet(written), limit),
+        None => None,
+    }
+}
+
+/// LOG-RETIREMENT-5: when a completed trim needs no more key work, its entire cut is covered.
+fn recorded_keys_cover_the_confirmed_trim(through: u64, gone: u64, complete: bool) -> (out: Option<u64>)
+    ensures out == if complete && through <= gone { Some(through) } else { None },
+{
+    match completed_trim(through, complete) {
+        Some(limit) => match uncovered_cut_step(gone, limit) {
+            None => Some(limit),
+            Some(_) => None,
+        },
+        None => None,
+    }
 }
 
 }
