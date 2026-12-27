@@ -188,3 +188,26 @@ pub fn read_action(needs_task: bool, deadline_due: bool, pinned: bool) -> ReadAc
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CensusSource {
+    Live(i64),
+    Publication,
+    Ordinary,
+}
+
+/// A live cutoff still needs a lapse check even when a generation lease is also present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match cutoff {
+        Some(end) => CensusSource::Live(end),
+        None => if generation { CensusSource::Publication } else { CensusSource::Ordinary },
+    },
+))]
+pub fn census_source(cutoff: Option<i64>, generation: bool) -> CensusSource {
+    match cutoff {
+        Some(end) => CensusSource::Live(end),
+        None if generation => CensusSource::Publication,
+        None => CensusSource::Ordinary,
+    }
+}

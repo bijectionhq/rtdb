@@ -44415,10 +44415,11 @@ rust/crates/writer/src/pipeline/writer/append.rs	settle	shell	forwards the claim
 rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis
-rust/crates/writer/src/pipeline/writer/decisions.rs	acknowledge_serial_erase	shell	Publishes the hold selected by hold_publication_due, retires staged keys and synchronizes the ledger and mirror before acknowledgement.
+rust/crates/writer/src/pipeline/writer/decisions.rs	acknowledge_serial_erase	shell	Retires staged keys and synchronizes the ledger and mirror before acknowledgement.
 rust/crates/writer/src/pipeline/writer/decisions.rs	acquire	shell	Consumes a reservation, checks reusable_epoch and current_witness on the observed seat, and caches the ordered challenge.
 rust/crates/writer/src/pipeline/writer/decisions.rs	acquire_for_member	shell	Supplies authenticated bounds to append_clock when append_may_witness permits it and otherwise acquires a group witness.
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/decisions.rs	admit_fresh	shell	Checks premises and keyed turn, settles erasure, holds the family closure and admits interest edits through the custody gate.
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_prepared	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	answer_decided	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -44432,10 +44433,13 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution_loop	shell	
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution_once	shell	passes the call on with its own arguments; open callees: apply_own_order (this file)
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_serial_transaction	shell	recover_or_answer decides each failure; decision_step::serial_answer_is_recorded and decisions_w30_step::needs_live_seat decide the answer
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_transaction	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/decisions.rs	attach_fresh_metadata	shell	Carries interest edits and the eligible reservation end and lapse onto a staged append.
 rust/crates/writer/src/pipeline/writer/decisions.rs	build_repair	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	cached_sample	shell	Checks the epoch and supplies the current opening and policy floor to current_witness.
 rust/crates/writer/src/pipeline/writer/decisions.rs	challenge	shell	Uses may_consume before taking a prepared stamp and otherwise asks the keeper for an ordered witness.
+rust/crates/writer/src/pipeline/writer/decisions.rs	check_fresh_opening	shell	Requires a live seat and feeds the opening identity and policy coverage to opening_stands.
 rust/crates/writer/src/pipeline/writer/decisions.rs	commit_serial_write	shell	Checks matches_request, sequences erase work around commit_one and retrieves the original occurrence through applied_receipt.
+rust/crates/writer/src/pipeline/writer/decisions.rs	decide_fresh	shell	Carries the admitted kernel and witness into validation or a witnessed grant with the selected scope and read budget.
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_missed_transaction	shell	gates the firing, runs the family hold around the decision and closes it on every way out
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_one	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	decide_validates_only	shell	picks the witnessed, keeper or durable time, reads at the durable head and hands the decision to validated_answer
@@ -44445,6 +44449,9 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	enrich_group_request_slow	sh
 rust/crates/writer/src/pipeline/writer/decisions.rs	erase_over_memory	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	finish_transaction_replay	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	first_reads	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_census_moment	shell	Executes census_source and checks the live cutoff before returning publication time.
+rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_fence_head	shell	Borrows the speculative head or reads durable transaction metadata when unseated.
+rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_kernel	shell	Assembles the kernel request through erasure ancestry, issued fence authorization, local fence gate and drain checks.
 rust/crates/writer/src/pipeline/writer/decisions.rs	grant_fits	shell	Presents provisional assignments to provisional_fits and holds_to_horizon before requesting key admission.
 rust/crates/writer/src/pipeline/writer/decisions.rs	handle_held_copies_refusal	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	handle_resolution_refusal	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -44483,6 +44490,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	retry_or_order	shell	thin re
 rust/crates/writer/src/pipeline/writer/decisions.rs	retry_transaction	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	settle_serial_answer	shell	Fences an answered pin, returns descendant binding misses unrecorded and joins attempt and replay completion otherwise.
 rust/crates/writer/src/pipeline/writer/decisions.rs	shrink_held_copies_work	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
+rust/crates/writer/src/pipeline/writer/decisions.rs	stage_witnessed	shell	Obtains the census moment, rechecks opening and turn, and resolves at the witnessed grant frame before staging.
 rust/crates/writer/src/pipeline/writer/decisions.rs	try_resolve_preresolved	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	validated_answer	shell	maps the resolved decision of a validation to its answer or its typed refusal
 rust/crates/writer/src/pipeline/writer/decisions.rs	validation_frame	shell	puts the bounds of the witness, if there is one, on the frame of a validation

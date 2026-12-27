@@ -1309,7 +1309,7 @@ class WriterShellTests(ShellCase):
         group = "a grouped write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time"
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
-        one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
+        one_now = "        let scope = order.authority();\n        let now = witnessed.lower();\n"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(Unsent::Current(receipt)));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));\n                }\n"

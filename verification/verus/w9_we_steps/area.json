@@ -120,7 +120,7 @@
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::hold_publication_due": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
+    "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1700,19 +1700,19 @@
         }
       ]
     },
-    "writer_hold_publication_due": {
-      "defect": "Allow a stale owed notice to publish a later hold.",
+    "writer_census_source": {
+      "defect": "Use ordinary census time for a generation lease.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "        Some(at) => at == position,",
-          "replace": "        Some(at) => at <= position,"
+          "find": "        None if generation => CensusSource::Publication,",
+          "replace": "        None if generation => CensusSource::Ordinary,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "function": "hold_publication_due",
+          "function": "census_source",
           "category": "postcondition not satisfied"
         }
       ]

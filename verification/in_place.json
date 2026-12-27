@@ -123514,11 +123514,11 @@
         "rtdb_writer::pipeline::writer::cut_slot::CutTask::blocks_intake": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::cut_slot::CutTask::phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
         "rtdb_writer::pipeline::writer::cut_slot::cut_phase": "rust/crates/writer/src/pipeline/writer/cut_slot.rs",
+        "rtdb_writer::pipeline::writer::decisions::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::held_copies_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decision_step::hold_publication_due": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -127882,6 +127882,13 @@
           "find": "    queued < limit && !full && !barrier && !priority\n}",
           "replace": "    queued <= limit && !full && !barrier && !priority\n}"
         },
+        "writer_census_source": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::census_source",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "        None if generation => CensusSource::Publication,",
+          "replace": "        None if generation => CensusSource::Ordinary,",
+          "defect": "Use ordinary census time for a generation lease."
+        },
         "writer_check_register_wrong_result": {
           "function": "rtdb_writer::pipeline::flush::publication_step::check_register",
           "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
@@ -127961,13 +127968,6 @@
           "find": "if empty { GroupFailure::First(error) }",
           "replace": "if !empty { GroupFailure::First(error) }",
           "defect": "Report an unsent final group as though no prior append landed."
-        },
-        "writer_hold_publication_due": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::hold_publication_due",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "        Some(at) => at == position,",
-          "replace": "        Some(at) => at <= position,",
-          "defect": "Allow a stale owed notice to publish a later hold."
         },
         "writer_horizon_visible": {
           "function": "rtdb_writer::pipeline::writer::plan_step::horizon_visible",

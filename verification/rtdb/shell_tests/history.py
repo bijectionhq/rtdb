@@ -1163,7 +1163,7 @@ class HistoryShellTests(ShellCase):
              "async fn require_told(&self, position: u64) -> AfterApply<()> {",
              ("async fn require_told(&self, position: u64) -> Result<()> {",)),
             ("a fresh erase that stands fails only with an unknown outcome",
-             "let acknowledged: AfterApply<()> = async {", ("let acknowledged: Result<()> = async {",)),
+             "acknowledge_serial_erase(&mut self, receipt: &Answer) -> AfterApply<()> {", ("acknowledge_serial_erase(&mut self, receipt: &Answer) -> Result<()> {",)),
             ("a replayed erase receipt is checked again",
              "async fn finish_transaction_replay(&mut self, receipt: Answer) -> AfterApply<SerialReceipt> {",
              ("async fn finish_transaction_replay(&mut self, receipt: Answer) -> Result<SerialReceipt> {",)),

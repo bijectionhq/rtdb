@@ -2100,10 +2100,10 @@ class TransactionShellTests(ShellCase):
             ("local member resolution uses ordered apply and marks the result (R56 K12)",
              "FamilyResolution::new(member, erase.clone(), part)", "FamilyResolution::new(erase.issuer, erase.clone(), part)"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "let closure = self.database.erasure_work().hold_family_closure_keeping(request.held_copies()).await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_fresh_premises(premises)?;\n        closure?;",
              "self.database.require_fresh_premises(premises)?;"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "closure?;\n        let mut admission", "let _ = closure;\n        let mut admission"),
+             "closure?;\n        let admission", "let _ = closure;\n        let admission"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "let family_mask_read = closure.as_ref().map_err(Clone::clone)?;",
              "let family_mask_read = &closure.clone().unwrap_or(LedgerMark::empty());"),
@@ -5741,7 +5741,7 @@ class TransactionShellTests(ShellCase):
             ("embedded adjudication checks the same generation evidence at its ordered time",
              "&view, visibility, admitted, at.lower, |request|", "&view, visibility, admitted, time, |request|"),
             ("the ordered generation decision uses a live clock observation",
-             "} else if request.has_generation_lease() {", "} else if false {"),
+             "request.publication_live_until().map(|t| t.0), request.has_generation_lease()", "request.publication_live_until().map(|t| t.0), false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(

@@ -103,6 +103,17 @@ impl Resolution {
     }
 }
 
+/// Evidence carried from admission into a single witnessed grant.
+struct FreshWrite {
+    admission: Admission,
+    interest_edits: bool,
+    buffers: Arc<BufferPool>,
+    opening: Option<Arc<rtdb_log::seat::Stand>>,
+    witnessed: rtdb_log::Witnessed,
+    write_features: &'static [&'static str],
+    kernel: Request,
+}
+
 /// Narrow input boundary for resolving one queued write inside a closed group pass.
 pub(super) struct DecisionInput<'a> {
     pub append_witness: bool,
@@ -566,51 +577,12 @@ impl Writes<'_> {
         prefetched: Option<Prefetched>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<Planned> {
         let scope = order.authority();
-        self.database.require_fresh_premises(premises)?;
-        if let Some(turn) = request.turn() {
-            self.database.require_keyed_turn(turn)?;
-        }
-        if request.uses_erasure() {
-            self.database.erasure_work().mask_own_erase().await?;
-            Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
-        }
-        let closure = self.database.erasure_work().hold_family_closure().await;
-        self.database.require_fresh_premises(premises)?;
-        closure?;
-        let mut admission = self.database.write_view().admit(request)?;
-        let interest_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests());
-        if interest_edits {
-            self.database.require_interest_custody()?;
-            rtdb_typed_model::submit::interest::require_read_scope(request.read_scope())?;
-        }
-
+        let (admission, interest_edits) = self.admit_fresh(request, premises).await?;
         let buffers = Arc::clone(&self.database.buffers);
         let opening = self.database.db_log.seat().map(|seat| seat.stand());
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
-        let mut write = if needs_erasure_admit(request) {
-            Box::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
-        } else {
-            Box::new(request.clone())
-        };
-        let head = match self.database.seat.phase.writer() {
-            Some(writer) => writer.pipeline.meta(),
-            None => self.database.durable_transactions()?.head().meta.as_ref(),
-        };
-        if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
-            write = Box::new(Box::pin(self.database.authorize_fence_writes(*write, head)).await?);
-        }
-        if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
-            let head = match self.database.seat.phase.writer() {
-                Some(writer) => writer.pipeline.meta(),
-                None => self.database.durable_transactions()?.head().meta.as_ref(),
-            };
-            write = Box::new(self.database.with_local_fence_gate(*write, head)?);
-        }
-        if let Some((namespace, read_count)) = write.fence_read_count() {
-            self.database.require_fence_drain_count(namespace, read_count)?;
-        }
-        let kernel = Request::Write(write);
+        let kernel = self.fresh_kernel(request).await?;
         let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
         if request.validates_only() {
             let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
@@ -620,30 +592,25 @@ impl Writes<'_> {
                 request, scope, witnessed, &buffers, admission, &answer_replays, &kernel, write_ctx,
             )).await;
         }
-        let witnessed = witnessed.ok_or_else(no_writer)?;
+        let fresh = FreshWrite {
+            admission, interest_edits, buffers, opening, witnessed: witnessed.ok_or_else(no_writer)?, write_features, kernel,
+        };
+        self.stage_witnessed(request, order, claims, prefetched, fresh).await
+    }
+
+    async fn stage_witnessed(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &dyn ClaimVerifier,
+        prefetched: Option<Prefetched>, fresh: FreshWrite,
+    ) -> Result<Planned> {
+        let FreshWrite { mut admission, interest_edits, buffers, opening, witnessed, write_features, kernel } = fresh;
+        let scope = order.authority();
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
-        let census_moment = if let Some(cutoff) = request.publication_live_until() {
-            Box::pin(async {
-                let at = self.database.publication_decision_time(witnessed.upper())?;
-                self.database.require_live_publication_time(at, cutoff).await?;
-                Ok::<_, Anomaly>(at)
-            }).await?
-        } else if request.has_generation_lease() {
-            self.database.publication_decision_time(witnessed.upper())?
-        } else {
-            self.database.census_moment_at(witnessed.upper())?
-        };
+        let census_moment = Box::pin(self.fresh_census_moment(request, witnessed.upper())).await?;
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
             .with_answer_replays(&answer_replays);
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        self.database.require_live_seat()?;
-        if !decisions_w30_step::opening_stands(
-            opening.map(|stand| seat.stand().same_opening(&stand)), witnessed.policy_floor().covers(seat.log.policy_floor()),
-        ) {
-            return Err(no_writer());
-        }
+        self.check_fresh_opening(opening, &witnessed)?;
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read()?;
@@ -669,19 +636,94 @@ impl Writes<'_> {
             Preparation::Pinned,
         ).await?.pinned()?;
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
-        if let Planned::Append(write) = &mut planned {
-            write.interest_edits = interest_edits;
+        self.attach_fresh_metadata(&mut planned, request, interest_edits);
+        Ok(planned)
+    }
+
+    async fn admit_fresh(
+        &mut self, request: &GuardedWrite, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
+    ) -> Result<(Admission, bool)> {
+        self.database.require_fresh_premises(premises)?;
+        if let Some(turn) = request.turn() {
+            self.database.require_keyed_turn(turn)?;
         }
-        if let Planned::Append(write) = &mut planned
-            && let Some(ticket) = request.ticket()
-            && !self.database.is_suspended()
-        {
+        if request.uses_erasure() {
+            self.database.erasure_work().mask_own_erase().await?;
+            Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
+        }
+        let closure = self.database.erasure_work().hold_family_closure().await;
+        self.database.require_fresh_premises(premises)?;
+        closure?;
+        let admission = self.database.write_view().admit(request)?;
+        let interest_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests());
+        if interest_edits {
+            self.database.require_interest_custody()?;
+            rtdb_typed_model::submit::interest::require_read_scope(request.read_scope())?;
+        }
+        Ok((admission, interest_edits))
+    }
+
+    async fn fresh_kernel(&mut self, request: &GuardedWrite) -> Result<Request> {
+        let mut write = if needs_erasure_admit(request) {
+            Box::new(Box::pin(self.database.erasure().admit_erase_ancestry(request)).await?)
+        } else {
+            Box::new(request.clone())
+        };
+        let head = self.fresh_fence_head()?;
+        if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+            write = Box::new(Box::pin(self.database.authorize_fence_writes(*write, head)).await?);
+        }
+        if write.fence_premises().is_some_and(|premises| !premises.claims.is_empty()) {
+            let head = self.fresh_fence_head()?;
+            write = Box::new(self.database.with_local_fence_gate(*write, head)?);
+        }
+        if let Some((namespace, read_count)) = write.fence_read_count() {
+            self.database.require_fence_drain_count(namespace, read_count)?;
+        }
+        Ok(Request::Write(write))
+    }
+
+    fn fresh_fence_head(&self) -> Result<&rtdb_fold_persisted::history::DbHead> {
+        Ok(match self.database.seat.phase.writer() {
+            Some(writer) => writer.pipeline.meta(),
+            None => self.database.durable_transactions()?.head().meta.as_ref(),
+        })
+    }
+
+    async fn fresh_census_moment(&mut self, request: &GuardedWrite, upper: Timestamp) -> Result<Timestamp> {
+        use decision_step::CensusSource;
+
+        match decision_step::census_source(request.publication_live_until().map(|t| t.0), request.has_generation_lease()) {
+            CensusSource::Live(cutoff) => {
+                let at = self.database.publication_decision_time(upper)?;
+                self.database.require_live_publication_time(at, Timestamp(cutoff)).await?;
+                Ok(at)
+            }
+            CensusSource::Publication => self.database.publication_decision_time(upper),
+            CensusSource::Ordinary => self.database.census_moment_at(upper),
+        }
+    }
+
+    fn check_fresh_opening(&self, opening: Option<Arc<rtdb_log::seat::Stand>>, witnessed: &rtdb_log::Witnessed) -> Result<()> {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        self.database.require_live_seat()?;
+        if !decisions_w30_step::opening_stands(
+            opening.map(|stand| seat.stand().same_opening(&stand)), witnessed.policy_floor().covers(seat.log.policy_floor()),
+        ) {
+            return Err(no_writer());
+        }
+        Ok(())
+    }
+
+    fn attach_fresh_metadata(&self, planned: &mut Planned, request: &GuardedWrite, interest_edits: bool) {
+        let Planned::Append(write) = planned else { return };
+        write.interest_edits = interest_edits;
+        if let Some(ticket) = request.ticket() && !self.database.is_suspended() {
             write.admit_before = Some(ticket.lapse());
             write.entry.record = Record::Reservation(ReservationRecord {
                 sequence: ticket.sequence(), event: ReservationEvent::Ended,
             });
         }
-        Ok(planned)
     }
 
     #[cold]
