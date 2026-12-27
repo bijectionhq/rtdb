@@ -223,3 +223,29 @@ pub(super) fn completion(
 pub(super) fn publishable(bound: Completion, fresh: Completion) -> bool {
     fresh.end == bound.end && fresh.until >= bound.until
 }
+
+/// A missing Ready is no evidence after the sweep.
+/// Publish the fresh receipt itself so a raised deadline is never lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (fresh matches Some(record) && record.end == bound.end && record.until >= bound.until),
+    out is Some ==> out == fresh,
+))]
+pub(super) fn publication_step(bound: Completion, fresh: Option<Completion>) -> Option<Completion> {
+    let Some(record) = fresh else { return None };
+    if publishable(bound, record) { Some(record) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{Completion, publication_step};
+
+    #[test]
+    fn the_post_sweep_read_must_keep_the_end_and_carry_the_latest_deadline() {
+        let bound = Completion { end: 3, until: 5 };
+        let raised = Completion { until: 7, ..bound };
+        assert_eq!(publication_step(bound, None), None);
+        assert_eq!(publication_step(bound, Some(raised)), Some(raised));
+        assert_eq!(publication_step(raised, Some(bound)), None);
+        assert_eq!(publication_step(bound, Some(Completion { end: 4, ..raised })), None);
+    }
+}

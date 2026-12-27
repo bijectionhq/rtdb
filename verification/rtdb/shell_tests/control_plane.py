@@ -5033,7 +5033,7 @@ class ControlPlaneShellTests(ShellCase):
              "let Some(bound) = self.seal_disposal_leases(database, record).await? else { return Ok(None) };",
              "let bound = Completion::from(record);"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
-             "if !disposal_step::publishable(bound, Completion::from(record)) {", "if false {"),
+             "disposal_step::publication_step(bound, fresh.map(Completion::from))", "Some(bound)"),
             ("the lease seal rejects late registration and preserves the bound before sweeping",
              "return Ok(Some(made));", "return Ok(Some(Completion::from(record)));"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",

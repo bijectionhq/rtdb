@@ -3068,6 +3068,20 @@ impl<'a> CollectionRecords<'a> {
         if let Some(record) = self.disposal_settled(database).await? {
             return Ok(Some(record));
         }
+        let Some(record) = self.ready_for_settlement(database, retirement).await? else { return Ok(None) };
+        // `Ready` is written only once every segment key of the log is settled, and permanently.
+        let Some(drops) = self.drops_completed(database, true).await? else { return Ok(None) };
+        let Some(bound) = self.seal_disposal_leases(database, record).await? else { return Ok(None) };
+        self.sweep_segment_journals(database).await?;
+        let fresh = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?;
+        let record = disposal_step::publication_step(bound, fresh.map(Completion::from))
+            .map(DisposalSettled::from).ok_or_else(malformed_disposal)?;
+        self.write_disposal_settled(drops, record).await?;
+        Ok(Some(record))
+    }
+
+    /// Withdraw late births only after the disposal and root registers have cleared.
+    async fn ready_for_settlement(&self, database: Uuid, retirement: &ObjectRetirement) -> Result<Option<DisposalSettled>> {
         let Some(record) = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await? else {
             return Ok(None);
         };
@@ -3079,16 +3093,6 @@ impl<'a> CollectionRecords<'a> {
         {
             return Ok(None);
         }
-        // `Ready` is written only once every segment key of the log is settled, and permanently.
-        let Some(drops) = self.drops_completed(database, true).await? else { return Ok(None) };
-        let Some(bound) = self.seal_disposal_leases(database, record).await? else { return Ok(None) };
-        self.sweep_segment_journals(database).await?;
-        let record = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
-            .ok_or_else(malformed_disposal)?;
-        if !disposal_step::publishable(bound, Completion::from(record)) {
-            return Err(malformed_disposal());
-        }
-        self.write_disposal_settled(drops, record).await?;
         Ok(Some(record))
     }
 

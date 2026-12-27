@@ -91718,6 +91718,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::loss_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::gate": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::named": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
@@ -92337,6 +92338,20 @@
           "find": "Some(Err(error)) => Err(error),",
           "replace": "Some(Err(_)) => Ok(Told::Reconciled { settled: false }),",
           "defect": "Allows withdrawal after a failed settlement."
+        },
+        "disposal_publication_missing_ready": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::publication_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "let Some(record) = fresh else { return None };",
+          "replace": "let Some(record) = fresh else { return Some(bound) };",
+          "defect": "Publishes despite a missing post-sweep receipt."
+        },
+        "disposal_publication_old_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::publication_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if publishable(bound, record) { Some(record) } else { None }",
+          "replace": "if publishable(bound, record) { Some(bound) } else { None }",
+          "defect": "Loses a raised deadline by publishing the pre-sweep receipt."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

@@ -26,6 +26,7 @@
     "proof::laws::no_lease_outlasts_the_receipt": "verification/verus/disposal_step/laws.rs",
     "proof::laws::an_unconfirmed_key_keeps_the_receipt_away": "verification/verus/disposal_step/laws.rs",
     "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs",
+    "proof::disposal_step::publication_step": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
     "proof::laws::the_final_read_covers_the_seal": "verification/verus/disposal_step/laws.rs"
   },

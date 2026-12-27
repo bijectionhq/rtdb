@@ -30058,7 +30058,7 @@ rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fe
 rust/crates/reclaim-ledger/src/collection.rs	fenced	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Reads the existing receipt or waits for tombstones, retirements, births, roots and drops. The floor-evidence shell pins closure and journal sweep before publishable checks the fresh Ready record.
+rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Seals leases and sweeps journals after readiness, then publishes only the fresh record selected by publication_step.
 rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	Carries the page_backlog totals across a tagged cursor update and preserves the first permanent error.
 rust/crates/reclaim-ledger/src/collection.rs	finish_terminal_page	shell	Executes the Swept action, verifies a dirty single page through clean and witnesses the deadline after the final listing.
 rust/crates/reclaim-ledger/src/collection.rs	follow_drop_rows	shell	Reconciles selected extents and forwards only dropped identities while counting pending replies.
@@ -30124,6 +30124,7 @@ rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	chang
 rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	read_root_edit	shell	Reads and settles the tagged predecessor through CreateDoubt and readback::resume before any new edit.
 rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the register of observe_root
+rust/crates/reclaim-ledger/src/collection.rs	ready_for_settlement	shell	Reads Ready before checking tombstones, retirement and roots, then withdraws late births and requires an empty listing.
 rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop_if_tombstoned	shell	passes the call to reconcile_segment_drop
 rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drops	shell	recovers the leases and then finishes the drops; open callees: recover_segment_leases (this file), finish_segment_drops (this file)
