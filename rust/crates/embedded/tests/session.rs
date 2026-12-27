@@ -395,3 +395,18 @@ fn a_request_for_another_database_is_not_applied() {
     foreign.database_id = [3; 32];
     assert!(matches!(wait(session.submit(&foreign)), Err(SubmitError::NotApplied(_))));
 }
+
+#[test]
+fn commit_proof_binds_the_database_version_and_writer() {
+    use rtdb_client_api::{CommitProof, CommitProver};
+    let (_parent, session) = open();
+    let at = commit(&session, 1, vec![define()]);
+    let proof = wait(session.commit_proof(at)).unwrap();
+    let cut = session.verify_commit(at, &proof).unwrap();
+    assert_eq!(cut.writer(), CutWriter::Own);
+    assert_eq!(cut.cut().basis.version(), at);
+    assert!(session.verify_commit(Version(at.0 + 1), &proof).is_err());
+    let mut bad = proof.into_bytes();
+    *bad.last_mut().unwrap() ^= 1;
+    assert!(session.verify_commit(at, &CommitProof::from_bytes(bad)).is_err());
+}

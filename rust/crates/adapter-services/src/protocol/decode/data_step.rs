@@ -181,15 +181,6 @@ pub fn query_has_staged_edits(top_staged: bool, child_staged: bool) -> bool {
     top_staged || child_staged
 }
 
-/// Whether a caller's held segment matches a signed cut's segment so its genesis may be elided.
-#[cfg_attr(verus_keep_ghost, verus_spec(elide =>
-    ensures
-        elide == (has_held && matches_segment),
-))]
-pub fn held_segment_matches_signed(has_held: bool, matches_segment: bool) -> bool {
-    has_held && matches_segment
-}
-
 /// Clamps a caller's read wait timeout in milliseconds to `max_millis`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

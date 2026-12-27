@@ -109,7 +109,7 @@ pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), S
 
 fn seal_covers(sealed: &proto::SealEvidence, covers: u64) -> Result<(), Status> {
     let invalid = || internal("adapter seal evidence is malformed or does not cover its cut");
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed).map_err(|_| invalid())?;
     let exact = sealed.kind() == proto::SealKind::Exact;
     let valid = match seal {
         Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,
@@ -146,7 +146,7 @@ pub fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -
     let form = match sealed {
         None => step::SealForm::Absent,
         Some(seal) => match seal.kind() {
-            proto::SealKind::Exact => step::SealForm::Exact(seal.genesis.len()),
+            proto::SealKind::Exact => step::SealForm::Exact(seal.batch_fields().map_or(0, |[_, genesis, _]| genesis.len())),
             proto::SealKind::Covering => step::SealForm::Covering,
         },
     };
@@ -335,7 +335,7 @@ pub(crate) fn exact_writer_seal(sealed: &proto::SealEvidence) -> Result<WriterSe
 pub fn verified_exact_seal(sealed: &proto::SealEvidence) -> Result<(WriterSeal, VerifiedSeal), Status> {
     seal_kind(Some(sealed), proto::SealKind::Exact)?;
     let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
-    let (genesis, seal) = seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let (genesis, seal) = seal_evidence::decode(sealed).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
     let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
     Ok((WriterSeal { genesis, seal: Some(seal) }, verified))
@@ -359,8 +359,8 @@ mod tests {
         assert!(seal_kind(None, Exact).is_err());
         for kind in [Covering, Exact] {
             for genesis in [bytes::Bytes::new(), bytes::Bytes::from_static(b"genesis")] {
-                let evidence = proto::SealEvidence { kind: kind as i32, genesis, ..Default::default() };
-                assert_eq!(seal_kind(Some(&evidence), Exact).is_ok(), kind == Exact && !evidence.genesis.is_empty());
+                let evidence = proto::SealEvidence { kind: kind as i32, proof: Some(proto::CommitProof::batch(&[0; 16], &genesis, &[])) };
+                assert_eq!(seal_kind(Some(&evidence), Exact).is_ok(), kind == Exact && !genesis.is_empty());
                 assert_eq!(seal_kind(Some(&evidence), Covering).is_ok(), kind == Covering);
             }
         }

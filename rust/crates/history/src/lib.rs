@@ -46,3 +46,5 @@ mod schemas {
 pub use entry::{Entry, Section};
 pub use register::{Register, RegisterSet};
 pub use section_family::{BoundSection, LogWork, SectionFamily};
+
+pub mod proof;

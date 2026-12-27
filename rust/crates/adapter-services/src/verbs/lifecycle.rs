@@ -658,11 +658,12 @@ mod seal_terminal_tests {
                 assert!(!holds(&good, Some(&proof(0, 2, 2).0), Some(&frame)), "the seal of another batch");
                 let covering = proto::SealEvidence { kind: proto::SealKind::Covering.into(), ..sealed.clone() };
                 assert!(!holds(&good, Some(&covering), Some(&frame)));
-                let stripped = proto::SealEvidence { genesis: Default::default(), ..sealed.clone() };
+                let stripped = proto::SealEvidence { proof: None, ..sealed.clone() };
                 assert!(!holds(&good, Some(&stripped), Some(&frame)));
-                let mut forged = sealed.seal.to_vec();
+                let [id, genesis, seal] = sealed.batch_fields().unwrap();
+                let mut forged = seal.to_vec();
                 *forged.last_mut().unwrap() ^= 1;
-                assert!(!holds(&good, Some(&proto::SealEvidence { seal: forged.into(), ..sealed.clone() }), Some(&frame)));
+                assert!(!holds(&good, Some(&proto::SealEvidence { proof: Some(proto::CommitProof::batch(id, genesis, &forged)), ..sealed.clone() }), Some(&frame)));
             }
         }
     }
@@ -677,7 +678,7 @@ mod seal_terminal_tests {
         let two = chain_link(&chain_base(segment.id()), &[2; 32]);
         let batch = seal(&writer, &segment, 2, 5, two, chain_link(&two, &[5; 32]), 5);
         let exact = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Exact);
-        let (held, alone) = seal_evidence::decode(&exact, None).unwrap();
+        let (held, alone) = seal_evidence::decode(&exact).unwrap();
         let verified = VerifiedSeal::verify(&held, &alone.unwrap()).unwrap();
         assert!(verified.holds(Lsn(4)) && !verified.holds(Lsn(2)), "the seal alone proves which batch held the cut");
         let earlier = seal(&writer, &segment, 0, 2, chain_base(segment.id()), two, 2);
@@ -796,11 +797,12 @@ mod suspension_tests {
         let (sealed, frame) = exact(&writer, 3, 7, 7);
         let stranger = exact(&Signer::generate().unwrap(), 3, 7, 7);
         assert!(!checked(&receipt(107, Some((sealed.clone(), stranger.1))), &scope, &key), "a frame of another segment");
-        let forged = proto::SealEvidence { genesis: stranger.0.genesis, ..sealed.clone() };
+        let [id, _, seal] = sealed.batch_fields().unwrap();
+        let forged = proto::SealEvidence { proof: Some(proto::CommitProof::batch(id, stranger.0.batch_fields().unwrap()[1], seal)), ..sealed.clone() };
         assert!(!checked(&receipt(107, Some((forged, frame.clone()))), &scope, &key), "a seal under another segment key");
         let covering = proto::SealEvidence { kind: proto::SealKind::Covering as i32, ..sealed.clone() };
         assert!(!checked(&receipt(107, Some((covering, frame.clone()))), &scope, &key));
-        let bare = proto::SealEvidence { genesis: bytes::Bytes::new(), ..sealed.clone() };
+        let bare = proto::SealEvidence { proof: None, ..sealed.clone() };
         assert!(!checked(&receipt(107, Some((bare, frame))), &scope, &key), "an exact seal inlines its genesis");
 
         let mut frameless = good.clone();

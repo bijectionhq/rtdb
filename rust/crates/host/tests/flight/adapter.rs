@@ -605,7 +605,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let Some(Outcome::Applied(checked)) = retried.outcome else { panic!("expected a proved replay") };
     assert!(checked.replayed);
     assert_eq!(checked.cut, original.cut);
-    assert!(!checked.commit.unwrap().held.is_empty());
+    assert!(rtdb_adapter_api::evidence::commit::from_wire(checked.commit.as_ref()).unwrap().held.is_some());
     seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let running = running.restart().await;
@@ -1121,7 +1121,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     assert_eq!(page.cut.unwrap().position.unwrap(), committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
     let signed = page.signed_cut.expect("the follower relays the writer's signature with its read index");
-    assert!(logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap().commit.0 >= committed);
+    assert!(logkeeper_contract::BatchSeal::decode(signed.proof.as_ref().unwrap().batch_fields().unwrap()[2]).unwrap().commit.0 >= committed);
     let advanced = seat.maintenance().applied_head().await.unwrap().applied_version().0;
     assert!(advanced > committed);
     assert_eq!(certifier.counted.load(Ordering::SeqCst), 2);
@@ -1281,15 +1281,14 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     };
     assert_eq!(page.cut.unwrap().position.unwrap(), committed, "a head read sees the writer's latest commit");
     let signed = page.signed_cut.expect("the writer signs its tip");
-    let seal = logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap();
+    let seal = logkeeper_contract::BatchSeal::decode(signed.proof.as_ref().unwrap().batch_fields().unwrap()[2]).unwrap();
     assert!(seal.last.0 >= committed && seal.commit.0 >= committed, "the signature reaches the answer's cut");
     let held = proto::ReadRequest {
-        signed_cut: Some(proto::SignedCutRequest { held_segment: signed.segment_id.clone() }), ..tenant_read()
+        signed_cut: Some(proto::SignedCutRequest::default()), ..tenant_read()
     };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(held).await else { panic!("the writer answers a head read") };
     let again = page.signed_cut.unwrap();
-    assert!(again.genesis.is_empty() && !signed.genesis.is_empty(), "the caller holds the genesis");
-    assert_eq!(again.seal, signed.seal, "one signature serves every read of one head");
+    assert_eq!(again.proof, signed.proof, "one self-contained proof serves every read of one head");
     let sealed_head = proto::ReadRequest {
         require_cut_evidence: true, ..tenant_read()
     };

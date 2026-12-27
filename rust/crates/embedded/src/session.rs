@@ -420,3 +420,24 @@ impl SchemaHost for EmbeddedDatabase<Bound> {
 
     async fn pause(&self, _: Awaited, _: Duration) -> bool { false }
 }
+
+#[async_trait]
+impl rtdb_client_api::CommitProver for EmbeddedDatabase<Bound> {
+    async fn commit_proof(&self, version: Version) -> Result<rtdb_client_api::CommitProof, Anomaly> {
+        use rtdb_history::proof;
+        self.held(|database| {
+            let snapshot = database.snapshot().map_err(storage)?;
+            let envelope = snapshot.local_commit(version.0).ok_or_else(unrecorded)?;
+            Ok(rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::EMBEDDED_CUT_V1, envelope.seal)))
+        })
+    }
+
+    fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<VerifiedCut, Anomaly> {
+        use rtdb_history::proof;
+        let seal = proof::open(proof::EMBEDDED_CUT_V1, proof.as_bytes()).ok_or_else(unrecorded)?;
+        let writer = self.held(|database| database.snapshot().map(|snapshot| snapshot.local_writer())).map_err(storage)?;
+        let (time, digest) = writer.open(version.0, &seal).ok_or_else(unrecorded)?;
+        let cut = TimedCut { basis: rtdb_value::coord::Cut::new(self.id().0, version.0), system_time: Timestamp(time) };
+        Ok(VerifiedCut::of_own_log(cut, CutRecord::Frame { digest, signs_time: true }))
+    }
+}

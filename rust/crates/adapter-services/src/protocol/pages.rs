@@ -602,7 +602,7 @@ pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &pr
 /// not; or `SealUnavailable`.
 pub fn frame_sealed_exactly(
     exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
-) -> Outcome<(proto::SealEvidence, proto::FrameEvidence, Option<proto::CommitEvidence>)> {
+) -> Outcome<(proto::SealEvidence, proto::FrameEvidence, Option<proto::CommitProof>)> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.ok_or_else(unavailable)?;
     let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;

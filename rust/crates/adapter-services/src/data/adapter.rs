@@ -489,7 +489,7 @@ struct ReadSettings {
     redeems_count: bool,
     read_evidence: AdapterReadEvidence,
     query_digest: [u8; 32],
-    signed_cut: Option<crate::protocol::decode::data::HeldSegment>,
+    signed_cut: Option<proto::SignedCutRequest>,
 }
 
 struct WitnessRequest {
@@ -955,9 +955,9 @@ impl ReadCall {
         }
         if let Some(cut) = page.cut.as_ref() {
             page.clock_bounds = self.clock_bounds_evidence(cut)?;
-            if let Some(held) = request.signed_cut {
+            if request.signed_cut.is_some() {
                 let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
-                page.signed_cut = self.signed_cut(at).await.map(|signed| held.without_held(signed));
+                page.signed_cut = self.signed_cut(at).await;
             }
         }
         page.versions = request.versions

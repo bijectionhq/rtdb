@@ -1,4 +1,7 @@
 -- allium: 3
+-- A history start and a parked checkpoint travel as opaque history proofs.
+-- The start must bind its origin and the parked cut must open its root at the observed position.
+-- A fenced end cannot establish coverage by a writer batch.
 -- A database selector has one id, at most one known route generation and an optional admitted pool restriction.
 -- Only the cell resolves the destination and checks the caller's certificate before forwarding.
 -- A pool restriction can only veto forwarding. A mismatch and an absent database have the same denial.

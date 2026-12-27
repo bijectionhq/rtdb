@@ -54,12 +54,10 @@ message SealsAfterRequest {
 }
 
 message GenesisStart {
-  // The admitted segment's 16-byte SegmentGenesis::id, in big-endian order.
-  bytes segment_id = 1;
-  // The 32-byte Logkeeper chain_base(segment_id).
-  bytes chain_base = 2;
-  // The cut immediately before the segment's first record (genesis.base - 1).
+  reserved 1, 2;
   uint64 position = 3;
+  // Absent only for an empty floor before the first writer opens.
+  rtdb.data.v1.HistoryProof proof = 4;
 }
 
 message SealedFrames {
@@ -319,17 +317,13 @@ message ParkedHead {
 
   // A log position, the one of HeadEvidence.cut.
   uint64 through = 1;
-  // 32 bytes: the chain digest at through.
-  bytes chain = 2;
+  reserved 2;
   // 32 bytes: the digest of the reference to the database's root object at through.
   // The server answers it from the head, and does not read the object.
   bytes opaque_root_digest = 8;
-  // The proof in the head register that the log ends at through: one zero byte for a log that holds no record, or
-  // a byte of value one and then the canonical bytes of the Logkeeper Checkpoint, which names opaque_root_digest,
-  // through and chain. The checkpoint's Committed evidence is the writer's seal at through. Its Sealed evidence is the
-  // keepers' fence certificate of the parked segment.
-  // A database that is created, is forked or succeeds a declared loss starts on a log that holds no record.
-  bytes proof = 9;
+  // The retained history through this cut, bound to the root.
+  reserved 9;
+  rtdb.data.v1.HistoryProof proof = 10;
   oneof evidence {
     // The retained inline genesis and Exact batch seal at the checkpoint cut.
     rtdb.data.v1.SealEvidence exact = 6;
@@ -343,10 +337,8 @@ message ParkedHead {
 // Only a parked head carries it. Custody receipts use Exact anchors.
 
 message FenceBacked {
-  // Canonical Logkeeper Checkpoint bytes, with Sealed evidence and the signing members' cell-CA certificate chains.
-  // Verify the checkpoint offline against the trusted cell CA, including its database, cut and chain.
-  // Terminality and the RTDB epoch come from the settled head.
-  bytes checkpoint = 1;
+  reserved 1;
+  rtdb.data.v1.HistoryProof proof = 3;
   // The epoch of the parked checkpoint.
   uint64 writer_epoch = 2;
 }

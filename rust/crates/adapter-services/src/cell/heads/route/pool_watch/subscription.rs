@@ -526,7 +526,7 @@ fn successor(cause: Option<Cause>) -> Bytes {
 }
 
 fn seal_shows(evidence: &proto::SealEvidence, at: Lsn) -> bool {
-    decode(evidence, None)
+    decode(evidence)
         .is_ok_and(|(_, seal)| seal.is_some_and(|seal| subscription_step::seal_shows(seal.holds(at), seal.commit.0, at.0)))
 }
 

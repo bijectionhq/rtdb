@@ -59,7 +59,6 @@
     "proof::data_step::read_records_all_place_series": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-    "proof::data_step::held_segment_matches_signed": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -609,23 +608,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
           "function": "query_has_staged_edits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w8_decode_held_segment_ignores_presence": {
-      "defect": "Held segment check elides genesis without a held segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "find": "    has_held && matches_segment\n}",
-          "replace": "    matches_segment\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
-          "function": "held_segment_matches_signed",
           "category": "postcondition not satisfied"
         }
       ]

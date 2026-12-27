@@ -663,7 +663,7 @@ fn fence_evidence(observed: &HeadProjection, cut: &SealedCut, proof: &DurablePoi
     ))?;
     Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
         writer_epoch: observed.writer_epoch.0,
-        checkpoint: checkpoint.bytes().into(),
+        proof: Some(proto::HistoryProof::fence(checkpoint.bytes())),
     }))
 }
 
@@ -705,9 +705,8 @@ pub(super) fn wire_head(
         Head::Open { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
         Head::Sealed { cut, proof } => WireHead::Parked(proto::ParkedHead {
             through: at,
-            chain: Bytes::copy_from_slice(&cut.chain),
             opaque_root_digest: Bytes::copy_from_slice(&cut.opaque_root_digest),
-            proof: proof_bytes(proof),
+            proof: Some(proto::HistoryProof::parked(&cut.chain, &proof_bytes(proof))),
             evidence: fence_evidence(observed, cut, proof),
         }),
         Head::Ended { cut: SealedCut { chain, opaque_root_digest, .. }, cause } => {
@@ -933,7 +932,8 @@ fn opened_head(
             Ok(Some(Head::open(genesis)))
         }
         WireHead::Parked(parked) if parked.through == at.0 => {
-            let (cut, proof) = stated_cut(at, &parked.chain, &parked.opaque_root_digest, &parked.proof)?;
+            let [chain, point] = crate::protocol::seal_evidence::parked_fields(parked).map_err(|_| incomplete())?;
+            let (cut, proof) = stated_cut(at, chain, &parked.opaque_root_digest, point)?;
             Ok(Some(Head::Sealed { cut, proof }))
         }
         WireHead::Ended(ended) => ended_head(verifier, db, ended, at),
@@ -942,7 +942,7 @@ fn opened_head(
 }
 
 fn inline_genesis(verifier: &PoolFeedVerifier, db: &DbRef, evidence: &proto::SealEvidence) -> Reply<SegmentGenesis> {
-    let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+    let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
     if seal.is_some() || genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
     verifier.verify_genesis(&genesis).map_err(unverified)?;
     Ok(genesis)
@@ -988,7 +988,7 @@ fn terminal_segment(
                 proto::SealKind::Exact => true,
                 proto::SealKind::Covering => false,
             };
-            let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+            let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
             let (genesis, held) = pool_watch_step::open_terminal(exact, genesis, seal).ok_or_else(incomplete)?;
             if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
             verifier.verify_genesis(&genesis).map_err(unverified)?;
@@ -1039,7 +1039,7 @@ fn last_seal(
         .last
         .as_ref()
         .map(|evidence| {
-            let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+            let (genesis, seal) = decode(evidence).map_err(|_| incomplete())?;
             let seal = seal.ok_or_else(incomplete)?;
             if genesis.log_ref != log_address::log_ref(db) { return Err(incomplete()); }
             verifier.verify_genesis(&genesis).map_err(unverified)?;

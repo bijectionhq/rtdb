@@ -78,16 +78,21 @@ impl VerifiedCut {
 
 /// A recorded decision: a writer that the cell certified signed that this request of this caller was decided as the answer
 /// says, at this cut.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommitReceipt {
     cut: TimedCut,
     record: Digest,
     evidence: CommitEvidence,
+    proof: CommitProof,
 }
 
 impl CommitReceipt {
     /// For an implementation of [`crate::Database`].
-    pub fn new(cut: TimedCut, record: Digest, evidence: CommitEvidence) -> Self { Self { cut, record, evidence } }
+    pub fn new(cut: TimedCut, record: Digest, evidence: CommitEvidence, proof: CommitProof) -> Self {
+        Self { cut, record, evidence, proof }
+    }
+
+    pub fn proof(&self) -> &CommitProof { &self.proof }
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
@@ -118,6 +123,8 @@ macro_rules! envelopes {
 }
 
 envelopes! {
+    /// Self-contained RTDB evidence, interpreted only against independent trust and a requested coordinate.
+    CommitProof;
     /// The sealed proof that an erase was carried out, with the births that lead to the database that issued it.
     PurgeReceipt;
     /// What a pool stated of how a database ended.
@@ -333,4 +340,11 @@ pub enum RecoveryEnd {
     Serves { covered: Version },
     /// The id of the replacement was spent before its birth. The lost database can be taken over under another id.
     IdSpent,
+}
+
+/// Transferable evidence of a particular version. The verifying handle supplies the database and trust.
+#[async_trait::async_trait]
+pub trait CommitProver: Send + Sync {
+    async fn commit_proof(&self, version: Version) -> Result<CommitProof, rtdb_value::error::Anomaly>;
+    fn verify_commit(&self, version: Version, proof: &CommitProof) -> Result<VerifiedCut, rtdb_value::error::Anomaly>;
 }

@@ -27,156 +27,42 @@ message EdepStamp {
   }
 }
 
-// Which seal a reply's SealEvidence carries.
-//
-// COVERING answers "is this cut committed?": the writer's seal of its
-// committed tip when it replied, whose last is at or above the cut. It is
-// cheap and always current, but an auditor reaches the cut from it only
-// through the seal path between them, which may not survive once the
-// segments holding it are dropped and their keys destroyed.
-//
-// EXACT anchors a consequence a third party may audit later: the seal of the
-// batch that holds the cut, seal.previous_last < cut.position <= seal.last,
-// which a client checks from the seal alone.
-//
-// Seal receipts, SEALREC-v1:
-//   - An applied submit keeps the original seal stored with its batch.
-//     A custody consequence keeps its seal before replying, so every retry
-//     can answer it for the receipt's retention.
-//   - An Exact seal inlines the segment genesis, which names the writer key
-//     and commits to the chain base. The seal verifies after the segment is
-//     dropped and its key destroyed.
-//   - The stored seal's commit watermark may be below its last position.
-//     The reply and the requested cut identify the committed position.
-//   - A read of a named, retained frame carries its digest and Exact seal
-//     even after its segment is dropped.
-//   - A read below the published history floor returns CutRetired.
-//   - A cut without a committed frame returns CutUnsealable when Exact
-//     evidence is requested. The cut a database was born at is the exception: a
-//     plain read of it carries the signed birth record. A strict scan and an
-//     audit read there return CutUnsealable.
-//   - SealUnavailable is retryable for a committed frame whose seal is pending.
-//   - No seal holds a segment: a segment is dropped on its own schedule,
-//     whatever a client still holds.
-//   - A keeper fence certificate proves its exact fenced end.
-//     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
-//     Exact writer-batch checks require the writer's batch signature.
-//
-// Submit and erase replies always carry EXACT. Reads and change
-// feeds carry EXACT when they ask for cut evidence, and a SignedCut when they
-// ask only who answered and at which cut.
-
+// COVERING authenticates a tip at or beyond the cut.
+// EXACT authenticates the batch containing the cut and travels with its frame opening.
 enum SealKind {
   SEAL_KIND_COVERING = 0;
   SEAL_KIND_EXACT = 1;
 }
 
-// The segment writer's own signed word on the history through one batch end,
-// with the segment genesis that names its key. Logkeeper's keepers do not
-// certify it and RTDB adds no signature: the writer signs it, and two seals
-// that cannot lie on one history are the writer's proof of equivocation.
-//
-// The bytes are Logkeeper's canonical encodings, decoded with
-// logkeeper_contract: genesis with SegmentGenesis::decode, seal with
-// BatchSeal::decode. A seal binds segment ‖ last ‖ previous_last ‖ previous ‖
-// chain ‖ commit: its batch is (previous_last, last], chain is the segment's
-// ciphertext chain digest at last, previous the chain digest at previous_last,
-// the end of the batch before it, which is genesis.base - 1 and
-// chain_base(segment) for the segment's first batch, and commit the writer's
-// commit index when it signed.
-//
-// To verify one seal:
-//   1. Hold the segment's genesis: the one this message carries, or one an
-//      earlier reply carried for the same segment_id. Check that genesis.id()
-//      is segment_id.
-//   2. Check seal.verifies_batch(&genesis.header()): an Ed25519 signature
-//      under genesis.segment_key with SignKind::Batch.
-//   3. Check seal.span_valid(genesis.base): genesis.base - 1 <=
-//      seal.previous_last < seal.last, or seal.previous_last = seal.last =
-//      genesis.base - 1 for the beacon of a segment with no batch yet. A
-//      seal the writer signed for the reply has seal.last <= seal.commit; a
-//      path's seals, and an exact seal the keepers stored with its batch, may
-//      carry a lower commit.
-//
-// Continuity within a segment: seal B extends seal A of the same segment when
-// verified seals A = S0, S1, ..., Sk = B link, S(i).links_onto(S(i-1)):
-// S(i).previous_last = S(i-1).last < S(i).last and S(i).previous =
-// S(i-1).chain. The writer signs a batch end again with a higher commit (a
-// beacon, or a seal taken later), keeping its previous_last, previous and
-// chain; such seals are the same batch, and each extends the other.
-//
-// Continuity across segments: a segment's genesis names what it continues in
-// genesis.predecessor, and its id digests that, so the successor's first
-// previous, chain_base(segment_id), binds it. For Predecessor::Segment{id,
-// base, end, chain, seal, fence}: the predecessor is the segment whose
-// genesis has that id; seal, when present, verifies under the predecessor's
-// genesis with last = end and chain = chain, and the history in the
-// predecessor extends to it; absent, the predecessor holds no batch, end is
-// base - 1 and chain is chain_base(id). fence is the keepers' quorum
-// certificate that the predecessor stopped at end, which a client that
-// relies on the writer's signatures alone need not check. For
-// Predecessor::Checkpoint or Root the history below base is a root, and its
-// through and chain are those of the parked head the segment woke from.
-//
-// Equivocation (BatchSeal::equivocates): two verified seals of one segment
-// cannot both lie on one history when they end at one position but differ in
-// previous_last, previous or chain; when one starts where the other ends but
-// its previous is not the other's chain; or when their batches overlap
-// without being equal. The pair is the writer's own proof that it
-// equivocated, with no records needed. A history rolled back and rewritten
-// shows as such a pair where the two seal paths from the segment's first
-// batch part. A seal of a predecessor segment whose last is above its
-// successor's predecessor end, and at or below its commit, contradicts the
-// roll.
+// Opaque RTDB evidence. The kind identifies the proof purpose and format version.
+// A verifier must reject an unknown kind or one used for another purpose.
+message CommitProof {
+  uint32 kind = 1;
+  bytes bytes = 2;
+}
+
+message HistoryProof {
+  uint32 kind = 1;
+  bytes bytes = 2;
+}
 
 message SealEvidence {
-  // 16 bytes: the segment id, SegmentGenesis::id.
-  bytes segment_id = 1;
-  // SegmentGenesis::bytes, or empty when the session already carried the
-  // genesis of segment_id.
-  bytes genesis = 2;
-  // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
-  // then carries the evidence of the history below genesis.base. Never empty
-  // for EXACT.
-  bytes seal = 3;
+  reserved 1 to 3;
   SealKind kind = 4;
+  CommitProof proof = 5;
 }
 
-// Which database, which writer and which committed prefix an answer comes from,
-// for an answer that carries no evidence of its cut's own frame.
-//
-// It is the writer's seal of a committed tip whose last position and commit
-// index are both at or above the answer's cut. A seal names positions of the
-// database's log. The cut names a version, which lies above its log position on
-// a database restored from another region. There the reply carries one frame of
-// the sealed batch, whose signed header states that distance. One seal serves every answer at
-// or below it, so the cost is one signature per committed head and no keeper
-// round. Check it with rtdb_adapter_api::evidence::cut.
-//
-// It proves that a writer the cell certified for this database signed that its
-// log was committed at or past the cut. It does not prove that the answer's
-// contents are the true contents at the cut, that nothing was left out, that
-// the cut is the newest one, or the cut's time. Those stay the serving node's
-// word. EXACT cut evidence adds the cut's own frame and time.
+// Authenticates a committed prefix, not the contents or freshness of an answer.
+// A frame binds a version offset when the database was restored across regions.
 message SignedCut {
-  // 16 bytes: the segment id, SegmentGenesis::id.
-  bytes segment_id = 1;
-  // SegmentGenesis::bytes. Empty only when the request named segment_id as held.
-  bytes genesis = 2;
-  // BatchSeal::put. Empty while the segment holds no batch. The genesis then
-  // shows only that the segment was opened at or past the cut.
-  bytes seal = 3;
-  // One frame of the batch that seal signs, on a database whose versions are not
-  // its log positions. Without it both ends of the seal are compared with the cut
-  // as they stand, which never accepts too much: a version is never below its log
-  // position. Absent while seal is empty.
+  reserved 1 to 3;
   FrameEvidence frame = 4;
+  CommitProof proof = 5;
 }
 
+// Presence requests a self-contained answer.
 message SignedCutRequest {
-  // The segment whose genesis the caller already checked, or empty. A reply
-  // under it omits the genesis.
-  bytes held_segment = 1;
+  reserved 1;
 }
 
 // Where an answer that is not rows comes from.
@@ -192,8 +78,7 @@ message AnswerEvidence {
   bytes seal = 3;
 }
 
-// A keyless opening of one position in SealEvidence.seal's plaintext root:
-// the frame at previous_last + 1 + batch_index under the batch's seal.
+// A keyless opening of one position under the accompanying commit proof.
 
 message FrameEvidence {
   // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.

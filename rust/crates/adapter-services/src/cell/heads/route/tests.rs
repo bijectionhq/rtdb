@@ -374,7 +374,7 @@ async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exac
     let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
     let evidence = terminal.last_segment.as_mut().unwrap();
     assert_eq!(evidence.kind(), proto::SealKind::Exact);
-    evidence.seal = Bytes::new();
+    evidence.proof = None;
     assert!(cursor_head(&verifier, &db, &cursor).is_err());
 }
 
@@ -418,14 +418,14 @@ async fn a_cursor_holds_a_declared_loss_without_its_certificate_and_refuses_a_he
     };
     assert_eq!(held(WireHead::Ended(lost.clone())), Ok(Some(HeldHead::Lost)));
     let parked = proto::ParkedHead {
-        through: 0, chain: lost.chain.clone(), opaque_root_digest: Bytes::from_static(&[6; 32]), proof: lost.proof.clone(), evidence: None,
+        through: 0, opaque_root_digest: Bytes::from_static(&[6; 32]), proof: Some(proto::HistoryProof::parked(&lost.chain, &lost.proof)), evidence: None,
     };
     assert!(matches!(held(WireHead::Parked(parked.clone())), Ok(Some(HeldHead::Stands(Head::Sealed { .. })))));
 
     let incomplete = Err(Reason::IncompleteHistory(Empty {}));
     for proof in [&[][..], &[1], &[2], &[0, 0]] {
         let proof = Bytes::copy_from_slice(proof);
-        assert_eq!(held(WireHead::Parked(proto::ParkedHead { proof: proof.clone(), ..parked.clone() })), incomplete);
+        assert_eq!(held(WireHead::Parked(proto::ParkedHead { proof: Some(proto::HistoryProof::parked(&lost.chain, &proof)), ..parked.clone() })), incomplete);
         assert_eq!(held(WireHead::Ended(proto::PoolWatchEnded { proof, ..lost.clone() })), incomplete);
     }
     assert_eq!(held(WireHead::Parked(proto::ParkedHead { opaque_root_digest: Bytes::new(), ..parked })), incomplete);
@@ -789,17 +789,13 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
 
     let from_genesis = |genesis: &logkeeper_contract::SegmentGenesis| proto::SealsAfterRequest {
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&genesis.id().0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&chain_base(genesis.id())),
-            position: genesis.predecessor_end().0,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&genesis.id().0.to_be_bytes(), &chain_base(genesis.id()), genesis.predecessor_end().0))),
         ..request.clone()
     };
     for (genesis, first, len) in [(&anchor.genesis, Lsn(1), 4), (&second.genesis, Lsn(3), 2)] {
         let page = reader.seals_after(from_genesis(genesis).try_into().unwrap()).await.unwrap().0;
         assert_eq!(page.entries.len(), len);
-        let (held, seal) = decode(page.entries[0].sealed.as_ref().unwrap(), None).unwrap();
+        let (held, seal) = decode(page.entries[0].sealed.as_ref().unwrap()).unwrap();
         let seal = seal.unwrap();
         assert_eq!(&held, genesis);
         assert_eq!(seal.last, first);
@@ -814,7 +810,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::IncompleteHistory(Empty {})));
     let mut wrong_base = from_genesis(&anchor.genesis);
     if let Some(Start::Genesis(genesis)) = &mut wrong_base.start {
-        genesis.chain_base = Bytes::from_static(&[0; 32]);
+        *genesis = proto::GenesisStart::new(&anchor.genesis.id().0.to_be_bytes(), &[0; 32], genesis.position);
     }
     assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::IncompleteHistory(Empty {})));
 
@@ -1276,7 +1272,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
     assert_eq!(horizon.complete_through_us, None, "a poll reads no head, so it passes no owner's completeness on");
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
-    assert!(decode(live, None).unwrap().1.unwrap().reseals(&live_seal));
+    assert!(decode(live).unwrap().1.unwrap().reseals(&live_seal));
 
     source.refuse_replay.store(true, Ordering::Relaxed);
     assert_eq!(
@@ -1458,9 +1454,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
     let id = Bytes::copy_from_slice(&database.0);
     let seals = proto::SealsAfterRequest {
         database_id: id.clone(), through: Some(proto::Cut { database_id: id.clone(), position: Some(0), time_micros: None }), writer_epoch: None,
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::from_static(&[7; 16]), chain_base: Bytes::from_static(&[0; 32]), position: 0,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&[7; 16], &[0; 32], 0))),
     };
     [
         refusal.reason.unwrap(),
@@ -2123,12 +2117,12 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head: {:?}", heads[0]) };
     let evidence = head.sealed.as_ref().unwrap();
     assert_eq!(evidence.kind(), proto::SealKind::Covering);
-    let (genesis, seal) = decode(evidence, None).unwrap();
+    let (genesis, seal) = decode(evidence).unwrap();
     assert_eq!(genesis.id(), writer.segment().id);
     assert!(seal.is_none());
     assert_eq!(genesis.predecessor_end(), Lsn(0));
     assert_eq!(heads[0].cut.as_ref().unwrap().position.unwrap(), 0);
-    assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.chain.as_ref() == EMPTY_CHAIN));
+    assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.proof.as_ref().unwrap().parked_fields().unwrap()[0] == EMPTY_CHAIN));
     assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: Some(0), time_micros: None }),
     }))));
@@ -2168,7 +2162,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: Some(1), time_micros: Some(9) }));
     assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &first).bytes).unwrap())));
     let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
-    assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
+    assert_eq!(decode(awake.sealed.as_ref().unwrap()).unwrap().0.id(), first_roll.value.segment().unwrap().id);
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
     assert_eq!(fixture.log.head(&log_address::log_ref(&address)).await.unwrap().unwrap(), replacement);
 }
@@ -2201,7 +2195,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     assert!(matches!(before.head, Some(Kind::Awake(_))));
     assert_eq!(before.version, hot.version.0);
     let Evidence::Genesis(genesis) = before.restorable_floor.unwrap().evidence.unwrap() else { panic!("expected Genesis") };
-    assert_eq!(genesis.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());
+    assert_eq!(genesis.opening().unwrap()[0], writer.segment().id.0.to_be_bytes().as_slice());
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
 
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
@@ -2213,7 +2207,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let floor = after.restorable_floor.unwrap();
     assert_eq!(floor.cut.unwrap().position.unwrap(), 1);
     let Evidence::Exact(exact) = floor.evidence.unwrap() else { panic!("expected Exact") };
-    assert_eq!(decode(&exact, None).unwrap(), (writer.segment().genesis.clone(), Some(seal)));
+    assert_eq!(decode(&exact).unwrap(), (writer.segment().genesis.clone(), Some(seal)));
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
 }
 
@@ -2496,7 +2490,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     assert_eq!(verified, created);
     assert_eq!(genesis.id(), writer.segment().id);
     let Some(Evidence::Genesis(start)) = initial.restorable_floor.unwrap().evidence else { panic!("expected Genesis floor") };
-    assert_eq!(start.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());
+    assert_eq!(start.opening().unwrap()[0], writer.segment().id.0.to_be_bytes().as_slice());
 
     writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &15i64.to_be_bytes())]).unwrap().await.unwrap();
     log.raise_restorable_floor(log.observe_head().await.unwrap(),
@@ -2640,15 +2634,15 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     assert_eq!(heads[0].frame_digest.as_deref(), Some(digest.as_slice()));
     let Some(Kind::Parked(evidence)) = &heads[0].head else { panic!("expected parked evidence: {heads:?}") };
     assert_eq!(evidence.opaque_root_digest.as_ref(), root_digest(&root).as_slice());
-    assert_eq!(evidence.proof, crate::cell::heads::proof_bytes(parked.value.proof().unwrap()));
+    assert_eq!(evidence.proof.as_ref().unwrap().parked_fields().unwrap()[1], crate::cell::heads::proof_bytes(parked.value.proof().unwrap()).as_ref());
     crate::protocol::seal_evidence::verify_parked_exact(&heads[0]).unwrap();
     let Some(proto::parked_head::Evidence::Exact(exact)) = &evidence.evidence else { panic!("expected Exact evidence") };
     assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
-    assert_eq!(decode(exact, None).unwrap(), (kept.genesis.clone(), kept.seal));
+    assert_eq!(decode(exact).unwrap(), (kept.genesis.clone(), kept.seal));
     let floor = heads[0].restorable_floor.as_ref().unwrap();
     assert_eq!(floor.cut.as_ref().unwrap().position.unwrap(), 0);
     let Some(proto::restorable_floor::Evidence::Genesis(genesis)) = &floor.evidence else { panic!("expected Genesis evidence") };
-    assert_eq!(genesis.segment_id.as_ref(), segment.id.0.to_be_bytes().as_slice());
+    assert_eq!(genesis.opening().unwrap()[0], segment.id.0.to_be_bytes().as_slice());
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
     let heads = fixture.read(principal, &[query(db)]).await;
@@ -2657,7 +2651,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let floor = heads[0].restorable_floor.as_ref().unwrap();
     assert_eq!(floor.cut, heads[0].cut);
     let Some(proto::restorable_floor::Evidence::Exact(exact)) = &floor.evidence else { panic!("expected Exact floor evidence") };
-    assert_eq!(decode(exact, None).unwrap(), (kept.genesis, kept.seal));
+    assert_eq!(decode(exact).unwrap(), (kept.genesis, kept.seal));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 }
 
@@ -3256,11 +3250,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_undone.clone()));
     let undone_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&successor.id.0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&chain_base(successor.id)),
-            position: 3,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&successor.id.0.to_be_bytes(), &chain_base(successor.id), 3))),
         through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
@@ -3279,11 +3269,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired.clone()));
     let retired_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
-            position: 0,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&segment.genesis.id().0.to_be_bytes(), &chain_base(segment.genesis.id()), 0))),
         through: Some(proto::Cut { database_id: id, position: Some(5), time_micros: None }),
         writer_epoch: None,
     };

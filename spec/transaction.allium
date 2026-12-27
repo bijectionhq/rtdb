@@ -1,4 +1,8 @@
 -- allium: 3
+-- A signed cut is self-contained and cannot rely on evidence held by a previous connection.
+-- An exact commit proof binds the requested database and version to a record under an independently trusted writer.
+-- An embedded writer can establish its own record only.
+-- A kept decision is verified against the original submission and receipt owner, including the minimum evidence required by this attempt.
 -- Submissions with a common retry identity, conflicting access or unbounded scope retain their order.
 -- A second exact read consumes a hedge credit and cannot replace a definitive refusal with a retry.
 -- An inline request without an expectation of versions takes the batch envelope.

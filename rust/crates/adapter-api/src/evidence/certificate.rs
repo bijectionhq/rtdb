@@ -122,7 +122,7 @@ pub(super) fn exact_frame_at(
 }
 
 fn opens_frame(sealed: &proto::SealEvidence) -> bool {
-    step::seal_inlined(sealed.kind() == proto::SealKind::Exact, sealed.genesis.len(), sealed.seal.len())
+    sealed.batch_fields().is_some_and(|[_, genesis, seal]| step::seal_inlined(sealed.kind() == proto::SealKind::Exact, genesis.len(), seal.len()))
 }
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
@@ -132,8 +132,9 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     if !opens_frame(sealed) {
         return Err(Invalid::Malformed.anomaly());
     }
+    let [id, genesis, seal] = sealed.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
     SealedFrame::decode(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+        id, genesis, seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
     ).map_err(Invalid::anomaly)
 }
 
@@ -168,8 +169,9 @@ fn decode_birth_frame(sealed: &proto::SealEvidence, opened: &proto::FrameEvidenc
     if !opens_frame(sealed) {
         return Err(Invalid::Malformed.anomaly());
     }
+    let [id, genesis, seal] = sealed.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
     SealedFrame::decode_birth(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
+        id, genesis, seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
     ).map_err(Invalid::anomaly)
 }
 
@@ -710,9 +712,7 @@ pub fn encode_frame(frame: &SealedFrame) -> Result<(proto::SealEvidence, proto::
     let mut seal = Vec::new();
     frame.seal.put(&mut seal);
     let sealed = proto::SealEvidence {
-        segment_id: Bytes::copy_from_slice(&frame.genesis.id().0.to_be_bytes()),
-        genesis: Bytes::from(frame.genesis.bytes()),
-        seal: Bytes::from(seal),
+        proof: Some(proto::CommitProof::batch(&frame.genesis.id().0.to_be_bytes(), &frame.genesis.bytes(), &seal)),
         kind: proto::SealKind::Exact.into(),
     };
     let opened = proto::FrameEvidence {
@@ -854,7 +854,7 @@ mod tests {
 
     fn evidence(kind: proto::SealKind, genesis: &[u8]) -> proto::SealEvidence {
         proto::SealEvidence {
-            segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::copy_from_slice(genesis), seal: Bytes::from_static(&[1; 8]),
+            proof: Some(proto::CommitProof::batch(&[0; 16], genesis, &[1; 8])),
             kind: kind.into(),
         }
     }

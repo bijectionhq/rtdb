@@ -11767,3 +11767,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   The pinned crates.io release now owns parsing of TLS certificate request extensions, including malformed signature lists.
   Check the hand-edited lockfile, refresh the census and run the focused identity renewal and network mTLS cases `the_client_listener_presents_each_renewed_certificate_without_a_restart` and `memory_network_runs_real_rustls_mtls_and_extracts_spki_proof`.
   Qualify TLS 1.2 and 1.3 client authentication and error handling against the stock parser.
+
+- feat(evidence): make commit and history proofs opaque (unverified)
+  Run `cargo test --locked -p rtdb-history proof`, `cargo test --locked -p rtdb-adapter-api evidence`, `cargo test --locked -p rtdb-adapter-services seal_evidence`, `cargo test --locked -p rtdb-adapter-services heads`, `cargo test --locked -p rtdb-client evidence`, `cargo test --locked -p rtdb-client-api receipt`, `cargo test --locked -p rtdb-embedded --test session commit_proof`, `cargo test --locked -p rtdb-host --test sealed_changes` and `dev/check-static.sh`.
+  Requalify the descriptor inventory, conformance replay and Verus areas w8_acs_steps, w12_ta_steps and w21_c18_steps after removing the cached genesis path.
+  Exercise strict replay with missing, malformed and genuine votes, imported version offsets and offline proof checks across authority changes.

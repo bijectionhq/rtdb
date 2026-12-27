@@ -14,16 +14,6 @@ pub const FRAME_DIGEST_BYTES: usize = 32;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SEGMENT_ID_BYTES: usize = 16;
 
-/// Where `decode` obtains the `SegmentGenesis` for a `SealEvidence` payload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum GenesisSource {
-    DecodeInline,
-    UseKnown,
-    UnknownSegment,
-}
-
 /// An exact floor carries both its seal and its frame before packing and after admission.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -114,24 +104,7 @@ pub fn exact_version_matches(found: u64, expected: u64) -> bool {
     found == expected
 }
 
-/// Decides where `decode` obtains the segment genesis given inline byte length and whether a known genesis is held.
-#[cfg_attr(verus_keep_ghost, verus_spec(src =>
-    ensures
-        src is DecodeInline <==> genesis_len > 0usize,
-        src is UseKnown <==> (genesis_len == 0usize && has_known),
-        src is UnknownSegment <==> (genesis_len == 0usize && !has_known),
-))]
-pub fn decode_genesis_source(genesis_len: usize, has_known: bool) -> GenesisSource {
-    if genesis_len > 0 {
-        GenesisSource::DecodeInline
-    } else if has_known {
-        GenesisSource::UseKnown
-    } else {
-        GenesisSource::UnknownSegment
-    }
-}
-
-/// Whether `SealEvidence.seal` carries inline batch-seal bytes.
+/// Whether the proof carries inline batch-seal bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(has_seal =>
     ensures
         has_seal == (seal_len > 0usize),

@@ -301,15 +301,16 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
             Start::After(after) => {
                 require(is_inline_seal(seal_bytes(&after), rtdb_log::physical::BATCH_SEAL_BYTES),
                     "seal history requires a batch seal with inline genesis")?;
-                crate::protocol::seal_evidence::decode(&after, None).and_then(|(genesis, seal)| {
+                crate::protocol::seal_evidence::decode(&after).and_then(|(genesis, seal)| {
                     let seal = seal.ok_or(SealRefused::Malformed)?;
                     Ok(HistoryStart::After(WriterSeal { genesis, seal: Some(seal) }))
                 })
             }
             Start::Genesis(genesis) => {
                 let invalid = || invalid_request_status("invalid seal history genesis anchor");
-                let segment = SegmentId(u128::from_be_bytes(genesis.segment_id.as_ref().try_into().map_err(|_| invalid())?));
-                let chain = genesis.chain_base.as_ref().try_into().map_err(|_| invalid())?;
+                let [id, chain] = genesis.opening().ok_or_else(invalid)?;
+                let segment = SegmentId(u128::from_be_bytes(id.try_into().map_err(|_| invalid())?));
+                let chain = chain.try_into().map_err(|_| invalid())?;
                 require(seal_history_genesis_within(genesis.position, through.position), "invalid seal history genesis anchor")?;
                 Ok(HistoryStart::Genesis { segment, chain, position: Lsn(genesis.position) })
             }
@@ -401,7 +402,8 @@ pub struct DecodedPoolWatch {
 }
 
 fn seal_bytes(sent: &proto::SealEvidence) -> SealBytes {
-    SealBytes { genesis: sent.genesis.len(), segment: sent.segment_id.len(), seal: sent.seal.len() }
+    let [id, genesis, seal] = sent.batch_fields().unwrap_or([&[]; 3]);
+    SealBytes { genesis: genesis.len(), segment: id.len(), seal: seal.len() }
 }
 
 impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {

@@ -142,14 +142,14 @@ fn only_a_recorded_refusal_or_a_conflict_speaks_for_an_earlier_send() {
 #[test]
 fn only_a_decision_with_a_record_takes_a_receipt() {
     let cut = TimedCut { basis: rtdb_value::coord::Cut::new(ID.0, 4), system_time: Timestamp(9) };
-    let receipt = CommitReceipt::new(cut, [5; 32], CommitEvidence::SignedOnly);
+    let receipt = CommitReceipt::new(cut, [5; 32], CommitEvidence::SignedOnly, crate::CommitProof::from_bytes(vec![1]));
     assert!(!receipt.is_committed());
     for (outcome, taken) in [
         (Ok(applied()), Some(&receipt)), (Ok(Evidence::Refused(late())), Some(&receipt)), (Err(Refusal::LeadsTooFar), None),
     ] {
         let decision = Decision::of(outcome).unwrap();
         assert_eq!(decision.receipt(), None);
-        assert_eq!(decision.verified_by(receipt).receipt(), taken);
+        assert_eq!(decision.verified_by(receipt.clone()).receipt(), taken);
     }
 }
 

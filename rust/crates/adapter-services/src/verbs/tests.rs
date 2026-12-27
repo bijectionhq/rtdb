@@ -404,8 +404,8 @@ async fn every_applied_submit_carries_its_own_frame_under_the_seal_of_its_own_ba
     for (seal, position) in seals.iter().zip([1, 2]) {
         let seal = seal.as_ref().unwrap();
         assert_eq!(seal.kind(), proto::SealKind::Exact);
-        assert_eq!(logkeeper_contract::BatchSeal::decode(&seal.seal).unwrap().last.0, position, "the batch that holds the cut");
-        assert!(!seal.genesis.is_empty(), "a later reply never leaves its genesis to an earlier one");
+        assert_eq!(logkeeper_contract::BatchSeal::decode(seal.batch_fields().unwrap()[2]).unwrap().last.0, position, "the batch that holds the cut");
+        assert!(seal.batch_fields().is_some(), "a later reply never leaves its genesis to an earlier one");
     }
     let covering = SealedSubmits { kind: proto::SealKind::Covering, ..SealedSubmits::new(1) };
     assert_eq!(applied_seals(covering).await, [Err(tonic::Code::Internal)], "a commit is never answered with a covering seal");
@@ -2600,9 +2600,8 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
-            chain: Bytes::from_static(&[0; 32]),
             opaque_root_digest: Bytes::from_static(&[1; 32]),
-            proof: Bytes::from_static(&[0]),
+            proof: Some(proto::HistoryProof::parked(&[0; 32], &[0])),
             ..Default::default()
         })),
         frame_digest: None,
@@ -2762,8 +2761,7 @@ fn seals_after_requires_a_start_and_the_same_database() {
     let request = proto::SealsAfterRequest {
         database_id: database_id.clone(),
         start: Some(Start::After(proto::SealEvidence {
-            segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
-            seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
+            proof: Some(proto::CommitProof::batch(&[0; 16], b"genesis", &[0; logkeeper_contract::BATCH_SEAL_BYTES])), kind: 0,
         })),
         through: Some(proto::Cut { database_id, position: Some(5), time_micros: None }),
         writer_epoch: None,
@@ -2772,9 +2770,7 @@ fn seals_after_requires_a_start_and_the_same_database() {
     assert_eq!(decoded.through.position, 5);
     assert!(decoded.start.is_err());
     let genesis = proto::SealsAfterRequest {
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&[1; 16], &[2; 32], 0))),
         ..request.clone()
     };
     let decoded = DecodedSealsAfter::try_from(genesis.clone()).unwrap();
@@ -2816,8 +2812,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
         last: Some(proto::SealEvidence {
-            segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
-            seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
+            proof: Some(proto::CommitProof::batch(&[0; 16], b"genesis", &[0; logkeeper_contract::BATCH_SEAL_BYTES])), kind: 0,
         }),
         ..Default::default()
     };

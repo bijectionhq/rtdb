@@ -12,6 +12,8 @@ mod verifier;
 mod evidence_w40_step;
 
 use std::sync::Arc;
+use prost::Message;
+use rtdb_history::proof;
 
 use rtdb_adapter_api::{
     data::v1::{self as proto, submit_reply::Outcome},
@@ -146,7 +148,7 @@ impl HandleEvidence {
         let verifier = self.anchors.replies(id);
         let record = record_of(verifier.page_record(page).map_err(unproven)?);
         // A follower has no signature for a cut that the caller named, and leaves it out. One that is there has to hold.
-        let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page, None)).transpose().map_err(unproven)?;
+        let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page)).transpose().map_err(unproven)?;
         let committed = signed.map(|signed| signed.standing == CutStanding::Committed);
         Ok(VerifiedCut::new(cut, record, evidence_w40_step::shows_committed(committed)))
     }
@@ -155,7 +157,7 @@ impl HandleEvidence {
     pub(crate) fn decision(
         &self, id: DatabaseId, request: &DecisionRequest, reply: &proto::SubmitReply,
     ) -> Result<Option<CommitReceipt>, Anomaly> {
-        Ok(self.commitment(id, request, reply)?.map(|commitment| receipt(id, &commitment)))
+        Ok(self.commitment(id, request, reply)?.map(|commitment| receipt(id, &commitment, reply)))
     }
 
     fn commitment(
@@ -183,10 +185,11 @@ fn record_of(record: PageRecord) -> CutRecord {
     }
 }
 
-fn receipt(id: DatabaseId, commitment: &Commitment) -> CommitReceipt {
+fn receipt(id: DatabaseId, commitment: &Commitment, reply: &proto::SubmitReply) -> CommitReceipt {
     let opening = commitment.opening();
     let cut = TimedCut { basis: Cut::new(id.0, opening.version), system_time: Timestamp(opening.time) };
-    CommitReceipt::new(cut, opening.header_digest, commitment.evidence())
+    let proof = rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::DECISION_V1, reply.encode_to_vec()));
+    CommitReceipt::new(cut, opening.header_digest, commitment.evidence(), proof)
 }
 
 /// A reply that does not prove what it says. It settles nothing.

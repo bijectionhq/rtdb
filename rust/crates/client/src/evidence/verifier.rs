@@ -1,4 +1,7 @@
 //! The judge of evidence that was kept. It asks nobody.
+use prost::Message;
+use rtdb_history::proof;
+use rtdb_client_api::{CommitProof, CommitReceipt, VerifiedCut};
 use rtdb_adapter_api::{
     data::v1 as proto,
     evidence::{
@@ -32,6 +35,35 @@ pub struct EvidenceVerifier {
 
 impl EvidenceVerifier {
     pub fn new(anchors: CellTrustAnchors) -> Self { Self { anchors } }
+
+    /// Checks the exact record and the writer's committed prefix independently of the serving connection.
+    pub fn commit_proof(&self, database: DatabaseId, version: Version, proof: &CommitProof) -> Result<VerifiedCut, Anomaly> {
+        let bytes = proof::open(proof::HOSTED_CUT_V1, proof.as_bytes()).ok_or_else(malformed)?;
+        let page: proto::ReadPage = read(&bytes)?;
+        if page.encode_to_vec() != bytes { return Err(malformed()); }
+        let cut = crate::answers::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
+        if cut.basis.version() != version { return Err(malformed()); }
+        let verifier = self.anchors.replies(database);
+        let record = super::record_of(verifier.page_record(&page).map_err(unproven)?);
+        verifier.read_page(&page).and_then(|signed| signed.committed()).map_err(unproven)?;
+        Ok(VerifiedCut::new(cut, record, true))
+    }
+
+    /// Reconstructs the expected decision from the caller's submission, never from the proof.
+    pub fn decision(
+        &self, database: DatabaseId, owner: crate::OwnerId, submit: &rtdb_typed_model::submit::Submit,
+        proof: &CommitProof, require_keeper_quorum: bool,
+    ) -> Result<CommitReceipt, Anomaly> {
+        let bytes = proof::open(proof::DECISION_V1, proof.as_bytes()).ok_or_else(malformed)?;
+        let reply: proto::SubmitReply = read(&bytes)?;
+        if reply.encode_to_vec() != bytes { return Err(malformed()); }
+        crate::answers::from_database(database, &reply.database_id)?;
+        let mut message = rtdb_adapter_api::typed::submit_to_wire(submit, database, "", None, None).map_err(|_| malformed())?;
+        message.require_keeper_quorum = require_keeper_quorum;
+        let expected = rtdb_adapter_api::evidence::request::DecisionRequest::submit(&message)?;
+        let handle = super::HandleEvidence { anchors: self.anchors.clone(), owner };
+        handle.decision(database, &expected, &reply)?.ok_or_else(malformed)
+    }
 
     /// That `erasure`, which `database` was asked about, is carried out. A pool that kept its keys locally shows none.
     pub fn purge_receipt(&self, database: DatabaseId, erasure: [u8; 16], receipt: &PurgeReceipt) -> Result<VerifiedPurgeReceipt, Anomaly> {

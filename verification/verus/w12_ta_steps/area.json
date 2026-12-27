@@ -42,7 +42,6 @@
     "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::exact_version_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::seal_evidence_step::decode_genesis_source": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::seal_has_batch_bytes": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::exact_version_frame_lsn": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::created_birth_genesis_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -483,23 +482,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "exact_version_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_seal_evidence_step_decode_genesis_source_uses_known_on_inline": {
-      "defect": "decode_genesis_source ignores inline genesis bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-          "find": "    if genesis_len > 0 {\n        GenesisSource::DecodeInline",
-          "replace": "    if genesis_len > 0 {\n        GenesisSource::UseKnown"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-          "function": "decode_genesis_source",
           "category": "postcondition not satisfied"
         }
       ]

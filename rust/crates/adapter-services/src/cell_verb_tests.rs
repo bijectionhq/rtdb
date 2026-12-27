@@ -430,11 +430,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 
     let from_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
-        start: Some(Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&segment.genesis.id().0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
-            position: 0,
-        })),
+        start: Some(Start::Genesis(proto::GenesisStart::new(&segment.genesis.id().0.to_be_bytes(), &chain_base(segment.genesis.id()), 0))),
         through: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
         writer_epoch: None,
     };
@@ -834,11 +830,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(chain_markers(&chain), vec![(7, 8), (4, 5)]);
     let seals_request = |through| proto::SealsAfterRequest {
         database_id: id.clone(),
-        start: Some(proto::seals_after_request::Start::Genesis(proto::GenesisStart {
-            segment_id: Bytes::copy_from_slice(&segment.id.0.to_be_bytes()),
-            chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(segment.id)),
-            position: 0,
-        })),
+        start: Some(proto::seals_after_request::Start::Genesis(proto::GenesisStart::new(&segment.id.0.to_be_bytes(), &logkeeper_contract::chain_base(segment.id), 0))),
         through: Some(proto::Cut { database_id: id.clone(), position: Some(through), time_micros: None }),
         writer_epoch: None,
     };

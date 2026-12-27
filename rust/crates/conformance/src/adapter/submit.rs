@@ -133,13 +133,15 @@ impl Adapter {
                     let position = cut.told().map_err(|refused| refused.to_string())?.position;
                     let time = cut.time_micros.map(Timestamp);
                     // The writer signs one batch again as its commit advances. The span, chain and root never change.
-                    let original = |seal: &wire::SealEvidence| wire::SealEvidence {
-                        seal: seal.seal.slice(..seal.seal.len().min(SEAL_ORIGINAL_BYTES)), ..seal.clone()
+                    let [id, genesis, batch] = seal.batch_fields().ok_or("malformed commit proof")?;
+                    let batch = batch.get(..SEAL_ORIGINAL_BYTES).ok_or("truncated batch")?;
+                    let original = wire::SealEvidence {
+                        proof: Some(wire::CommitProof::batch(id, genesis, batch)), kind: seal.kind,
                     };
                     if let Some(previous) =
-                        self.receipts.insert(position, (cut.clone(), original(&seal)))
+                        self.receipts.insert(position, (cut.clone(), original.clone()))
                     {
-                        assert_eq!(previous, (cut, original(&seal)), "an exact receipt changed on replay");
+                        assert_eq!(previous, (cut, original), "an exact receipt changed on replay");
                     }
                     let ops = &batch.ops;
                     for op in ops {

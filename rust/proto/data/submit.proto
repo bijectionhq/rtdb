@@ -367,30 +367,7 @@ message Applied {
   bool replayed = 17;
   // Additional evidence, required with held votes when require_keeper_quorum is set,
   // even when the seal already commits the cut.
-  CommitEvidence commit = 18;
-}
-
-// Signatures past a batch that show it committed. A writer signs a batch before
-// a keeper quorum holds it, and each of its seals states how far it saw its
-// segment committed. links and successor rest on the word of writers the cell
-// certified. held rests on the cell's certificate authority alone.
-message CommitEvidence {
-  // BatchSeal::put of later batches of the same segment, each linking onto the
-  // one before and the first onto sealed.seal. At most 64.
-  repeated bytes links = 1;
-  // SegmentGenesis::bytes of the segment that continues the last link, or
-  // sealed.seal without links. Its writer signs only once it is installed.
-  bytes successor = 2;
-  // A seal of that segment whose commit reaches one of its own records.
-  // Present exactly with successor.
-  bytes successor_seal = 3;
-  // HeldVotes::put of the votes a keeper quorum signed, while the segment was
-  // open, for the last link, or for sealed.seal without links. RTDB keeps one set
-  // for each of a database's last 16 segments that acknowledged an append, and
-  // stores it before the segment is fenced. The fence waits 250 ms for it at
-  // most. A segment fenced before a set was stored can get none: the decision
-  // then has the other two or stays signed only.
-  bytes held = 4;
+  CommitProof commit = 18;
 }
 
 // The proof inside a RecoveryCertificateEnvelope of kind SINGLE_LOG.
@@ -398,7 +375,7 @@ message SingleLogRecoveryProof {
   // The frame with the Exact seal of its batch, which inlines the genesis.
   OwnerFrame.Sealed frame = 1;
   // Absent where the batch's own seal shows the commit.
-  CommitEvidence commit = 2;
+  CommitProof commit = 2;
 }
 
 // The opening of a typed decision's signed commitment. The frame header signs
@@ -459,7 +436,7 @@ message AnswerErased {
   // as for a decision that a fork inherited.
   SealEvidence sealed = 2;
   FrameEvidence frame = 3;
-  CommitEvidence commit = 4;
+  CommitProof commit = 4;
 }
 
 // The request was applied at applied.cut and its erase stands: no read at or
@@ -510,5 +487,5 @@ message RecordedRefusalEvidence {
   DecisionEvidence decision = 3;
   // As Applied.replayed and Applied.commit.
   bool replayed = 4;
-  CommitEvidence commit = 5;
+  CommitProof commit = 5;
 }

@@ -27,9 +27,7 @@ pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: p
         seal.put(&mut sealed);
     }
     proto::SealEvidence {
-        segment_id: Bytes::copy_from_slice(&genesis.id().0.to_be_bytes()),
-        genesis: Bytes::from(genesis.bytes()),
-        seal: Bytes::from(sealed),
+        proof: Some(proto::CommitProof::batch(&genesis.id().0.to_be_bytes(), &genesis.bytes(), &sealed)),
         kind: kind.into(),
     }
 }
@@ -43,20 +41,14 @@ pub fn exact_evidence(sealed: &WriterSeal) -> rtdb_value::error::Result<proto::S
 
 /// The writer's signed tip as an answer below it carries it, its genesis inlined.
 pub fn signed_cut(tip: &rtdb_log::sealed_frame::CommittedTip) -> rtdb_value::error::Result<proto::SignedCut> {
-    let mut sealed = Vec::new();
-    if let Some(seal) = &tip.seal.seal {
-        seal.put(&mut sealed);
-    }
     Ok(proto::SignedCut {
-        segment_id: Bytes::copy_from_slice(&tip.seal.genesis.id().0.to_be_bytes()),
-        genesis: Bytes::from(tip.seal.genesis.bytes()),
-        seal: Bytes::from(sealed),
+        proof: seal_evidence(&tip.seal.genesis, tip.seal.seal.as_ref(), proto::SealKind::Covering).proof,
         frame: tip.frame.as_ref().map(frame_evidence).transpose()?,
     })
 }
 
 pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
-    proto::FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: Bytes::from(evidence.checkpoint) }
+    proto::FenceBacked { writer_epoch: evidence.writer_epoch, proof: Some(proto::HistoryProof::fence(evidence.checkpoint)) }
 }
 
 /// The proof that a head carries on the wire. `None` for any bytes that [`durable_point_bytes`] does not write.
@@ -68,6 +60,10 @@ pub(crate) fn read_proof(bytes: &[u8]) -> Option<DurablePoint> {
         PointForm::Checkpoint => DurablePoint::Checkpoint(Box::new(Checkpoint::decode(payload)?)),
     };
     (durable_point_bytes(&point) == bytes).then_some(point)
+}
+
+pub(crate) fn parked_fields(parked: &proto::ParkedHead) -> Result<[&[u8]; 2], SealRefused> {
+    parked.proof.as_ref().and_then(proto::HistoryProof::parked_fields).ok_or(SealRefused::Malformed)
 }
 
 /// Verify the signed batch holding the cut of a parked heads answer.
@@ -86,14 +82,15 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
     ) {
         return Err(SealRefused::Malformed);
     }
-    let (genesis, seal) = decode(exact, None)?;
+    let [chain, _] = parked_fields(parked)?;
+    let (genesis, seal) = decode(exact)?;
     let seal = seal.ok_or(SealRefused::Malformed)?;
     let verified = VerifiedSeal::verify(&genesis, &seal)?;
     if !seal_evidence_step::parked_exact_continuity_valid(
         verified.holds(Lsn(parked.through)),
         seal.last.0,
         parked.through,
-        seal.chain.as_slice() == parked.chain.as_ref(),
+        seal.chain.as_slice() == chain,
         genesis.log_ref.log.0.to_be_bytes().as_slice() == head.database_id.as_ref(),
     ) || !proof_is_of(parked, &genesis)? {
         return Err(SealRefused::Discontinuous);
@@ -103,11 +100,12 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
 
 /// Whether the proof of a parked head is a checkpoint of `genesis`'s log at the cut and the root that the head states.
 fn proof_is_of(parked: &proto::ParkedHead, genesis: &SegmentGenesis) -> Result<bool, SealRefused> {
-    let proof = read_proof(&parked.proof).ok_or(SealRefused::Malformed)?;
+    let [chain, point] = parked_fields(parked)?;
+    let proof = read_proof(point).ok_or(SealRefused::Malformed)?;
     Ok(proof.checkpoint().is_some_and(|checkpoint| {
         seal_evidence_step::binds_parked_head(
             checkpoint.has_root(), checkpoint.log_ref == genesis.log_ref, checkpoint.through.0, parked.through,
-            checkpoint.chain.as_slice() == parked.chain.as_ref(),
+            checkpoint.chain.as_slice() == chain,
             checkpoint.opaque_root_digest.as_slice() == parked.opaque_root_digest.as_ref(),
         )
     }))
@@ -135,14 +133,16 @@ pub fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, SealRefuse
     let scope = head.scope.as_ref().and_then(|scope| scope.r#ref.as_ref())
         .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch > 0 && scope.writer_epoch <= head.version)
         .ok_or(SealRefused::Malformed)?;
+    let [chain, point] = parked_fields(parked)?;
+    let checkpoint = evidence.proof.as_ref().and_then(proto::HistoryProof::checkpoint).ok_or(SealRefused::Malformed)?;
     let claim = FenceClaim {
         database: head.database_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?,
         writer_epoch: scope.writer_epoch,
         through: parked.through,
-        chain: parked.chain.as_ref().try_into().map_err(|_| SealRefused::Malformed)?,
+        chain: chain.try_into().map_err(|_| SealRefused::Malformed)?,
     };
-    let fence = FencedCheckpoint::bind(claim, evidence.writer_epoch, &evidence.checkpoint).map_err(|_| SealRefused::Malformed)?;
-    if !fence.binds_head(&parked.opaque_root_digest, &parked.proof) { return Err(SealRefused::Malformed); }
+    let fence = FencedCheckpoint::bind(claim, evidence.writer_epoch, checkpoint).map_err(|_| SealRefused::Malformed)?;
+    if !fence.binds_head(&parked.opaque_root_digest, point) { return Err(SealRefused::Malformed); }
     Ok(fence.into_checkpoint())
 }
 
@@ -151,8 +151,6 @@ pub fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, SealRefuse
 pub enum SealRefused {
     /// A field does not decode, or the segment id is not 16 bytes.
     Malformed,
-    /// The evidence omits the genesis and the client holds none for its segment.
-    UnknownSegment,
     /// The genesis does not digest to the segment id.
     OtherSegment,
     /// The seal does not verify under the genesis's writer key.
@@ -177,19 +175,16 @@ impl From<SealVerificationError> for SealRefused {
     }
 }
 
-/// The genesis and seal of `evidence`, the genesis from `known` when the evidence omits it.
-pub fn decode(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) -> Result<(SegmentGenesis, Option<BatchSeal>), SealRefused> {
-    let segment = SegmentId(u128::from_be_bytes(evidence.segment_id.as_ref().try_into().map_err(|_| SealRefused::Malformed)?));
-    let genesis = match seal_evidence_step::decode_genesis_source(evidence.genesis.len(), known.is_some()) {
-        seal_evidence_step::GenesisSource::DecodeInline => SegmentGenesis::decode(&evidence.genesis).ok_or(SealRefused::Malformed)?,
-        seal_evidence_step::GenesisSource::UseKnown => known.cloned().ok_or(SealRefused::UnknownSegment)?,
-        seal_evidence_step::GenesisSource::UnknownSegment => return Err(SealRefused::UnknownSegment),
-    };
+/// Open a complete batch envelope. Signature checks follow at the point of use.
+pub fn decode(evidence: &proto::SealEvidence) -> Result<(SegmentGenesis, Option<BatchSeal>), SealRefused> {
+    let [id, genesis, seal] = evidence.batch_fields().ok_or(SealRefused::Malformed)?;
+    let segment = SegmentId(u128::from_be_bytes(id.try_into().map_err(|_| SealRefused::Malformed)?));
+    let genesis = SegmentGenesis::decode(genesis).ok_or(SealRefused::Malformed)?;
     if genesis.id() != segment {
         return Err(SealRefused::OtherSegment);
     }
-    let seal = if seal_evidence_step::seal_has_batch_bytes(evidence.seal.len()) {
-        Some(BatchSeal::decode(&evidence.seal).ok_or(SealRefused::Malformed)?)
+    let seal = if seal_evidence_step::seal_has_batch_bytes(seal.len()) {
+        Some(BatchSeal::decode(seal).ok_or(SealRefused::Malformed)?)
     } else {
         None
     };
@@ -257,7 +252,7 @@ fn segment_replication(genesis: &SegmentGenesis) -> rtdb_log::physical::Replicat
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
 ) -> Result<VerifiedOpening, SealRefused> {
-    let (genesis, _) = decode(sealed, None)?;
+    let (genesis, _) = decode(sealed)?;
     verify_frame_with_replication(frame, sealed, position, segment_replication(&genesis))
 }
 
@@ -268,7 +263,7 @@ pub fn verify_frame_with_replication(
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::sealed_frame::FrameProof;
 
-    let (genesis, seal) = decode(sealed, None)?;
+    let (genesis, seal) = decode(sealed)?;
     if sealed.kind() != proto::SealKind::Exact { return Err(SealRefused::Malformed); }
     let header = FrameHeader::decode(&frame.header).map_err(|_| SealRefused::Malformed)?;
     let record_leaf = frame.record_leaf.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
@@ -297,7 +292,7 @@ pub fn exact_version_frame(
     database: &[u8], version: rtdb_value::coord::Version,
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<VerifiedOpening, SealRefused> {
-    let (genesis, batch) = decode(sealed, None)?;
+    let (genesis, batch) = decode(sealed)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     let replication = segment_replication(&genesis);
     if !genesis.well_formed_with_replication(replication) || genesis.log_ref.log.0.to_be_bytes().as_slice() != database {
@@ -318,7 +313,7 @@ pub fn verify_created_birth(
     evidence: &proto::CreatedBirthEvidence,
 ) -> Result<(Birth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
-    let (genesis, _) = decode(sealed, None)?;
+    let (genesis, _) = decode(sealed)?;
     verify_created_birth_with_replication(evidence, segment_replication(&genesis))
 }
 
@@ -328,7 +323,7 @@ pub fn verify_created_birth_with_replication(
 ) -> Result<(Birth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
-    let (genesis, batch) = decode(sealed, None)?;
+    let (genesis, batch) = decode(sealed)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     replication.refuse_other(&genesis.members).map_err(|_| SealRefused::OtherReplication)?;
     if !seal_evidence_step::created_birth_genesis_valid(
@@ -366,7 +361,7 @@ pub fn verify_fork_birth_with_genesis(
 ) -> Result<(ForkedBirth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
-    let (genesis, batch) = decode(sealed, None)?;
+    let (genesis, batch) = decode(sealed)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if batch.last != genesis.base || batch.previous_last != genesis.predecessor_end() {
         return Err(SealRefused::Discontinuous);
@@ -501,7 +496,7 @@ pub fn verify_restored_opening(
     if parsed.fields != expected_fields {
         return Err(SealRefused::Malformed);
     }
-    let (genesis, batch) = decode(sealed, None)?;
+    let (genesis, batch) = decode(sealed)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     let replication = segment_replication(&genesis);
     if !seal_evidence_step::restored_opening_continuity_valid(
@@ -599,13 +594,14 @@ fn verify_genesis_floor(
     if !seal_evidence_step::genesis_floor_header_valid(start_position, start_time_micros.is_some(), genesis.position) {
         return Err(SealRefused::Malformed);
     }
-    let chain_matches = match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
-        Ok(id) => genesis.chain_base.as_ref() == rtdb_log::physical::chain_base(
+    let [id, chain] = genesis.opening().ok_or(SealRefused::Malformed)?;
+    let chain_matches = match <[u8; 16]>::try_from(id) {
+        Ok(id) => chain == rtdb_log::physical::chain_base(
             rtdb_log::physical::SegmentId(u128::from_be_bytes(id)),
         ).as_slice(),
         Err(_) => false,
     };
-    if seal_evidence_step::genesis_floor_chain_valid(genesis.segment_id.len(), genesis.chain_base.len(), chain_matches) {
+    if seal_evidence_step::genesis_floor_chain_valid(id.len(), chain.len(), chain_matches) {
         Ok(0)
     } else {
         Err(SealRefused::Malformed)

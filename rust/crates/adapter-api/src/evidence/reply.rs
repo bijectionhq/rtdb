@@ -144,11 +144,12 @@ impl<'a> ReplyVerifier<'a> {
             Wire::Forked(forked) => (&forked.sealed, &forked.frame, false),
         };
         let (sealed, frame) = (required(sealed)?, required(frame)?);
-        if !step::seal_is_whole(sealed.kind() == proto::SealKind::Exact, sealed.genesis.len(), sealed.seal.len()) {
+        let [id, genesis, seal] = sealed.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
+        if !step::seal_is_whole(sealed.kind() == proto::SealKind::Exact, genesis.len(), seal.len()) {
             return Err(Invalid::Malformed.anomaly());
         }
         let frame = SealedFrame::decode_birth(
-            &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+            id, genesis, seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
         ).map_err(Invalid::anomaly)?;
         self.admit_writer(&frame)?;
         let birth = frame.birth(&AlignedFacts)?;
@@ -284,7 +285,7 @@ impl<'a> ReplyVerifier<'a> {
     #[allow(clippy::too_many_arguments)]
     fn decision(
         &self, sealed: &Option<proto::SealEvidence>, frame: &Option<proto::FrameEvidence>, cut: &Option<proto::Cut>,
-        opening: &Option<proto::DecisionEvidence>, commit: Option<&proto::CommitEvidence>, replayed: bool,
+        opening: &Option<proto::DecisionEvidence>, commit: Option<&proto::CommitProof>, replayed: bool,
         principal: &[u8; 32], request: &DecisionRequest, outcome: &Outcome<'_>,
     ) -> Result<Commitment> {
         type Opened = (SealedFrame, AppliedOpening);

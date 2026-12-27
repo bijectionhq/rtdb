@@ -224,8 +224,8 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     assert_eq!(through.position, Some(expected_cut));
     let sealed = page.sealed.as_ref().expect("positive-position page carries Exact seal");
     assert_eq!(sealed.kind, i32::from(proto::SealKind::Exact));
-    assert!(!sealed.genesis.is_empty(), "Exact seal inlines segment genesis");
-    let (genesis, seal) = decode(sealed, None).expect("Exact seal decodes with inline genesis");
+    assert!(sealed.batch_fields().is_some(), "Exact seal inlines segment genesis");
+    let (genesis, seal) = decode(sealed).expect("Exact seal decodes with inline genesis");
     let seal = seal.expect("Exact seal carries a batch seal");
     VerifiedSeal::verify(&genesis, &seal).expect("Exact seal verifies cryptographically");
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");

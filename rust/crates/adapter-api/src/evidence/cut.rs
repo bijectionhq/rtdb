@@ -35,9 +35,6 @@ use judge::{SignedTip, continues, reaches};
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct SignedThrough {
-    /// The segment and its certified writer. Keep it and name [`CertifiedSegment::id`] in the next request's
-    /// `SignedCutRequest.held_segment`: that reply omits the genesis and its check needs one signature.
-    pub segment: CertifiedSegment,
     pub standing: CutStanding,
     /// The version through which the writer signed that its log was committed, or its log position when the reply carried no
     /// frame, which is at or below that version. Absent while the segment holds no batch.
@@ -53,23 +50,20 @@ impl SignedThrough {
 
 impl ReplyVerifier<'_> {
     /// Verifies that a certified writer of this database signed a history that reaches `cut`.
-    /// `held` is a segment an earlier check returned; it serves a reply that omits the genesis.
-    pub fn signed_cut(&self, signed: &proto::SignedCut, cut: &proto::Cut, held: Option<&CertifiedSegment>) -> Result<SignedThrough> {
+    pub fn signed_cut(&self, signed: &proto::SignedCut, cut: &proto::Cut) -> Result<SignedThrough> {
         let cut = told_cut(cut)?;
         if !cut_step::same_database(u128::from_be_bytes(cut.database), u128::from_be_bytes(self.database)) { return Err(Invalid::Identity.anomaly()); }
-        let segment = match held.and_then(|held| cut_step::held_segment(held, held.id(), &signed.segment_id)) {
-            Some(held) => held.clone(),
-            None => CertifiedSegment::decode(&signed.segment_id, &signed.genesis, self.writers).map_err(Invalid::anomaly)?,
-        };
+        let [id, genesis, seal] = required(&signed.proof)?.batch_fields().ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let segment = CertifiedSegment::decode(id, genesis, self.writers).map_err(Invalid::anomaly)?;
         if !cut_step::segment_matches(segment.cell() == self.cell, segment.database() == self.database) { return Err(Invalid::Identity.anomaly()); }
-        let tip = signed_tip(signed, &segment)?;
+        let tip = signed_tip(signed, &segment, seal)?;
         let standing = reaches(tip, segment.opened_after(), cut.position).ok_or_else(|| Invalid::Downgrade.anomaly())?;
-        Ok(SignedThrough { segment, standing, committed: tip.map(|tip| tip.commit) })
+        Ok(SignedThrough { standing, committed: tip.map(|tip| tip.commit) })
     }
 
     /// Verifies the signed cut of a page whose request set `ReadRequest.signed_cut`. A page without one is refused.
-    pub fn read_page(&self, page: &proto::ReadPage, held: Option<&CertifiedSegment>) -> Result<SignedThrough> {
-        self.signed_cut(present(&page.signed_cut)?, required(&page.cut)?, held)
+    pub fn read_page(&self, page: &proto::ReadPage) -> Result<SignedThrough> {
+        self.signed_cut(present(&page.signed_cut)?, required(&page.cut)?)
     }
 
     /// Verifies the pending status of `erasure`: the pool signer of `pool` stated it, at a cut a certified writer signed. An
@@ -155,21 +149,21 @@ impl ReplyVerifier<'_> {
 
     fn answer_cut(&self, evidence: &Option<proto::AnswerEvidence>) -> Result<SignedThrough> {
         let evidence = required(evidence)?;
-        self.signed_cut(present(&evidence.signed_cut)?, required(&evidence.cut)?, None)
+        self.signed_cut(present(&evidence.signed_cut)?, required(&evidence.cut)?)
     }
 }
 
-fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment) -> Result<Option<SignedTip>> {
-    match cut_step::signed_tip(!signed.seal.is_empty(), signed.frame.is_some()) {
+fn signed_tip(signed: &proto::SignedCut, segment: &CertifiedSegment, seal: &[u8]) -> Result<Option<SignedTip>> {
+    match cut_step::signed_tip(!seal.is_empty(), signed.frame.is_some()) {
         None => return Err(Invalid::Malformed.anomaly()),
         Some(false) => return Ok(None),
         Some(true) => {}
     }
     let (last, commit) = match &signed.frame {
         Some(frame) => segment.signed_versions(
-            &signed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+            seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
         ),
-        None => segment.signed_version_floor(&signed.seal),
+        None => segment.signed_version_floor(seal),
     }.map_err(Invalid::anomaly)?;
     Ok(Some(SignedTip { last: last.0, commit: commit.0 }))
 }
@@ -217,12 +211,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_matching_segment_can_be_reused_and_only_a_signed_commit_counts() {
-        let id = [1; 16];
-        assert_eq!(cut_step::held_segment(7, id, &id), Some(7));
-        assert_eq!(cut_step::held_segment(7, id, &[1; 15]), None);
-        assert_eq!(cut_step::held_segment(7, id, &[2; 16]), None);
-        assert_eq!(cut_step::held_segment(7, id, &[1; 17]), None);
+    fn only_a_signed_commit_counts() {
         let committed = |tip| reaches(tip, 7, 7).and_then(|standing| judge::committed_only(standing, 7));
         assert_eq!(committed(None), None);
         assert_eq!(committed(Some(SignedTip { last: 7, commit: 6 })), None);

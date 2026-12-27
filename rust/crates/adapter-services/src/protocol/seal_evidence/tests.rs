@@ -103,18 +103,10 @@ fn framed(
         .take(Lsn(at)).unwrap()
 }
 
-/// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
-#[cfg(test)]
-fn received(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) -> (SegmentGenesis, VerifiedSeal) {
-    let (genesis, seal) = decode(evidence, known).unwrap();
+fn received(evidence: &proto::SealEvidence) -> (SegmentGenesis, VerifiedSeal) {
+    let (genesis, seal) = decode(evidence).unwrap();
     let verified = VerifiedSeal::verify(&genesis, &seal.expect("the evidence carries a seal")).unwrap();
     (genesis, verified)
-}
-
-#[cfg(test)]
-fn without_genesis(mut evidence: proto::SealEvidence) -> proto::SealEvidence {
-    evidence.genesis = Bytes::new();
-    evidence
 }
 
 #[test]
@@ -147,8 +139,8 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let sealed_two = seal(&first_writer, &first, 0, 2, base, two, 2);
     let sealed_three = seal(&first_writer, &first, 2, 3, two, three, 3);
 
-    let (held, floor) = received(&seal_evidence(&first, Some(&sealed_two), proto::SealKind::Covering), None);
-    let (_, tip) = received(&without_genesis(seal_evidence(&first, Some(&sealed_three), proto::SealKind::Covering)), Some(&held));
+    let (_, floor) = received(&seal_evidence(&first, Some(&sealed_two), proto::SealKind::Covering));
+    let (_, tip) = received(&seal_evidence(&first, Some(&sealed_three), proto::SealKind::Covering));
     assert!(BatchEnd::genesis(&first).reaches(&[floor, tip], &tip.end()), "the segment's first batch names its chain base");
     assert!(floor.end().reaches(&[tip], &tip.end()), "the second batch names the first's chain as its previous");
     let resealed = VerifiedSeal::verify(&first, &seal(&first_writer, &first, 2, 3, two, three, 9)).unwrap();
@@ -179,7 +171,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let rolled = second.continuation_of(&first, Some(tip.seal()), Some(&identities)).unwrap();
     assert!(floor.end().reaches(&[tip], &rolled), "the floor's path reaches the end the successor continues");
     let four = leaves(chain_base(second.id()), &[4]);
-    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 3, 4, chain_base(second.id()), four, 4)), proto::SealKind::Covering), None);
+    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 3, 4, chain_base(second.id()), four, 4)), proto::SealKind::Covering));
     assert!(BatchEnd::genesis(&second).reaches(&[after_roll], &after_roll.end()));
     assert_eq!(VerifiedSeal::verify(&second, &sealed_three), Err(SealVerificationError::BadSignature), "a seal verifies only under its own segment's writer key");
 }
@@ -255,15 +247,16 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     let batch = VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 7, start, leaves(start, &[4, 5, 6, 7]), 7)).unwrap();
     assert!((4..=7).all(|cut| batch.holds(Lsn(cut))), "every position of the batch (3, 7] is held by its seal");
     assert!(!batch.holds(Lsn(3)) && !batch.holds(Lsn(8)), "the batch end before it and the next position are not");
-    let (_, exact) = received(&seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact), None);
+    let (_, exact) = received(&seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact));
     assert!(exact.holds(Lsn(5)), "a receipt for a cut at 5 verifies with its genesis alone");
 
     let evidence = seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact);
-    let admit = |db: u128| WriterSegment::decode_history("cell", db.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis, &identities);
+    let [_, genesis, signature] = evidence.batch_fields().unwrap();
+    let admit = |db: u128| WriterSegment::decode_history("cell", db.to_be_bytes(), segment.id().0.to_be_bytes(), genesis, &identities);
     let shared = admit(7).unwrap();
-    assert!(shared.verify_exact(5, &evidence.seal).unwrap().commits_through(5));
-    assert!(shared.verify_exact(3, &evidence.seal).is_err());
-    assert!(shared.verify_exact(8, &evidence.seal).is_err());
+    assert!(shared.verify_exact(5, signature).unwrap().commits_through(5));
+    assert!(shared.verify_exact(3, signature).is_err());
+    assert!(shared.verify_exact(8, signature).is_err());
     assert!(admit(8).is_err());
 
     assert!(VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 3, start, start, 3)).is_ok(), "a beacon before the first batch is empty");
@@ -363,7 +356,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 }
 
 #[cfg(test)]
-fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain: Digest32) -> proto::CommitEvidence {
+fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain: Digest32) -> proto::CommitProof {
     use logkeeper_contract::{HeldVotes, PositionState, Stamps};
     use rtdb_frame_evidence::commit_proof::CommitProof;
 
@@ -428,7 +421,7 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     assert!(writer.keeper_quorum().is_err());
     assert_eq!(check(&verifier, &honest).unwrap().committed().unwrap().version, 2);
 
-    let batch = decode(honest.sealed.as_ref().unwrap(), None).unwrap().1.unwrap();
+    let batch = decode(honest.sealed.as_ref().unwrap()).unwrap().1.unwrap();
     let mut held = honest.clone();
     held.commit = Some(quorum_proof(&trust, &segment, batch.last, batch.chain));
     assert!(verifier.applied(&honest, &principal, &strict).is_err());
@@ -460,7 +453,9 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     assert_eq!(check(&verifier, &replay).unwrap().keeper_quorum().unwrap().version, 2);
 
     let mut oversized = honest.clone();
-    oversized.sealed.as_mut().unwrap().genesis = vec![0; rtdb_frame_evidence::certificate::MAX_GENESIS_BYTES + 1].into();
+    oversized.sealed.as_mut().unwrap().proof = Some(proto::CommitProof::batch(
+        &[0; 16], &vec![0; rtdb_frame_evidence::certificate::MAX_GENESIS_BYTES + 1], &[],
+    ));
     assert!(check(&verifier, &oversized).is_err(), "a genesis past the bound is not decoded");
     assert!(verifier.applied(&honest, &principal, &DecisionRequest::detached([8; 32], retry.clone(), false)).is_err(), "another request under the same key");
     assert!(verifier.applied(&honest, &[2; 32], &request).is_err(), "another principal's decision");
@@ -739,33 +734,31 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
 
-    let shown = verifier.signed_cut(&signed, &cut(7), None).unwrap();
+    let shown = verifier.signed_cut(&signed, &cut(7)).unwrap();
     assert_eq!((shown.standing, shown.committed), (CutStanding::Committed, Some(7)));
-    assert_eq!((shown.segment.id(), shown.segment.database()), (segment.id().0.to_be_bytes(), database));
-    assert!(verifier.signed_cut(&signed, &cut(8), None).is_err(), "a signed batch is not yet a committed one");
-    assert!(verifier.signed_cut(&signed, &proto::Cut { database_id: Bytes::from_static(&[9; 16]), ..cut(7) }, None).is_err());
-    assert!(ReplyVerifier::new("other", database, &trust).signed_cut(&signed, &cut(7), None).is_err(), "another cell");
-    assert!(ReplyVerifier::new("cell", [9; 16], &trust).signed_cut(&signed, &cut(7), None).is_err(), "another database");
+    assert!(verifier.signed_cut(&signed, &cut(8)).is_err(), "a signed batch is not yet a committed one");
+    assert!(verifier.signed_cut(&signed, &proto::Cut { database_id: Bytes::from_static(&[9; 16]), ..cut(7) }).is_err());
+    assert!(ReplyVerifier::new("other", database, &trust).signed_cut(&signed, &cut(7)).is_err(), "another cell");
+    assert!(ReplyVerifier::new("cell", [9; 16], &trust).signed_cut(&signed, &cut(7)).is_err(), "another database");
 
-    let short = proto::SignedCut { genesis: Bytes::new(), ..signed.clone() };
-    assert!(verifier.signed_cut(&short, &cut(7), None).is_err(), "the caller holds no genesis");
-    assert!(verifier.signed_cut(&short, &cut(7), Some(&shown.segment)).is_ok());
+    let missing = proto::SignedCut { proof: None, ..signed.clone() };
+    assert!(verifier.signed_cut(&missing, &cut(7)).is_err());
+    let mut unknown = signed.clone();
+    unknown.proof.as_mut().unwrap().kind = u32::MAX;
+    assert!(verifier.signed_cut(&unknown, &cut(7)).is_err());
     let other_signer = Signer::generate().unwrap();
     let other = genesis(&other_signer, 1, empty());
     let forged = seal(&other_signer, &other, 0, 9, chain_base(other.id()), chain_base(other.id()), 9);
     let forged = signed_cut(&WriterSeal { genesis: segment.clone(), seal: Some(forged) });
-    assert!(verifier.signed_cut(&forged, &cut(7), None).is_err(), "another segment's writer");
-    let held = verifier.signed_cut(&signed_cut(&WriterSeal { genesis: other, seal: None }), &cut(0), None).unwrap().segment;
-    assert!(verifier.signed_cut(&short, &cut(7), Some(&held)).is_err(), "a genesis of another segment");
-
+    assert!(verifier.signed_cut(&forged, &cut(7)).is_err(), "another segment's writer");
     let unsigned = WriterSeal { genesis: segment, seal: None };
     assert_eq!(exact_evidence(&tip).unwrap().kind(), proto::SealKind::Exact);
     assert!(exact_evidence(&unsigned).is_err(), "an unsigned segment proves no cut");
     let opened = signed_cut(&unsigned);
-    let shown = verifier.signed_cut(&opened, &cut(0), None).unwrap();
+    let shown = verifier.signed_cut(&opened, &cut(0)).unwrap();
     assert_eq!((shown.standing, shown.committed), (CutStanding::Opened, None));
     assert!(shown.committed().is_err(), "an opened segment shows no commit");
-    assert!(verifier.signed_cut(&opened, &cut(1), None).is_err());
+    assert!(verifier.signed_cut(&opened, &cut(1)).is_err());
 }
 
 #[test]
@@ -780,22 +773,22 @@ fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() 
     let verifier = ReplyVerifier::new("cell", database, &trust);
     let signed = |at, offset| {
         let (sealed, frame) = sealed_frame(&signer, &segment, 0, 9, at, offset);
-        proto::SignedCut { segment_id: sealed.segment_id, genesis: sealed.genesis, seal: sealed.seal, frame: Some(frame) }
+        proto::SignedCut { proof: sealed.proof, frame: Some(frame) }
     };
     // Every frame of the batch states the same distance, so any of them opens the versions of both its ends.
     for at in [1, 9] {
-        let shown = verifier.signed_cut(&signed(at, 100), &cut(109), None).unwrap();
+        let shown = verifier.signed_cut(&signed(at, 100), &cut(109)).unwrap();
         assert_eq!(shown.committed, Some(109));
-        assert!(verifier.signed_cut(&signed(at, 100), &cut(110), None).is_err());
+        assert!(verifier.signed_cut(&signed(at, 100), &cut(110)).is_err());
     }
     let bare = proto::SignedCut { frame: None, ..signed(9, 100) };
-    assert!(verifier.signed_cut(&bare, &cut(10), None).is_err(), "positions alone reach no version above them");
-    assert!(verifier.signed_cut(&bare, &cut(9), None).is_ok());
+    assert!(verifier.signed_cut(&bare, &cut(10)).is_err(), "positions alone reach no version above them");
+    assert!(verifier.signed_cut(&bare, &cut(9)).is_ok());
 
     let foreign = proto::SignedCut { frame: signed(9, 200).frame, ..signed(9, 100) };
-    assert!(verifier.signed_cut(&foreign, &cut(9), None).is_err(), "a frame that the sealed batch does not hold");
-    let unsealed = proto::SignedCut { seal: Bytes::new(), ..signed(9, 100) };
-    assert!(verifier.signed_cut(&unsealed, &cut(0), None).is_err(), "a frame needs the seal of its batch");
+    assert!(verifier.signed_cut(&foreign, &cut(9)).is_err(), "a frame that the sealed batch does not hold");
+    let unsealed = proto::SignedCut { proof: None, ..signed(9, 100) };
+    assert!(verifier.signed_cut(&unsealed, &cut(0)).is_err(), "a frame needs the seal of its batch");
 }
 
 #[test]

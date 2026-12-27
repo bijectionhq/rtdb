@@ -403,8 +403,8 @@ pub struct DecodedRead {
     pub describes: bool,
     /// Whether the page carries its cut's frame under its Exact seal.
     pub cut_evidence: bool,
-    /// The writer's signature over the cut, asked with the segment whose genesis the caller holds.
-    pub signed_cut: Option<HeldSegment>,
+    /// Requests a self-contained signed cut.
+    pub signed_cut: Option<proto::SignedCutRequest>,
     pub wait: Duration,
     pub work: rtdb_typed_engine::read::ReadReport,
     pub query_count: usize,
@@ -583,7 +583,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         check_read_join(request, at)?;
         let cut_evidence = judge_read_cut_evidence(request, at)?;
         let witness = decode_read_witness(request.unwitnessed, request.record_answers);
-        let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
+        let signed_cut = request.signed_cut.clone();
         let versions = crate::protocol::table_versions::expectation(request.expect_versions.as_ref())?;
         require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive")?;
         let wait_ms = data_step::clamp_read_wait_millis(
@@ -608,32 +608,6 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             max_page_bytes: request.max_page_bytes,
             witness,
         })
-    }
-}
-
-/// The segment a caller of a signed cut already holds the genesis of, or none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HeldSegment(Option<[u8; 16]>);
-
-impl TryFrom<&proto::SignedCutRequest> for HeldSegment {
-    type Error = Status;
-
-    fn try_from(request: &proto::SignedCutRequest) -> std::result::Result<Self, Status> {
-        if request.held_segment.is_empty() { return Ok(Self(None)); }
-        let held = request.held_segment.as_ref().try_into().map_err(|_| invalid_request_status("a held segment id is 16 bytes"))?;
-        Ok(Self(Some(held)))
-    }
-}
-
-impl HeldSegment {
-    /// `signed` without a genesis the caller already holds.
-    pub fn without_held(self, signed: proto::SignedCut) -> proto::SignedCut {
-        let matches_seg = self.0.is_some_and(|held| held.as_slice() == signed.segment_id.as_ref());
-        if data_step::held_segment_matches_signed(self.0.is_some(), matches_seg) {
-            proto::SignedCut { genesis: bytes::Bytes::new(), ..signed }
-        } else {
-            signed
-        }
     }
 }
 
@@ -1078,24 +1052,13 @@ mod tests {
     }
 
     #[test]
-    fn a_signed_cut_omits_only_the_genesis_of_the_segment_the_caller_holds() {
-        let ask = |held: &'static [u8]| {
-            let request = proto::ReadRequest {
-                identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
-                signed_cut: Some(proto::SignedCutRequest { held_segment: Bytes::from_static(held) }), ..Default::default()
-            };
-            DecodedRead::try_from(&request).map(|decoded| decoded.signed_cut.unwrap())
+    fn a_signed_cut_is_requested_by_presence() {
+        let mut request = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default()
         };
-        let signed = proto::SignedCut {
-            segment_id: Bytes::from_static(&[3; 16]), genesis: Bytes::from_static(b"genesis"), seal: Bytes::from_static(b"seal"),
-            frame: Some(proto::FrameEvidence { header: Bytes::from_static(b"header"), ..Default::default() }),
-        };
-        assert_eq!(ask(&[]).unwrap().without_held(signed.clone()), signed);
-        assert_eq!(ask(&[4; 16]).unwrap().without_held(signed.clone()), signed);
-        let short = ask(&[3; 16]).unwrap().without_held(signed.clone());
-        assert_eq!(short, proto::SignedCut { genesis: Bytes::new(), ..signed });
-        assert!(ask(&[3; 15]).is_err());
-        assert!(DecodedRead::try_from(&proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() }).unwrap().signed_cut.is_none());
+        assert!(DecodedRead::try_from(&request).unwrap().signed_cut.is_none());
+        request.signed_cut = Some(proto::SignedCutRequest::default());
+        assert!(DecodedRead::try_from(&request).unwrap().signed_cut.is_some());
     }
 
     #[test]

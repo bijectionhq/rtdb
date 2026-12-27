@@ -1,4 +1,8 @@
 -- allium: 3
+-- A CommitProof or HistoryProof carries a purpose and version and a closed payload.
+-- Unknown kinds, foreign purposes, trailing bytes, incomplete fields and oversized paths are refused before use.
+-- A batch carries the full writer evidence on every reply.
+-- A proof of commitment by a keeper quorum requires the votes even on replay.
 -- A portable checkpoint selects one image with its complete private tip and generation.
 -- A stopped writer or an unconsumed suffix cannot supply that image.
 -- Synchronous and asynchronous closure observations protect the entire consumer call.

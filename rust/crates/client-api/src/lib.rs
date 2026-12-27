@@ -26,7 +26,7 @@ use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::{Anomaly
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
-pub use evidence::{CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
+pub use evidence::{CommitProof, CommitProver, CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{COMMANDS_IN_FLIGHT, CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};

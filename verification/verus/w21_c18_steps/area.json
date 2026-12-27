@@ -16,7 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cut_step::held_segment": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::same_database": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::segment_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::signed_tip": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -124,11 +123,6 @@
       "defect": "A completed gather is discarded and its cells are evaluated again.",
       "mutate": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","find":"Ok(batch) => Ok(batch),","replace":"Ok(_) => Ok(None),"}],
       "expect": [{"file":"rust/crates/query-operators/src/literals/literals_step.rs","function":"gather_result","category":"postcondition not satisfied"}]
-    },
-    "cut_reuses_foreign_segment": {
-      "defect": "A segment of the right identifier width replaces another segment with a different name.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "if same { Some(held) } else { None }", "replace": "if named.len() == 16 { Some(held) } else { None }"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "function": "held_segment", "category": "postcondition not satisfied"}]
     },
     "w21_c18_cut_same_database": {
       "defect": "Rejects the selected database and admits a different one.",

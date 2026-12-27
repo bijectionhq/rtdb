@@ -440,7 +440,7 @@ fn head_restores(head: &PlacedHead<'_>, awake: Option<&rtdb_log::physical::Segme
 
 fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     let sealed = awake.sealed.as_ref().ok_or_else(invalid_head)?;
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid_head())?;
+    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed).map_err(|_| invalid_head())?;
     if !directory_step::awake_fits(
         seal.is_some(), genesis.predecessor_end().0, head.at,
         genesis.log_ref.log.0.to_be_bytes().as_slice() == head.query.database_id.as_ref(),
@@ -453,7 +453,9 @@ fn awake_head(head: &PlacedHead<'_>, awake: &proto::AwakeHead, facts: &dyn Frame
 fn parked_head(head: &PlacedHead<'_>, parked: &proto::ParkedHead, facts: &dyn FrameFacts) -> Result<(), Status> {
     use crate::protocol::seal_evidence::{parked_fence, verify_parked_exact};
     use proto::parked_head::Evidence;
-    if !directory_step::parked_fits(parked.chain.len(), parked.through, head.at) { return Err(invalid_head()); }
+    let [chain, point] = crate::protocol::seal_evidence::parked_fields(parked).map_err(|_| invalid_head())?;
+    crate::protocol::seal_evidence::read_proof(point).ok_or_else(invalid_head)?;
+    if !directory_step::parked_fits(chain.len(), parked.through, head.at) { return Err(invalid_head()); }
     head_restores(head, None, facts)?;
     match &parked.evidence {
         Some(Evidence::Exact(_)) => verify_parked_exact(head.evidence).map(drop).map_err(|_| invalid_head()),
@@ -520,9 +522,10 @@ pub(crate) fn head_birth(
     use rtdb_history::lineage::Birth;
 
     let origin = match &floor.evidence {
-        Some(Evidence::Genesis(start)) => FloorOrigin::Genesis(
-            start.segment_id.len(), start.segment_id.as_ref() == genesis.id().0.to_be_bytes().as_slice(),
-        ),
+        Some(Evidence::Genesis(start)) => {
+            let [id, _] = start.opening().ok_or_else(invalid_birth)?;
+            FloorOrigin::Genesis(id.len(), id == genesis.id().0.to_be_bytes().as_slice())
+        },
         Some(Evidence::ForkBirth(proof)) => FloorOrigin::Fork(match &header {
             Birth::Forked(fork) => seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| &birth == fork),
             Birth::Created { .. } => false,
@@ -580,16 +583,17 @@ fn exact_floor(
         floor.cut.as_ref().and_then(|start| start.position), exact.kind == proto::SealKind::Exact as i32,
     ).ok_or_else(invalid_floor)?;
     let held = seal_evidence::exact_floor_frame(&cut.database_id, start, exact, frame, facts).map_err(|_| invalid_floor())?;
-    let (genesis, _) = seal_evidence::decode(exact, None).map_err(|_| invalid_floor())?;
+    let (genesis, _) = seal_evidence::decode(exact).map_err(|_| invalid_floor())?;
     if directory_step::opening_reaches(held.0, at, awake == Some(&genesis)) { Ok(()) } else { Err(invalid_floor()) }
 }
 
 fn genesis_floor(floor: &proto::RestorableFloor, start: &Named, genesis: &proto::GenesisStart, at: u64, awake: bool) -> Result<(), Status> {
-    let matches_chain = <[u8; 16]>::try_from(genesis.segment_id.as_ref()).is_ok_and(|id| {
-        genesis.chain_base.as_ref() == rtdb_log::physical::chain_base(
+    let [id, chain] = genesis.opening().ok_or_else(invalid_floor)?;
+    let matches_chain = <[u8; 16]>::try_from(id).is_ok_and(|id| {
+        chain == rtdb_log::physical::chain_base(
             rtdb_log::physical::SegmentId(u128::from_be_bytes(id))).as_slice()
     });
-    let named = directory_step::segment_named(genesis.segment_id.len(), genesis.chain_base.len(), matches_chain, awake, at);
+    let named = directory_step::segment_named(id.len(), chain.len(), matches_chain, awake, at);
     if directory_step::genesis_fits(start.position, genesis.position, start.time_micros.is_some(), floor.exact_frame.is_some(), named) {
         Ok(())
     } else {

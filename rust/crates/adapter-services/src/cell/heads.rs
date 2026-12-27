@@ -22,8 +22,8 @@ pub fn confirmed(
         ConfirmedKind::Parked { through, chain, opaque_root_digest, proof, evidence, restorable_floor } => {
             use proto::parked_head::Evidence;
             (Kind::Parked(proto::ParkedHead {
-                through, chain: Bytes::copy_from_slice(&chain), opaque_root_digest: Bytes::copy_from_slice(&opaque_root_digest),
-                proof: proof_bytes(&proof),
+                through, opaque_root_digest: Bytes::copy_from_slice(&opaque_root_digest),
+                proof: Some(proto::HistoryProof::parked(&chain, &proof_bytes(&proof))),
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => exact_evidence(&kept).map(Evidence::Exact),
                     ParkedEvidence::FenceBacked(fenced) => Ok(Evidence::FenceBacked(fence_backed(fenced))),
@@ -88,10 +88,8 @@ pub(crate) fn floor_evidence(
 }
 
 fn genesis_start(segment: Option<rtdb_log::physical::SegmentId>) -> proto::GenesisStart {
-    segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
-        segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
-        chain_base: Bytes::copy_from_slice(&rtdb_log::physical::chain_base(id)),
-        position: 0,
+    segment.map_or_else(proto::GenesisStart::default, |id| {
+        proto::GenesisStart::new(&id.0.to_be_bytes(), &rtdb_log::physical::chain_base(id), 0)
     })
 }
 

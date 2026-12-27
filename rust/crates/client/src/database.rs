@@ -282,12 +282,28 @@ impl HostedDatabase {
     pub async fn submit_phased(
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
     ) -> Result<Decision, SubmitError> {
+        self.send_submission(request, basis, progress, false).await
+    }
+
+    /// Requires independently verified keeper votes even for a replay.
+    pub async fn submit_quorum(&self, request: &Submit) -> Result<Decision, SubmitError> {
+        if self.config.evidence.is_none() {
+            return Err(SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")));
+        }
+        self.send_submission(request, None, &mut |_| {}, true).await
+    }
+
+    async fn send_submission(
+        &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+        require_keeper_quorum: bool,
+    ) -> Result<Decision, SubmitError> {
         require_log(self.config.id, request)?;
-        let message = typed::submit_to_wire(
+        let mut message = typed::submit_to_wire(
             request, self.config.id, &self.config.name, self.config.binding.writer_epoch, basis.map(|basis| basis.generation),
         ).map_err(|status| {
             SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
         })?;
+        message.require_keeper_quorum = require_keeper_quorum;
         // The digest is of the request as it is sent, so nothing of a reply enters it.
         let verified_by = self.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
             .transpose().map_err(SubmitError::NotApplied)?;
@@ -566,5 +582,29 @@ impl HostedDatabase {
             rtdb_adapter_api::evidence::floors::admit_raise(&self.config.id.0, asked.0, raised).map_err(|_| malformed())?;
         let system_time = Timestamp(floor.time_micros.ok_or_else(malformed)?);
         Ok(RaisedFloor { floor: TimedCut { basis: Cut::new(floor.database, floor.position), system_time }, clamp })
+    }
+}
+
+#[async_trait]
+impl rtdb_client_api::CommitProver for HostedDatabase {
+    async fn commit_proof(&self, version: Version) -> Result<rtdb_client_api::CommitProof, Anomaly> {
+        use prost::Message;
+        use rtdb_history::proof;
+        self.page_evidence(Verify::Certified)?;
+        let at = ReadAt::Exact(version);
+        let message = self.read_message(at, None, Verify::Certified);
+        self.read_page(at, None, &message, |page| {
+            let evidence = proto::ReadPage {
+                cut: page.cut.clone(), evidence: page.evidence.clone(), signed_cut: page.signed_cut.clone(), ..Default::default()
+            };
+            let proof = rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::HOSTED_CUT_V1, evidence.encode_to_vec()));
+            self.verify_commit(version, &proof)?;
+            Ok(proof)
+        }).await
+    }
+
+    fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<rtdb_client_api::VerifiedCut, Anomaly> {
+        let evidence = self.page_evidence(Verify::Certified)?.ok_or_else(malformed)?;
+        crate::EvidenceVerifier::new(evidence.anchors.clone()).commit_proof(self.config.id, version, proof)
     }
 }
