@@ -37,6 +37,14 @@
     "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::leaf::text_begins": "verification/verus/filter_meaning/leaf.rs",
+    "proof::cells::collect": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::filled": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::both": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::either": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::flipped": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::marked": "verification/verus/filter_meaning/cells.rs",
+    "proof::cells::settled": "verification/verus/filter_meaning/cells.rs",
     "proof::byte_match::bytes_begin": "rust/crates/typed/src/filter/byte_match.rs",
     "proof::byte_match::same_bytes": "rust/crates/typed/src/filter/byte_match.rs",
     "proof::meaning::one_ties": "rust/crates/typed/src/filter/meaning.rs",
@@ -105,6 +113,46 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "text_begins_wrong_result": {
+      "defect": "A text fails to match itself as a prefix.",
+      "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "if end > text.unicode_len()", "replace": "if end >= text.unicode_len()"}],
+      "expect": [{"file": "verification/verus/filter_meaning/leaf.rs", "function": "text_begins", "category": "postcondition not satisfied"}]
+    },
+    "collect_wrong_result": {
+      "defect": "Discards every result of the per-row predicate.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    held\n}", "replace": "    Vec::new()\n}"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "collect", "category": "postcondition not satisfied"}]
+    },
+    "filled_loses_a_row": {
+      "defect": "The filled mask loses its last row.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    assert(held@ =~= Seq::new(rows(*page), |i: int| value));\n    Mask { held }", "replace": "    assert(held@ =~= Seq::new(rows(*page), |i: int| value));\n    { let mut shorter = held; if shorter.len() > 0 { shorter.pop(); } Mask { held: shorter } }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "filled", "category": "postcondition not satisfied"}]
+    },
+    "both_loses_a_row": {
+      "defect": "The both mask loses its last row.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] && right.bits()[i]));\n    Mask { held }", "replace": "    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] && right.bits()[i]));\n    { let mut shorter = held; if shorter.len() > 0 { shorter.pop(); } Mask { held: shorter } }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "both", "category": "postcondition not satisfied"}]
+    },
+    "either_loses_a_row": {
+      "defect": "The either mask loses its last row.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] || right.bits()[i]));\n    Mask { held }", "replace": "    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] || right.bits()[i]));\n    { let mut shorter = held; if shorter.len() > 0 { shorter.pop(); } Mask { held: shorter } }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "either", "category": "postcondition not satisfied"}]
+    },
+    "flipped_loses_a_row": {
+      "defect": "The flipped mask loses its last row.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    assert(held@ =~= Seq::new(mask.bits().len(), |i: int| !mask.bits()[i]));\n    Mask { held }", "replace": "    assert(held@ =~= Seq::new(mask.bits().len(), |i: int| !mask.bits()[i]));\n    { let mut shorter = held; if shorter.len() > 0 { shorter.pop(); } Mask { held: shorter } }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "flipped", "category": "postcondition not satisfied"}]
+    },
+    "marked_loses_a_row": {
+      "defect": "The marked mask loses its last row.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "        }\n        assert(held@ =~= Seq::new(rows(*page), meaning));\n    }\n    Mask { held }", "replace": "        }\n        assert(held@ =~= Seq::new(rows(*page), meaning));\n    }\n    { let mut shorter = held; if shorter.len() > 0 { shorter.pop(); } Mask { held: shorter } }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "marked", "category": "postcondition not satisfied"}]
+    },
+    "settled_wrong_result": {
+      "defect": "A disagreement with the requested value also reports a uniform mask.",
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "assert(mask.bits()[at as int] != value);\n            return false;", "replace": "return true;"}],
+      "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
     "equal_length_units_are_the_same": {
       "defect": "A unit of the same length as the one sought is accepted even when its bytes differ.",
       "mutate": [{"file": "rust/crates/typed/src/filter/byte_match.rs", "find": "left.len() == right.len() && matches!(lex_native::compare(left, right), Ordering::Equal)", "replace": "left.len() == right.len()"}],

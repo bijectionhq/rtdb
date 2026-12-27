@@ -17,7 +17,6 @@ mod carried {
 
     verus! {
     impl crate::kind::Kind {
-        #[verifier::external_body]
         pub fn name(&self) -> &'static str { "" }
     }
     }

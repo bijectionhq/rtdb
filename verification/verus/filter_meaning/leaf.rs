@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use vstd::prelude::*;
+use vstd::{prelude::*, string::StrSliceExecFns};
 use crate::meaning::{begins, null};
 use crate::model::Value;
 pub use crate::alike::settled;
@@ -77,11 +77,26 @@ pub fn compare(left: &Value, right: &Value) -> (out: Ordering)
     compare_values(left, right)
 }
 
-#[verifier::external_body]
 pub fn text_begins(text: &str, prefix: &str) -> (out: bool)
     ensures out == begins(text@, prefix@),
 {
-    unimplemented!()
+    let end = prefix.unicode_len();
+    if end > text.unicode_len() { return false; }
+    let mut at = 0usize;
+    while at < end
+        invariant
+            at <= end, end == prefix@.len(), end <= text@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] text@[i] == prefix@[i],
+        decreases end - at,
+    {
+        if text.get_char(at) != prefix.get_char(at) {
+            assert(text@.subrange(0, end as int)[at as int] != prefix@[at as int]);
+            return false;
+        }
+        at += 1;
+    }
+    assert(text@.subrange(0, end as int) =~= prefix@);
+    true
 }
 
 }

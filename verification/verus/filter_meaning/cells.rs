@@ -16,16 +16,15 @@ pub struct Refused;
 
 pub type Result<T> = core::result::Result<T, Refused>;
 
-pub struct Page<'a> { pub held: &'a u64 }
+pub struct Page<'a> { pub held: &'a u64, pub count: usize }
 
-#[verifier::external_body]
 pub struct Mask { held: Vec<bool> }
 
 impl Mask {
-    pub uninterp spec fn bits(&self) -> Seq<bool>;
+    pub closed spec fn bits(&self) -> Seq<bool> { self.held@ }
 }
 
-pub uninterp spec fn rows(page: Page) -> nat;
+pub closed spec fn rows(page: Page) -> nat { page.count as nat }
 
 pub uninterp spec fn id_of(page: Page, i: int) -> Vec<u8>;
 
@@ -175,53 +174,107 @@ pub open spec fn tells<F: Fn(usize) -> bool>(test: F, rows: nat, meaning: spec_f
     forall|at: usize, said: bool| at < rows && #[trigger] test.ensures((at,), said) ==> said == meaning(at as int)
 }
 
-#[verifier::external_body]
-pub fn unsupported() -> Refused { unimplemented!() }
+pub fn unsupported() -> Refused { Refused }
 
-#[verifier::external_body]
+/// Build a mask by asking for each row in order, including the last one.
+fn collect<F: Fn(usize) -> bool>(count: usize, test: F) -> (out: Vec<bool>)
+    requires forall|at: usize| at < count ==> #[trigger] test.requires((at,)),
+    ensures
+        out@.len() == count,
+        forall|i: int| 0 <= i < count ==> test.ensures((i as usize,), #[trigger] out@[i]),
+{
+    let mut held = Vec::new();
+    let mut at = 0usize;
+    while at < count
+        invariant
+            at <= count, held@.len() == at,
+            forall|i: usize| i < count ==> #[trigger] test.requires((i,)),
+            forall|i: int| 0 <= i < at ==> test.ensures((i as usize,), #[trigger] held@[i]),
+        decreases count - at,
+    {
+        let bit = test(at);
+        held.push(bit);
+        at += 1;
+    }
+    held
+}
+
 pub fn filled(page: &Page<'_>, value: bool) -> (out: Mask)
     ensures out.bits() == Seq::new(rows(*page), |i: int| value),
 {
-    unimplemented!()
+    let held = collect(page.count, |_i: usize| -> (bit: bool) ensures bit == value { value });
+    assert(held@ =~= Seq::new(rows(*page), |i: int| value));
+    Mask { held }
 }
 
-#[verifier::external_body]
 pub fn both(left: &Mask, right: &Mask) -> (out: Mask)
     requires left.bits().len() == right.bits().len(),
     ensures out.bits() == Seq::new(left.bits().len(), |i: int| left.bits()[i] && right.bits()[i]),
 {
-    unimplemented!()
+    let held = collect(left.held.len(), |at: usize| -> (bit: bool)
+        requires at < left.bits().len(), at < right.bits().len(),
+        ensures bit == (left.bits()[at as int] && right.bits()[at as int]),
+    { left.held[at] && right.held[at] });
+    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] && right.bits()[i]));
+    Mask { held }
 }
 
-#[verifier::external_body]
 pub fn either(left: &Mask, right: &Mask) -> (out: Mask)
     requires left.bits().len() == right.bits().len(),
     ensures out.bits() == Seq::new(left.bits().len(), |i: int| left.bits()[i] || right.bits()[i]),
 {
-    unimplemented!()
+    let held = collect(left.held.len(), |at: usize| -> (bit: bool)
+        requires at < left.bits().len(), at < right.bits().len(),
+        ensures bit == (left.bits()[at as int] || right.bits()[at as int]),
+    { left.held[at] || right.held[at] });
+    assert(held@ =~= Seq::new(left.bits().len(), |i: int| left.bits()[i] || right.bits()[i]));
+    Mask { held }
 }
 
-#[verifier::external_body]
 pub fn flipped(mask: &Mask) -> (out: Mask)
     ensures out.bits() == Seq::new(mask.bits().len(), |i: int| !mask.bits()[i]),
 {
-    unimplemented!()
+    let held = collect(mask.held.len(), |at: usize| -> (bit: bool)
+        requires at < mask.bits().len(),
+        ensures bit == !mask.bits()[at as int],
+    { !mask.held[at] });
+    assert(held@ =~= Seq::new(mask.bits().len(), |i: int| !mask.bits()[i]));
+    Mask { held }
 }
 
-#[verifier::external_body]
 pub fn settled(mask: &Mask, value: bool) -> (out: bool)
     ensures out == (forall|i: int| 0 <= i < mask.bits().len() ==> #[trigger] mask.bits()[i] == value),
 {
-    unimplemented!()
+    let mut at = 0usize;
+    while at < mask.held.len()
+        invariant
+            at <= mask.bits().len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] mask.bits()[i] == value,
+        decreases mask.bits().len() - at,
+    {
+        if mask.held[at] != value {
+            assert(mask.bits()[at as int] != value);
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
-#[verifier::external_body]
 pub fn marked<F: Fn(usize) -> bool>(page: &Page<'_>, test: F) -> (out: Mask)
     requires forall|at: usize| at < rows(*page) ==> #[trigger] test.requires((at,)),
     ensures forall|meaning: spec_fn(int) -> bool| #[trigger] tells(test, rows(*page), meaning)
         ==> out.bits() == Seq::new(rows(*page), meaning),
 {
-    unimplemented!()
+    let held = collect(page.count, test);
+    assert forall|meaning: spec_fn(int) -> bool| #[trigger] tells(test, rows(*page), meaning)
+        implies held@ == Seq::new(rows(*page), meaning) by {
+        assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] held@[i] == meaning(i) by {
+            assert(test.ensures((i as usize,), held@[i]));
+        }
+        assert(held@ =~= Seq::new(rows(*page), meaning));
+    }
+    Mask { held }
 }
 
 #[verifier::external_body]
