@@ -1026,7 +1026,7 @@ impl IndexHead {
     }
 
     /// Validate the detached series subtree against the very same history
-    /// as a standalone snapshot, once during cold installation.
+    /// as a standalone snapshot, once during cold restore.
     pub(crate) fn check_series_history(snapshots: &Entry, series: &InstantSeriesManifest) -> Result<()> {
         let cut: HeadCut = snapshot(snapshots)?;
         let retention: Retention = snapshot(snapshots)?;

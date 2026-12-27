@@ -39,6 +39,8 @@ VOCABULARY = {
         'what a record of the pool says and refuses'),
     'rtdb-columnar': (('rtdb-format', 'rtdb-ipc'),
         'the shape of a batch that the storage formats encode'),
+    'rtdb-file-rewrite': (('rtdb-maintenance',),
+        'the two rewrite incidents that maintenance reports in its logs and metrics'),
     'rtdb-fold-core': (('rtdb-fold-persisted',),
         'the erasure rule that the persisted fold applies to its reads'),
     'rtdb-head-look': (('rtdb-cell', 'rtdb-cell-records'),

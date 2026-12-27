@@ -1,5 +1,5 @@
 rtdb-catalog custody 5
-rtdb-database custody 87
+rtdb-database custody 81
 rtdb-fold-core custody 31
 rtdb-fold-persisted custody 249
 rtdb-fold-persisted installation 2
@@ -12,9 +12,9 @@ rtdb-store custody 34
 rtdb-tx custody 171
 rtdb-tx installation 18
 rtdb-tx legal_hold 3
-rtdb-typed custody 60
+rtdb-typed custody 54
 rtdb-typed installation 9
-rtdb-typed-memory custody 95
+rtdb-typed-memory custody 87
 rtdb-typed-memory installation 61
 rtdb-unit-store custody 57
 rtdb-value custody 4

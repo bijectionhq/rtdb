@@ -25,7 +25,7 @@
  },
  "L-codec": {
   "base64": ["auth", "cell", "format", "grpc", "pg-codec", "pgwire", "session", "trust", "value"],
-  "bincode": ["cell", "derivation", "fold-persisted", "index-witness", "tx", "tx-contract", "typed"],
+  "bincode": ["derivation", "fold-persisted", "index-witness", "tx", "tx-contract", "typed"],
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "value", "writer"],
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc"],

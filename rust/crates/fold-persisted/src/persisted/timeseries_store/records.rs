@@ -99,7 +99,7 @@ impl InstantSeriesManifest {
     }
 }
 
-/// Cold installation accepts one record per address and restores creation
+/// Cold restore accepts one record per address and restores creation
 /// order before using the same validators as standalone snapshots.
 #[derive(Default)]
 pub(crate) struct SeriesRecords {
