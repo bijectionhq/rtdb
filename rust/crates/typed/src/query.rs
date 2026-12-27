@@ -14,6 +14,7 @@ use rtdb_value::{coord::{Cut, TimedCut}, error};
 use serde::{Deserialize, Serialize};
 
 mod aggregate;
+mod carry;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod answer_admission;
 pub mod page_admission;

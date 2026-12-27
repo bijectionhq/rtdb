@@ -1,0 +1,254 @@
+//! The anomaly that a refusal of the server is to its caller: the inverse of [`super::reason_for_anomaly`].
+
+use rtdb_value::{error::{
+    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind,
+    Remedy, ReservationStockExhaustion, RouteRefusal, UnavailableKind, UnsupportedKind,
+}, timestamp::Timestamp};
+use rtdb_wire::error_codec::table::{self, RemedyForm};
+
+use crate::data::v1::{Refusal, refusal::{self, Reason}};
+
+/// Reads a refusal with its effect. One without an effect may have applied, because nothing says that it did not.
+pub fn refused(refusal: &Refusal) -> Anomaly {
+    let anomaly = refusal.reason.as_ref().map_or_else(
+        || told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server refused for a reason that this build does not know"),
+        anomaly_of_reason,
+    );
+    if refusal.effect() == refusal::Effect::NotApplied { anomaly } else { anomaly.with_prior_use_unknown() }
+}
+
+fn told(kind: Kind, message: &str) -> Anomaly { Anomaly::from_code(kind.code(), message) }
+
+/// Reads the reason of a refusal, without its effect.
+pub fn anomaly_of_reason(reason: &Reason) -> Anomaly {
+    routed(reason).or_else(|| pressed(reason)).or_else(|| stated(reason))
+        .unwrap_or_else(|| told(leaf(reason), "The server refused the request"))
+}
+
+/// A refusal of the place that was asked rather than of the request.
+fn routed(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
+        Reason::Moved(moved) => Anomaly::moved(moved.pool.clone(), moved.route_generation),
+        Reason::Gone(gone) if gone.cause() == refusal::GoneCause::Ended => Anomaly::ended(),
+        Reason::Gone(_) | Reason::Terminal(_) => Anomaly::gone("The database is gone"),
+        Reason::Redirect(hint) | Reason::NotResident(refusal::NotResident { hint: Some(hint) }) => {
+            Anomaly::route(RouteRefusal::NotHere { redirect: hint.addr.clone() }, "Another node serves the database")
+        }
+        Reason::NotResident(_) => Anomaly::route(RouteRefusal::NotHere { redirect: None }, "Another node serves the database"),
+        Reason::NotWriter(_) => Anomaly::route(RouteRefusal::NoWriter, "The node has no writer of the database"),
+        Reason::NotSeat(_) => Anomaly::route(RouteRefusal::NotSeat, "The node has no seat of the database"),
+        _ => return None,
+    })
+}
+
+/// A refusal under load.
+fn pressed(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
+        Reason::Overloaded(overloaded) => match table::overload_of(overloaded.dimension) {
+            Some(dimension) => Anomaly::overloaded(dimension, "The server is overloaded"),
+            None => told(Kind::Busy(BusyKind::Busy), "The server is overloaded"),
+        },
+        Reason::Busy(busy) => {
+            let anomaly = told(Kind::Busy(busy_kind(&busy.code)), "The server is busy");
+            if busy.code.is_empty() { anomaly } else { anomaly.with_busy_code(busy.code.clone()) }
+        }
+        _ => return None,
+    })
+}
+
+/// A `Busy` reason carries the code of its anomaly. A reader of the feed waits for a cut and retries the rest.
+fn busy_kind(code: &str) -> BusyKind {
+    let named = [
+        BusyKind::ResourceExhausted, BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
+        BusyKind::NeedReads, BusyKind::UncertifiedCoverage, BusyKind::ParkUnsettled,
+    ];
+    if code == rtdb_value::errors::BASIS_AHEAD.name { return BusyKind::BasisAhead; }
+    named.into_iter().find(|kind| Kind::Busy(*kind).name() == code).unwrap_or(BusyKind::Busy)
+}
+
+/// A refusal that states more than its leaf.
+fn stated(reason: &Reason) -> Option<Anomaly> {
+    Some(match reason {
+        Reason::Undone(undone) => {
+            let (marker, cap) = (undone.restored_marker.as_ref()?, undone.cap.as_ref()?);
+            Anomaly::cut_undone(marker.database_id.as_ref().try_into().ok()?, marker.position?, cap.position?, cap.time_micros)
+        }
+        Reason::InvalidReadWitness(cause) => {
+            let anomaly = told(leaf(reason), "The recorded answer cannot be judged");
+            match cause.answer_floor { Some(floor) => anomaly.with_answer_floor(floor), None => anomaly }
+        }
+        Reason::NameTaken(taken) => told(leaf(reason), "The name is taken").with_taken_name(&taken.name),
+        Reason::Fenced(refusal::Fenced { epoch: Some(epoch), .. }) => {
+            told(leaf(reason), "A later writer has fenced this one").with_epoch_in_force(*epoch)
+        }
+        Reason::OutOfWindow(window) => {
+            let anomaly = told(leaf(reason), "The end of the pin is outside the window that the server gives");
+            let anomaly = match window.latest_until_micros {
+                Some(latest) => rtdb_history::history_pin::with_latest_until(anomaly, Timestamp(latest)),
+                None => anomaly,
+            };
+            match window.earliest_until_micros {
+                Some(earliest) => anomaly.with_remedy(Remedy::PinEndTooEarly { earliest: Timestamp(earliest) }),
+                None => anomaly,
+            }
+        }
+        Reason::InvalidRequest(refusal::InvalidRequest { remedy: Some(remedy), unread: None, .. }) => {
+            told(leaf(reason), "The request is not one that can be answered now").with_remedy(remedy_received(remedy)?)
+        }
+        Reason::UnknownTable(refusal::UnknownTable { table: Some(table) }) => {
+            told(leaf(reason), "The table is not defined").with_table(format_args!("{}.{}", table.schema, table.name))
+        }
+        Reason::InvalidPredicate(cause) => told(leaf(reason), &cause.detail),
+        Reason::Unsupported(cause) => {
+            told(leaf(reason), "The server does not support the request").with_context("feature", cause.feature.clone().into())
+        }
+        Reason::InvalidRequest(refusal::InvalidRequest { unread: Some(field), .. }) => {
+            told(Kind::Unsupported(UnsupportedKind::BehindSchema), "The server does not read a field of the request")
+                .with_context("field", format!("{}.{}", field.message, field.number).into())
+        }
+        Reason::LimitExceeded(limit) => {
+            let anomaly = told(leaf(reason), "The request exceeds a limit");
+            match limit.limit { Some(most) => anomaly.with_context("limit", most.into()), None => anomaly }
+        }
+        _ => return None,
+    })
+}
+
+fn remedy_received(told: &refusal::Remedy) -> Option<Remedy> {
+    table::remedy_told(RemedyForm {
+        repeat: told.repeat, cause: told.cause, earliest_until_micros: told.earliest_until_micros,
+        greatest_position: told.greatest_position, least_position: told.least_position,
+        greatest_retain_seconds: told.greatest_retain_seconds,
+        restore_id: told.restore_id.as_ref().and_then(|id| id.as_ref().try_into().ok()),
+    })
+}
+
+/// The leaf of a reason. One that no call of this contract answers is a conflict that names no cause.
+fn leaf(reason: &Reason) -> Kind {
+    match reason {
+        Reason::StagingExhausted(_) => Kind::Busy(BusyKind::StagingExhausted),
+        Reason::ErasureBehind(_) => Kind::Busy(BusyKind::ErasureBehind),
+        Reason::EraseStagingHeld(_) => Kind::Busy(BusyKind::EraseStagingHeld),
+        Reason::ErasureFenced(_) => Kind::Busy(BusyKind::ErasureFenced),
+        Reason::SpanBusy(_) => Kind::Busy(BusyKind::SpanBusy),
+        Reason::NoBirthPool(_) => Kind::Busy(BusyKind::NoBirthPool),
+        // The same feed can be opened again at the same cursor.
+        Reason::ReadOvertaken(_) => Kind::Busy(BusyKind::Busy),
+        Reason::Unavailable(_) | Reason::SealUnavailable(_) | Reason::Withheld(_) => Kind::Unavailable(UnavailableKind::Unavailable),
+        Reason::KeyMissing(_) => Kind::Unavailable(UnavailableKind::KeyMissing),
+        Reason::ReplicationDiffers(_) => Kind::Unavailable(UnavailableKind::ReplicationDiffers),
+        Reason::VectorUncalibrated(_) => Kind::Unavailable(UnavailableKind::VectorUncalibrated),
+        Reason::IncompleteHistory(_) | Reason::HistoryTruncated(_) | Reason::HistoryLost(_) => Kind::NotFound(NotFoundKind::IncompleteHistory),
+        Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::FeedPinLapsed(_) => Kind::NotFound(NotFoundKind::NotRetained),
+        Reason::CutRetired(_) => Kind::NotFound(NotFoundKind::CutRetired),
+        Reason::CutUnsealable(_) => Kind::NotFound(NotFoundKind::CutUnsealable),
+        Reason::KeyExpired(_) => Kind::NotFound(NotFoundKind::KeyExpired),
+        Reason::UnknownTable(_) => Kind::NotFound(NotFoundKind::Table),
+        Reason::Unauthorized(_) => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Reason::Forbidden(_) => Kind::Forbidden(ForbiddenKind::OutOfScope),
+        Reason::NoStableActor(_) => Kind::Forbidden(ForbiddenKind::NoStableActor),
+        Reason::ProtectedRowUnreadable(_) => Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable),
+        Reason::ConstraintAboveWriter(_) => Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),
+        Reason::ReactionAuthorityRevoked(_) => Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked),
+        Reason::ConfigurationDrift(_) => Kind::Forbidden(ForbiddenKind::ConfigurationDrift),
+        Reason::LedgerClass(_) => Kind::Forbidden(ForbiddenKind::LedgerClass),
+        Reason::Unsupported(_) | Reason::Unindexed(_) => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Reason::ReservationDisabled(_) => Kind::Unsupported(UnsupportedKind::ReservationDisabled),
+        Reason::InvalidRequest(_) | Reason::InvalidMutation(_) | Reason::IncompatibleDefinition(_) => Kind::Incorrect(IncorrectKind::Invalid),
+        Reason::InvalidPredicate(_) => Kind::Incorrect(IncorrectKind::InvalidPredicate),
+        Reason::InvalidReadWitness(_) => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
+        Reason::PinConflict(_) => Kind::Incorrect(IncorrectKind::PinConflict),
+        Reason::OutOfWindow(_) => Kind::Incorrect(IncorrectKind::OutOfWindow),
+        Reason::RowPageUnbounded(_) => Kind::Incorrect(IncorrectKind::RowPageUnbounded),
+        Reason::UnitIdTooShort(_) => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
+        Reason::ErasedAggregateField(_) => Kind::Incorrect(IncorrectKind::ErasedAggregateField),
+        Reason::KeyColumnChanged(_) => Kind::Incorrect(IncorrectKind::KeyColumnChanged),
+        Reason::LimitExceeded(limit) => Kind::Incorrect(IncorrectKind::LimitExceeded(
+            table::refused_limit_of(limit.kind).unwrap_or(LimitKind::RequestSize),
+        )),
+        Reason::VectorWork(_) => Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize)),
+        Reason::CapacityExceeded(_) => Kind::Conflict(ConflictKind::CapacityExceeded),
+        Reason::ReservationStockExhausted(cause) => match table::stock_of(cause.stock) {
+            Some(stock) => Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock })),
+            None => Kind::Conflict(ConflictKind::CapacityExceeded),
+        },
+        Reason::KeyConflict(_) => Kind::Conflict(ConflictKind::KeyConflict),
+        Reason::RetryUnverifiable(cause) => Kind::Conflict(ConflictKind::RetryUnverifiable { position: cause.position }),
+        Reason::RetryBirthRebound(_) => Kind::Conflict(ConflictKind::RetryBirthRebound),
+        Reason::RetryHistoryLost(_) => Kind::Conflict(ConflictKind::RetryHistoryLost),
+        Reason::RetryAnotherPlace(_) => Kind::Conflict(ConflictKind::RetryAnotherPlace),
+        Reason::AssertFailed(_) => Kind::Conflict(ConflictKind::AssertFailed),
+        Reason::Suspended(_) => Kind::Conflict(ConflictKind::Suspended),
+        Reason::HeadMoved(_) => Kind::Conflict(ConflictKind::HeadMoved),
+        Reason::Undone(_) => Kind::Conflict(ConflictKind::CutUndone),
+        Reason::Fenced(_) => Kind::Conflict(ConflictKind::Fenced),
+        Reason::FencesUnconfirmed(_) => Kind::Conflict(ConflictKind::FencesUnconfirmed),
+        Reason::FencesUnenrolled(_) => Kind::Busy(BusyKind::FencesUnenrolled),
+        Reason::FenceLineageSuperseded(_) => Kind::Conflict(ConflictKind::FenceLineageSuperseded),
+        Reason::WriterEpochStale(_) => Kind::Conflict(ConflictKind::WriterEpochStale),
+        Reason::WriterQuarantined(_) => Kind::Conflict(ConflictKind::Quarantined),
+        Reason::IncarnationChanged(_) => Kind::Conflict(ConflictKind::IncarnationChanged),
+        Reason::GlobalChanged(_) => Kind::Conflict(ConflictKind::GlobalChanged),
+        Reason::LayoutGenerationStale(_) => Kind::Conflict(ConflictKind::LayoutGenerationStale),
+        Reason::RankedContinuationStale(_) => Kind::Conflict(ConflictKind::RankedContinuationStale),
+        Reason::FusionImageConflict(_) => Kind::Conflict(ConflictKind::FusionImageConflict),
+        Reason::NameTaken(_) => Kind::Conflict(ConflictKind::NameTaken),
+        Reason::Erased(cause) => Kind::Conflict(ConflictKind::Erased { unit: cause.unit.to_vec() }),
+        Reason::UnitErasedSinceDecision(_) => Kind::Conflict(ConflictKind::UnitErasedSinceDecision),
+        Reason::EraseRetired(_) => Kind::Conflict(ConflictKind::EraseRetired),
+        Reason::Expired(_) => Kind::Conflict(ConflictKind::Expired),
+        Reason::RowAbsent(_) => Kind::Conflict(ConflictKind::RowAbsent),
+        Reason::Duplicate(_) => Kind::Conflict(ConflictKind::Duplicate),
+        Reason::GenerationEnded(_) => Kind::Conflict(ConflictKind::GenerationEnded),
+        Reason::GenerationBelowFloor(_) => Kind::Conflict(ConflictKind::GenerationBelowFloor),
+        Reason::ReactionFiringNotPending(_) => Kind::Conflict(ConflictKind::ReactionFiringNotPending),
+        Reason::ReactionSourcesRetired(_) => Kind::Conflict(ConflictKind::ReactionSourcesRetired),
+        Reason::Withdrawn(_) => Kind::Interrupted(InterruptedKind::Withdrawn),
+        Reason::Cancelled(_) => Kind::Interrupted(InterruptedKind::Cancelled),
+        Reason::Internal(_) => Kind::Fault(FaultKind::Internal),
+        Reason::LogRegressed(_) => Kind::Fault(FaultKind::Regressed),
+        Reason::UnrecordableDecision(_) => Kind::Fault(FaultKind::UnrecordableDecision),
+        _ => Kind::Conflict(ConflictKind::Conflict),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::error::{Anomaly, AnomalyCategory, OutcomeEffect, Overload};
+
+    use super::*;
+    use crate::{data::v1::RefusalEffect, status::reason_for_anomaly};
+
+    #[test]
+    fn a_refusal_keeps_the_leaf_of_the_anomaly_that_it_was_made_from() {
+        for kind in [
+            Kind::Busy(BusyKind::Busy), Kind::Busy(BusyKind::BasisAhead), Kind::Busy(BusyKind::ResourceExhausted),
+            Kind::Busy(BusyKind::StagingExhausted), Kind::Busy(BusyKind::ErasureFenced), Kind::Busy(BusyKind::Overloaded(Overload::Pins)),
+            Kind::Conflict(ConflictKind::KeyConflict), Kind::Conflict(ConflictKind::RetryHistoryLost),
+            Kind::Conflict(ConflictKind::RetryUnverifiable { position: 7 }), Kind::Conflict(ConflictKind::Erased { unit: vec![3; 16] }),
+            Kind::Conflict(ConflictKind::EraseRetired), Kind::Conflict(ConflictKind::WriterEpochStale),
+            Kind::NotFound(NotFoundKind::KeyExpired), Kind::NotFound(NotFoundKind::Table), Kind::NotFound(NotFoundKind::NotRetained),
+            Kind::NotFound(NotFoundKind::IncompleteHistory), Kind::Incorrect(IncorrectKind::PinConflict),
+            Kind::Incorrect(IncorrectKind::OutOfWindow), Kind::Incorrect(IncorrectKind::InvalidPredicate),
+            Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Forbidden(ForbiddenKind::OutOfScope),
+            Kind::Fault(FaultKind::UnrecordableDecision), Kind::Route(RouteRefusal::NoWriter), Kind::Route(RouteRefusal::Gone),
+        ] {
+            let reason = reason_for_anomaly(&Anomaly::from_code(kind.code(), "told"));
+            assert_eq!(anomaly_of_reason(&reason).kind, kind);
+        }
+        let early = Anomaly::from_code(Kind::Incorrect(IncorrectKind::OutOfWindow).code(), "early")
+            .with_remedy(Remedy::PinEndTooEarly { earliest: Timestamp(9) });
+        assert_eq!(anomaly_of_reason(&reason_for_anomaly(&early)).remedy(), early.remedy());
+        let moved = Anomaly::moved("pool-b".to_owned(), 4);
+        assert_eq!(anomaly_of_reason(&reason_for_anomaly(&moved)).moved_to(), Some(("pool-b", 4)));
+    }
+
+    #[test]
+    fn only_a_stated_effect_says_that_nothing_was_applied() {
+        let busy = || Reason::Busy(refusal::Busy::default());
+        assert_eq!(refused(&Refusal::new(busy(), RefusalEffect::NotApplied)).effect(), OutcomeEffect::NotApplied);
+        assert_eq!(refused(&Refusal::new(busy(), RefusalEffect::MayHaveApplied)).effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(refused(&Refusal { reason: Some(busy()), ..Default::default() }).effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(refused(&Refusal::default()).category(), AnomalyCategory::Unsupported);
+    }
+}

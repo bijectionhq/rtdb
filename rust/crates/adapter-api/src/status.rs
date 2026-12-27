@@ -53,10 +53,12 @@
 //! | an invalid page, continuation or witness token | A token names the generation of its key in the clear, so a forger can name any. A token whose key is gone is therefore refused like a forged one. |
 
 mod anomaly;
+mod received;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
 
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
+pub use received::{anomaly_of_reason, refused};
 
 pub mod admission;
 pub mod storage;

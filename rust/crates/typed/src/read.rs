@@ -153,7 +153,7 @@ pub use row_page::RowPage;
 pub(crate) use primary::check_cursor as check_primary_cursor;
 pub(crate) use walk_ranges::owed_ranges;
 use walk_ranges::page_cut;
-pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
+pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, UNWITNESSED_READ_FEATURE, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
     report.record(work);

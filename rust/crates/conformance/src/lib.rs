@@ -95,7 +95,7 @@ impl HostedCase {
             Self::FamilySubjectHits => &["typed.family-subject-hits"],
             Self::FamilyMemberRelay => &["typed.family-member-relay"],
             Self::PlanJoinOrder => &[rtdb_typed::planning::PLAN_JOIN_ORDER_FEATURE],
-            Self::UnwitnessedRead => &["typed.unwitnessed-read"],
+            Self::UnwitnessedRead => &[rtdb_typed::read::UNWITNESSED_READ_FEATURE],
         }
     }
 }

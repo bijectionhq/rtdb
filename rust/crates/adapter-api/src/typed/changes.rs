@@ -585,9 +585,24 @@ pub fn from_wire<'p>(
     page: &proto::RowChangePage, tables: &BTreeMap<TableName, Defined>,
     projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
 ) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
+    read_page(page, Some(tables), projection)
+}
+
+/// Reads a page for a reader that does not hold the definitions of its tables. The types of the images are then those that the
+/// page states, and everything else is bound as in [`from_wire`].
+pub fn from_wire_untyped<'p>(
+    page: &proto::RowChangePage, projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
+) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
+    read_page(page, None, projection)
+}
+
+fn read_page<'p>(
+    page: &proto::RowChangePage, tables: Option<&BTreeMap<TableName, Defined>>,
+    projection: impl Fn(u64) -> Option<&'p ChangeProjection>,
+) -> Result<Vec<ChangeGroup<InterestChange>>, Status> {
     left_out(page)?;
     for group in &page.groups { check_group(page, group)?; }
-    let mut rows = decode_images(&page.rows, Some(tables), |image| ImageSlot { image: Some(image), remaining: 0 })?;
+    let mut rows = decode_images(&page.rows, tables, |image| ImageSlot { image: Some(image), remaining: 0 })?;
     for event in page.groups.iter().flat_map(|group| &group.events) { count_references(event, &mut rows)?; }
     if rows.values().flatten().any(|slot| slot.remaining == 0) { return Err(invalid()); }
     page.groups.iter().map(|group| decode_group(group, &mut rows, &projection)).collect()
@@ -928,6 +943,7 @@ mod tests {
         assert_eq!(wire.groups[0].events[0].event, Some(proto::row_event::Event::Put(1)));
         assert_eq!(wire.groups[0].events[1].before, [2]);
         assert_eq!(wire.groups[0].events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
+        assert_eq!(from_wire_untyped(&wire, |_| Some(&ChangeProjection::Full)).unwrap(), [group.clone()]);
         assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
 
         let reads = |replaced: Replaced, at: usize| {

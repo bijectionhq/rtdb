@@ -1,8 +1,10 @@
 use bytes::Bytes;
-use rtdb_typed::{fence::FenceRefusal, generation_floor::GenerationFloor, submit as tx};
-use rtdb_value::coord::DatabaseId;
+use rtdb_typed::{erase::binding::BoundUnit, fence::{FenceRefusal, FenceState}, generation_floor::GenerationFloor, submit as tx};
+use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
+use tonic::Status;
 
 use crate::data::v1::{self as proto, Empty, refusal::{self, Reason}};
+use crate::status::invalid_request_status;
 use crate::typed::{self as typed_wire, append};
 
 #[path = "submit_refusal_step.rs"]
@@ -260,6 +262,191 @@ pub fn submit_refusal_to_wire(
     (submit_refusal(database, cause), site.map(wire_site))
 }
 
+/// Reads what [`submit_refusal_to_wire`] says of a request. `None` for a reason that judges no request, such as missing evidence,
+/// and for one that leaves out the operation it is about. [`crate::status::refused`] reads those.
+pub fn submit_refusal_from_wire(reason: &Reason, site: Option<proto::SubmitSite>) -> Result<Option<tx::Refusal>, Status> {
+    let refusal = submit_refusal_received(reason)?;
+    let site = site.map(site_from_wire).transpose()?;
+    Ok(refusal.map(|refusal| match site { Some(site) => refusal.at(site), None => refusal }))
+}
+
+fn malformed() -> Status { invalid_request_status("invalid typed submission refusal") }
+
+fn site_from_wire(site: proto::SubmitSite) -> Result<tx::SubmitSite, Status> {
+    match site {
+        proto::SubmitSite::Condition => Ok(tx::SubmitSite::Condition),
+        proto::SubmitSite::Primary => Ok(tx::SubmitSite::Primary),
+        proto::SubmitSite::Alternative => Ok(tx::SubmitSite::Alternative),
+        proto::SubmitSite::Unspecified => Err(malformed()),
+    }
+}
+
+fn fence_received(cause: &refusal::Fenced) -> Result<Option<tx::Refusal>, Status> {
+    // Without a fence it is the epoch of a writer that was fenced, which judges no request.
+    let Some(named) = &cause.fence else { return Ok(None) };
+    let fence = typed_wire::fences::id(Some(named))?;
+    let current = match (&cause.current, cause.raised_at) {
+        (None, None) => None,
+        (Some(value), Some(raised_at)) => {
+            Some(FenceState { fence, value: typed_wire::fences::value(Some(value))?, raised_at: Version(raised_at) })
+        }
+        _ => return Err(malformed()),
+    };
+    Ok(Some(tx::Refusal::Fence(FenceRefusal::Fenced { fence, current })))
+}
+
+fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Refusal>, Status> {
+    // A full pin register is no bound of a submission.
+    if cause.pin_class != 0 || !cause.pin_account.is_empty() { return Ok(None); }
+    let Some(full) = cause.full else {
+        return Ok(Some(tx::Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None }))));
+    };
+    let first_crossing = cause.first_crossing.as_ref().map(|crossing| Ok::<_, Status>(tx::BoundCrossing {
+        site: site_from_wire(crossing.site())?,
+        mutation_index: crossing.mutation_index.ok_or_else(malformed)?,
+        headroom: crossing.headroom.ok_or_else(malformed)?,
+    })).transpose()?;
+    Ok(Some(tx::Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: Some(tx::CapacityDisclosure {
+        table: typed_wire::table(cause.table.as_ref())?,
+        index: cause.index.clone(),
+        scope: cause.scope.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+        full,
+        contributors: tx::BoundContributors {
+            mutations: cause.contributing_mutation_indices.iter().copied().collect(),
+            condition_adds: cause.contributing_condition_add_indices.iter().copied().collect(),
+        },
+        first_crossing,
+        exact_bound: cause.exact_bound.ok_or_else(malformed)?,
+    }) }))))
+}
+
+fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    use refusal::outside_window::Side;
+
+    let index = |index: u32| index as usize;
+    Ok(Some(match reason {
+        Reason::OutsideWindow(window) => tx::Refusal::OutsideWindow(match window.side() {
+            Side::Early => tx::WindowSide::Early,
+            Side::Late => tx::WindowSide::Late,
+            Side::Unspecified => return Err(malformed()),
+        }),
+        Reason::NotAfterPredecessor(cause) => tx::Refusal::NotAfterPredecessor {
+            predecessor: Timestamp(cause.predecessor_micros.ok_or_else(malformed)?),
+        },
+        Reason::LeadsTooFar(_) => tx::Refusal::LeadsTooFar,
+        Reason::ClockExhausted(_) => tx::Refusal::ClockExhausted,
+        Reason::BasisRetired(cause) => {
+            let (Some(guard), Some(floor)) = (cause.guard_index, cause.floor) else { return Ok(None) };
+            tx::Refusal::BasisRetired { guard: index(guard), floor: Version(floor) }
+        }
+        Reason::BasisAfterPredecessor(cause) => {
+            let Some(guard) = cause.guard_index else { return Ok(None) };
+            tx::Refusal::BasisAfterPredecessor { guard: index(guard), predecessor: Version(cause.predecessor) }
+        }
+        Reason::AssertFailed(cause) => {
+            let Some(guard) = cause.guard_index else { return Ok(None) };
+            tx::Refusal::AssertFailed { guard: index(guard), competitor: cause.competitor_version }
+        }
+        Reason::CounterBound(cause) => tx::Refusal::CounterBound { mutation: index(cause.mutation_index) },
+        Reason::CounterType(cause) => tx::Refusal::CounterType { mutation: index(cause.mutation_index) },
+        Reason::ZeroVector(cause) => tx::Refusal::ZeroVector { mutation: index(cause.mutation_index) },
+        Reason::Expired(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::Expired { mutation: index(mutation) }
+        }
+        Reason::RowAbsent(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::RowAbsent { mutation: index(mutation) }
+        }
+        Reason::ProtectedRowUnreadable(_) => tx::Refusal::ProtectedRowUnreadable,
+        Reason::InvalidReadWitness(cause) => {
+            let Some(guard) = cause.guard_index else { return Ok(None) };
+            tx::Refusal::InvalidReadWitness { guard: index(guard), answer_floor: cause.answer_floor.map(Version) }
+        }
+        Reason::ErasedAggregateField(_) => tx::Refusal::ErasedAggregateField,
+        Reason::InvalidPredicate(cause) => tx::Refusal::InvalidPredicate { detail: cause.detail.clone() },
+        Reason::ConstraintAboveWriter(_) => tx::Refusal::ConstraintAboveWriter,
+        Reason::UnknownTable(cause) => {
+            let Some(table) = &cause.table else { return Ok(None) };
+            tx::Refusal::UnknownTable { table: typed_wire::table(Some(table))? }
+        }
+        Reason::InvalidMutation(cause) => tx::Refusal::InvalidMutation { mutation: index(cause.mutation_index) },
+        Reason::IncompatibleDefinition(cause) => tx::Refusal::IncompatibleDefinition {
+            mutation: index(cause.mutation_index), table: typed_wire::table(cause.table.as_ref())?,
+        },
+        Reason::IndexBuilding(cause) => tx::Refusal::IndexBuilding {
+            mutation: index(cause.mutation_index),
+            coverage: typed_wire::coverage(cause.coverage.as_ref().ok_or_else(malformed)?)?,
+        },
+        Reason::StageHeld(cause) => tx::Refusal::StageHeld { mutation: index(cause.mutation_index), owner: cause.owner.to_vec() },
+        Reason::RetryUnverifiable(cause) => tx::Refusal::RetryUnverifiable { position: Version(cause.position) },
+        Reason::KeyConflict(_) => tx::Refusal::KeyConflict,
+        Reason::KeyExpired(_) => tx::Refusal::KeyExpired,
+        Reason::Erased(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::Erased { mutation: index(mutation), unit: cause.unit.to_vec() }
+        }
+        Reason::GenerationBelowFloor(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::GenerationBelowFloor {
+                mutation: index(mutation),
+                protection: cause.protection.as_ref().try_into().map_err(|_| malformed())?,
+                generation: cause.generation.ok_or_else(malformed)?,
+                floor: cause.minimum_generation.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast),
+            }
+        }
+        Reason::Duplicate(cause) => {
+            let Some(table) = &cause.table else { return Ok(None) };
+            tx::Refusal::Duplicate {
+                table: typed_wire::table(Some(table))?, index: cause.index.clone(), mutation: cause.mutation_index.map(index),
+            }
+        }
+        Reason::CapacityExceeded(cause) => return capacity_received(cause),
+        Reason::Forbidden(_) => tx::Refusal::Unauthorized,
+        Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
+        Reason::ReactionSourcesRetired(_) | Reason::ReactionAuthorityRevoked(_) => {
+            tx::Refusal::Reaction(Box::new(crate::status::anomaly_of_reason(reason)))
+        }
+        Reason::Fenced(cause) => return fence_received(cause),
+        Reason::FencesUnconfirmed(cause) => {
+            tx::Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence: typed_wire::fences::id(cause.fence.as_ref())? })
+        }
+        Reason::FencesUnenrolled(cause) => {
+            tx::Refusal::Fence(FenceRefusal::FencesUnenrolled { fence: typed_wire::fences::id(cause.fence.as_ref())? })
+        }
+        Reason::GlobalChanged(cause) => {
+            cause.guard_ordinal.map_or(tx::Refusal::GlobalChanged, |guard| tx::Refusal::GlobalChangedAt { guard: index(guard) })
+        }
+        Reason::BindingClosed(cause) => {
+            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            tx::Refusal::BindingClosed {
+                mutation: index(mutation), binding_ref_index: index(reference),
+                binding_ref: append::binding_ref_from_wire(cause.binding_ref.as_ref().ok_or_else(malformed)?)?,
+            }
+        }
+        Reason::BindingConflict(cause) => {
+            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            tx::Refusal::BindingConflict {
+                mutation: index(mutation), binding_ref_index: index(reference),
+                current: BoundUnit::from_bytes(&cause.current_unit).ok_or_else(malformed)?,
+                binding_ref: append::binding_ref_from_wire(cause.binding_ref.as_ref().ok_or_else(malformed)?)?,
+            }
+        }
+        Reason::BindingProposalExpired(cause) => {
+            let (Some(mutation), Some(reference)) = (cause.mutation_ordinal, cause.binding_ref_index) else { return Ok(None) };
+            tx::Refusal::BindingProposalExpired { mutation: index(mutation), binding_ref_index: index(reference) }
+        }
+        Reason::ScopedEvidenceMoved(_) => tx::Refusal::ScopedEvidenceMoved,
+        Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
+        Reason::UnitIdTooShort(_) => tx::Refusal::UnitIdTooShort,
+        Reason::HoldUnfound(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::HoldUnfound { mutation: index(mutation), places: cause.places.clone() }
+        }
+        _ => return Ok(None),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +584,53 @@ mod tests {
                 competitor_version: None,
             }),
         );
+    }
+
+    #[test]
+    fn a_refusal_that_judges_a_request_comes_back_from_the_wire() {
+        use rtdb_typed::fence::{FenceId, FenceKey, FenceNamespace, FenceValue};
+        use tx::{Refusal, SubmitSite, WindowSide};
+
+        let table = rtdb_typed::model::TableName::new("app", "docs").unwrap();
+        let fence = FenceId { namespace: FenceNamespace([1; 32]), key: FenceKey::from_bytes([2; 32]) };
+        let disclosure = tx::CapacityDisclosure {
+            table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed::model::Value::Bool(true)], full: true,
+            contributors: tx::BoundContributors { mutations: [1].into(), condition_adds: [0].into() },
+            first_crossing: Some(tx::BoundCrossing { site: SubmitSite::Primary, mutation_index: 1, headroom: 4 }), exact_bound: false,
+        };
+        for refusal in [
+            Refusal::OutsideWindow(WindowSide::Late), Refusal::NotAfterPredecessor { predecessor: Timestamp(-3) }, Refusal::LeadsTooFar,
+            Refusal::BasisRetired { guard: 1, floor: Version(9) }, Refusal::BasisAfterPredecessor { guard: 0, predecessor: Version(2) },
+            Refusal::AssertFailed { guard: 2, competitor: Some(8) }, Refusal::CounterBound { mutation: 3 }, Refusal::Expired { mutation: 0 },
+            Refusal::InvalidReadWitness { guard: 1, answer_floor: Some(Version(6)) }, Refusal::UnknownTable { table: table.clone() },
+            Refusal::IncompatibleDefinition { mutation: 1, table: table.clone() }, Refusal::StageHeld { mutation: 1, owner: vec![5] },
+            Refusal::RetryUnverifiable { position: Version(4) }, Refusal::KeyConflict, Refusal::KeyExpired, Refusal::Unauthorized,
+            Refusal::Erased { mutation: 0, unit: vec![7; 16] }, Refusal::Duplicate { table, index: "by_name".into(), mutation: Some(1) },
+            Refusal::GenerationBelowFloor { mutation: 0, protection: [3; 32], generation: 2, floor: GenerationFloor::AtLeast(5) },
+            Refusal::GenerationBelowFloor { mutation: 0, protection: [3; 32], generation: 2, floor: GenerationFloor::Exhausted },
+            Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None })),
+            Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: Some(disclosure) })),
+            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Fence(FenceRefusal::Fenced { fence, current: None }),
+            Refusal::Fence(FenceRefusal::Fenced {
+                fence, current: Some(FenceState { fence, value: FenceValue::Sealed, raised_at: Version(3) }),
+            }),
+            Refusal::GlobalChanged, Refusal::GlobalChangedAt { guard: 1 }, Refusal::HoldUnfound { mutation: 0, places: vec![0, 2] },
+        ] {
+            for refusal in [refusal.clone(), refusal.at(SubmitSite::Alternative)] {
+                let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+                assert_eq!(submit_refusal_from_wire(&reason, site).unwrap(), Some(refusal));
+            }
+        }
+    }
+
+    #[test]
+    fn a_reason_that_judges_no_request_is_no_submit_refusal() {
+        for refusal in [tx::Refusal::EvidenceUnavailable, tx::Refusal::BindingProbeRetired, tx::Refusal::RowDeadline { mutation: 0 }] {
+            let (reason, site) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+            assert_eq!(submit_refusal_from_wire(&reason, site).unwrap(), None);
+        }
+        assert_eq!(submit_refusal_from_wire(&Reason::AssertFailed(Default::default()), None).unwrap(), None);
+        assert_eq!(submit_refusal_from_wire(&Reason::Fenced(refusal::Fenced { epoch: Some(3), ..Default::default() }), None).unwrap(), None);
+        assert!(submit_refusal_from_wire(&Reason::OutsideWindow(Default::default()), None).is_err());
     }
 }

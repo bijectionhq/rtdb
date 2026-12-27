@@ -1278,6 +1278,9 @@ fn later_end(refused: Timestamp, witnessed: Option<WitnessedLower>) -> Remedy {
 
 const LATEST_UNTIL: &str = "latest-until";
 
+/// The refusal of a pin, with the latest end that can be admitted.
+pub fn with_latest_until(refusal: Anomaly, latest: Timestamp) -> Anomaly { refusal.with_context(LATEST_UNTIL, latest.0.into()) }
+
 /// The latest end of a pin that the refusal says can be admitted.
 pub fn latest_until(refusal: &Anomaly) -> Option<Timestamp> {
     refusal.context.get(LATEST_UNTIL)?.as_i64().map(Timestamp)

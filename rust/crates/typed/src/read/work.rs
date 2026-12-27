@@ -90,6 +90,9 @@ pub struct QueryWork {
 /// A caller-supplied monotonic clock, consulted only when reporting work.
 pub type WorkClock<'a> = &'a (dyn Fn() -> Instant + Sync);
 
+/// What a client requires of a server that it asks for a read under [`AnswerWitness::Unasked`].
+pub const UNWITNESSED_READ_FEATURE: &str = "typed.unwitnessed-read";
+
 /// What the caller of a read presents of its answers later, in a guard or in a watch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AnswerWitness {
