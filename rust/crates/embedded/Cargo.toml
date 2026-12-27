@@ -10,7 +10,7 @@ publish.workspace = true
 # The same database over Logkeeper's simulated disk.
 sim = ["logkeeper-local/sim"]
 # Interrupted writes of the opaque journal.
-test-support = []
+test-support = ["logkeeper-local/test-support"]
 
 [dependencies]
 bijection-effects.workspace = true

@@ -2,7 +2,7 @@
 //! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
 use std::{fs::{DirBuilder, File, OpenOptions}, io};
 
-use logkeeper_local::{Journal as LocalLog, simulation};
+use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};
 use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, Settlement, Write};
 use sha2::{Digest, Sha256};
@@ -37,6 +37,9 @@ struct BoundJournal {
 
 impl JournalDirectory for Directory {
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
+        if image.len() > logkeeper_local::MAX_LOCAL_BYTES {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let path = self.path();
         let mut builder = DirBuilder::new();
         let mut options = OpenOptions::new();
@@ -56,7 +59,7 @@ impl JournalDirectory for Directory {
         logkeeper_durable::sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, logkeeper_durable::SyncPolicy::Full)?;
         let installation = installation(Registration::Local(kind), id);
         let mut log = LocalLog::create(path.join("keeper"), installation, id, key)?;
-        log.checkpoint(0, image)?;
+        log.checkpoint(0, image).map_err(io::Error::other)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
 
@@ -134,16 +137,17 @@ impl Journal for BoundJournal {
         let result = match write.position {
             Position::Decision(at) => {
                 let identity = operation(expected, at);
-                journal!(&mut self.log, append(at, identity, write.bytes)).and_then(|held| {
-                    if held == at { Ok(()) } else { Err(io::ErrorKind::InvalidData.into()) }
-                })
+                journal!(&mut self.log, append(at, identity, write.bytes)).map(Position::Decision)
             }
-            Position::Checkpoint(through) => journal!(&mut self.log, checkpoint(through, write.bytes)),
+            Position::Checkpoint(through) => {
+                journal!(&mut self.log, checkpoint(through, write.bytes)).map(|()| write.position)
+            }
         };
         match result {
-            Ok(()) => Ok(Held(expected)),
-            Err(error) if journal!(&self.log, uncertain()) => Err(CommitError::Unknown(expected, error)),
-            Err(error) => Err(CommitError::Refused(error)),
+            Ok(held) if held == write.position => Ok(Held(expected)),
+            Ok(_) => Err(CommitError::Unknown(expected, io::ErrorKind::InvalidData.into())),
+            Err(PublicationError::Unknown(error)) => Err(CommitError::Unknown(expected, error)),
+            Err(PublicationError::Refused(error)) => Err(CommitError::Refused(error)),
         }
     }
 
@@ -190,18 +194,77 @@ impl Directory {
     /// installation exclusively and supplies an already protected body.
     /// No held object, register or acknowledged ordinal is edited.
     pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
-        use io::Write as _;
-        if protected.len() < 2 { return Err(io::ErrorKind::InvalidInput.into()); }
-        let size = 1 + offset % (protected.len() as u64 - 1);
-        let path = self.path().join("keeper/staged");
-        let mut file = File::create_new(&path)?;
-        file.write_all(protected.split_at(size as usize).0)?;
-        file.sync_all()?;
-        logkeeper_durable::sync_entry(&path, logkeeper_durable::SyncPolicy::Full)?;
-        Ok(size)
+        logkeeper_local::test_support::tear_staged_write(&self.path().join("keeper"), protected, offset)
     }
 
     pub fn staged_write_exists(&self) -> io::Result<bool> {
-        self.path().join("keeper/staged").try_exists()
+        logkeeper_local::test_support::staged_write_exists(&self.path().join("keeper"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{io, sync::{Arc, Mutex}};
+
+    use super::{Disk, JournalDirectory, SimFile, Simulated};
+    use rtdb_effects::journal::{CommitError, Held, Kind, Position, Settlement, Write};
+
+    #[derive(Default)]
+    struct Files {
+        root: Vec<u8>,
+        tail: Vec<u8>,
+        lose_reply: bool,
+    }
+
+    #[derive(Clone, Default)]
+    struct Medium(Arc<Mutex<Files>>);
+
+    impl Medium {
+        fn write(&self, apply: impl FnOnce(&mut Files)) -> io::Result<()> {
+            let mut files = self.0.lock().unwrap();
+            apply(&mut files);
+            if std::mem::take(&mut files.lose_reply) { return Err(io::ErrorKind::Interrupted.into()); }
+            Ok(())
+        }
+    }
+
+    impl Disk for Medium {
+        fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>> { Ok(self.0.clone()) }
+        fn draw_incarnation(&self) -> io::Result<[u8; 16]> { Ok([7; 16]) }
+        fn sync_directory(&self) -> io::Result<()> { Ok(()) }
+        fn read(&self, file: SimFile) -> io::Result<Vec<u8>> {
+            let files = self.0.lock().unwrap();
+            Ok(match file { SimFile::Root => files.root.clone(), SimFile::Tail => files.tail.clone() })
+        }
+        fn replace(&self, file: SimFile, bytes: &[u8]) -> io::Result<()> {
+            self.write(|files| match file {
+                SimFile::Root => files.root = bytes.to_vec(),
+                SimFile::Tail => files.tail = bytes.to_vec(),
+            })
+        }
+        fn append_synced(&self, bytes: &[u8]) -> io::Result<()> {
+            self.write(|files| files.tail.extend_from_slice(bytes))
+        }
+    }
+
+    #[test]
+    fn only_the_interrupted_publication_carries_a_settlement_expectation() -> io::Result<()> {
+        for position in [Position::Decision(1), Position::Checkpoint(0)] {
+            let disk = Medium::default();
+            let directory = || Simulated(Box::new(disk.clone()));
+            let mut journal = directory().create(Kind::Installation, [1; 16], [2; 32], b"birth")?;
+            disk.0.lock().unwrap().lose_reply = true;
+            let write = Write { position, bytes: b"first" };
+            let Err(CommitError::Unknown(expected, _)) = journal.commit(write) else {
+                return Err(io::ErrorKind::InvalidData.into());
+            };
+            assert_eq!(expected.position, position);
+            assert_eq!(expected.incarnation, [7; 16]);
+            assert!(matches!(journal.commit(Write { position, bytes: b"later" }), Err(CommitError::Refused(_))));
+            drop(journal);
+            let recovered = directory().open(Kind::Installation, [1; 16], [2; 32])?;
+            assert_eq!(recovered.settle(expected)?, Settlement::Held(Held(expected)));
+        }
+        Ok(())
     }
 }

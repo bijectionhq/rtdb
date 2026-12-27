@@ -57,6 +57,14 @@ impl Detached {
 }
 
 impl ManagedCheckpoint {
+    /// Full segment-start encoding of the staged or reopened image, including
+    /// its commitment. Before the first image there are no bytes to store.
+    pub fn checkpoint_len(&self) -> usize {
+        self.0.as_ref().map_or(0, |state| {
+            state.image.digest().len() + state.image.checkpoint_len()
+        })
+    }
+
     /// Stage against the last committed checkpoint. Install the returned
     /// successor only when its enclosing record is durable.
     pub fn stage<'a>(
@@ -791,11 +799,16 @@ mod tests {
         family.register_root(&db, None).unwrap();
         let empty = ManagedCheckpoint::default();
         let (base, first) = empty.stage(&family, [&db], vec![1])?;
-        let (_, edit) = base.stage(&family, [&db], vec![2])?;
+        let (next, edit) = base.stage(&family, [&db], vec![2, 3])?;
+        let (_, full) = empty.stage(&family, [&db], vec![2, 3])?;
+        assert_eq!(empty.checkpoint_len(), 0);
+        assert_eq!(base.checkpoint_len(), first.len());
+        assert_eq!(next.checkpoint_len(), full.len());
         let (prior, recovered) = empty.reopen(&first)?;
         assert_eq!(recovered.metadata, vec![1]);
         let (after, recovered) = prior.reopen(&edit)?;
-        assert_eq!(recovered.metadata, vec![2]);
+        assert_eq!(recovered.metadata, vec![2, 3]);
+        assert_eq!(after.checkpoint_len(), full.len());
         assert!(after.reopen(&edit).is_err());
         assert!(empty.reopen(&edit).is_err());
         assert!(prior.reopen(&edit[..edit.len() - 1]).is_err());

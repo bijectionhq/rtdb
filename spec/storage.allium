@@ -71,6 +71,8 @@
 -- Independently opened copies share no mutable histories or obligations.
 -- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
 -- A session lock refuses a second opening at once. The head register alone decides which opening may write, and every live answer asks it first.
+-- Every standalone live reply holds a writer guard through delivery, including a refusal, cached retry, settlement or stationary maintenance result.
+-- Exclusive turns reacquire the guard before changing caller-owned cursor state or returning an answer.
 -- A standalone log takes whole decisions. Each has a kind, the tip before it and the tip behind it: a sequence, a version and a stationary ordinal.
 -- The signed header of each frame states the kind and the ordinal. A stationary frame is no evidence that its version was committed.
 -- The first frame of each segment names the tip that the segment goes on from.
@@ -124,10 +126,16 @@
 -- A root states its nonzero checkpoint generation and the exact ordinal it covers.
 -- Replay delivers each held turn after the root in order, or the owner discards the entire candidate.
 -- Until replay reaches the selected end, an attachment with an uncovered suffix cannot publish.
+-- Each append must fit both the opaque decision and the prospective complete host checkpoint with its attachment envelope.
+-- A size refusal leaves the lease live without issuing a publication or advancing the ordinal.
 -- A keeper answer guard covers every live interval outside exclusive replay and publication.
 -- Failed replay or guard reacquisition stops the handle.
 -- Checkpointing increments the generation without consuming a turn and retires all covered objects before acknowledging.
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
+-- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
+-- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.
+-- Retired evidence cannot establish exclusion. Physical settlement cannot authorize a lost logical answer.
+-- Only Logkeeper interprets and injects faults into its private staging files.
 -- An opaque decision segment is rooted at a host checkpoint digest and counts consecutive bodies from one.
 -- Its commitment covers the preceding digest, the relative position and the exact already-decided bytes.
 -- An immutable segment must be complete. Readers never modify a damaged extent.

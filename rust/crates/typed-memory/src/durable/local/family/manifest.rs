@@ -272,6 +272,10 @@ impl Image {
         self.root.as_ref().expect("family directory record").commitment
     }
 
+    pub(super) fn checkpoint_len(&self) -> usize {
+        self.root.as_ref().map_or(0, |root| root.extent)
+    }
+
     pub(super) fn checkpoint(&self) -> Vec<u8> {
         let mut bytes = Framing::new(&[]);
         self.visit(DIRECTORY, [255; 25], |index, part| append_record(&mut bytes, index, part));

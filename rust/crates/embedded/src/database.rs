@@ -255,25 +255,32 @@ impl EmbeddedDatabase {
             }
         })?;
         let interrupted = match &outcome {
-            Ok(Evidence::Applied { head, erasures, .. }) if self.owes(erasures) => self.erase_through(head.cut.through).err(),
+            Ok(Evidence::Applied { head, erasures, .. }) if self.owes(erasures).map_err(SubmitError::Storage)? => {
+                self.erase_through(head.cut.through).err()
+            }
             _ => None,
         };
+        // Erase maintenance may have replaced the writer since submission.
+        let _delivery = self.guard_cut().map_err(SubmitError::Storage)?;
         Ok(Decided { outcome, interrupted })
     }
 
-    fn owes(&self, erasures: &[[u8; 16]]) -> bool {
-        erasures.iter().any(|id| matches!(self.local.erase_status(id), Ok(Ok(ErasureState::Pending { .. }))))
+    fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
+        for id in erasures {
+            if matches!(self.local.erase_status(id)?, Ok(ErasureState::Pending { .. })) { return Ok(true); }
+        }
+        Ok(false)
     }
 
     /// The history up to the erase has what it erased, so that goes first.
     fn erase_through(&mut self, erase: Version) -> io::Result<()> {
         self.local.reclaim(erase)?.map_err(io::Error::other)?;
-        if self.local.checkpoint_due() { self.checkpoint() } else { Ok(()) }
+        if self.local.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
-        if !self.local.checkpoint_due() { return Ok(()); }
+        if !self.local.checkpoint_due()? { return Ok(()); }
         match self.checkpoint() {
             Err(error) if error.kind() == io::ErrorKind::ResourceBusy => Ok(()),
             done => done,
@@ -290,7 +297,7 @@ impl EmbeddedDatabase {
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
-    pub fn checkpoint_due(&self) -> bool { self.local.checkpoint_due() }
+    pub fn checkpoint_due(&self) -> io::Result<bool> { self.local.checkpoint_due() }
 
     pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.local.erase_status(id) }
 
@@ -321,7 +328,10 @@ impl EmbeddedDatabase {
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
         let reading = self.client.clock()?;
-        if reading.withheld.is_some() { return Ok(Lifetime::HeldBack(reading)); }
+        if reading.withheld.is_some() {
+            let _delivery = self.guard_cut()?;
+            return Ok(Lifetime::HeldBack(reading));
+        }
         work(&mut self.local, reading.now).map(Lifetime::Done)
     }
 
@@ -367,9 +377,16 @@ impl EmbeddedDatabase {
     /// What became of a decision whose outcome was unknown to an earlier handle.
     pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.local.settle(claim) }
 
-    pub fn clock(&self) -> io::Result<ClockReading> { self.client.clock() }
+    pub fn clock(&self) -> io::Result<ClockReading> {
+        let reading = self.client.clock()?;
+        let _delivery = self.guard_cut()?;
+        Ok(reading)
+    }
 
     /// Goes by the host's clock again if that is within ten minutes of `about`, and returns whether it does. `about` is from
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
-    pub fn confirm_clock(&self, about: Timestamp) -> bool { self.client.confirm_clock(about) }
+    pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
+        let _delivery = self.guard_cut()?;
+        Ok(self.client.confirm_clock(about))
+    }
 }

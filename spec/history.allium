@@ -1967,6 +1967,7 @@ invariant AlignedBirth {
 -- A first population has neither an installed head nor a predecessor.
 
 -- A detached registered checkpoint commits the native family roster, control records, exact retained cuts and opaque host projection together.
+-- Its reported size counts the complete manifest and its commitment even when the staged record contains only edits.
 -- A later edit requires the previous manifest commitment and the reconstructed successor must match the new commitment.
 -- A missing cut is a deletion, including on replacement with another branch at the same position.
 -- Detached recovery has no authority to fence writers or date a physical retirement.

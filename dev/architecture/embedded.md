@@ -55,6 +55,12 @@ These are design limits for the whole-image implementation, pending measurement.
 Do not infer a maximum single append from them.
 Every decision must independently fit the selected keeper's batch and record limits.
 
+An opaque attachment supplies the size of its entire next host checkpoint alongside each decision.
+The host includes retained bytes omitted from the delta and any sealing overhead.
+RTDB adds the checkpoint generation and ordinal envelope, checks both objects and keeps the existing lease live on a capacity refusal.
+The host can call `check_append` before evicting dependent cache entries.
+The journal checks again at publication.
+
 ## Physical order and logical versions
 
 The database registration binds one installation, database ID, storage incarnation and keeper head.
@@ -73,6 +79,13 @@ Each withheld reply owns the ordinal interval it added, even if it made several 
 Discarding it against its failed group exposes the held decisions, uncertain or refused append and unattempted decisions within that interval.
 The host can ask the reopened journal to settle the exact uncertain expectation.
 This physical settlement confers no authority to release the lost logical answer.
+
+For opaque journals, Logkeeper classifies each append and checkpoint independently on local and simulated media.
+An attempt on a stopped writer is refused and leaves the original uncertainty unresolved.
+An attachment preserves the expectation in `CommitError::Unknown`, including when the keeper succeeded but delivery lost its generation guard.
+Reopen, finish replay and call `AttachmentJournal::settle` before any replacement can retire the evidence.
+An expired receipt returns `Retired`. It cannot establish exclusion.
+Staging faults use Logkeeper's test support so RTDB has no dependency on the keeper's private filenames.
 
 The [public header](../../rust/crates/history/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
 So a verifier refuses a stationary frame as evidence for a version without reading the body.

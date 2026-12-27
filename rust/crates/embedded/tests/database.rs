@@ -70,6 +70,20 @@ fn a_database_is_open_once_and_only_its_own_key_opens_it() {
 }
 
 #[test]
+fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut first = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    fs::remove_file(path.join("session.lock")).unwrap();
+    let second = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert!(first.checkpoint_due().is_err());
+    assert!(first.clock().is_err());
+    assert!(first.confirm_clock(Timestamp(START)).is_err());
+    assert!(first.fire().is_err());
+    assert!(second.checkpoint_due().is_ok());
+}
+
+#[test]
 fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
@@ -171,9 +185,9 @@ fn a_clock_that_jumps_by_more_than_a_day_ends_no_lifetime_until_it_is_confirmed(
     assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
     assert_eq!(texts(&database), ["short", "meanwhile"]);
 
-    assert!(!database.confirm_clock(Timestamp(START + 2 * DAY + HOUR)));
+    assert!(!database.confirm_clock(Timestamp(START + 2 * DAY + HOUR)).unwrap());
     assert!(matches!(database.sweep().unwrap(), Lifetime::HeldBack(_)));
-    assert!(database.confirm_clock(Timestamp(START + 2 * DAY + MINUTE)));
+    assert!(database.confirm_clock(Timestamp(START + 2 * DAY + MINUTE)).unwrap());
     let Lifetime::Done(Ok(swept)) = database.sweep().unwrap() else { panic!("the clock is confirmed") };
     assert!(swept.cut.is_some());
     assert_eq!(texts(&database), ["meanwhile"]);

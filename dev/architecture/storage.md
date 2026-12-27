@@ -868,8 +868,18 @@ There is no protection against rollback of a directory, replicated durability, d
 A process that loses a barrier must reopen and retry with the same key.
 After failed creation, inspect the directory before choosing a new one.
 
-Before answering from a detached cache, compare the selected cut with `LocalDatabase::current_cut` on its original writer.
-This checks the live keeper generation without forking another image.
+The standalone writer holds the decision log's answer guard through delivery of each live answer.
+The embedded log checks the selected head and keeps the session lock alive for the lifetime of the guard.
+Turns that can publish release their admission guard before exclusive log work and reacquire it for delivery, including on cached retries, refusals and maintenance that made no changes.
+The writer updates a caller's cursor pin only under that final guard.
+If another writer has taken over at delivery, the operation fails even when a decision already reached storage.
+The current tip and checkpoint scheduling advice also require a live writer.
+The stopped writer's `unsettled()` remains available to recover the claim needed for settlement on a new opening.
+Reopen and retry a submission with its original key.
+
+Before answering from a detached cache, compare the selected cut with `LocalDatabase::guard_cut` on its original writer and keep the returned guard until copy-out finishes.
+Drop it before opening or mutating the installation.
+Use `LocalDatabase::current_cut` for a point observation without retaining the guard.
 A replacement at the same position and time still invalidates the old writer.
 The check confers no right to submit against a cached answer.
 

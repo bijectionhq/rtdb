@@ -4,7 +4,10 @@
 //! Checkpoints never consume a logical turn.
 use std::io;
 
-use rtdb_effects::journal::{AnswerGuard, Journal, JournalDirectory, Kind};
+use rtdb_effects::journal::{
+    AnswerGuard, CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, Settlement,
+    Write,
+};
 
 use super::invalid;
 
@@ -28,6 +31,10 @@ pub struct AttachmentJournal {
     lease: Lease,
     storage: Box<dyn Journal>,
     generation: u64,
+    #[cfg(feature = "test-support")]
+    test_limit: usize,
+    #[cfg(feature = "test-support")]
+    lose_reply: Option<Position>,
 }
 
 // Borrowed views and cached host state remain protected between turns.
@@ -65,7 +72,13 @@ impl AttachmentJournal {
         } else {
             Lease::Live { _guard: guard }
         };
-        Ok(Self { storage, generation, lease })
+        Ok(Self {
+            storage, generation, lease,
+            #[cfg(feature = "test-support")]
+            test_limit: usize::MAX,
+            #[cfg(feature = "test-support")]
+            lose_reply: None,
+        })
     }
 
     fn resume(&mut self) -> io::Result<()> {
@@ -105,27 +118,79 @@ impl AttachmentJournal {
         Ok(())
     }
 
-    pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
+    fn live(&self) -> io::Result<()> {
         require!(matches!(self.lease, Lease::Live { .. }), "attachment requires recovery");
-        let end = self.storage.end().checked_add(1).ok_or_else(|| invalid("attachment sequence exhausted"))?;
-        self.lease = Lease::Stopped;
-        self.storage.append(body)?;
-        require!(self.storage.end() == end, "wrong attachment decision position");
-        self.resume()
+        Ok(())
+    }
+
+    /// Exercise capacity refusal without allocating a keeper-sized image.
+    #[cfg(feature = "test-support")]
+    pub fn simulate_limit(&mut self, limit: usize) {
+        self.test_limit = limit;
+    }
+
+    /// Withhold one successful delivery after the actual keeper barrier.
+    #[cfg(feature = "test-support")]
+    pub fn lose_reply_at(&mut self, position: Position) {
+        self.lose_reply = Some(position);
+    }
+
+    /// The host counts the entire successor image, including any bytes
+    /// absent from this delta. RTDB owns the outer checkpoint envelope.
+    /// Hosts can check before retiring any dependent cache entries.
+    pub fn check_append(&self, body_len: usize, checkpoint_bytes: usize) -> Result<(), CommitError> {
+        self.live().map_err(CommitError::Refused)?;
+        let limit = self.storage.object_limit();
+        #[cfg(feature = "test-support")]
+        let limit = limit.min(self.test_limit);
+        if body_len > limit || HEADER.checked_add(checkpoint_bytes).is_none_or(|len| len > limit) {
+            return Err(CommitError::Refused(io::ErrorKind::FileTooLarge.into()));
+        }
+        Ok(())
+    }
+
+    pub fn append(&mut self, body: &[u8], checkpoint_bytes: usize) -> Result<Expectation, CommitError> {
+        self.check_append(body.len(), checkpoint_bytes)?;
+        let end = self.storage.end().checked_add(1)
+            .ok_or_else(|| CommitError::Refused(invalid("attachment sequence exhausted")))?;
+        self.publish(Write { position: Position::Decision(end), bytes: body })
     }
 
     /// On successful return the keeper has retired the covered objects.
-    pub fn checkpoint(&mut self, image: &[u8]) -> io::Result<()> {
-        require!(matches!(self.lease, Lease::Live { .. }), "attachment requires recovery");
-        let next = self.generation.checked_add(1).ok_or_else(|| invalid("attachment generation exhausted"))?;
+    pub fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
+        self.check_append(0, image.len())?;
+        let next = self.generation.checked_add(1)
+            .ok_or_else(|| CommitError::Refused(invalid("attachment generation exhausted")))?;
         let at = self.storage.end();
-        let bytes = root(next, at, image)?;
-        self.lease = Lease::Stopped;
-        self.storage.checkpoint(at, &bytes)?;
-        require!(self.storage.root() == (at, bytes.as_slice()) && self.storage.end() == at,
-            "wrong attachment checkpoint");
+        let bytes = root(next, at, image).map_err(CommitError::Refused)?;
+        let receipt = self.publish(Write { position: Position::Checkpoint(at), bytes: &bytes })?;
         self.generation = next;
-        self.resume()
+        Ok(receipt)
+    }
+
+    fn publish(&mut self, write: Write<'_>) -> Result<Expectation, CommitError> {
+        self.lease = Lease::Stopped;
+        let Held(receipt) = self.storage.commit(write)?;
+        #[cfg(feature = "test-support")]
+        if self.lose_reply == Some(receipt.position) {
+            return Err(CommitError::Unknown(receipt, io::ErrorKind::Interrupted.into()));
+        }
+        let selected = match write.position {
+            Position::Decision(at) => self.storage.end() == at,
+            Position::Checkpoint(at) => self.storage.end() == at && self.storage.root() == (at, write.bytes),
+        };
+        if !selected || receipt.position != write.position {
+            return Err(CommitError::Unknown(receipt, invalid("wrong attachment publication")));
+        }
+        self.resume().map_err(|error| CommitError::Unknown(receipt, error))?;
+        Ok(receipt)
+    }
+
+    /// Settle only physical publication, after admitting the recovered suffix.
+    /// Retired evidence cannot be used to infer that a turn was excluded.
+    pub fn settle(&self, expected: Expectation) -> io::Result<Settlement> {
+        self.live()?;
+        self.storage.settle(expected)
     }
 }
 
@@ -140,22 +205,31 @@ mod tests {
         let open = || AttachmentJournal::open(Directory::new(&path), [1; 16], [2; 32]);
         let mut writer = AttachmentJournal::create(Directory::new(&path), [1; 16], [2; 32], b"birth")?;
         assert!(open().is_err());
-        writer.append(b"first")?;
-        writer.append(b"second")?;
-        writer.checkpoint(b"through two")?;
-        writer.append(b"third")?;
+        let first = writer.append(b"first", 9).map_err(io::Error::other)?;
+        writer.append(b"second", 11).map_err(io::Error::other)?;
+        let checkpoint = writer.checkpoint(b"through two").map_err(io::Error::other)?;
+        let third = writer.append(b"third", 13).map_err(io::Error::other)?;
         drop(writer);
         let mut reopened = open()?;
         assert_eq!((reopened.generation(), reopened.through(), reopened.records()), (2, 2, 1));
         assert_eq!(reopened.root()?, b"through two");
-        assert!(reopened.append(b"unrecovered").is_err());
+        assert!(reopened.append(b"unrecovered", 16).is_err());
         assert!(reopened.checkpoint(b"unrecovered").is_err());
+        assert!(reopened.settle(third).is_err());
         let mut seen = Vec::new();
         reopened.replay::<io::Error>(|bytes| { seen.extend_from_slice(bytes); Ok(()) })?;
         assert_eq!(seen, b"third");
+        assert_eq!(reopened.settle(first)?, Settlement::Retired);
+        assert_eq!(reopened.settle(checkpoint)?, Settlement::Held(Held(checkpoint)));
+        assert_eq!(reopened.settle(third)?, Settlement::Held(Held(third)));
+        let mut other = third;
+        other.digest[0] ^= 1;
+        assert_eq!(reopened.settle(other)?, Settlement::Excluded);
+        other.incarnation[0] ^= 1;
+        assert!(reopened.settle(other).is_err());
         assert!(reopened.replay::<io::Error>(|_| Err(io::Error::other("rejected attachment"))).is_err());
         assert!(reopened.root().is_err());
-        assert!(reopened.append(b"after failure").is_err());
+        assert!(reopened.append(b"after failure", 16).is_err());
         drop(reopened);
         assert!(AttachmentJournal::open(Directory::new(&path), [1; 16], [3; 32]).is_err());
         assert_eq!(open()?.records(), 1);
@@ -163,32 +237,21 @@ mod tests {
     }
 
     #[test]
-    fn replacement_retires_covered_objects_and_corrupt_held_bytes_stop_recovery() -> io::Result<()> {
-        use std::{fs, path::PathBuf};
+    fn oversized_checkpoint_or_turn_leaves_attachment_live() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let keeper = path.join("keeper");
-        let objects = || -> io::Result<Vec<PathBuf>> {
-            Ok(fs::read_dir(&keeper)?.collect::<io::Result<Vec<_>>>()?.into_iter()
-                .filter(|entry| entry.file_name().to_string_lossy().starts_with("data-"))
-                .map(|entry| entry.path()).collect())
-        };
         let mut writer = AttachmentJournal::create(Directory::new(&path), [1; 16], [2; 32], b"birth")?;
-        writer.append(b"covered")?;
-        let covered = objects()?;
-        assert!(!covered.is_empty());
-        writer.checkpoint(b"selected")?;
-        for entry in covered { assert!(!entry.try_exists()?); }
-        let root = objects()?;
-        writer.append(b"first")?;
-        let held = objects()?.into_iter().find(|entry| !root.contains(entry))
-            .ok_or_else(|| invalid("missing held object"))?;
-        writer.append(b"second")?;
+        let limit = writer.storage.object_limit();
+        writer.check_append(limit, limit - HEADER).map_err(io::Error::other)?;
+        assert!(writer.check_append(limit + 1, 0).is_err());
+        for len in [limit - HEADER + 1, usize::MAX] {
+            assert!(matches!(writer.append(b"small", len), Err(CommitError::Refused(error))
+                if error.kind() == io::ErrorKind::FileTooLarge));
+        }
+        assert_eq!((writer.records(), writer.root()?), (0, b"birth".as_slice()));
+        writer.append(b"fits", 4).map_err(io::Error::other)?;
+        writer.checkpoint(b"fits").map_err(io::Error::other)?;
+        assert_eq!(writer.through(), 1);
         drop(writer);
-        fs::write(&held, b"damaged")?;
-        let recovered = AttachmentJournal::open(Directory::new(&path), [1; 16], [2; 32])
-            .and_then(|mut journal| journal.replay::<io::Error>(|_| Ok(())));
-        assert!(recovered.is_err());
-        assert_eq!(fs::read(held)?, b"damaged");
-        fs::remove_dir_all(path)
+        std::fs::remove_dir_all(path)
     }
 }

@@ -290,13 +290,19 @@ impl LocalDatabase {
         let image = snapshot_bytes(FORMAT, &database, 0)?;
         let log = dir.create(id, key, Tip::birth(database.cut().basis.version()), &image)?;
         let journal = DurableSession::created(LogMedium::new(log), database);
-        Ok(Self { storage: Storage::Durable { journal } })
+        Self::durable(journal)
     }
 
     /// Read the caller's Store clock only if recovery must date prefix retirement.
     pub fn open(dir: impl OpenLog, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
         let journal = recover(dir, id, key, &mut (), now)?;
-        Ok(Self { storage: Storage::Durable { journal } })
+        Self::durable(journal)
+    }
+
+    fn durable(journal: DurableSession<LogMedium>) -> io::Result<Self> {
+        let writer = Self { storage: Storage::Durable { journal } };
+        let _delivery = writer.answer_guard()?;
+        Ok(writer)
     }
 
     /// How large a checkpoint image may become, [`DEFAULT_IMAGE_LIMIT`] unless it is set and at most [`MAX_IMAGE_LIMIT`]. A
@@ -304,6 +310,7 @@ impl LocalDatabase {
     /// and the writer goes on. What only removes is admitted up to the largest limit.
     pub fn limit_image(&mut self, limit: usize) -> io::Result<()> {
         require!(limit <= MAX_IMAGE_LIMIT, "image limit above the largest");
+        let _delivery = self.answer_guard()?;
         match &mut self.storage {
             Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
             Storage::Durable { journal } => {
@@ -321,7 +328,10 @@ impl LocalDatabase {
     }
 
     /// The last decision that the log holds.
-    pub fn tip(&self) -> io::Result<Tip> { Ok(self.log()?.tip()) }
+    pub fn tip(&self) -> io::Result<Tip> {
+        let _delivery = self.answer_guard()?;
+        Ok(self.log()?.tip())
+    }
 
     /// The decision that stopped this writer, if nobody knows its outcome. Ask a new opening for it with [`Self::settle`].
     pub fn unsettled(&self) -> Option<Claim> { self.log().ok().and_then(|log| log.unsettled()).cloned() }
@@ -329,21 +339,22 @@ impl LocalDatabase {
     /// What became of a decision whose outcome was unknown to an earlier opening.
     pub fn settle(&self, claim: &Claim) -> io::Result<Settled> {
         self.ready()?;
-        self.log()?.settle(claim)
+        self.deliver(self.log()?.settle(claim)?)
     }
 
     /// The newest signed frame that shows a version was committed, and where it stands. A verifier needs no body for it.
     pub fn witness(&self) -> io::Result<(Tip, SealedFrame)> {
         self.ready()?;
-        self.log()?.witness()
+        self.deliver(self.log()?.witness()?)
     }
 
     /// Whether a checkpoint would erase something that is owed, or shorten a long log.
-    pub fn checkpoint_due(&self) -> bool {
-        match &self.storage {
+    pub fn checkpoint_due(&self) -> io::Result<bool> {
+        let _delivery = self.answer_guard()?;
+        Ok(match &self.storage {
             Storage::Memory(_) => false,
             Storage::Durable { journal } => journal.erase_checkpoint_due() || journal.log.file.log.compaction_due(),
-        }
+        })
     }
 
     fn database(&self) -> &MemoryDatabase {
@@ -366,6 +377,20 @@ impl LocalDatabase {
 
     fn ready(&self) -> io::Result<()> {
         self.answer_guard().map(drop)
+    }
+
+    // Drop the admission guard before any exclusive keeper operation. Reacquire
+    // it for every live reply, even a refusal or retry with no journal effect.
+    // A storage error carries its own outcome and must escape unchanged.
+    fn turn<T>(&mut self, apply: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+        self.ready()?;
+        let reply = apply(self)?;
+        self.deliver(reply)
+    }
+
+    fn deliver<T>(&self, reply: T) -> io::Result<T> {
+        let _delivery = self.answer_guard()?;
+        Ok(reply)
     }
 
     /// Includes keeper retirement when this handle owns a directory.
@@ -401,7 +426,10 @@ impl LocalDatabase {
     }
 
     fn register<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>) -> io::Result<Result<T, Anomaly>> {
-        self.ready()?;
+        self.turn(|writer| writer.apply_register(apply))
+    }
+
+    fn apply_register<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>) -> io::Result<Result<T, Anomaly>> {
         match &mut self.storage {
             Storage::Memory(db) => Ok(apply(db)),
             Storage::Durable { journal, .. } => journal.register(&[], |_| Ok(0), apply).map(|(reply, _)| reply),
@@ -439,8 +467,7 @@ impl LocalDatabase {
             Storage::Durable { journal, .. } => journal.read_with_options(queries, at, scope, budget, options, now, clock).await?,
         };
         // A recorded answer may itself require an exclusive journal turn.
-        let _delivery = self.answer_guard()?;
-        Ok(reply)
+        self.deliver(reply)
     }
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
@@ -450,7 +477,7 @@ impl LocalDatabase {
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
         -> io::Result<Result<Evidence, Refusal>>
     {
-        Ok(self.order(request, principal, visibility, time, None, None)?.unticketed())
+        self.turn(|writer| writer.order(request, principal, visibility, time, None, None).map(SubmitOrder::unticketed))
     }
 
     /// Submit at a physical time, and record that time as witnessed. One decision carries both.
@@ -458,7 +485,7 @@ impl LocalDatabase {
         -> io::Result<Result<Evidence, Refusal>>
     {
         let witness = WitnessedLower::from_persisted_widened(now);
-        Ok(self.order(request, principal, visibility, now, Some(witness), None)?.unticketed())
+        self.turn(|writer| writer.order(request, principal, visibility, now, Some(witness), None).map(SubmitOrder::unticketed))
     }
 
     /// Submit with custody evidence issued for this database. The lease and the
@@ -467,14 +494,13 @@ impl LocalDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
         time: Timestamp, lease: &GenerationLease,
     ) -> io::Result<SubmitOrder> {
-        self.order(request, principal, visibility, time, None, Some(lease))
+        self.turn(|writer| writer.order(request, principal, visibility, time, None, Some(lease)))
     }
 
     fn order(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
         time: Timestamp, witness: Option<WitnessedLower>, lease: Option<&GenerationLease>,
     ) -> io::Result<SubmitOrder> {
-        self.ready()?;
         let at = self.database().submission_time(time, witness);
         let prepared = match self.database().prepare_order(request, principal, at, false) {
             Ok(prepared) => prepared,
@@ -507,19 +533,17 @@ impl LocalDatabase {
     pub fn sweep_expired(
         &mut self, witnessed: Timestamp, nonce: [u8; 24],
     ) -> io::Result<Result<Swept, SweepFailure>> {
-        self.ready()?;
-        let plan = match self.database().expiry_page(witnessed, || nonce) {
-            Ok(plan) => plan,
-            Err(error) => return Ok(Err(SweepFailure::Database(error))),
-        };
-        let swept = match plan {
-            Some(page) => {
-                self.witness_time(witnessed)?;
-                self.sweep_page(page)?
-            }
-            None => Ok(None),
-        };
-        Ok(swept.map(|cut| Swept { cut, next: self.database().next_expiry() }))
+        self.turn(|writer| {
+            let swept = match writer.database().expiry_page(witnessed, || nonce) {
+                Ok(Some(page)) => {
+                    writer.fold_time(witnessed)?;
+                    writer.sweep_page(page)?
+                }
+                Ok(None) => Ok(None),
+                Err(error) => Err(SweepFailure::Database(error)),
+            };
+            Ok(swept.map(|cut| Swept { cut, next: writer.database().next_expiry() }))
+        })
     }
 
     /// The cut that one page made, if it changed anything.
@@ -550,7 +574,10 @@ impl LocalDatabase {
 
     /// Fold an externally witnessed lower bound. Commit timestamps never expire a hold.
     pub fn witness_time(&mut self, lower: Timestamp) -> io::Result<()> {
-        self.ready()?;
+        self.turn(|writer| writer.fold_time(lower))
+    }
+
+    fn fold_time(&mut self, lower: Timestamp) -> io::Result<()> {
         match &mut self.storage {
             Storage::Durable { journal, .. } => {
                 journal.witness(WitnessedLower::from_persisted_widened(lower))?;
@@ -567,8 +594,7 @@ impl LocalDatabase {
     /// Fold the witness and fire every due deadline in one journal decision.
     /// Firing can change a slot without advancing the head position.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> io::Result<Result<(), Anomaly>> {
-        self.ready()?;
-        match &mut self.storage {
+        self.turn(|writer| match &mut writer.storage {
             Storage::Memory(db) => {
                 let reply = db.fire_due_deadlines(witnessed);
                 db.reclaim_expired_receipts();
@@ -579,18 +605,20 @@ impl LocalDatabase {
                 let reply = journal.fire()?;
                 journal.finish_reply(reply)
             }
-        }
+        })
     }
 
     /// Apply a window against the retained witness. Replay installs the
     /// resolved target and clamp even if the opening clock or policy changes.
     pub fn reclaim_window(&mut self, policy: crate::memory::RetentionPolicy) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
-        self.ready()?;
-        self.reclaim(self.database().retention_target(policy))
+        self.turn(|writer| writer.collect(writer.database().retention_target(policy)))
     }
 
     pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
-        self.ready()?;
+        self.turn(|writer| writer.collect(requested))
+    }
+
+    fn collect(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         match &mut self.storage {
             Storage::Durable { journal, .. } => journal.collect(requested),
             Storage::Memory(db) => Ok(db.reclaim(requested)),
@@ -606,8 +634,11 @@ impl LocalDatabase {
     pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor, time: Timestamp)
         -> io::Result<Result<(), Anomaly>>
     {
+        self.ready()?;
         let mut next = pin.stage_advance();
-        let result = self.register(|db| db.advance_cursor_pin(&mut next, cursor, time))?;
+        let result = self.apply_register(|db| db.advance_cursor_pin(&mut next, cursor, time))?;
+        // Updating the caller's pin is part of delivering the live answer.
+        let _delivery = self.answer_guard()?;
         if result.is_ok() { *pin = next; }
         Ok(result)
     }
@@ -619,11 +650,10 @@ impl LocalDatabase {
     /// The log selects the new image, retires the keys of what it covers, drops it and waits for the signed removal.
     /// Sample the caller's Store clock only after that retirement completes.
     pub fn checkpoint(&mut self, now: impl FnOnce() -> Timestamp) -> io::Result<()> {
-        self.ready()?;
-        match &mut self.storage {
+        self.turn(|writer| match &mut writer.storage {
             Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
             Storage::Durable { journal } => journal.checkpoint(FORMAT, now),
-        }
+        })
     }
 }
 
@@ -1201,19 +1231,50 @@ mod tests {
         fs::remove_dir_all(path)
     }
 
+    fn replace_session(path: &std::path::Path) -> io::Result<LocalDatabase> {
+        // Without the session lock the head register alone says who the writer is.
+        fs::remove_file(path.join("session.lock"))?;
+        LocalDatabase::open(rtdb_embedded::Directory::new(path), ID, KEY, || Timestamp(0))
+    }
+
     #[test]
-    fn cached_cut_requires_the_current_writer_even_without_a_new_commit() -> io::Result<()> {
+    fn takeover_during_a_stationary_register_fences_its_reply_and_cached_cut() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let cut = first.snapshot()?.cut();
         assert_eq!(first.current_cut()?, cut);
         assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0)).is_err());
         assert_eq!(first.current_cut()?, cut);
-        // Without the session lock the head register alone says who the writer is.
-        fs::remove_file(path.join("session.lock"))?;
-        let second = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0))?;
+        let mut second = None;
+        let reply = first.register(|db| {
+            second = Some(replace_session(&path).unwrap());
+            Ok(db.cut())
+        });
+        assert!(reply.is_err());
         assert!(first.current_cut().is_err());
+        assert!(first.tip().is_err());
+        assert!(first.checkpoint_due().is_err());
+        let second = second.unwrap();
         assert_eq!(second.current_cut()?, cut);
+        drop((first, second));
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn takeover_after_publication_withholds_the_reply_and_preserves_the_receipt() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut replacement = None;
+        let reply = first.turn(|writer| {
+            let order = writer.order(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1), None, None)?;
+            let evidence = order.unticketed().unwrap();
+            replacement = Some((replace_session(&path)?, evidence.clone()));
+            Ok(evidence)
+        });
+        assert!(reply.is_err());
+        let (mut second, decided) = replacement.unwrap();
+        assert_eq!(submit(&mut second), decided);
+        assert_eq!(session(&mut second).sequence(), 1);
         drop((first, second));
         fs::remove_dir_all(path)
     }
@@ -1227,6 +1288,8 @@ mod tests {
         assert!(db.witness_time(Timestamp(10)).is_err());
         assert!(db.snapshot().is_err());
         assert!(db.current_cut().is_err());
+        assert!(db.tip().is_err());
+        assert!(db.checkpoint_due().is_err());
         assert!(db.erase_status(&[0; 16]).is_err());
         assert!(db.witness_time(Timestamp(11)).is_err());
         assert!(db.checkpoint(|| Timestamp(100)).is_err());

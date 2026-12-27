@@ -122,7 +122,9 @@ fn storage(error: std::io::Error) -> InstallError { InstallError::Submit(SubmitE
 impl EmbeddedDatabase {
     /// How far this replica is. `None` for a database that never installed a page.
     pub async fn position(&self) -> Result<Option<Position>, InstallError> {
-        stored(&self.snapshot().map_err(storage)?).await.map(Option::flatten)
+        let position = stored(&self.snapshot().map_err(storage)?).await;
+        let _delivery = self.guard_cut().map_err(storage)?;
+        position.map(Option::flatten)
     }
 
     /// Writes the rows of a page and the position behind it in one decision.
@@ -132,10 +134,15 @@ impl EmbeddedDatabase {
         let Page { after, position, mut rows } = page;
         if rows.alternative.is_some() { return Err(InstallError::Conditional); }
         if is_named(&rows) { return Err(InstallError::Submit(SubmitError::Reserved)); }
-        let stored = stored(&self.snapshot().map_err(storage)?).await?;
-        let defined = stored.is_some();
-        let current = stored.flatten();
-        if current != after { return Err(InstallError::Elsewhere { position: current }); }
+        let stored = stored(&self.snapshot().map_err(storage)?).await;
+        let defined = {
+            let _delivery = self.guard_cut().map_err(storage)?;
+            let stored = stored?;
+            let defined = stored.is_some();
+            let current = stored.flatten();
+            if current != after { return Err(InstallError::Elsewhere { position: current }); }
+            defined
+        };
         // Behind the rows, so that a refusal counts the operations as the page has them.
         if !defined { rows.ops.push(definition()); }
         rows.ops.push(put(&position));
