@@ -1042,7 +1042,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         rtdb_cell::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
                     rtdb_cell::logkeeper_logs::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
-                    settings.served_watch.as_ref().map(|watch| watch.register(metrics)).transpose()?,
+                    settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
                     crate::meters::register_destroyed_store_answers(metrics)?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,

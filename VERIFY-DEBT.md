@@ -946,6 +946,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(delivery): let gRPC poll the stream fence without a database dependency (unverified)**
   Owes delivery and database egress tests, gRPC transport, page refusal, relay and adapter service tests and the affected static and proof gates.
+
+- **refactor(observe): decouple cell metric registrations from telemetry providers (unverified)**
+  Owes registration lifetime, cell keeper metrics, telemetry sampler and host export tests with and without CloudWatch and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

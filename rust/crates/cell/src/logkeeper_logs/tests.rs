@@ -571,6 +571,45 @@ async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
     assert_eq!(db.check_head(&Head::open(genesis)), Err(Refusal::Corrupted));
 }
 
+#[derive(Default)]
+struct RecordedProvider(std::sync::OnceLock<Arc<dyn rtdb_observe::CatalogMetrics>>);
+
+impl rtdb_observe::registry::Registry for RecordedProvider {
+    fn register_provider(
+        &self, provider: Arc<dyn rtdb_observe::CatalogMetrics>, scope: rtdb_observe::registry::MetricScope,
+    ) -> Result<rtdb_observe::registry::MetricRegistration> {
+        assert_eq!(scope, rtdb_observe::registry::MetricScope::Process);
+        assert!(self.0.set(provider).is_ok());
+        Ok(rtdb_observe::registry::MetricRegistration::new(|| {}))
+    }
+
+    fn register_observed_counters(
+        &self, series: Vec<rtdb_observe::registry::ObservedSeries>, totals: rtdb_observe::registry::ObservedTotals,
+        scope: rtdb_observe::registry::MetricScope,
+    ) -> Result<rtdb_observe::registry::MetricRegistration> {
+        struct Totals(rtdb_observe::registry::ObservedCounters);
+        impl rtdb_observe::CatalogMetrics for Totals {
+            fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
+                let totals = (self.0.totals)();
+                assert_eq!(self.0.series.len(), totals.len());
+                let rows = self.0.series.iter().zip(totals).map(|(series, count)| {
+                    rtdb_observe::CatalogMetric::Counter {
+                        name: series.name.into(), tags: series.tags.clone(), count: count as f64,
+                    }
+                }).collect();
+                Ok(rtdb_observe::CatalogRows::new(rows, Arc::new(())))
+            }
+        }
+        self.register_provider(Arc::new(Totals(rtdb_observe::registry::ObservedCounters { series, totals })), scope)
+    }
+}
+
+impl rtdb_observe::CatalogMetrics for RecordedProvider {
+    fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
+        self.0.get().unwrap().metrics()
+    }
+}
+
 #[tokio::test]
 async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
@@ -582,9 +621,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     let pool = Pool::new("pool");
     let log = logs.of(&pool).await.unwrap().database(uuid::Uuid::from_u128(7));
     let capacity = Arc::clone(log.append_capacity().unwrap());
-    let registry = rtdb_telemetry::metrics::Registry::new(
-        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
-    ).unwrap();
+    let registry = RecordedProvider::default();
     let _registration = register_append_metrics(
         &registry, &rtdb_store::register::Cell::new("cell"), &pool, Arc::clone(&capacity),
     ).unwrap();
@@ -615,7 +652,6 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
         CatalogMetric::Counter { name, tags, count } if name == &format!("rtdb.keeper.client.{suffix}") => {
             assert_eq!(tags["cell"], "cell");
             assert_eq!(tags["pool"], "pool");
-            assert_eq!(tags["node-id"], "node-1");
             Some(*count)
         }
         _ => None,
@@ -632,9 +668,7 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
     use rtdb_observe::CatalogMetrics;
 
     let (logs, _) = keeper_logs().await;
-    let registry = rtdb_telemetry::metrics::Registry::new(
-        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
-    ).unwrap();
+    let registry = RecordedProvider::default();
     let _registration = super::register_writer_key(&registry, logs.client().unwrap()).unwrap();
     let rows = registry.metrics().unwrap();
     // monitoring/rtdb-alerts.yml names this series.
@@ -679,10 +713,8 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     let clock = Arc::new(Moved::new());
     let pass = |seconds| clock.seconds.fetch_add(seconds, std::sync::atomic::Ordering::Relaxed);
     let watch = Arc::new(ServedLogWatch::new("node-1".into(), Arc::clone(&revocations), clock.clone()));
-    let registry = rtdb_telemetry::metrics::Registry::new(
-        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
-    ).unwrap();
-    let _registration = watch.register(&registry).unwrap();
+    let registry = RecordedProvider::default();
+    let _registration = watch.register(&registry, rtdb_budget::memory::MemoryBudget::new(1 << 22)).unwrap();
     // monitoring/rtdb-alerts.yml names this series.
     let gauge = || registry.metrics().unwrap().rows().iter().find_map(|row| match row {
         CatalogMetric::Gauge { name, tags, value, .. } if name == "rtdb_served_log_failing_seconds" => {

@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_telemetry::metrics::{ObservedCounters, ObservedSeries};
+use rtdb_observe::registry::{ObservedCounters, ObservedSeries};
 
 const UNEXPLAINED_CHANGES_TOTAL: &str = "rtdb_unexplained_changes_total";
 

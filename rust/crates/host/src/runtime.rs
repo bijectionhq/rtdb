@@ -166,7 +166,7 @@ pub struct ServerDriver {
     grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     #[cfg(feature = "flight-sql")]
     flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
-    registrations: Vec<rtdb_telemetry::metrics::MetricRegistration>,
+    registrations: Vec<rtdb_observe::registry::MetricRegistration>,
     second_key_buckets: Vec<Arc<rtdb_cell::second_key_bucket::SecondKeyBucket>>,
     exports: Exports,
     /// `None` once they run apart from the server.
@@ -257,7 +257,7 @@ impl ServerDriver {
             &memory,
         ));
         let metric_export = rtdb_telemetry::metric_export::MetricsExporter::open(
-            &config.modules, config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(), &effects, &network,
+            &config.modules, #[cfg(feature = "cloudwatch")] config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(), &effects, &network,
         )?;
         let tracing = if let Some(export) = telemetry {
             match export.and_then(|export| rtdb_telemetry::tracing::TraceExporter::open(
@@ -344,7 +344,7 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         #[cfg(feature = "servers")]
         let listeners = async {
-        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
+        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
         if let Some((handle, _)) = &tracing {
             registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
         }
@@ -367,7 +367,7 @@ impl ServerDriver {
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
-                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
+                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
                 Some((handle, driver))
             }
             None => None,
@@ -502,7 +502,7 @@ impl ServerDriver {
                 ));
             }
             let setup = (|| -> Result<()> {
-                registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_telemetry::metrics::MetricScope::Process)?);
+                registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
                 if let Some((handle, _)) = &tracing {
                     registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
                 }

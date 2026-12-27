@@ -11,7 +11,8 @@ use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_net::Network;
-use crate::metrics::{MetricRegistration, MetricScope, ObservedCounters, ObservedSeries, Registry};
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedCounters, ObservedSeries};
+use crate::metrics::{Registry};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -85,7 +86,7 @@ impl MetricsExporter {
     /// `found` are the incidents that the process counts outside its log, which every process that exports reports too.
     pub fn open(
         modules: &[ModuleSettings],
-        cloudwatch: Option<&rtdb_outbound::AwsScope>,
+        #[cfg(feature = "cloudwatch")] cloudwatch: Option<&rtdb_outbound::AwsScope>,
         metrics: Arc<Registry>,
         process: Process,
         found: ObservedCounters,
@@ -110,7 +111,7 @@ impl MetricsExporter {
         let mut cumulative = Vec::new();
         for (index, module) in modules.iter().enumerate() {
             let value = match module {
-                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, cloudwatch, &monotonic)?,
+                ModuleSettings::CloudWatch { namespace } => open_cloudwatch(namespace, memory, #[cfg(feature = "cloudwatch")] cloudwatch, &monotonic)?,
                 ModuleSettings::Otlp(settings) => {
                     let endpoint = settings.endpoint();
                     let lease = memory.reserve(stream_bytes(endpoint.url.len(), &metrics, &process)?)?;
@@ -332,7 +333,7 @@ fn stream_bytes(url: usize, metrics: &Registry, process: &Process) -> Result<usi
 fn open_cloudwatch(
     namespace: &str,
     memory: &Arc<MemoryBudget>,
-    scope: Option<&rtdb_outbound::AwsScope>,
+    #[cfg(feature = "cloudwatch")] scope: Option<&rtdb_outbound::AwsScope>,
     monotonic: &Arc<dyn Monotonic>,
 ) -> Result<Arc<dyn MetricPublisher>> {
     #[cfg(feature = "cloudwatch")]
@@ -342,7 +343,7 @@ fn open_cloudwatch(
     }
     #[cfg(not(feature = "cloudwatch"))]
     {
-        let _ = (namespace, memory, scope, monotonic);
+        let _ = (namespace, memory, monotonic);
         Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature"))
     }
 }
@@ -392,7 +393,7 @@ mod tests {
             let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
-                None,
+                #[cfg(feature = "cloudwatch")] None,
                 registry, Process::fixture(Role::Node, "fixture"), ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) }, &effects,
                 &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
             );
@@ -409,7 +410,7 @@ mod tests {
             let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
-                None,
+                #[cfg(feature = "cloudwatch")] None,
                 registry, Process::fixture(Role::Node, "fixture"), ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) }, &effects,
                 &(Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())) as Arc<dyn Network>),
             );

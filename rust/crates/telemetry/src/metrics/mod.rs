@@ -13,7 +13,7 @@ mod observed;
 pub(crate) mod errors;
 pub(crate) use incidents::UNREGISTERED_INCIDENT_TOTAL;
 pub use step::ObservedCounter;
-pub use observed::{ObservedCounters, ObservedSeries, ObservedTotals};
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries, ObservedTotals};
 pub(crate) use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
@@ -62,21 +62,9 @@ impl State {
         for sample in self.pending.drain(..) { self.timers[sample.timer].record(sample.elapsed, sample.now_ms); }
     }
 }
-/// Whose series a provider's rows are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MetricScope {
-    /// This process's own series: the registry tags each row with its `node-id`.
-    Process,
-    /// A series every process of a group publishes alike, such as a pool's read followers' bounded read load: its rows
-    /// carry the provider's own tags only, so a metric store aggregates the group's points into one series.
-    Shared,
-}
 struct Provider { value: Arc<dyn CatalogMetrics>, scope: MetricScope, _reservation: Arc<MemoryReservation> }
 #[derive(Default)]
 struct Providers { next: u64, entries: BTreeMap<u64, Provider> }
-
-pub struct MetricRegistration { providers: Arc<Mutex<Providers>>, id: u64 }
-impl Drop for MetricRegistration { fn drop(&mut self) { self.providers.lock().entries.remove(&self.id); } }
 
 pub struct Registry {
     node_id: String,
@@ -124,9 +112,22 @@ impl Registry {
         let mut providers = self.providers.lock();
         let id = providers.next; providers.next = registry_step::next_registration(id).ok_or_else(overflow)?;
         providers.entries.insert(id, Provider { value: provider, scope, _reservation: reservation });
-        Ok(MetricRegistration { providers: Arc::clone(&self.providers), id })
+        let providers = Arc::clone(&self.providers);
+        Ok(MetricRegistration::new(move || { providers.lock().entries.remove(&id); }))
     }
 }
+impl rtdb_observe::registry::Registry for Registry {
+    fn register_provider(&self, provider: Arc<dyn CatalogMetrics>, scope: MetricScope) -> Result<MetricRegistration> {
+        Registry::register_provider(self, provider, scope)
+    }
+
+    fn register_observed_counters(
+        &self, series: Vec<ObservedSeries>, totals: ObservedTotals, scope: MetricScope,
+    ) -> Result<MetricRegistration> {
+        Registry::register_observed_counters(self, series, totals, scope)
+    }
+}
+
 impl ExecutionObserver for Registry {
     fn start_timer(self: Arc<Self>, timer: ExecutionTimer) -> Option<Box<dyn Send + Sync>> {
         struct Sample { registry: Arc<Registry>, timer: ExecutionTimer, started: Tick }

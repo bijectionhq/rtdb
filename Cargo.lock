@@ -3870,7 +3870,6 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
  "rtdb-store",
- "rtdb-telemetry",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-tx-contract",

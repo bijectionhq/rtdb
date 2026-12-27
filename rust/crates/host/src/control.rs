@@ -22,7 +22,8 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use rtdb_telemetry::metric_export::{MetricsExporter, Process, Role};
-use rtdb_telemetry::metrics::{MetricRegistration, Registry};
+use rtdb_observe::registry::{MetricRegistration};
+use rtdb_telemetry::metrics::{Registry};
 use crate::providers::ControlProviders;
 use crate::spec::ControlSections;
 use control_step::{Presence, Readiness};
@@ -41,7 +42,7 @@ fn telemetry(
     let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
-    Ok(MetricsExporter::open(modules, None, registry, process, crate::meters::unexplained_changes(), effects, network)?.map(|(_, exporter)| (exporter, doors)))
+    Ok(MetricsExporter::open(modules, #[cfg(feature = "cloudwatch")] None, registry, process, crate::meters::unexplained_changes(), effects, network)?.map(|(_, exporter)| (exporter, doors)))
 }
 
 #[cfg(feature = "servers")]

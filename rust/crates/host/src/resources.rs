@@ -15,7 +15,7 @@ use rtdb_cell::second_key_bucket::SecondKeyBucket;
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn logkeeper_effects::Monotonic>,
-) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_telemetry::metrics::MetricRegistration>)> {
+) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_observe::registry::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
     let capacity = match step::capacity(settings.maximum_bytes) {
@@ -47,7 +47,7 @@ struct DiskCacheMetrics {
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
-pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtdb_observe::registry::MetricRegistration> {
     let reservation = registry.memory().reserve(step::reservation(step::Storage::Provider))?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {
@@ -57,7 +57,7 @@ pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) ->
         origin: registry.origin(),
         traffic: parking_lot::Mutex::new([rtdb_telemetry::metrics::ObservedCounter::new(now); 4]),
         _reservation: reservation,
-    }), rtdb_telemetry::metrics::MetricScope::Process)
+    }), rtdb_observe::registry::MetricScope::Process)
 }
 
 impl DiskCacheMetrics {

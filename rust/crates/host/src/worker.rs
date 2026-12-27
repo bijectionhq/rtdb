@@ -24,7 +24,8 @@ use crate::config::NodeConfiguration;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use rtdb_telemetry::metric_export::{MetricsExporter, Process, Role};
-use rtdb_telemetry::metrics::{MetricRegistration, Registry};
+use rtdb_observe::registry::{MetricRegistration};
+use rtdb_telemetry::metrics::{Registry};
 use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
 use crate::spec::WorkerSections;
@@ -61,7 +62,7 @@ fn telemetry(
         rtdb_maintenance::incidents::REWRITE_METRICS.into_iter().chain(rtdb_unit_store::damaged::METRICS),
     )?;
     let opened = MetricsExporter::open(
-        &configuration.modules, configuration.cloudwatch.as_ref(), registry, process, crate::meters::unexplained_changes(), effects, network,
+        &configuration.modules, #[cfg(feature = "cloudwatch")] configuration.cloudwatch.as_ref(), registry, process, crate::meters::unexplained_changes(), effects, network,
     )?;
     Ok(opened.map(|(_, exporter)| Telemetry { exporter, incidents, registrations }))
 }

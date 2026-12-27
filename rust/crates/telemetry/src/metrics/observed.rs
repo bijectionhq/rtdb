@@ -2,22 +2,15 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod observed_step;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
+#[cfg(test)]
+use std::collections::BTreeMap;
 use parking_lot::Mutex;
 use logkeeper_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
-use crate::metrics::{MetricRegistration, MetricScope, Registry, overflow, registry_step::clock_ms, step::ObservedCounter};
-
-/// Reads the current process-wide totals, one per series, in registration order.
-pub type ObservedTotals = Arc<dyn Fn() -> Vec<u64> + Send + Sync>;
-
-/// Counter series, and the reader of the total of each.
-pub struct ObservedCounters { pub series: Vec<ObservedSeries>, pub totals: ObservedTotals }
-
-/// One counter series published from a total its owner accumulates elsewhere.
-#[derive(Clone, Debug)]
-pub struct ObservedSeries { pub name: &'static str, pub tags: BTreeMap<String, String> }
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries, ObservedTotals};
+use crate::metrics::{Registry, overflow, registry_step::clock_ms, step::ObservedCounter};
 
 struct ObservedMetrics {
     series: Vec<ObservedSeries>,

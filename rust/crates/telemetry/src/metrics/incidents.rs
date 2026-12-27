@@ -12,7 +12,8 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::{Code, Result};
 
-use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry, overflow};
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries};
+use crate::metrics::{Registry, overflow};
 
 /// The counter an incident whose `(kind, code)` the root did not register is counted on, so none goes uncounted.
 pub(crate) const UNREGISTERED_INCIDENT_TOTAL: &str = "rtdb_unregistered_incident_total";

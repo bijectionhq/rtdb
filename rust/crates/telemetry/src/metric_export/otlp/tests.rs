@@ -1,7 +1,8 @@
 use super::*;
+use rtdb_observe::registry::ObservedCounters;
 use crate::{
     metric_export::{MetricsExporter, Role},
-    metrics::{ObservedCounters, trace::{OtlpKeyValue, OtlpValue}},
+    metrics::trace::{OtlpKeyValue, OtlpValue},
     settings::{ModuleSettings, OtlpSettings},
 };
 use bytes::Bytes;
@@ -202,7 +203,7 @@ async fn periodic_export_retries_identical_bytes_and_accounts_for_partial_and_te
     };
     let (handle, exporter) = MetricsExporter::open(
         &[ModuleSettings::Otlp(settings)],
-        None,
+        #[cfg(feature = "cloudwatch")] None,
         registry.clone(),
         process,
         ObservedCounters { series: Vec::new(), totals: Arc::new(Vec::new) },

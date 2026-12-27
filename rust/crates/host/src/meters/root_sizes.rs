@@ -16,9 +16,9 @@ struct RootSizeMetrics {
 /// Exports how large each section is in the root of this node where it is largest. No series names a database or a table.
 pub(crate) fn register_root_sizes(
     metrics: &rtdb_telemetry::metrics::Registry, sizes: Arc<RootSizes>,
-) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    metrics.register_provider(Arc::new(RootSizeMetrics { sizes, memory }), rtdb_telemetry::metrics::MetricScope::Process)
+    metrics.register_provider(Arc::new(RootSizeMetrics { sizes, memory }), rtdb_observe::registry::MetricScope::Process)
 }
 
 impl CatalogMetrics for RootSizeMetrics {

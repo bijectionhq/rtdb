@@ -382,12 +382,12 @@ impl Drop for TraceReceiver {
 }
 impl crate::metrics::Registry {
     /// Publishes `recorder`'s dropped, exported and failed span totals for as long as the registration is kept.
-    pub fn register_trace_stats(&self, recorder: Arc<TraceRecorder>) -> Result<crate::metrics::MetricRegistration> {
+    pub fn register_trace_stats(&self, recorder: Arc<TraceRecorder>) -> Result<rtdb_observe::registry::MetricRegistration> {
         let series = ["rtdb.trace.dropped", "rtdb.trace.exported", "rtdb.trace.failed"].into_iter()
-            .map(|name| crate::metrics::ObservedSeries { name, tags: BTreeMap::new() })
+            .map(|name| rtdb_observe::registry::ObservedSeries { name, tags: BTreeMap::new() })
             .collect();
         let totals = move || { let stats = recorder.stats(); vec![stats.dropped, stats.exported, stats.failed] };
-        self.register_observed_counters(series, Arc::new(totals), crate::metrics::MetricScope::Process)
+        self.register_observed_counters(series, Arc::new(totals), rtdb_observe::registry::MetricScope::Process)
     }
 }
 pub(crate) fn nanos(time: WallTime) -> u64 {

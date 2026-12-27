@@ -18,9 +18,9 @@ struct PendingRetirementMetrics {
 /// names a database.
 pub(crate) fn register_pending_retirements(
     metrics: &rtdb_telemetry::metrics::Registry, pending: Arc<PendingRetirements>,
-) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    metrics.register_provider(Arc::new(PendingRetirementMetrics { pending, memory }), rtdb_telemetry::metrics::MetricScope::Process)
+    metrics.register_provider(Arc::new(PendingRetirementMetrics { pending, memory }), rtdb_observe::registry::MetricScope::Process)
 }
 
 impl CatalogMetrics for PendingRetirementMetrics {

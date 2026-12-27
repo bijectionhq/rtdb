@@ -19,9 +19,9 @@ struct RowDueMetrics {
 /// database.
 pub(crate) fn register_row_dues(
     metrics: &rtdb_telemetry::metrics::Registry, runner: Arc<DueRunner>,
-) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    metrics.register_provider(Arc::new(RowDueMetrics { runner, memory }), rtdb_telemetry::metrics::MetricScope::Process)
+    metrics.register_provider(Arc::new(RowDueMetrics { runner, memory }), rtdb_observe::registry::MetricScope::Process)
 }
 
 impl CatalogMetrics for RowDueMetrics {

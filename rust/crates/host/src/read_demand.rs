@@ -146,14 +146,14 @@ impl PoolReadDemand {
 /// carries no node id.
 pub(crate) fn register_pool_read_demand(
     registry: &rtdb_telemetry::metrics::Registry, cell: &Cell, pool: &Pool, demand: Arc<PoolReadDemand>,
-) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     registry.register_observed_counters(
-        vec![rtdb_telemetry::metrics::ObservedSeries {
+        vec![rtdb_observe::registry::ObservedSeries {
             name: POOL_BOUNDED_READS,
             tags: BTreeMap::from([("cell".into(), cell.as_str().to_owned()), ("pool".into(), pool.as_str().to_owned())]),
         }],
         Arc::new(move || vec![demand.total()]),
-        rtdb_telemetry::metrics::MetricScope::Shared,
+        rtdb_observe::registry::MetricScope::Shared,
     )
 }
 

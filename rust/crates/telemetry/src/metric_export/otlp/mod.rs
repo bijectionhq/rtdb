@@ -29,8 +29,9 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use super::{Process, invalid};
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries};
 use crate::metrics::{
-    MetricRegistration, MetricScope, ObservedSeries, Registry, overflow,
+    Registry, overflow,
     trace::{OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, nanos, string_attribute},
 };
 use crate::otlp::Payload;

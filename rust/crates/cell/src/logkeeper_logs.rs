@@ -125,8 +125,8 @@ pub struct LogkeeperLogs {
 const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
 pub fn register_append_metrics(
-    metrics: &rtdb_telemetry::metrics::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
-) -> Result<rtdb_telemetry::metrics::MetricRegistration> {
+    metrics: &dyn rtdb_observe::registry::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     let tags = std::collections::BTreeMap::from([
         ("cell".to_owned(), cell.as_str().to_owned()), ("pool".to_owned(), pool.as_str().to_owned()),
     ]);
@@ -136,7 +136,7 @@ pub fn register_append_metrics(
         "rtdb.keeper.client.submit_ack_groups",
         "rtdb.keeper.client.acked_submits",
         "rtdb.keeper.client.ack_elapsed_ns",
-    ].map(|name| rtdb_telemetry::metrics::ObservedSeries { name, tags: tags.clone() });
+    ].map(|name| rtdb_observe::registry::ObservedSeries { name, tags: tags.clone() });
     // The registry serializes observations. Retain the previous coherent sample during a busy scrape.
     let previous = parking_lot::Mutex::new(rtdb_log::append_capacity::AppendTotals::default());
     metrics.register_observed_counters(series.into(), Arc::new(move || {
@@ -146,7 +146,7 @@ pub fn register_append_metrics(
         }
         vec![sample.groups, sample.overlapping_groups, sample.submit_groups, sample.submits,
             u64::try_from(sample.elapsed.as_nanos()).unwrap_or(u64::MAX)]
-    }), rtdb_telemetry::metrics::MetricScope::Process)
+    }), rtdb_observe::registry::MetricScope::Process)
 }
 
 /// How long the served-log settler waits between passes when nothing is owed, and after a failed one.

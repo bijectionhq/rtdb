@@ -35,7 +35,6 @@ verus = [
     "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
-    "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
     "rtdb-typed/verus",
@@ -47,7 +46,6 @@ verus = [
 rtdb-delivery.workspace = true
 rtdb-buggify.workspace = true
 rtdb-cell-bridge.workspace = true
-rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true

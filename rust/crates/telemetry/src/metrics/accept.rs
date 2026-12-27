@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, sync::{Arc, atomic::Ordering}};
 use rtdb_net::listen::AcceptMetrics;
 use rtdb_value::error::Result;
 
-use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
+use rtdb_observe::registry::{MetricRegistration, MetricScope, ObservedSeries};
+use crate::metrics::{Registry};
 
 #[path = "accept_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

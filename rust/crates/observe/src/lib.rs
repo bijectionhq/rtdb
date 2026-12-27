@@ -10,6 +10,7 @@ pub mod observe_step;
 mod observer;
 mod ports;
 pub mod recording;
+pub mod registry;
 mod trace;
 pub mod errors;
 
