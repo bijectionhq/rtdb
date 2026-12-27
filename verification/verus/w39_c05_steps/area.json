@@ -26,25 +26,18 @@
     "proof::series_step::source_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
     "proof::series_step::reading_number": "rust/crates/adapter-api/src/typed/series/series_step.rs",
     "proof::series_step::reading_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
-    "proof::read_admission_w39_step::basis_holds": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::order_covers": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::shape_agrees": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::cursor_time": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::continuation": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::is_recordable": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::is_section_of_rows": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::is_ranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::may_have_metadata": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::records_component": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::selects_component": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
-    "proof::read_admission_w39_step::join_advances": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w39_step.rs",
     "proof::timeseries_store_w39_step::saturated": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
     "proof::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
     "proof::timeseries_store_w39_step::is_referenced": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
     "proof::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::read_admission_w40_step::is_based": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::covers_cut": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::answers_each": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::goes_on_at": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::may_stop": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_unranked": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_fragment": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "proof::read_admission_w40_step::is_occupied_within": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::laws::inputs_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
     "proof::laws::methods_have_their_own_numbers": "verification/verus/w39_c05_steps/laws.rs",
     "proof::laws::zero_names_no_input_and_no_method": "verification/verus/w39_c05_steps/laws.rs",
@@ -306,6 +299,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
           "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c05_a_continuation_pins_the_time_of_its_cut": {
+      "defect": "Compares continuation times at genesis.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c05_steps/laws.rs",
+          "find": "stamp(position, one) == stamp(position, other)",
+          "replace": "stamp(0, one) == stamp(0, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c05_steps/laws.rs",
+          "function": "a_continuation_pins_the_time_of_its_cut",
           "category": "postcondition not satisfied"
         }
       ]

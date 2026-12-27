@@ -1,5 +1,6 @@
 //! Laws over the decisions of external scans, read replies, series reductions and packed samples.
 
+use crate::read_admission_w40_step::stamp;
 use crate::external_step::{ExternalComparison, holds};
 use crate::series_step::{Reading, Source, reading_number_spec, source_number_spec};
 use crate::timeseries_store_w39_step::capped;
@@ -42,7 +43,7 @@ proof fn less_is_what_greater_or_equal_leaves(column: int, bound: int)
 
 /// Two continuations of one position past the first commit agree on the time only if they name the same one.
 proof fn a_continuation_pins_the_time_of_its_cut(position: u64, one: i64, other: i64)
-    requires position > 0, time_at(position, one) == time_at(position, other),
+    requires position > 0, stamp(position, one) == stamp(position, other),
     ensures one == other,
 {
 }

@@ -10,6 +10,8 @@ mod placement_step;
 mod maintenance_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs"]
 mod root_w39_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs"]
+mod materialized_w40_step;
 
 mod laws;
 

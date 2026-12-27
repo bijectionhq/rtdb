@@ -14,6 +14,8 @@ mod swap_w41_step;
 mod table_versions_w41_step;
 #[path = "../../../rust/crates/writer/src/pipeline/backup/backup_w41_step.rs"]
 mod backup_w41_step;
+#[path = "../../../rust/crates/frame-evidence/src/fence_evidence_w29_step.rs"]
+mod fence_evidence_w29_step;
 
 mod laws;
 

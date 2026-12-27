@@ -8,6 +8,10 @@ mod archive_step;
 mod join_read_step;
 #[path = "../../../rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs"]
 mod settled_children_step;
+#[path = "../../../rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs"]
+mod failover_w40_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs"]
+mod submit_stream_w40_step;
 
 mod laws;
 

@@ -25,15 +25,13 @@
     "proof::maintenance_step::next_pause": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::is_unchanged": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
     "proof::maintenance_step::blocked_after": "rust/crates/embedded/src/maintenance/maintenance_step.rs",
-    "proof::materialized_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::is_within": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::takes_count": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
-    "proof::materialized_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_step.rs",
     "proof::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
     "proof::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
+    "proof::materialized_w40_step::is_committed": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_as_sent": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::is_minimum": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "proof::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
     "proof::laws::a_stream_belongs_to_one_run": "verification/verus/w39_c10_steps/laws.rs",
     "proof::laws::standing_longer_never_costs_a_send": "verification/verus/w39_c10_steps/laws.rs",
     "proof::laws::a_wake_ignores_the_order_of_changes": "verification/verus/w39_c10_steps/laws.rs",
@@ -230,6 +228,40 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/root/root_w39_step.rs",
           "function": "slice_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_a_later_cut_keeps_a_row": {
+      "defect": "Checks a local row as a foreign one at the earlier cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c10_steps/laws.rs",
+          "find": "stands(foreign, position, earlier)",
+          "replace": "stands(true, position, earlier)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c10_steps/laws.rs",
+          "function": "a_later_cut_keeps_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c10_an_unseen_order_has_a_hidden_key": {
+      "defect": "Treats every projection as hiding its sort key.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c10_steps/laws.rs",
+          "find": "row_order(primary, hidden)",
+          "replace": "row_order(primary, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c10_steps/laws.rs",
+          "function": "an_unseen_order_has_a_hidden_key",
           "category": "postcondition not satisfied"
         }
       ]

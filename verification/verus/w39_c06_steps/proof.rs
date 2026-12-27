@@ -10,6 +10,10 @@ mod admin_step;
 mod proven_root_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs"]
 mod region_recovery_w39_step;
+#[path = "../../../rust/crates/typed/src/read/series/range/range_step.rs"]
+mod range_step;
+#[path = "../../../rust/crates/typed/src/read/series/range/range_w40_step.rs"]
+mod range_w40_step;
 
 mod laws;
 

@@ -24,15 +24,16 @@
     "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
     "proof::proven_root_step::covers": "rust/crates/log/src/proven_root/proven_root_step.rs",
     "proof::proven_root_step::handed_on": "rust/crates/log/src/proven_root/proven_root_step.rs",
-    "proof::range_w39_step::keyed": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
-    "proof::range_w39_step::in_common": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
-    "proof::range_w39_step::clipped": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
-    "proof::range_w39_step::search_from": "rust/crates/typed/src/read/series/range/range_w39_step.rs",
     "proof::region_recovery_w39_step::is_counted": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
     "proof::region_recovery_w39_step::names_each_once": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
     "proof::region_recovery_w39_step::grant_end": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
-    "proof::laws::a_descending_stream_turns_the_order": "verification/verus/w39_c06_steps/laws.rs",
-    "proof::laws::a_key_leads_back": "verification/verus/w39_c06_steps/laws.rs",
+    "proof::range_step::splits_off": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::goes_left": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::place": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::precedes": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_step::behind": "rust/crates/typed/src/read/series/range/range_step.rs",
+    "proof::range_w40_step::shared_range": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::is_last": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
     "proof::laws::a_search_has_one_part_in_a_node": "verification/verus/w39_c06_steps/laws.rs",
     "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
   },
@@ -220,6 +221,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/region_recovery_w39_step.rs",
           "function": "grant_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c06_a_search_has_one_part_in_a_node": {
+      "defect": "Routes a key outside the node into its left child.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c06_steps/laws.rs",
+          "find": "range_step::Place::After => false",
+          "replace": "range_step::Place::After => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c06_steps/laws.rs",
+          "function": "a_search_has_one_part_in_a_node",
           "category": "postcondition not satisfied"
         }
       ]

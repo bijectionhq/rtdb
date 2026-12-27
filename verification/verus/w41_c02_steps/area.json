@@ -9,7 +9,7 @@
     "rust/crates/erasure/src/passes/collection/root_objects.rs",
     "rust/crates/format/src/keyed_page.rs",
     "rust/crates/trust/src/trust_roots.rs",
-    "rust/crates/writer/src/due.rs"
+    "rust/crates/dues/src/lib.rs"
   ],
   "flags": [
     "--edition",
@@ -25,14 +25,23 @@
     "proof::iam_w41_step::takes_control": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::iam_w41_step::resource_key": "rust/crates/iam/src/iam_w41_step.rs",
     "proof::submit_w41_step::binding": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
-    "proof::seal_evidence_w41_step::proof_form": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_w41_step.rs",
-    "proof::seal_evidence_w41_step::is_of_head": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_w41_step.rs",
     "proof::root_objects_w41_step::is_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
     "proof::root_objects_w41_step::inherits": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
     "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::keyed_page_w41_step::page_bytes": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
     "proof::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
-    "proof::due_w41_step::noted": "rust/crates/writer/src/due/due_w41_step.rs"
+    "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::derive_step::owed": "rust/crates/dues/src/derive_step.rs",
+    "proof::derive_step::sooner": "rust/crates/dues/src/derive_step.rs",
+    "proof::disposal_step::disposal_time": "rust/crates/dues/src/disposal_step.rs",
+    "proof::laws::only_a_signed_birth_answers_signed": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::sections_have_slots_of_their_own": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::a_fence_is_never_carried": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::an_inherited_birth_is_ranked_as_a_birth": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::a_longer_key_takes_no_less": "verification/verus/w41_c02_steps/laws.rs",
+    "proof::laws::a_leaf_over_ranges_binds_no_name": "verification/verus/w41_c02_steps/laws.rs"
   },
   "controls": {
     "w41-c02-operator-word-of": {

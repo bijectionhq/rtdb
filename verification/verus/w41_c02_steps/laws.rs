@@ -1,8 +1,7 @@
 //! Composition laws for the steps of births, IAM sections, submissions, parked heads, data pages, names and duties.
 
 use crate::{
-    due_w41_step, iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, seal_evidence_w41_step,
-    submit_w41_step, trust_roots_w41_step,
+    iam_w41_step, keyed_page_w41_step, operator_w41_step, root_objects_w41_step, submit_w41_step, trust_roots_w41_step,
 };
 use vstd::prelude::*;
 
@@ -39,7 +38,6 @@ proof fn a_fence_is_never_carried(same_log: bool, fenced: bool)
 {
 }
 
-
 /// A birth that a published root replaces is never ranked as a published root itself. Only the birth of an empty database reads none.
 proof fn an_inherited_birth_is_ranked_as_a_birth(content: root_objects_w41_step::Content)
     ensures
@@ -58,9 +56,6 @@ proof fn a_longer_key_takes_no_less(own: usize, min: usize, max: usize, longer: 
 /// A leaf that covers neither the cell nor one database binds no name.
 proof fn a_leaf_over_ranges_binds_no_name()
     ensures !trust_roots_w41_step::may_bind(false, None),
-{
-}
-
 {
 }
 

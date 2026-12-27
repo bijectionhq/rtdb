@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of interest hubs, shared feeds, views, failover orders, upkeep pauses and head annexes.
 
+use crate::{head_annex_w39_step, shared_step, state_step, upkeep_step, view_step};
 use vstd::prelude::*;
 
 verus! {
@@ -55,7 +56,6 @@ proof fn a_view_without_a_fault_can_be_kept(columns: usize, again: bool, limit: 
     ensures columns > 0, !again, limit is Some ==> 1 <= limit->Some_0 <= most,
 {
 }
-
 
 /// A pause that doubles from one that is not over the last is never shorter than it, and stays at the last.
 proof fn pauses_grow_up_to_the_last(pause: u64, last: u64)

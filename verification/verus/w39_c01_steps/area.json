@@ -45,31 +45,21 @@
     "proof::values_step::is_same_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
-    "proof::session_w39_step::is_beyond": "rust/crates/embedded/src/session/session_w39_step.rs",
-    "proof::session_w39_step::is_owed": "rust/crates/embedded/src/session/session_w39_step.rs",
-    "proof::session_w39_step::tells_times": "rust/crates/embedded/src/session/session_w39_step.rs",
     "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
-    "proof::series_w39_step::plus": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::boundary_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::row_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::delivery_bytes": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::is_of_query": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::before_window": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::walks_back": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::is_covered": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::beside_cursor": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::becomes_row": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::is_staged": "rust/crates/typed/src/read/series/series_w39_step.rs",
-    "proof::series_w39_step::meets_frames": "rust/crates/typed/src/read/series/series_w39_step.rs",
+    "proof::session_w40_step::answers_times": "rust/crates/embedded/src/session/session_w40_step.rs",
+    "proof::session_w40_step::continues_commit": "rust/crates/embedded/src/session/session_w40_step.rs",
+    "proof::series_w40_step::prior_end": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::meets_window": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::committed_at": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::step::gap": "rust/crates/typed/src/read/series/step.rs",
+    "proof::step::rest": "rust/crates/typed/src/read/series/step.rs",
     "proof::laws::relations_are_told_apart": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::turning_twice_gives_the_order_back": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::an_answer_that_ended_stays_ended": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::no_register_chunk_follows_a_value": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_commitment_stays_one": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::laws::a_value_costs_every_reader_the_same": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::charges_add_up_in_any_order": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::descending_reverses_ascending": "verification/verus/w39_c01_steps/laws.rs",
-    "proof::laws::only_an_owed_proof_is_beyond": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_full_view_stays_full": "verification/verus/w39_c01_steps/laws.rs",
     "proof::laws::a_malformed_refusal_says_no_size": "verification/verus/w39_c01_steps/laws.rs"
   },
@@ -563,6 +553,40 @@
         {
           "file": "rust/crates/client/src/arrow/arrow_w39_step.rs",
           "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_charges_add_up_in_any_order": {
+      "defect": "Forgets the first charge when reversing the order.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "values_step::capped(held + other, most) + one",
+          "replace": "values_step::capped(held + other, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "charges_add_up_in_any_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c01_descending_reverses_ascending": {
+      "defect": "Walks both directions in the same order.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "find": "step::leads(false, other, one)",
+          "replace": "step::leads(false, one, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c01_steps/laws.rs",
+          "function": "descending_reverses_ascending",
           "category": "postcondition not satisfied"
         }
       ]

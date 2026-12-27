@@ -1,5 +1,6 @@
-//! Composition laws for the decisions of write fingerprints, fences, admissions, wire refusals and cursor pins.
+//! Composition laws for the decisions of write fingerprints, admissions, wire refusals and cursor pins.
 
+use crate::{admission_roots_w41_step, backup_w41_step, submit_refusal_w41_step, write_intent_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -14,7 +15,6 @@ proof fn a_verb_tells_its_write<V>(one: (bool, bool), other: (bool, bool), put: 
     ensures one == other,
 {
 }
-
 
 /// An admission that covers the observed roots covers every earlier version of them.
 proof fn an_admission_covers_what_its_floor_covers(version: u64, floor: u64, earlier: u64)

@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of the six production callers.
 
+use crate::{interests_step, maintenance_step, materialized_w40_step, placement_step, root_w39_step, subscription_step};
 use vstd::prelude::*;
 
 verus! {
@@ -60,7 +61,17 @@ proof fn only_a_full_image_waits(at: u64, collected: u64)
 {
 }
 
+proof fn a_later_cut_keeps_a_row(foreign: bool, position: u64, earlier: u64, later: u64)
+    requires materialized_w40_step::stands(foreign, position, earlier), earlier <= later,
+    ensures materialized_w40_step::stands(foreign, position, later),
+{
+}
 
+fn an_unseen_order_has_a_hidden_key(primary: bool, hidden: bool) -> (order: materialized_w40_step::RowOrder)
+    ensures order is Unseen ==> hidden && !primary,
+{
+    materialized_w40_step::row_order(primary, hidden)
+}
 
 /// A slice starts where the one before it ends, so nothing of the image is written twice or left out.
 proof fn slices_follow_each_other(slot: nat, bytes: nat, width: nat)

@@ -8,6 +8,8 @@ mod snapshot_w39_step;
 mod series_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs"]
 mod timeseries_store_w39_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs"]
+mod read_admission_w40_step;
 
 mod laws;
 

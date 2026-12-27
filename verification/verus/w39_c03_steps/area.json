@@ -18,21 +18,16 @@
   "required_functions": {
     "proof::custody_step::owes_cleanup": "rust/crates/client-api/src/archive/custody/custody_step.rs",
     "proof::archive_step::has_whole_images": "rust/crates/embedded/src/archive/archive_step.rs",
-    "proof::failover_step::names_id": "rust/crates/adapter-api/src/evidence/failover/failover_step.rs",
     "proof::join_read_step::uncharged": "rust/crates/database/src/feeds/join_read/join_read_step.rs",
     "proof::settled_children_step::standing": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
-    "proof::submit_stream_w39_step::settles_validation": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::names_erasure": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::is_whole_answer": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::settled_at": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::applied_record": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::record_stands": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::is_definite": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::refusal_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::opens_decision": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::early_time": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::binds_record": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
-    "proof::submit_stream_w39_step::withdraws": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w39_step.rs",
+    "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
+    "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::applied_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::erased_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::cut_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::proves_refusal": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::is_early": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
+    "proof::submit_stream_w40_step::is_bound": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::laws::a_nil_id_names_nothing": "verification/verus/w39_c03_steps/laws.rs",
     "proof::laws::a_settled_successor_stays_settled": "verification/verus/w39_c03_steps/laws.rs",
     "proof::laws::an_applied_reply_after_a_decision_records_one": "verification/verus/w39_c03_steps/laws.rs",
@@ -103,6 +98,57 @@
         {
           "file": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
           "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c03_a_nil_id_names_nothing": {
+      "defect": "Accepts a nil UUID by checking a different id.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "find": "failover_w40_step::is_named(0)",
+          "replace": "failover_w40_step::is_named(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "function": "a_nil_id_names_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c03_an_applied_reply_after_a_decision_records_one": {
+      "defect": "Forgets the announced decision when checking an applied reply.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "find": "applied_fits(recorded, true)",
+          "replace": "applied_fits(recorded, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "function": "an_applied_reply_after_a_decision_records_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w39_c03_an_early_decision_is_not_late": {
+      "defect": "Tests the assigned time against the wrong side of the window.",
+      "mutate": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "find": "below(Some(floor), Some(assigned))",
+          "replace": "below(Some(assigned), Some(floor))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w39_c03_steps/laws.rs",
+          "function": "an_early_decision_is_not_late",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,5 +1,6 @@
 //! Composition laws for the decisions of joins, series checkpoints, views and series reads.
 
+use crate::{arrow_w39_step, join_read_step, series_catalog_step, step, values_step, view_step};
 use std::cmp::Ordering;
 use vstd::prelude::*;
 
@@ -38,9 +39,18 @@ proof fn a_commitment_stays_one(origin: u64, earlier: u64, later: u64)
 {
 }
 
+proof fn charges_add_up_in_any_order(held: int, one: int, other: int, most: int)
+    requires 0 <= held <= most, 0 <= one, 0 <= other,
+    ensures
+        values_step::capped(values_step::capped(held + one, most) + other, most)
+            == values_step::capped(values_step::capped(held + other, most) + one, most),
+{
+}
 
-
-
+proof fn descending_reverses_ascending(one: i64, other: i64)
+    ensures step::leads(true, one, other) == step::leads(false, other, one),
+{
+}
 
 /// A view that is full stays full with more rows.
 proof fn a_full_view_stays_full(rows: usize, later: usize, limit: usize)
