@@ -27489,6 +27489,7 @@
         "rtdb_database::serving::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::speculative_read_admitted": "rust/crates/database/src/serving/serving_step.rs",
@@ -27592,6 +27593,12 @@
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "find": "    strict_scan || (has_evidence && position > 0)\n}",
           "replace": "    has_evidence && position > 0\n}"
+        },
+        "serving_place_census_resume_ignores_hold": {
+          "function": "rtdb_database::serving::serving_step::place_census_resume_at",
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "    if has_hold {\n        None\n    } else {\n        Some(cursor_position)\n    }",
+          "replace": "    Some(cursor_position)"
         },
         "serving_recheck_family_ignores_enabled": {
           "function": "rtdb_database::serving::serving_step::should_recheck_family_on_read_err",
@@ -132352,8 +132359,7 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::reply_basis": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::row_rule": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::sought_publication": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-        "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs",
-        "rtdb_database::serving::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs"
+        "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
         "a_later_image_tells_of_the_erase": {
@@ -133707,12 +133713,6 @@
           "file": "rust/crates/adapter-feeds/src/place_census/hosted.rs",
           "find": "if time >= floor => Some(held)",
           "replace": "if time <= floor => Some(held)"
-        },
-        "serving_place_census_resume_ignores_hold": {
-          "function": "rtdb_database::serving::serving_step::place_census_resume_at",
-          "file": "rust/crates/database/src/serving/serving_step.rs",
-          "find": "    if has_hold {\n        None\n    } else {\n        Some(cursor_position)\n    }",
-          "replace": "    Some(cursor_position)"
         },
         "w26_c16_cap_head": {
           "function": "rtdb_adapter_feeds::place_census::place_census_step::cap_head",
