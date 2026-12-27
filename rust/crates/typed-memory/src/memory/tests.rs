@@ -6167,6 +6167,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
 
 #[test]
 fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
     use rtdb_typed::{filter::{Column, Compare, Filter}, model::F64, query::SpatialArea};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -6193,33 +6194,51 @@ fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
         row(4, "ap", "open", 0.04),
     ]);
     let at = db.cut().basis.position();
-    let run = |filter: Option<Filter>| -> Vec<u8> {
+    let sites = &db.state.tables[&table()];
+    let rows = sites.rows.values().flat_map(|events| sites.visible(events, |_| false))
+        .map(|(row, _)| row).collect::<predecessor::ReplayRows<'_>>();
+    let run = |area: SpatialArea, filter: Option<Filter>| {
         let mut query = Query {
-            shape: Shape::Spatial {
-                index: "by_point".into(),
-                area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(50_000.0) },
-                project: Projection::All,
-                limit: 8,
-                after: None,
-            },
+            shape: Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 8, after: None },
             ..text()
         };
         query.predicate.filter = filter;
-        let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+        let now = Timestamp(9);
+        let covered = rows.iter().filter(|row| query.predicate.matches(row)).count() as u64;
+        let clock = std::time::Instant::now;
+        let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, now, Some(&clock))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("spatial page") };
-        page.rows.iter().map(|((row, _), _)| row.id[0]).collect()
+        assert!(read.result.work[0].rows_examined <= covered);
+        let record = read.recorded_answers[0].as_ref().expect("recorded spatial answer");
+        let answer = db.open_recorded_answer(&record.sealed, &record.recipe, &BTreeSet::new()).unwrap();
+        assert!(answer.agrees(&sites.def.def, rows.iter(), now, RowAccess::All, None).unwrap());
+        if let Some(((first, _), _)) = page.rows.first() {
+            let missing = rows.iter().filter(|row| row.id != first.id);
+            assert!(!answer.agrees(&sites.def.def, missing, now, RowAccess::All, None).unwrap());
+        }
+        page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>()
     };
-    // Unfiltered (0 of 2 filter fields).
-    assert_eq!(run(None), vec![1, 2, 3, 4]);
-    // Single-field subset (1 of 2 filter fields).
-    assert_eq!(run(Some(Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) })), vec![1, 3, 4]);
-    // Subset with `In` (`oneOf`).
-    assert_eq!(run(Some(Filter::In { column: Column::Field("region".into()), values: vec![Value::Utf8("eu".into()), Value::Utf8("ap".into())] })), vec![1, 2, 4]);
-    // Both filter fields combined.
-    assert_eq!(run(Some(Filter::And(vec![
-        Filter::In { column: Column::Field("region".into()), values: vec![Value::Utf8("eu".into()), Value::Utf8("us".into())] },
-        Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) },
-    ]))), vec![1, 3]);
+    let near = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(50_000.0) };
+    let open = Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
+    let regions = |a: &str, b: &str| Filter::In {
+        column: Column::Field("region".into()), values: vec![Value::Utf8(a.into()), Value::Utf8(b.into())],
+    };
+    assert_eq!(run(near.clone(), None), vec![1, 2, 3, 4]);
+    assert_eq!(run(near.clone(), Some(open.clone())), vec![1, 3, 4]);
+    assert_eq!(run(near.clone(), Some(regions("eu", "ap"))), vec![1, 2, 4]);
+    assert_eq!(run(near, Some(Filter::And(vec![regions("eu", "us"), open.clone()]))), vec![1, 3]);
+
+    let within = SpatialArea::Within { west: F64(0.0), south: F64(-0.01), east: F64(0.035), north: F64(0.01) };
+    let mut ids = run(within, Some(open.clone()));
+    ids.sort_unstable();
+    assert_eq!(ids, vec![1, 3]);
+    let ring = vec![[0.015, -0.01], [0.038, -0.01], [0.038, 0.01], [0.015, 0.01], [0.015, -0.01]];
+    let wkb = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy()).wkb();
+    let intersects = SpatialArea::Intersects { wkb: wkb.clone(), distance_m: None };
+    assert_eq!(run(intersects, Some(Filter::And(vec![regions("eu", "us"), open.clone()]))), vec![3]);
+    assert_eq!(run(SpatialArea::NearGeometry { wkb, radius_m: F64(500.0) }, Some(open.clone())), vec![3, 4]);
+    let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
+    assert!(run(SpatialArea::NearGeometry { wkb: empty, radius_m: F64(500.0) }, Some(open)).is_empty());
 }
 
 fn point_wkb_with_negative_zero() -> Vec<u8> {

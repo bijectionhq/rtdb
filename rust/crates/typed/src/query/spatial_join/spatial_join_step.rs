@@ -205,7 +205,8 @@ pub(super) fn admits(
     is_confirmed(decision, next)
 }
 
-/// A missing or null origin issues no probe. A non-point is a schema refusal.
+/// Geometry origins are handled separately. Of the remaining origins, only a point issues a probe.
+/// Missing and null origins have no location, and any other type is a schema refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match origin {
         None => Ok(None),

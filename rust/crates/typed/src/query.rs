@@ -252,7 +252,7 @@ pub enum Shape {
         after: Option<JoinCursor>,
     },
     /// For each fact of a left ranked page (`Text`, exact `Vector` or `Spatial`, its own `after` unset), in its rank
-    /// order, at most `per` facts of the right spatial index nearest the point in its `origin` point column, within
+    /// order, at most `per` facts of the right spatial index nearest the point or geometry in its `origin` column, within
     /// `radius_m` closed geodesic metres, nearest first. Each right read is complete: its cursor says only that more
     /// facts lie within the radius. `after` resumes the left page; it never holds a skip or a right cursor.
     NearestJoin {
@@ -1311,6 +1311,31 @@ mod tests {
             staged: Staged::default(),
             section_after: None,
         }
+    }
+
+    #[test]
+    fn both_spatial_joins_identify_the_left_row_that_holds_unreadable_geometry() {
+        let (mut left, _) = row(&[0x0a, 0xff], &[7], 1, "");
+        left.columns.insert("shape".into(), Value::Geometry(vec![1, 2, 3]));
+        let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500.0) };
+        let right = JoinRight {
+            predicate: query(Shape::Count).predicate, index: "by_shape".into(), project: Projection::All, staged: Staged::default(),
+        };
+        let join = query(Shape::SpatialJoin {
+            index: "by_shape".into(), area: area.clone(), right: right.clone(), distance_m: None,
+            project: Projection::All, limit: 1, after: None,
+        });
+        let nearest = query(Shape::NearestJoin {
+            left: Box::new(Shape::Spatial { index: "by_point".into(), area, project: Projection::All, limit: 1, after: None }),
+            origin: "shape".into(), right, radius_m: F64(500.0), per: 1, after: None,
+        });
+        for refused in [join.join_right(&left, "shape", None, 1).unwrap_err(), nearest.nearest_right(&left).unwrap_err()] {
+            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+            assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
+            assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
+        }
+        left.columns.insert("shape".into(), Value::Bool(true));
+        assert!(nearest.nearest_right(&left).unwrap_err().code.is(&crate::errors::INVALID_PREDICATE));
     }
 
     #[test]

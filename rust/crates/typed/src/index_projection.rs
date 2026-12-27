@@ -316,22 +316,12 @@ impl<'a> CoveredFilter<'a> {
     pub(crate) fn split_prefix<'p>(&self, id: &[u8], mut payload: &'p [u8]) -> Option<(bool, &'p [u8])> {
         use std::borrow::Cow;
         use super::filter::Column;
-        if self.fields.is_empty() {
-            if self.terms.is_empty() { return Some((true, payload)); }
-            #[allow(clippy::unreachable, reason = "`new` keeps only terms that read `id` when `fields` is empty.")]
-            let read = |column: &Column| match column {
-                Column::Id => Cow::Owned(Value::Id(id.to_vec())),
-                _ => unreachable!("a covered predicate reads only the id and indexed fields"),
-            };
-            return Some((self.terms.iter().all(|term| term.matches_columns(&read)), payload));
-        }
         let mut values = BTreeMap::new();
         for name in self.fields {
             let (field, rest) = split_retained_field(payload)?;
             values.insert(name.as_str(), typed_value(field));
             payload = rest;
         }
-        if self.terms.is_empty() { return Some((true, payload)); }
         #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`new` keeps only the terms that read the id and these fields, and each field has a value above.")]
         let read = |column: &Column| match column {
             Column::Id => Cow::Owned(Value::Id(id.to_vec())),
@@ -468,6 +458,18 @@ mod tests {
                 assert_eq!(decoded.valid.is_some(), valid_time);
             }
         }
+    }
+
+    #[test]
+    fn an_id_only_filter_leaves_the_entire_spatial_posting_intact() {
+        use crate::filter::{Column, Compare, Filter};
+
+        let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) };
+        let covered = CoveredFilter::new(&[], Some(&filter));
+        let posting = &[3, 5, 7][..];
+        assert_eq!(covered.split_prefix(&[1], posting), Some((true, posting)));
+        assert_eq!(covered.split_prefix(&[2], posting), Some((false, posting)));
+        assert_eq!(CoveredFilter::new(&[], None).split_prefix(&[2], posting), Some((true, posting)));
     }
 
     #[test]

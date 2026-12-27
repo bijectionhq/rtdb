@@ -1368,7 +1368,7 @@ async fn join_answer<S: SectionSource>(
     let (mut kept, mut pages) = (Vec::new(), Vec::new());
     let mut stopped = None;
     for (number, (row, score)) in rows.into_iter().enumerate() {
-        let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32).map_err(invalid_predicate)? {
+        let right_page = match query.join_right(&row.0, column, right_after.take(), remaining as u32)? {
             Some(probe) => {
                 let side = join_side(
                     captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, max_page_bytes, &mut parts,
@@ -1498,7 +1498,7 @@ async fn nearest_answer<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     max_page_bytes: Option<u64>,
 ) -> Result<ReadResult> {
-    let Shape::NearestJoin { left, origin, right, per, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+    let Shape::NearestJoin { left, right, per, .. } = &query.shape else { return Err(crate::query::other_shape()) };
     let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
     let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
@@ -1510,7 +1510,7 @@ async fn nearest_answer<S: SectionSource>(
     let mut page = nearest_left_page(&mut answer)?;
     let mut pages = Vec::with_capacity(page.rows.len());
     for ((row, _), _) in &page.rows {
-        let Some(probe) = query.nearest_right(row.columns.get(origin)).map_err(invalid_predicate)? else {
+        let Some(probe) = query.nearest_right(row)? else {
             pages.push(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None });
             continue;
         };

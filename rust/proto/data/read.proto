@@ -447,18 +447,15 @@ message Query {
     uint32 limit = 9;
     JoinCursor after = 10;
   }
-  // For each fact of a left ranked page, in its rank order, at most `per`
-  // facts of the right spatial index nearest the point in the left `origin`
-  // column, within radius_m closed geodesic WGS84 metres, nearest first, ties
-  // in the index's order. The enclosing Query's predicate and staged edits
-  // select the left side. The left Text, exact Vector or Spatial ranks 1 to 32
-  // facts and names no cursor of its own: `after` resumes it. Its projection
-  // applies to the returned left facts; the read itself sees every column.
-  // Each right read is a Near read of one origin at the same cut. `origin`
-  // names a point column; a geometry column is refused. A left fact whose
-  // origin is null has an empty right page. Answer.Joined holds one right page
-  // per left fact, whose cursor only says that more facts lie within the
-  // radius. Neither side may name an indexed place set.
+  // The enclosing Query's predicate and staged edits select the left side.
+  // The left Text, exact Vector or Spatial ranks 1 to 32 facts and names no cursor of its own.
+  // `after` resumes the left ranking, whose projection applies only to the returned left facts.
+  // For each left fact in rank order, `origin` supplies a point or geometry for a Near or NearGeometry read at the same cut.
+  // Each read returns at most `per` right facts within radius_m geodesic WGS84 metres, including the boundary.
+  // Facts rank by distance to the nearest part of the origin, with ties in index order.
+  // A null or empty origin has an empty right page.
+  // Answer.Joined holds one right page per left fact, whose cursor only says that more facts lie within the radius.
+  // Neither side may name an indexed place set.
   message NearestJoin {
     oneof left {
       Text text = 1;

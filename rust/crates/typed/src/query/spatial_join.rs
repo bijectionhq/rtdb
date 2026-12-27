@@ -5,7 +5,7 @@
 //! facts by its own area, and each left fact's geometry becomes the
 //! `Intersects` area of one right read. Each side therefore keeps its index
 //! cover, canonical deduplication, exact predicate, labels, staged overlay
-//! and footprint, and no side scans a partition.
+//! and footprint. Both sides test covered filters on postings.
 //!
 //! Pairs follow the left page's order, then each right read's leaf order.
 //! A page holds at most `limit` pairs. It ends inside one left fact's
@@ -18,19 +18,20 @@
 //! A correlated nearest read (`Shape::NearestJoin`) composes the same way
 //! over a left ranked page: text, exact vector or spatial. It keeps the left
 //! ranking's order and reads, for each left fact, the right facts nearest the
-//! point in its origin column within a radius, as one ordinary distance read
+//! point or geometry in its origin column within a radius, as a distance read
 //! of at most [`NEAREST_PER`] facts. Each right read is complete, so a page
 //! always ends after its last left fact and resumes the left ranking alone.
 
-use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind as GeometryKind};
+use rtdb_geometry::Coords;
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::coord::Cut;
+use rtdb_value::{coord::Cut, error::Result as ReadResult};
 
+use super::spatial::{ground_point, of_row, stored_geometry};
 use super::{Nearness, Projection, Query, RankedCursor, Shape, SpatialArea, Staged, answer_admission as admission, check_ranked_cut};
 use crate::{
     filter::Predicate,
-    model::{F64, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
+    model::{F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -55,6 +56,17 @@ pub struct JoinRight {
     pub index: String,
     pub project: Projection,
     pub staged: Staged,
+}
+
+impl JoinRight {
+    fn probe(&self, area: SpatialArea, limit: u32, after: Option<RankedCursor>) -> Query {
+        Query {
+            predicate: self.predicate.clone(),
+            shape: Shape::Spatial { index: self.index.clone(), area, project: self.project.clone(), limit, after },
+            staged: self.staged.clone(),
+            section_after: None,
+        }
+    }
 }
 
 /// Where a join page resumes: the cut and reader generation it is bound to,
@@ -135,6 +147,15 @@ fn left_ranking(left: &Shape) -> Option<LeftRanking<'_>> {
     Some(LeftRanking { index, project, page: spatial_join_step::nearest_page(rank, *limit, after.is_some()) })
 }
 
+fn geometry_origin(wkb: &[u8], radius_m: F64) -> ReadResult<Option<SpatialArea>> {
+    let shape = stored_geometry(wkb)?;
+    if shape.is_empty() { return Ok(None); }
+    Ok(Some(match shape.coords {
+        Coords::Point([lon, lat]) => SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m },
+        _ => SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m },
+    }))
+}
+
 impl Query {
     /// The join's left page: its own index and area, every column, so each
     /// fact's geometry is at hand, and the left cursor of `after`.
@@ -153,23 +174,17 @@ impl Query {
 
     /// The right read of one left fact's stored geometry, at most `limit`
     /// matches from `after`. None when the fact holds no geometry there.
-    pub fn join_right(&self, geometry: Option<&Value>, after: Option<RankedCursor>, limit: u32) -> Result<Option<Query>, String> {
-        let Shape::SpatialJoin { right, distance_m, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let wkb = match geometry {
-            Some(Value::Point { lon, lat }) =>
-                Geometry::new(GeometryKind::Point, Coords::Point([lon.0, lat.0]), GeometrySpace::wgs84_xy()).wkb(),
-            Some(Value::Geometry(wkb)) => wkb.clone(),
+    pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
+        let Shape::SpatialJoin { right, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
+        let wkb = match row.columns.get(column) {
+            Some(Value::Point { lon, lat }) => ground_point([lon.0, lat.0]).wkb(),
+            Some(Value::Geometry(wkb)) => {
+                stored_geometry(wkb).map_err(|refusal| of_row(refusal, row))?;
+                wkb.clone()
+            }
             _ => return Ok(None),
         };
-        Ok(Some(Query {
-            predicate: right.predicate.clone(),
-            shape: Shape::Spatial {
-                index: right.index.clone(), area: SpatialArea::Intersects { wkb, distance_m: *distance_m },
-                project: right.project.clone(), limit, after,
-            },
-            staged: right.staged.clone(),
-            section_after: None,
-        }))
+        Ok(Some(right.probe(SpatialArea::Intersects { wkb, distance_m: *distance_m }, limit, after)))
     }
 
     /// Every predicate the join reads: its left and right sides.
@@ -202,49 +217,22 @@ impl Query {
     /// fact ahead, so its cursor is set exactly when another fact lies within the radius. None when the origin
     /// is null or an empty geometry (such as `POINT EMPTY`). A point origin uses [`SpatialArea::Near`]; a non-point
     /// geometry origin uses [`SpatialArea::NearGeometry`], measuring geodesic distance from its nearest part.
-    pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
-        let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let area = match origin {
-            Some(Value::Geometry(wkb)) => {
-                let shape = rtdb_index::spatial::admitted_shape(wkb)
-                    .map_err(|refusal| format!("A geometry that a row holds cannot be read: {refusal}"))?;
-                if shape.is_empty() {
-                    let _ = spatial_join_step::origin_point::<F64>(Some(Origin::Null));
-                    return Ok(None);
-                }
-                match shape.coords {
-                    Coords::Point([lon, lat]) => {
-                        let Some((lon, lat)) = spatial_join_step::origin_point(Some(Origin::Point(F64(lon), F64(lat))))
-                            .map_err(|()| "A correlated nearest origin is a point or geometry column".to_owned())? else {
-                            return Ok(None);
-                        };
-                        SpatialArea::Near { lon, lat, radius_m: *radius_m }
-                    }
-                    _ => SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m: *radius_m },
-                }
-            }
+    pub fn nearest_right(&self, row: &Row) -> ReadResult<Option<Query>> {
+        let Shape::NearestJoin { origin, right, radius_m, per, .. } = &self.shape else { return Err(super::other_shape()) };
+        let area = match row.columns.get(origin) {
+            Some(Value::Geometry(wkb)) => geometry_origin(wkb, *radius_m).map_err(|refusal| of_row(refusal, row))?,
             other => {
                 let origin = other.map(|value| match value {
                     Value::Null => Origin::Null,
                     Value::Point { lon, lat } => Origin::Point(*lon, *lat),
                     _ => Origin::Other,
                 });
-                let Some((lon, lat)) = spatial_join_step::origin_point(origin)
-                    .map_err(|()| "A correlated nearest origin is a point or geometry column".to_owned())? else {
-                    return Ok(None);
-                };
-                SpatialArea::Near { lon, lat, radius_m: *radius_m }
+                spatial_join_step::origin_point(origin)
+                    .map_err(|()| crate::read::invalid_predicate("A correlated nearest origin is a point or geometry column"))?
+                    .map(|(lon, lat)| SpatialArea::Near { lon, lat, radius_m: *radius_m })
             }
         };
-        Ok(Some(Query {
-            predicate: right.predicate.clone(),
-            shape: Shape::Spatial {
-                index: right.index.clone(), area,
-                project: right.project.clone(), limit: *per, after: None,
-            },
-            staged: right.staged.clone(),
-            section_after: None,
-        }))
+        Ok(area.map(|area| right.probe(area, *per, None)))
     }
 
     /// The correlated nearest read's own bounds and both sides' shapes, against their tables. The left ranking
@@ -279,9 +267,8 @@ impl Query {
         }
         ranking.ok_or(super::OTHER_SHAPE)?.project.check(left_def)?;
         self.nearest_left()?.check(left_def)?;
-        let probe = self.nearest_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }))?
-            .ok_or(super::OTHER_SHAPE)?;
-        probe.check(right_def)
+        let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: *radius_m };
+        right.probe(area, *per, None).check(right_def)
     }
 
     fn join_scope(&self, right: &JoinRight) -> Scope {
@@ -312,8 +299,7 @@ impl Query {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
         self.join_left()?.check(left)?;
-        let probe = self.join_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }), None, *limit)?
-            .ok_or(super::OTHER_SHAPE)?;
-        probe.check(right_def)
+        let area = SpatialArea::Intersects { wkb: ground_point([0.0, 0.0]).wkb(), distance_m: *distance_m };
+        right.probe(area, *limit, None).check(right_def)
     }
 }

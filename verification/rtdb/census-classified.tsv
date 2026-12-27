@@ -477,6 +477,7 @@ rust/crates/adapter-api/src/typed.rs	membership_bounds	shell	thin wire-codec wra
 rust/crates/adapter-api/src/typed.rs	membership_registry	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	membership_tuple	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	near	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	near_geometry	shell	Copies the WKB and requires the radius through said before constructing SpatialArea::NearGeometry.
 rust/crates/adapter-api/src/typed.rs	nearness	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	of_component	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	order	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -35667,6 +35668,7 @@ rust/crates/typed/src/index_projection.rs	router_target	shell	typed index declar
 rust/crates/typed/src/index_projection.rs	row_order	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed/src/index_projection.rs	section_key	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed/src/index_projection.rs	section_keys	shell	typed index declaration adapter over projection_step and index encodings
+rust/crates/typed/src/index_projection.rs	split_prefix	shell	Reads retained fields in declaration order with split_retained_field, evaluates covered terms with matches_columns and returns the posting suffix.
 rust/crates/typed/src/index_projection.rs	staged_projection	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed/src/index_projection.rs	staged_projections	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed/src/index_projection.rs	staged_slices	shell	typed image and covered field adapter over the index codecs
@@ -37206,6 +37208,7 @@ rust/crates/typed/src/query/spatial.rs	charge_candidate	shell	thin spatial query
 rust/crates/typed/src/query/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
 rust/crates/typed/src/query/spatial.rs	competitive_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	cover	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	covered_payload	shell	Maps a malformed filter prefix to CORRUPT_SECTION and passes the posting suffix only when CoveredFilter::split_prefix accepts the entry.
 rust/crates/typed/src/query/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
 rust/crates/typed/src/query/spatial.rs	entries	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
@@ -37218,20 +37221,20 @@ rust/crates/typed/src/query/spatial.rs	kind	shell	thin spatial query wrapper del
 rust/crates/typed/src/query/spatial.rs	leaf_order	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	leaf_ranges	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	leaves	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/typed/src/query/spatial.rs	matches_partition	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	meet	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	meet_before_of	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	meets_here	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	meets_ring	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	new	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	next_entry_kind	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	of	shell	Resolves the spatial projection, prepares its area and builds the covered predicate from the declared filter fields.
 rust/crates/typed/src/query/spatial.rs	of_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
-rust/crates/typed/src/query/spatial.rs	partition_key	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	point_leaf	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	posting_meeting	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	prepare	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	prepare_intersects	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	prepare_near_geometry	shell	Checks size and radius with prepare_intersects_valid, decodes WGS84 WKB and selects an empty, point or prepared geometry distance origin.
 rust/crates/typed/src/query/spatial.rs	prepare_within	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	prepared_shape_score	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	ranges	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
@@ -37255,17 +37258,20 @@ rust/crates/typed/src/query/spatial.rs	shape_score	shell	thin spatial query wrap
 rust/crates/typed/src/query/spatial.rs	sought_cell	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	span	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	split	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	stored_geometry	shell	Maps admitted_shape failures on stored WKB to STORED_GEOMETRY before the caller attaches row identity.
 rust/crates/typed/src/query/spatial.rs	widen	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial_join.rs	admits_progress	shell	Projects skip counts, cursor equality and RankedPageOrder::advances into spatial_join_step::admits.
 rust/crates/typed/src/query/spatial_join.rs	check	shell	Propagates check_cut and reports a stale page on a failed binding::same_digest.
 rust/crates/typed/src/query/spatial_join.rs	check_cut	shell	Passes the outer and embedded cursor cuts to check_ranked_cut in order and propagates the first refusal.
+rust/crates/typed/src/query/spatial_join.rs	geometry_origin	shell	Decodes stored WKB, skips empty geometries and selects Near for a point or NearGeometry for another shape.
 rust/crates/typed/src/query/spatial_join.rs	join_left	shell	Copies the admitted spatial selector and staged edits, projecting all columns with the left continuation and JOIN_LEFT_ROWS bound.
 rust/crates/typed/src/query/spatial_join.rs	join_predicates	shell	Borrows the left and right predicates from either join shape.
+rust/crates/typed/src/query/spatial_join.rs	join_right	shell	Checks stored WKB with stored_geometry and attaches the left row identity on refusal before building the Intersects probe.
 rust/crates/typed/src/query/spatial_join.rs	join_scope	shell	Projects section cursor presence and both predicates' has_membership results into Scope.
 rust/crates/typed/src/query/spatial_join.rs	left_ranking	shell	Borrows the index and projection and projects the vector mode, limit and cursor presence into nearest_page.
 rust/crates/typed/src/query/spatial_join.rs	nearest_left	shell	Copies the requested shape and substitutes all columns and the outer left continuation on its ranked variants. check_nearest owns admission.
 rust/crates/typed/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
-rust/crates/typed/src/query/spatial_join.rs	nearest_right	shell	Projects the column value into origin_point, maps its refusal and wraps returned coordinates in the requested right read.
+rust/crates/typed/src/query/spatial_join.rs	nearest_right	shell	Attaches row identity to a geometry_origin refusal and delegates other values to origin_point before constructing the distance probe.
 rust/crates/typed/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
 rust/crates/typed/src/query/staged.rs	check	shell	Applies storage_fits before folding check_series_edit and visiting check_row, forwarding the first error.
@@ -37997,7 +38003,6 @@ rust/crates/typed/src/seek.rs	restricted_columns	shell	next_range_bounded and re
 rust/crates/typed/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	row_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	spatial_prefixes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	split_changes_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	suffix_access	shell	ordered_page and is_restricted decide; names the order and the index of the page
 rust/crates/typed/src/seek.rs	term_discharged	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

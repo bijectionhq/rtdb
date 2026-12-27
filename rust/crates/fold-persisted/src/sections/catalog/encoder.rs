@@ -55,7 +55,8 @@ use vstd::prelude::*;
 /// ordinal, so one date of one merge had one file, whatever its size.
 /// Encoder 22 wrote series blocks of the form `RTDBTS03`, which had room for null cells and for a mask of their own.
 /// Encoder 23 kept coordinates of declared columns beside the signed address of a row.
-pub const FOLD_ENCODER: u64 = 24;
+/// Encoder 24 keyed typed spatial postings by a partition tuple instead of storing filter fields in the payload.
+pub const FOLD_ENCODER: u64 = 25;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

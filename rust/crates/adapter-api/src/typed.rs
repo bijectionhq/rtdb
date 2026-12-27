@@ -1637,7 +1637,7 @@ mod tests {
     }
 
     #[test]
-    fn a_public_definition_round_trips_vector_router_and_spatial_partition() {
+    fn a_public_definition_round_trips_vector_router_and_spatial_filter_fields() {
         let table = TableName::new("app", "vectors").unwrap();
         let wire = proto::TableDef {
             table: Some(table_to_wire(&table)),

@@ -1584,7 +1584,7 @@ mod tests {
     }
 
     #[test]
-    fn outcome_definitions_preserve_spatial_partitions_and_existing_vector_encoding() {
+    fn outcome_definitions_preserve_spatial_filter_fields_and_existing_vector_encoding() {
         let spatial = IndexDef {
             name: "by_point".into(),
             kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec!["region".into(), "type".into()] },

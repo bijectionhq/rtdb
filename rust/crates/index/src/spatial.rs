@@ -192,7 +192,7 @@ impl LeafRange {
         Self { first: faces[0].range().0, last: faces[5].range().1 }
     }
 
-    /// The typed point postings under these leaves after `prefix`, the ordered place and partition tuple.
+    /// The typed spatial postings under these leaves after the ordered place `prefix`.
     pub fn keys(self, prefix: &[u8]) -> KeyRange {
         let bound = |leaf: u64| [prefix, &leaf.to_be_bytes()[..]].concat();
         (bound(self.first), bound(spatial_step::end_behind(self.last)))

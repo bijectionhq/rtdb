@@ -90,6 +90,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A geometry's edges are great elliptic arcs, and distances are geodesic on the WGS84 ellipsoid.
     -- A cover that exceeds the spatial work bound seeks every leaf.
     -- Points and shapes are found by the same cover, so a guard over a spatial answer also stands against a shape that enters the page.
+    -- A NearGeometry read with an empty origin seeks no rings and returns no matches.
     -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
     -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
     -- Over a geometry column a read also seeks, for each leaf range, the first leaf of every larger cell that reaches into the range from before it.
@@ -105,7 +106,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- Two boxes meet at a shared pole or at a shared latitude and meridian.
     -- A box covers another when it contains its latitude band and, away from the poles, every longitude of that band.
     -- Where no edge of an area meets the box, the box's middle decides whether the area holds it.
-    -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell, merges the postings of every place and partition tuple in leaf, ID and place order, and stops at the first entry past its lookahead.
+    -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell, merges postings across places in leaf, ID and place order, and stops at the first entry past its lookahead.
     -- At a region merge the least remaining posting bounds every later nomination, including when that posting itself is masked.
     -- A strict loss to count lookahead or byte cutoff can end point reads, retaining the settled leaf and ancestor dependencies.
     -- An equal prefix can still win by version, ordinal or valid start.
@@ -131,6 +132,7 @@ rule TypedPointCoverSeeksEveryRankedMatch {
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
     -- Each left fact's stored geometry is the Intersects area, with the join's distance, of one ordinary right spatial read at the same cut; a left fact without geometry pairs nothing.
+    -- An unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
     -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
@@ -150,6 +152,7 @@ rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
     -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
     -- For each left fact, in rank order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
     -- The origin is a point or geometry column; a non-spatial column refuses the read before any fact is read.
+    -- An unreadable stored geometry origin refuses the read with the stored-geometry fault and the left row's ID and place.
     -- A left fact whose origin is null or an empty geometry (such as POINT EMPTY) has an empty right page with no cursor: no location is distinct from no neighbour.
     -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
     -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.

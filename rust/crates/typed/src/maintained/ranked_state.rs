@@ -1,7 +1,7 @@
 //! Unified native RTDB exact ranked state, indexed seeding, incremental maintenance,
 //! and refill protocol across all five exact ranked families:
 //!
-//! * `Spatial` (`Within`, `Intersects`, `Near`, `Knn`)
+//! * `Spatial` (`Within`, `Intersects`, `Near`, `NearGeometry`, `Knn`)
 //! * `Vector` (explicitly exact cosine distance, `Nearness::Exact` / `recall == 1.0`)
 //! * `Text` (exact pattern-free BM25 under `Exact` or `PublishedEpoch` corpus statistics)
 //! * `Fused` (exact weighted RRF over `2..=32` exact vector/text legs)
@@ -319,8 +319,8 @@ impl TextLegSpec {
 }
 
 impl SpatialLegSpec {
-    /// Preserve partition restrictions on the predicate. The indexed read
-    /// checks those prefixes against the actual declaration at the held cut.
+    /// Keep the predicate so the indexed read can evaluate covered terms
+    /// against the filter fields declared at the held cut.
     pub fn from_query(query: Query, column: &str) -> Result<Self, RefillReason> {
         let (predicate, shape) = committed_leg(query)?;
         let Shape::Spatial { index, area, .. } = shape else { return Err(RefillReason::InvalidSeed) };
@@ -4330,7 +4330,7 @@ mod tests {
     }
 
     #[test]
-    fn spatial_reseed_preserves_the_partition_and_closed_radius() {
+    fn spatial_reseed_preserves_the_filter_and_closed_radius() {
         let predicate = pred("shops", &["p"], Some(Filter::Compare {
             column: Column::Field("country".into()), op: Compare::Eq, value: Value::Utf8("FR".into()),
         }));

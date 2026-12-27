@@ -433,19 +433,21 @@ fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64> {
 
 /// The refusal of a row's geometry names the row, so that whoever may see it can replace or erase it. A read scores only
 /// rows that its access admits.
-fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
+pub(super) fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
     if !refusal.code.is(&crate::errors::STORED_GEOMETRY) { return refusal; }
     let hex = |bytes: &[u8]| format!("{:x}", bytes::Bytes::copy_from_slice(bytes));
     refusal.with_context("row-id", hex(&row.id).into()).with_context("row-place", hex(&row.place).into())
 }
 
+pub(super) fn stored_geometry(wkb: &[u8]) -> ReadResult<Geometry> {
+    admitted_shape(wkb).map_err(|refusal| Anomaly::from_code(crate::errors::STORED_GEOMETRY,
+        format!("A geometry that a row holds cannot be read, and the query is not at fault: {refusal}")))
+}
+
 fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
     let geometry = match value {
         Value::Point { lon, lat } => ground_point([lon.0, lat.0]),
-        Value::Geometry(wkb) => {
-            admitted_shape(wkb).map_err(|refusal| Anomaly::from_code(crate::errors::STORED_GEOMETRY,
-                format!("A geometry that a row holds cannot be read, and the query is not at fault: {refusal}")))?
-        }
+        Value::Geometry(wkb) => stored_geometry(wkb)?,
         _ => return Ok(None),
     };
     if let Coords::Point(position) = geometry.coords {
@@ -625,7 +627,7 @@ impl Area {
 
     /// A distance area's first ring: the smaller of its radius and the first reach, or the continuation's distance.
     fn first_reach(&self, after: Option<f64>) -> Option<f64> {
-        let Self::Distance { radius_m, .. } = self else { return None };
+        let Self::Distance { origin: Some(_), radius_m, .. } = self else { return None };
         Some(radius_m.min(FIRST_REACH_M.max(after.unwrap_or(0.0))))
     }
 
@@ -709,7 +711,7 @@ fn point(lon: f64, lat: f64) -> bool {
 
 fn distance(metres: F64) -> bool { super::answer_admission::valid_distance(metres.0.to_bits()) }
 
-fn ground_point(position: [f64; 2]) -> Geometry {
+pub(super) fn ground_point(position: [f64; 2]) -> Geometry {
     Geometry::new(GeometryKind::Point, Coords::Point(position), GeometrySpace::wgs84_xy())
 }
 
@@ -981,6 +983,8 @@ mod tests {
         let empty_point_wkb = Geometry::new(GeometryKind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
         let near_empty = SpatialArea::NearGeometry { wkb: empty_point_wkb, radius_m: F64(1_000_000.0) }.prepare().unwrap();
         assert!(!near_empty.is_region());
+        assert_eq!(near_empty.first_reach(None), None);
+        assert_eq!(near_empty.first_reach(Some(50_000.0)), None);
         assert!(near_empty.leaves(None).is_empty());
         assert_eq!(score(&near_empty, 0.0, 0.0), None);
     }
