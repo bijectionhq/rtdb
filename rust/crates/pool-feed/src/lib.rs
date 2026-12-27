@@ -8,7 +8,9 @@
 //!   [`KeeperAdvanceSource`] port (`lookup`, `read`, `replay`, `await_advance`).
 //! - A caught-up subscriber waits on the keeper itself (Pass C T29): a bounded long-poll on the
 //!   owner-addressed advance read, which answers once a range's tail passes the cursor or the
-//!   bound elapses. No node-wide broker or local signal wakes a subscriber.
+//!   bound elapses. Only an answer of the keepers wakes it before the bound. The source behind the port may let
+//!   subscribers at one cursor share one keeper read in flight. It keeps no answer for a later wait and wakes
+//!   nobody by itself, and this crate neither sees nor needs the sharing.
 //! - [`RangeCursor`] holds `{ range_id, at }` where `at` is Logkeeper's opaque position in that
 //!   range; RTDB never assumes sequence 0 and never synthesises a start cursor.
 //! - A range is closed for a client ONLY when a page ends with [`RangePageEnd::Successors`]; a
@@ -663,6 +665,9 @@ pub trait KeeperAdvanceSource: Send + Sync {
     /// [`AdvanceWait::Elapsed`] once `bound` elapses with nothing past it. The owner holds the
     /// read and wakes it on its own append. An owner at its cap of held reads answers
     /// [`ReadRangeError::KeeperRefused`] with `Busy`, which the subscriber's bounded backoff absorbs.
+    ///
+    /// Callers at one cursor may share one read at the owner. An answer goes to those who waited while the read was in
+    /// flight, and is never kept for a later call.
     async fn await_advance(
         &self,
         cursor: &RangeCursor,

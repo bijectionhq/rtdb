@@ -1276,6 +1276,7 @@ entity PoolFeed {
 
 entity FeedSubscription {
     -- One subscriber of the pool feed (Pass C T29): no broker, notice or node-local signal wakes it.
+    -- Subscribers of one node at the same cursor may share one keeper read in flight, whose answer is never kept for a later wait.
     -- NotInScope from routes, tail discovery, a read, replay, a replay cursor lookup or a held wait ends the subscription as permission denied without retry.
     -- Adapter polling and the terminal stream both report a keeper scope denial as Forbidden.
     -- Expiry repair requires the replay vector for a nonzero floor and propagates a refusal of that lookup.

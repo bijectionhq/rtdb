@@ -5,6 +5,14 @@
 //! `(owner, stream, cursor)` and one head-register read per advance, and every subscriber asking while it is in flight
 //! joins it and is woken by its answer. A read is polled by the subscribers waiting on it, never by a task of its own,
 //! and dropping the last of them drops the read, which cancels a held read at its keeper.
+//!
+//! This is sharing below the port `rtdb_pool_feed::KeeperAdvanceSource`, and no broker: it subscribes to nothing, keeps no
+//! answer after its read lands, and wakes nobody except by the keepers' answer. Who decides what:
+//!
+//! - `logkeeper::PoolFeed::await_advance` holds one read at the owner and view that it is told. It never looks routes up,
+//!   so an owner that moved and one at its cap both answer `Busy`.
+//! - [`held_wait`] tells those two apart by the routes, and holds again only where they changed. It never waits before it asks.
+//! - `rtdb_pool_feed::FeedSubscription` alone backs off, and alone reads the pages.
 
 #[path = "advance_reads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
