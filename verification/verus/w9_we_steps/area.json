@@ -116,7 +116,9 @@
     "proof::evidence_step::puncture_covered": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::needs_sealed_read": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::puncture_page_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
+    "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+    "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1641,6 +1643,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
           "function": "below_certificate_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_arrival": {
+      "defect": "Queues a non-batchable submission behind earlier in-flight writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "if !batchable { Arrival::Barrier } else if idle",
+          "replace": "if !batchable { Arrival::Queue } else if idle"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_retry_wall": {
+      "defect": "Rewinds a refusal lacking a member ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    if member_ceiling { Some(wall) } else { None }\n}",
+          "replace": "    Some(wall)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "function": "retry_wall",
           "category": "postcondition not satisfied"
         }
       ]

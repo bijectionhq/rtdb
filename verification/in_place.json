@@ -124637,11 +124637,13 @@
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::covers": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::abort_needs_abandon": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+        "rtdb_writer::pipeline::writer::submission::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::coalesce_pending_evidence": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_fast_advance_eligible": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_position_candidate": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_scan_past_durable": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::receipt_write_invalidates_scan": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+        "rtdb_writer::pipeline::writer::submission::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::rewound_prepare_width": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::settle_parts_fast_path": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
         "rtdb_writer::pipeline::writer::submission::submission_step::side_refresh_advance": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
@@ -128868,6 +128870,13 @@
           "find": "    !in_flight && !unclaimed\n}",
           "replace": "    !in_flight\n}"
         },
+        "writer_arrival": {
+          "function": "rtdb_writer::pipeline::writer::submission::submission_step::arrival",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "if !batchable { Arrival::Barrier } else if idle",
+          "replace": "if !batchable { Arrival::Queue } else if idle",
+          "defect": "Queues a non-batchable submission behind earlier in-flight writes."
+        },
         "writer_attach_stage_lineage": {
           "function": "rtdb_writer::pipeline::writer::publication_flow_step::attach_stage_lineage",
           "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
@@ -129240,6 +129249,13 @@
           "find": "    empty && matching\n}",
           "replace": "    matching\n}",
           "defect": "Returns a matching import built on a nonempty basis."
+        },
+        "writer_retry_wall": {
+          "function": "rtdb_writer::pipeline::writer::submission::submission_step::retry_wall",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+          "find": "    if member_ceiling { Some(wall) } else { None }\n}",
+          "replace": "    Some(wall)\n}",
+          "defect": "Rewinds a refusal lacking a member ceiling."
         },
         "writer_reusable_epoch": {
           "function": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",

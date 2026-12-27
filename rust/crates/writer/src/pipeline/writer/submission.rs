@@ -680,6 +680,83 @@ fn abort_burst<'a>(
     })
 }
 
+async fn drain_failed_appends(
+    database: &WriterCore, flight: &mut VecDeque<InFlight>, waiters: Vec<Work>, failed: AppendFailed,
+    claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn logkeeper_effects::Monotonic,
+) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>, Option<i64>) {
+    // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
+    let mut failures = vec![(waiters, failed)];
+    while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
+        let waiting = clock.now();
+        let failed = match sent.await {
+            Err(failed) => failed,
+            Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
+        };
+        let observed = clock.now();
+        time.quorum += observed - waiting;
+        time.settled(sent_at, observed);
+        failures.push((waiters, failed));
+    }
+    let ends: Vec<Ended> = failures.iter().map(|(_, failed)| ended(failed)).collect();
+    if holds_none(&ends) {
+        FrontierEvent::Rewound.report(database, submitted(flight));
+    } else {
+        FrontierEvent::Unknown.report(database, claimed);
+    }
+    let wall_ahead = latest_refused_wall(&failures);
+    (failures, ends, wall_ahead)
+}
+
+fn latest_refused_wall(failures: &[(Vec<Work>, AppendFailed)]) -> Option<i64> {
+    failures.iter().filter_map(|(_, failure)| match failure {
+        AppendFailed::Definite {
+            error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
+        } => submission_step::retry_wall(*wall_us, batch.member_ceiling.is_some()),
+        _ => None,
+    }).max()
+}
+
+async fn reopen_after_refusal(
+    database: &WriterCore, stage: &mut BurstStage<Authority, Preparing, Work, AttemptError>,
+    unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
+) {
+    stage.reopen_gate();
+    // Also before the writes are decided again: a task that still runs holds the room that they reserve anew.
+    join_preparation(stage, unclaimed).await;
+    // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
+    // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
+    // republished keeps its higher extent, which only delays a settle.
+    if let Some(writer) = database.seat.phase.writer()
+        && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
+            .or(writer.hold_gate.as_ref())
+        && let Err(error) = gate.settle_recovered(writer.acknowledged).await
+    {
+        tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
+    }
+}
+
+async fn withdraw_failed_tail(
+    status: &Observations, stage: &mut BurstStage<Authority, Preparing, Work, AttemptError>, joined: &mut JoinedRetries,
+    unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>, side: &mut SideRefresh, failures: Vec<(Vec<Work>, AppendFailed)>,
+) -> (Vec<Work>, AppendFailed) {
+    let mut failures = failures.into_iter();
+    #[allow(clippy::expect_used, reason = "The list starts with the batch that this call was given. Its failure decides the recovery, so it must not be lost.")]
+    let (waiters, failed) = failures.next().expect("the batch that failed first");
+    status.snapshot.send_replace(None);
+    for (later, failed) in failures {
+        let error = failed_behind(failed);
+        for work in later {
+            joined.fail(work, error.clone());
+        }
+    }
+    for work in stage.drain_pending_waiters(|prep| prep.waiters) {
+        joined.fail(work, withdrawn());
+    }
+    withdraw_unclaimed(joined, unclaimed);
+    side.withdraw().await;
+    (waiters, failed)
+}
+
 /// Handles a failed in-flight append batch: drains later in-flight batches, retries definite refusals / wall-ahead
 /// once per burst, or fails the burst cleanly. Returns `true` to continue the burst loop.
 #[cold]
@@ -701,45 +778,9 @@ fn handle_append_failure<'a>(
     clock: &'a dyn logkeeper_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
-        // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
-        let mut failures = vec![(waiters, failed)];
-        while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
-            let waiting = clock.now();
-            let failed = match sent.await {
-                Err(failed) => failed,
-                Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error("A batch committed behind one that failed"))),
-            };
-            let observed = clock.now();
-            time.quorum += observed - waiting;
-            time.settled(sent_at, observed);
-            failures.push((waiters, failed));
-        }
-        let ends: Vec<Ended> = failures.iter().map(|(_, failed)| ended(failed)).collect();
-        if holds_none(&ends) {
-            FrontierEvent::Rewound.report(database, submitted(flight));
-        } else {
-            FrontierEvent::Unknown.report(database, claimed);
-        }
-        let wall_ahead = failures.iter().filter_map(|(_, failure)| match failure {
-            AppendFailed::Definite {
-                error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch,
-            } if batch.member_ceiling.is_some() => Some(*wall_us),
-            _ => None,
-        }).max();
+        let (failures, ends, wall_ahead) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
         if sends_again(&ends, wall_ahead.is_some(), *resent, stage.is_stopped()) {
-            stage.reopen_gate();
-            // Also before the writes are decided again: a task that still runs holds the room that they reserve anew.
-            join_preparation(stage, unclaimed).await;
-            // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
-            // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
-            // republished keeps its higher extent, which only delays a settle.
-            if let Some(writer) = database.seat.phase.writer()
-                && let Some(gate) = stage.authority().and_then(|authority| authority.hold_gate.as_ref())
-                    .or(writer.hold_gate.as_ref())
-                && let Err(error) = gate.settle_recovered(writer.acknowledged).await
-            {
-                tracing::warn!(code = %error.code, "Could not republish the family hold lease after a definite refusal");
-            }
+            reopen_after_refusal(database, stage, unclaimed).await;
             let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
                 AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
                 AppendFailed::Unknown(_) => None,
@@ -757,21 +798,7 @@ fn handle_append_failure<'a>(
             }
             return true;
         }
-        let mut failures = failures.into_iter();
-        #[allow(clippy::expect_used, reason = "The list starts with the batch that this call was given. Its failure decides the recovery, so it must not be lost.")]
-        let (waiters, failed) = failures.next().expect("the batch that failed first");
-        status.snapshot.send_replace(None);
-        for (later, failed) in failures {
-            let error = failed_behind(failed);
-            for work in later {
-                joined.fail(work, error.clone());
-            }
-        }
-        for work in stage.drain_pending_waiters(|prep| prep.waiters) {
-            joined.fail(work, withdrawn());
-        }
-        withdraw_unclaimed(joined, unclaimed);
-        side.withdraw().await;
+        let (waiters, failed) = withdraw_failed_tail(status, stage, joined, unclaimed, side, failures).await;
         fail(database, status, staged, joined, waiters, failed.into_error()).await;
         false
     })
@@ -986,6 +1013,15 @@ fn seal_name(seal: Seal) -> &'static str {
     }
 }
 
+fn joins_intake(side: &SideRefresh, work: &Work) -> bool {
+    use submission_step::Arrival;
+    match submission_step::arrival(work.batchable(), side.is_empty()) {
+        Arrival::Queue => true,
+        Arrival::Barrier => false,
+        Arrival::CheckRefresh => can_bypass(work),
+    }
+}
+
 fn fill(
     input: &mut mpsc::Receiver<Submission>,
     barrier: &mut Option<Submission>,
@@ -996,10 +1032,7 @@ fn fill(
 ) {
     while intake_step::can_fill(queued.len(), limit, budget.full(), barrier.is_some(), side.has_priority()) {
         match input.try_recv() {
-            Ok(Submission::Write(work)) if !side.is_empty() && !can_bypass(&work) => {
-                *barrier = Some(Submission::Write(work));
-            }
-            Ok(Submission::Write(work)) if work.batchable() => {
+            Ok(Submission::Write(work)) if joins_intake(side, &work) => {
                 budget.admit(&work);
                 queued.push(work);
             }
@@ -1075,28 +1108,7 @@ pub(super) async fn stage_batch(
             Box::pin(stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct), &mut deferred)).await;
             keys.clear();
         }
-        // A staged key already passed retained-receipt lookup and stays reserved through settlement.
-        let standing = Standing {
-            deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)),
-            held: !deferred.held.is_empty(),
-            missed: !deferred.missed.is_empty(),
-            passes: can_bypass(&work),
-            refreshing: side.blocked_keys.contains_key(&key),
-            blocked: deferred.blocked_keys.contains(&key),
-        };
-        match route(standing) {
-            Route::Join => {
-                drop(work.prefetched.take());
-                joined.retries.entry(key).or_default().push(work);
-            }
-            Route::Hold => deferred.held.push(work),
-            Route::Wait => side.blocked_keys.entry(key).or_default().push(without_witness(work)),
-            Route::Miss => deferred.missed.push((work, None)),
-            Route::Decide => {
-                keys.insert(key);
-                distinct.push(work);
-            }
-        }
+        route_work(database, joined, side, &mut deferred, &mut keys, &mut distinct, (key, work));
     }
     if !distinct.is_empty() {
         stage_distinct_batch(database, staged, joined, distinct, &mut deferred).await;
@@ -1105,6 +1117,34 @@ pub(super) async fn stage_batch(
     side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
         decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
+}
+
+fn route_work(
+    database: &WriterCore, joined: &mut JoinedRetries, side: &mut SideRefresh, deferred: &mut Deferred,
+    keys: &mut BTreeSet<TxKey>, distinct: &mut Vec<Work>, (key, mut work): (TxKey, Work),
+) {
+    // A staged key already passed retained-receipt lookup and stays reserved through settlement.
+    let standing = Standing {
+        deciding: database.seat.phase.writer().is_some_and(|writer| writer.pipeline.is_deciding(&key)),
+        held: !deferred.held.is_empty(),
+        missed: !deferred.missed.is_empty(),
+        passes: can_bypass(&work),
+        refreshing: side.blocked_keys.contains_key(&key),
+        blocked: deferred.blocked_keys.contains(&key),
+    };
+    match route(standing) {
+        Route::Join => {
+            drop(work.prefetched.take());
+            joined.retries.entry(key).or_default().push(work);
+        }
+        Route::Hold => deferred.held.push(work),
+        Route::Wait => side.blocked_keys.entry(key).or_default().push(without_witness(work)),
+        Route::Miss => deferred.missed.push((work, None)),
+        Route::Decide => {
+            keys.insert(key);
+            distinct.push(work);
+        }
+    }
 }
 
 fn can_bypass(work: &Work) -> bool {
@@ -1289,27 +1329,7 @@ async fn stage_distinct_batch(
         Box::pin(stage_distinct_batch_individual(database, staged, joined, queued)).await;
         return;
     }
-    if let Some(writer) = database.seat.phase.serving() {
-        advance_prepared_receipts(&writer.pipeline, &mut queued);
-    }
-    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).and_then(|(writer, seat)| {
-        let lower = writer.keeper_time.lower();
-        Some((lower, append_ceiling(seat, database.options.wall.as_ref())?, writer.pipeline.meta()))
-    });
-    let requests = queued.iter_mut()
-        .map(|work| decisions::DecisionInput {
-            append_witness: append_context.as_ref().is_some_and(|(lower, ceiling, meta)| {
-                work.prefetched.as_ref().is_some_and(|p| {
-                    p.witness.is_none() && work.can_use_append_witness(&p.durable, *lower, *ceiling, meta)
-                })
-            }),
-            request: &work.request,
-            prefetched: &mut work.prefetched,
-            order: work.origin.transaction(),
-            premises: work.origin.premises(),
-            preparation: work.preparation,
-            claims: &work.claims,
-        }).collect();
+    let requests = group_inputs(database, &mut queued);
     let decisions = database.writes().decide_group(requests).await;
     let mut works = queued.into_iter();
     for decision in decisions {
@@ -1331,6 +1351,30 @@ async fn stage_distinct_batch(
         }
     }
     deferred.held.extend(works);
+}
+
+fn group_inputs<'a>(database: &WriterCore, queued: &'a mut [Work]) -> Vec<decisions::DecisionInput<'a>> {
+    if let Some(writer) = database.seat.phase.serving() {
+        advance_prepared_receipts(&writer.pipeline, queued);
+    }
+    let append_context = database.seat.phase.serving().zip(database.db_log.seat()).and_then(|(writer, seat)| {
+        let lower = writer.keeper_time.lower();
+        Some((lower, append_ceiling(seat, database.options.wall.as_ref())?, writer.pipeline.meta()))
+    });
+    queued.iter_mut()
+        .map(|work| decisions::DecisionInput {
+            append_witness: append_context.as_ref().is_some_and(|(lower, ceiling, meta)| {
+                work.prefetched.as_ref().is_some_and(|p| {
+                    p.witness.is_none() && work.can_use_append_witness(&p.durable, *lower, *ceiling, meta)
+                })
+            }),
+            request: &work.request,
+            prefetched: &mut work.prefetched,
+            order: work.origin.transaction(),
+            premises: work.origin.premises(),
+            preparation: work.preparation,
+            claims: &work.claims,
+        }).collect()
 }
 
 #[cold]

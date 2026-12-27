@@ -2300,9 +2300,9 @@ class WriterShellTests(ShellCase):
             (drain, ".full() && database.takes_group()", ".full()"),
             (drain, "time.stage(clock.now() - deciding, 0);", "time.stage(clock.now() - deciding, 1);"),
             (drain, "queued = side.ready(), if stage.allows_intake()", "queued = side.ready(), if limit > 0"),
-            (priority, "barrier.is_none() && !side.has_priority()", "barrier.is_none()"),
+            (priority, "barrier.is_some(), side.has_priority()", "barrier.is_some(), false"),
             (priority, "!job.batches.is_empty()", "false"),
-            (priority, "work.preparation != Preparation::Pinned && work.request.publication_live_until().is_none()", "true"),
+            (priority, "work.preparation == Preparation::Pinned, individual, work.batchable()", "false, individual, work.batchable()"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 

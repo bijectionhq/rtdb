@@ -131,3 +131,23 @@ pub fn receipt_scan_past_durable(pos: u64, durable_pos: u64) -> bool {
 pub fn settle_parts_fast_path(has_retries: bool, has_labels: bool, owes_frame: bool) -> bool {
     !has_retries && !has_labels && !owes_frame
 }
+
+#[derive(Clone, Copy)]
+pub(super) enum Arrival { Barrier, Queue, CheckRefresh }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Barrier <==> !batchable,
+    out is Queue <==> batchable && idle,
+    out is CheckRefresh <==> batchable && !idle,
+))]
+pub(super) fn arrival(batchable: bool, idle: bool) -> Arrival {
+    if !batchable { Arrival::Barrier } else if idle { Arrival::Queue } else { Arrival::CheckRefresh }
+}
+
+/// Only a member-specific time ceiling can be repaired by restaging a wall-ahead refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if member_ceiling { Some(wall) } else { None },
+))]
+pub(super) fn retry_wall(wall: i64, member_ceiling: bool) -> Option<i64> {
+    if member_ceiling { Some(wall) } else { None }
+}

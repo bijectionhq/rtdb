@@ -44795,6 +44795,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	classify_submission	shell	t
 rust/crates/writer/src/pipeline/writer/submission.rs	collect_receipt_positions	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decided_again	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	Passes the unpublished limit, current usage and available slots to Flow::window.
+rust/crates/writer/src/pipeline/writer/submission.rs	drain_failed_appends	shell	Settles later sends in FIFO order and reports the frontier chosen by holds_none on all observed ends.
 rust/crates/writer/src/pipeline/writer/submission.rs	ended	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	enqueue	shell	puts one admitted write in the queue of its group
 rust/crates/writer/src/pipeline/writer/submission.rs	estimated_cost	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
@@ -44803,11 +44804,16 @@ rust/crates/writer/src/pipeline/writer/submission.rs	fail_parts	shell	thin submi
 rust/crates/writer/src/pipeline/writer/submission.rs	fail_pending_and_held	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	fail_staged_work	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	failed_behind	shell	words the refusal that tells_unknown chose; open callees: ended (this file), into_error (writer/src/pipeline/writer/append.rs), into_anomaly (writer/src/pipeline/writer.rs)
+rust/crates/writer/src/pipeline/writer/submission.rs	fill	shell	Consumes available arrivals while can_fill permits, admitting joins_intake writes against the budget and preserving the first barrier.
 rust/crates/writer/src/pipeline/writer/submission.rs	flight_bytes	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	group_inputs	shell	Advances prepared receipts and pairs each request with its own order, claims, premises and eligible append witness.
+rust/crates/writer/src/pipeline/writer/submission.rs	handle_append_failure	shell	Drains failed sends and follows sends_again to either reopen and rewind or resend in original order, or withdraw the suffix and fail the first batch.
 rust/crates/writer/src/pipeline/writer/submission.rs	has_priority	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	indexed_advance_one	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	intake	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	join_preparation	shell	waits for the running preparation and hands what it gave to finish_preparing
+rust/crates/writer/src/pipeline/writer/submission.rs	joins_intake	shell	Dispatches the arrival verdict and checks can_bypass only for a batchable write during a side refresh.
+rust/crates/writer/src/pipeline/writer/submission.rs	latest_refused_wall	shell	Takes the latest retry_wall from definite wall-ahead refusals.
 rust/crates/writer/src/pipeline/writer/submission.rs	mutations	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	observe	shell	submission_w41_step::grown, staged_more and samples_decision decide; reports the group to the flow control
 rust/crates/writer/src/pipeline/writer/submission.rs	open	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
@@ -44822,12 +44828,16 @@ rust/crates/writer/src/pipeline/writer/submission.rs	rebase_untouched_receipt	sh
 rust/crates/writer/src/pipeline/writer/submission.rs	record_receipt_headers	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	rejoin	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	release	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	reopen_after_refusal	shell	Reopens the send gate, joins preparation and reports a failed attempt to republish the recovered hold lease.
 rust/crates/writer/src/pipeline/writer/submission.rs	retry_wall_ahead	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	route_work	shell	Projects the deciding key and blocked sets into route and places the work with its selected owner.
 rust/crates/writer/src/pipeline/writer/submission.rs	scan_receipt_range	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	scan_receipt_summary	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	settle_parts	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	stage	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	stage_batch	shell	Recovers first, stages each distinct key group before routing a repeat and enqueues the deferred work after the final group.
 rust/crates/writer/src/pipeline/writer/submission.rs	stage_batch_boxed	shell	passes the call on with its own arguments; open callees: stage_batch (this file)
+rust/crates/writer/src/pipeline/writer/submission.rs	stage_distinct_batch	shell	Sends publication or fence work individually and pairs decide_group outcomes in order, retaining the deferred suffix.
 rust/crates/writer/src/pipeline/writer/submission.rs	stage_distinct_batch_individual	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	stage_ready	shell	fills and stages one group; submission_w29_step decides when it is sealed
 rust/crates/writer/src/pipeline/writer/submission.rs	stage_sync	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
@@ -44836,6 +44846,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	try_indexed_receipt_advance
 rust/crates/writer/src/pipeline/writer/submission.rs	try_summary_receipt_advance	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	waiting_seal	shell	reads what else waits; submission_w29_step::gives_way decides
 rust/crates/writer/src/pipeline/writer/submission.rs	withdraw	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
+rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_failed_tail	shell	Clears the snapshot and withdraws later, pending and unclaimed groups and side work before returning the first failure.
 rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_held	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	withdraw_unclaimed	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	withdrawn	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
