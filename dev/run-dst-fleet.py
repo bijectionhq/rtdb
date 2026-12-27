@@ -46,7 +46,7 @@ SANCOV_WRAPPER = ROOT / "dev" / "sancov-rustc-wrapper.sh"
 DEFAULT_FRONTIER_S3_BUCKET = "bijection-sccache-227022023689-eu-north-1"
 DEFAULT_FRONTIER_S3_REGION = "eu-north-1"
 DEFAULT_FRONTIER_LIMIT = 64
-FRONTIER_RECORDING_HEADER = "bijection/dst-run/1"
+FRONTIER_RECORDING_HEADER = "dst-run/1"
 SANCOV_RUSTFLAGS = (
     "-C", "passes=sancov-module",
     "-C", "llvm-args=-sanitizer-coverage-level=3",
@@ -837,7 +837,7 @@ def resolve_frontier_s3_config(
         or env.get("SCCACHE_REGION")
         or DEFAULT_FRONTIER_S3_REGION
     ).strip()
-    uri = (uri_override or f"s3://{bucket}/dst-frontier-v1/rtdb/{suite_name}/frontier.txt").strip()
+    uri = (uri_override or f"s3://{bucket}/dst-frontier-v2/rtdb/{suite_name}/frontier.txt").strip()
     raw_mode = (
         rw_mode_override
         or env.get("DST_FRONTIER_RW_MODE")
@@ -854,7 +854,7 @@ def resolve_frontier_s3_config(
 
 
 def split_frontier_recordings(text: str) -> list[str]:
-    """Split concatenated bijection/dst-run/1 recordings into normalized blocks."""
+    """Split concatenated dst-run/1 recordings into normalized blocks."""
     blocks: list[list[str]] = []
     current: list[str] = []
     for raw in text.splitlines():
@@ -1234,12 +1234,12 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--frontier-s3",
         action="store_true",
-        help="Warm-start sim_tree from S3 dst-frontier-v1/ and upload merged frontier in READ_WRITE mode",
+        help="Warm-start sim_tree from S3 dst-frontier-v2/ and upload merged frontier in READ_WRITE mode",
     )
     parser.add_argument(
         "--frontier-s3-uri",
         default=None,
-        help="Override S3 URI for persistent dst-frontier-v1/ corpus (implies --frontier-s3)",
+        help="Override S3 URI for persistent dst-frontier-v2/ corpus (implies --frontier-s3)",
     )
     parser.add_argument(
         "--frontier-rw-mode",

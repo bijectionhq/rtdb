@@ -334,8 +334,8 @@ class FleetTests(unittest.TestCase):
 
 
 class TestFrontierS3(unittest.TestCase):
-    SAMPLE_A = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 4\n1 0 1 fault\n"
-    SAMPLE_B = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 6\n2 0 2 fault\n"
+    SAMPLE_A = "dst-run/1\nsuite rtdb-cluster\nsteps 4\n1 0 1 fault\n"
+    SAMPLE_B = "dst-run/1\nsuite rtdb-cluster\nsteps 6\n2 0 2 fault\n"
 
     def test_resolve_frontier_s3_config(self) -> None:
         self.assertIsNone(fleet.resolve_frontier_s3_config({}, enabled=False))
@@ -345,7 +345,7 @@ class TestFrontierS3(unittest.TestCase):
             which_fn=lambda _: "/usr/bin/aws",
         )
         assert cfg is not None
-        self.assertEqual(cfg["uri"], "s3://my-bucket/dst-frontier-v1/rtdb/rtdb-cluster/frontier.txt")
+        self.assertEqual(cfg["uri"], "s3://my-bucket/dst-frontier-v2/rtdb/rtdb-cluster/frontier.txt")
         self.assertEqual(cfg["rw_mode"], "READ_ONLY")
 
         cfg_rw = fleet.resolve_frontier_s3_config(
@@ -375,7 +375,7 @@ class TestFrontierS3(unittest.TestCase):
             cfg_ro = {
                 "aws_bin": "/usr/bin/aws",
                 "region": "eu-north-1",
-                "uri": "s3://b/dst-frontier-v1/rtdb/rtdb-cluster/frontier.txt",
+                "uri": "s3://b/dst-frontier-v2/rtdb/rtdb-cluster/frontier.txt",
                 "rw_mode": "READ_ONLY",
             }
             miss = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="404")

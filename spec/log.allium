@@ -255,6 +255,7 @@
 -- Each zone's hint trie uses Logkeeper hint-bucket/v2: a split names the children its keepers created, and a walk descends only into named children.
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
 -- Logkeeper owns the directory shared by placement and address discovery.
+-- Local discovery reads through Logkeeper's directory object store and refuses publication with a typed Put denial.
 -- Both use the deployment clock to expire hints, including addresses learned on a previous refresh.
 -- A clock reading before the epoch leaves no live hint.
 -- A node's keeper refresh fails when any configured zone's named bucket is missing, denied or undecodable, and keeps the last placement it read.

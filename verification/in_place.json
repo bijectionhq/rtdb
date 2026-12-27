@@ -31398,7 +31398,6 @@
         "rtdb_deploy::providers::recovery::read_step::session_seconds": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::recovery::read_step::unread": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::registers::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::read_failure": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::registers::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::standing_step::hand_off_at": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::next_change": "rust/crates/deploy/src/providers/standing_step.rs",
@@ -31901,12 +31900,6 @@
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
           "find": "    !reserved",
           "replace": "    reserved"
-        },
-        "w22_c18_registers_read_failure": {
-          "function": "rtdb_deploy::providers::registers::registers_step::read_failure",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "        ReadFailure::Denied",
-          "replace": "        ReadFailure::Missing"
         },
         "w22_c18_registers_refuse_move": {
           "function": "rtdb_deploy::providers::registers::registers_step::refuse_move",

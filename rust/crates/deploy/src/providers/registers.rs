@@ -85,7 +85,7 @@ pub(super) async fn with_log_objects(
                 &root,
                 super::keyhome_sync_policy()?,
             ));
-            let hints = Arc::new(LocalHints(root));
+            let hints = Arc::new(HintReader(logkeeper_net::FileObjects::new(root, Arc::clone(bound.effects().monotonic()))));
             Ok((controls, heads, hints))
         }
     }
@@ -127,45 +127,22 @@ async fn controls(
     Ok(opened.registers)
 }
 
-/// Reads the hints that local Logkeeper servers publish in their hint directory, and writes nothing.
-///
-/// A server stores each hint as a raw file under its key (`logkeeper-server`'s private `hints::FileObjects`).
-/// `keyhome::FileKeyBucket`, which holds the heads, names its files `<key>.obj` and would report every hint absent.
-struct LocalHints(std::path::PathBuf);
+/// Logkeeper owns the on-disk format and publication. RTDB only discovers keepers.
+struct HintReader(logkeeper_net::FileObjects);
 
-fn hint_error(key: &str, error: std::io::Error) -> std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError> {
-    use std::io::ErrorKind;
-    match step::read_failure(error.kind() == ErrorKind::NotFound, error.kind() == ErrorKind::PermissionDenied) {
-        step::ReadFailure::Missing => Ok(None),
-        step::ReadFailure::Denied => Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Get, key)),
-        step::ReadFailure::Failed => Err(logkeeper::RegisterError::Failed(error.to_string())),
-    }
-}
-
-impl logkeeper::Objects for LocalHints {
+impl logkeeper::Objects for HintReader {
     fn get<'a>(
         &'a self, key: &'a str,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
-        Box::pin(async move {
-            let key = rtdb_blob::ObjectKey::new(key)
-                .map_err(|error| logkeeper::RegisterError::Failed(error.to_string()))?;
-            match tokio::fs::read(self.0.join(key.as_str())).await {
-                Ok(data) => {
-                    let tag = logkeeper::Tag(logkeeper_contract::hex_of(&logkeeper_contract::root_digest(&data)));
-                    Ok(Some((data.into(), tag)))
-                }
-                Err(error) => hint_error(key.as_str(), error),
-            }
-        })
+        logkeeper::Objects::get(&self.0, key)
     }
 
     fn put_if<'a>(
-        &'a self, _: &'a str, _: bytes::Bytes, _: logkeeper::Condition,
+        &'a self, key: &'a str, _: bytes::Bytes, _: logkeeper::Condition,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper::Tag, logkeeper::RegisterError>> {
-        Box::pin(async { Err(logkeeper::RegisterError::Failed("Local keeper hints are published by Logkeeper".into())) })
+        Box::pin(async move { Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Put, key)) })
     }
 }
-
 
 #[cfg(test)]
 mod iam_parity;
@@ -177,17 +154,19 @@ mod tests {
     use rtdb_store::register::RegisterStore;
 
     #[tokio::test]
-    async fn a_hint_published_as_a_raw_file_is_read_under_its_key_and_no_other_is_invented() {
+    async fn local_discovery_reads_the_keepers_hint_but_cannot_replace_it() {
         let directory = tempfile::tempdir().unwrap();
+        let objects = || logkeeper_net::FileObjects::new(directory.path().to_owned(), Arc::clone(rtdb_effects::system::effects().monotonic()));
+        let hints = HintReader(objects());
         let key = "hint/c1/_admission";
-        std::fs::create_dir_all(directory.path().join("hint/c1")).unwrap();
-        std::fs::write(directory.path().join(key), b"raw").unwrap();
-        let hints = LocalHints(directory.path().to_owned());
-        let (bytes, tag) = hints.get(key).await.unwrap().unwrap();
-        assert_eq!(bytes, "raw");
-        assert_eq!(tag, logkeeper::Tag(logkeeper_contract::hex_of(&logkeeper_contract::root_digest(b"raw"))));
+        let bytes = bytes::Bytes::from_static(b"raw");
+        let tag = objects().put_if(key, bytes.clone(), logkeeper::Condition::Absent).await.unwrap();
+        assert_eq!(hints.get(key).await.unwrap(), Some((bytes.clone(), tag)));
         assert!(hints.get("hint/c1/_keepers/none").await.unwrap().is_none());
-        assert!(hints.put_if(key, bytes, logkeeper::Condition::Absent).await.is_err());
+        assert_eq!(
+            hints.put_if(key, bytes, logkeeper::Condition::Absent).await,
+            Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Put, key)),
+        );
     }
 
     #[tokio::test]

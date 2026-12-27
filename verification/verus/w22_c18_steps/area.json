@@ -73,7 +73,6 @@
     "proof::placed_caller_step::covers_only": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::read_failure": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::laws::replica_requires_all_reviews": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::coverage_never_changes_the_issuer_position": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::a_single_position_exhausts_both_searches": "verification/verus/w22_c18_steps/laws.rs",
@@ -1038,23 +1037,6 @@
         {
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
           "function": "data_pool",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_read_failure": {
-      "defect": "Reports a denied read as an absent hint.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "        ReadFailure::Denied",
-          "replace": "        ReadFailure::Missing"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "read_failure",
           "category": "postcondition not satisfied"
         }
       ]

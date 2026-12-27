@@ -22,7 +22,6 @@ use cluster::{DEPTH, DISKS, MUST, start};
 use dst_engine::{Allowed, Budget, From, Recording, Region, Report, Strategy, Taken, search, tell};
 
 const FRONTIER_SUITE: &str = "rtdb-cluster";
-const FRONTIER_HEADER: &str = "bijection/dst-run/1";
 const DEFAULT_FRONTIER_LIMIT: usize = 64;
 const DEFAULT_FRONTIER_PER_SEED: usize = 4;
 
@@ -41,7 +40,7 @@ fn frontier_path() -> Option<PathBuf> {
 
 fn parse_recordings(text: &str) -> Vec<Recording> {
     let starts: Vec<usize> = text
-        .match_indices(FRONTIER_HEADER)
+        .match_indices(dst_engine::FORMAT)
         .filter(|&(at, _)| at == 0 || text.as_bytes()[at - 1] == b'\n')
         .map(|(at, _)| at)
         .collect();
@@ -174,7 +173,7 @@ fn eight_consecutive_failovers_publish_roots_and_reclaim_log_space() {
 
 #[test]
 fn l0_compaction_backlog_clears_across_extra_flushes_without_deadline_exceeded() {
-    let rec: Recording = "bijection/dst-run/1\nsuite rtdb-cluster\nsteps 8\n0 1 1 fault site writer.flush.tiny_threshold\n"
+    let rec: Recording = "dst-run/1\nsuite rtdb-cluster\nsteps 8\n0 1 1 fault site writer.flush.tiny_threshold\n"
         .parse()
         .unwrap();
     let outcome = tell(&start, &rec.choices, rec.steps, &Allowed::default());
@@ -185,7 +184,7 @@ fn l0_compaction_backlog_clears_across_extra_flushes_without_deadline_exceeded()
 #[test]
 fn cold_replay_folds_opening_flush_cut_before_subsequent_flush_cut() {
     let rec: Recording = concat!(
-        "bijection/dst-run/1\n",
+        "dst-run/1\n",
         "suite rtdb-cluster\n",
         "steps 3\n",
         "2 4 1 fault site writer.flush.force_due_on_policy\n",
@@ -208,7 +207,7 @@ fn cold_replay_folds_opening_flush_cut_before_subsequent_flush_cut() {
 #[test]
 fn newest_replay_base_skips_overtaken_pending_root_under_random_diverge_erasure() {
     let rec: Recording = concat!(
-        "bijection/dst-run/1\n",
+        "dst-run/1\n",
         "suite rtdb-cluster\n",
         "steps 7\n",
         "0 0 2 fault\n",
