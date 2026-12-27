@@ -78,7 +78,15 @@
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs",
     "proof::net_step::io_after_poll": "rust/crates/net/src/net_step.rs",
     "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs",
-    "proof::admission_step::birth_attempt": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs"
+    "proof::admission_step::birth_attempt": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+    "proof::endpoint_step::listener": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::literal": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::advertised": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::advertisement": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::forbidden_char": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::named_port": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::refusal_code": "rust/crates/domain/src/endpoint_step.rs",
+    "proof::endpoint_step::refusal_message": "rust/crates/domain/src/endpoint_step.rs"
   },
   "controls": {
     "second_short_offer_discards_tail": {
@@ -1115,6 +1123,142 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "function": "birth_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_mapped_listener": {
+      "defect": "Accepts an IPv4-mapped address on an IPv6 listener.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Some((_, true)) => Err(MemberAddressError::Ipv4Mapped),",
+          "replace": "Some((addr, true)) => Ok(addr),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "listener",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_parsed_literal": {
+      "defect": "Rejects a successfully parsed address as a nonliteral.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Ok(addr) => Ok(addr),\n        Err(_) => Err(MemberAddressError::NotLiteral),",
+          "replace": "Ok(_) => Err(MemberAddressError::NotLiteral),\n        Err(_) => Err(MemberAddressError::NotLiteral),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "literal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_multicast_advertisement": {
+      "defect": "Allows a multicast address to be advertised to peers.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "if unspecified || multicast || port == 0 || scope != 0 {",
+          "replace": "if unspecified || port == 0 || scope != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "advertised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_refused_literal_as_name": {
+      "defect": "Attempts name validation after refusing a literal endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "Err(error) => Advertisement::Refused(error),",
+          "replace": "Err(_) => Advertisement::CheckName,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "advertisement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_control_character": {
+      "defect": "Ignores control characters that are not whitespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "whitespace || control\n}",
+          "replace": "whitespace\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "forbidden_char",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_forbidden_host_characters": {
+      "defect": "Returns the port despite a forbidden host character.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "if names_endpoint(port, host, forbidden) { Some(port) }",
+          "replace": "if names_endpoint(port, host, false) { Some(port) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "named_port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blame_ipv4_for_invalid_endpoint": {
+      "defect": "Returns the IPv4 refusal code for invalid endpoint syntax.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => invalid,",
+          "replace": "MemberAddressError::NotLiteral | MemberAddressError::NotEndpoint => ipv4,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "refusal_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misreport_mapped_address": {
+      "defect": "Reports an IPv4-mapped address as a plain IPv4 address.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "find": "MemberAddressError::Ipv4Mapped => \"member networking is IPv6 only: an IPv4-mapped IPv6 address is refused\",",
+          "replace": "MemberAddressError::Ipv4Mapped => \"member networking is IPv6 only: an IPv4 address is refused\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/endpoint_step.rs",
+          "function": "refusal_message",
           "category": "postcondition not satisfied"
         }
       ]

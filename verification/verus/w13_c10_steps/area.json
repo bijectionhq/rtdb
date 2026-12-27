@@ -139,7 +139,8 @@
     "proof::laws::unordered_submit_has_no_control_inputs": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::read_provenance_agrees": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::earlier_duplicate_is_a_distinct_candidate": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs"
+    "proof::laws::suffix_round_trip": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::native_step::assignment": "rust/crates/adapter-services/src/protocol/native/native_step.rs"
   },
   "controls": {
     "feed_discards_a_floor_signer": {
@@ -1601,6 +1602,23 @@
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "function": "includes_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "assign_reserved_position": {
+      "defect": "Treats an invalid commit target as a column position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "(CommitTarget::Invalid, _) => Assignment::Reserved,",
+          "replace": "(CommitTarget::Invalid, _) => Assignment::ColumnPosition,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "function": "assignment",
           "category": "postcondition not satisfied"
         }
       ]
