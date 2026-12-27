@@ -6,6 +6,56 @@
 mod staged_step;
 
 use super::*;
+use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+use rtdb_typed_model::filter::SpatialTests;
+
+fn staged_definition<'a>(
+    view: &View<'_>, definitions: &'a BTreeMap<TableName, Defined>, predicate: &Predicate,
+) -> Option<&'a Defined> {
+    definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def))
+}
+
+fn stage_absence(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, through: u64,
+) -> Result<bool> {
+    let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
+    if !staged_step::absence_range(predicate.has_membership(), || predicate.pinned_keys().is_some())
+        || !definition_at_or_before(view, &predicate.table.table_ref(), through)
+        || predicate.check(&def.def).is_err()
+    {
+        return Ok(false);
+    }
+    let Ok(tests) = SpatialTests::new(predicate) else { return Ok(false); };
+    Ok(staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| matches!(tests.check(row), Ok(false))))
+}
+
+fn stage_unchanged(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: u64, through: u64,
+) -> Result<bool> {
+    let Some(def) = staged_definition(view, definitions, predicate) else { return Ok(false); };
+    if rtdb_typed_model::judge::judge_step::check_unchanged_basis(through, since).is_err()
+        || predicate.check(&def.def).is_err()
+    {
+        return Ok(false);
+    }
+    let Ok(tests) = SpatialTests::new(predicate) else { return Ok(false); };
+    let Ok(changes) = place_changes(view, def, predicate, Version(since), view.cut.system_time)? else { return Ok(false); };
+    Ok(changes_clear(&changes, &tests, since, through))
+}
+
+fn changes_clear(changes: &TableChanges, tests: &SpatialTests<'_>, since: u64, through: u64) -> bool {
+    staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
+        && staged_step::all_clear(&changes.images, |(at, row)| {
+            rtdb_typed_model::judge::judge_step::image_in_window(since, through, at.0)
+                .is_some_and(|in_window| !in_window || matches!(tests.check(row), Ok(false)))
+        })
+}
+
+fn staged_prefix(view: &View<'_>, through: u64, guards: BTreeSet<u32>, absent_guards: BTreeSet<u32>) -> Option<StagedUnchangedPrefix> {
+    staged_step::has_certificate(guards.len(), absent_guards.len()).then(|| StagedUnchangedPrefix {
+        through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards, absent_guards,
+    })
+}
 
 impl TransactState {
     /// Read only the definition registry in the first round, since only public non-expiring guards are eligible.
@@ -13,44 +63,28 @@ impl TransactState {
 
     pub fn check_staged_guards(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
-    ) -> Result<Lookup<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>>> {
-        use rtdb_fold_persisted::history::StagedUnchangedPrefix;
-        use rtdb_typed_model::filter::SpatialTests;
+    ) -> Result<Lookup<Option<StagedUnchangedPrefix>>> {
         crate::transact::receipts::lookup_view(reads, self.head(), |view| {
             let through = view.cut.basis.position();
             let definitions = definitions(view)?;
             let mut guards = BTreeSet::new();
             let mut absent_guards = BTreeSet::new();
             for (index, guard) in part.guards().enumerate() {
-                if let adapter::Guard::Absent { predicate } = guard {
-                    let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
-                    if !predicate.has_membership() && predicate.pinned_keys().is_none()
-                        && definition_at_or_before(view, &predicate.table.table_ref(), through)
-                        && predicate.check(&def.def).is_ok()
-                        && let Ok(tests) = SpatialTests::new(predicate)
-                        && staged_step::all_clear(&sought_rows(view, def, predicate)?, |row| matches!(tests.check(row), Ok(false)))
-                    {
-                        absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                match guard {
+                    adapter::Guard::Absent { predicate } => {
+                        if stage_absence(view, &definitions, predicate, through)? {
+                            absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                        }
                     }
-                    continue;
-                }
-                let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
-                let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
-                if *since > through || predicate.check(&def.def).is_err() { continue; }
-                let Ok(tests) = SpatialTests::new(predicate) else { continue; };
-                if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
-                    && staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
-                    && staged_step::all_clear(&changes.images, |(at, row)| {
-                        rtdb_typed_model::judge::judge_step::image_in_window(*since, through, at.0)
-                            .is_some_and(|in_window| !in_window || matches!(tests.check(row), Ok(false)))
-                    })
-                {
-                    guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                    adapter::Guard::Unchanged { predicate, since } => {
+                        if stage_unchanged(view, &definitions, predicate, *since, through)? {
+                            guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                        }
+                    }
+                    adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => {}
                 }
             }
-            Ok(staged_step::has_certificate(guards.len(), absent_guards.len()).then(|| StagedUnchangedPrefix {
-                through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards, absent_guards,
-            }))
+            Ok(staged_prefix(view, through, guards, absent_guards))
         })
     }
 
@@ -137,6 +171,13 @@ mod tests {
         assert_eq!(closed_reference((7, 9), Err(11)), Err(11));
         assert_eq!(closed_reference((7, 9), Ok::<_, u64>(true)), Ok(Some((7, 9))));
         assert_eq!(closed_reference((7, 9), Ok::<_, u64>(false)), Ok(None));
+    }
+
+    #[test]
+    fn only_a_range_without_membership_can_certify_absence() {
+        assert!(!staged_step::absence_range(true, || unreachable!()));
+        assert!(!staged_step::absence_range(false, || true));
+        assert!(staged_step::absence_range(false, || false));
     }
 
     #[test]

@@ -48,6 +48,7 @@
     "proof::staged_step::stage_access": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::closed_reference": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::has_certificate": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "proof::staged_step::absence_range": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::review_changes": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::needs_sort": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "proof::staged_step::has_marker": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",

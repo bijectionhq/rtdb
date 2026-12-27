@@ -29,6 +29,15 @@ theorem only_an_open_answer_discharges_the_reference {T E : Type} (ref : T) (rea
 #print axioms a_missing_definition_refuses_even_an_unlabelled_row
 #print axioms only_an_open_answer_discharges_the_reference
 
+def absenceRange (membership pinned : Bool) : Prop :=
+  membership = false ∧ pinned = false
+
+theorem a_point_or_membership_cannot_certify_a_range (membership pinned : Bool)
+    (excluded : membership = true ∨ pinned = true) : ¬ absenceRange membership pinned := by
+  cases membership <;> cases pinned <;> simp [absenceRange] at *
+
+#print axioms a_point_or_membership_cannot_certify_a_range
+
 def reviewChanges (wholesale : Bool) (expiring : Nat) (redacted : Bool) : Prop :=
   wholesale = false ∧ expiring = 0 ∧ redacted = false
 

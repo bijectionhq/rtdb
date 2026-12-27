@@ -55,6 +55,13 @@
     "theorem": "link_closed_reference_spec"
   },
   {
+    "name": "a_pinned_absence_certifies_a_range",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
+    "find": "!membership && !pinned",
+    "replace": "!membership",
+    "theorem": "link_absence_range_spec"
+  },
+  {
     "name": "a_redacted_change_is_reviewable",
     "file": "rust/crates/tx/src/transact/adapter_resolve/staged_step.rs",
     "find": "!wholesale && expiring == 0 && !redacted",

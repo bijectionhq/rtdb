@@ -39,6 +39,11 @@ pub open spec fn closed_reference_spec<T, E>(reference: T, read: Result<bool, E>
     }
 }
 
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.absenceRange
+pub open spec fn absence_range_spec(membership: bool, pinned: bool) -> bool {
+    !membership && !pinned
+}
+
 // lean-link: predecessor_step = RTDB.Transaction.Predecessor.reviewChanges
 pub open spec fn review_changes_spec(wholesale: bool, expiring: usize, redacted: bool) -> bool {
     !wholesale && expiring == 0 && !redacted
@@ -87,6 +92,23 @@ pub(crate) fn closed_reference<T, E>(reference: T, read: Result<bool, E>) -> Res
         Ok(false) => Ok(None),
         Err(unread) => Err(unread),
     }
+}
+
+/// Membership rules out a range certificate before the pinned keys need to be materialized.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !membership ==> call_requires(pinned, ()),
+    ensures
+        membership ==> !out,
+        membership ==> forall|held: bool| #[trigger] absence_range_spec(membership, held) == out,
+        !membership ==> exists|held: bool| #[trigger] call_ensures(pinned, (), held)
+            && out == absence_range_spec(membership, held),
+))]
+pub(crate) fn absence_range<F: FnOnce() -> bool>(membership: bool, pinned: F) -> bool {
+    if membership { return false; }
+    let held = pinned();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(call_ensures(pinned, (), held)); }
+    !held
 }
 
 /// A redacted address cannot be checked again after the guard is certified.

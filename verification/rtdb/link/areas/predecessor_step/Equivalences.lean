@@ -31,6 +31,13 @@ theorem link_closed_reference_spec {T E : Type} [Nonempty T] [Nonempty E]
 #print axioms Predecessor.a_missing_definition_refuses_even_an_unlabelled_row
 #print axioms Predecessor.only_an_open_answer_discharges_the_reference
 
+theorem link_absence_range_spec (membership pinned : Bool) :
+    absence_range_spec membership pinned ↔ Predecessor.absenceRange membership pinned := by
+  cases membership <;> cases pinned <;> simp [absence_range_spec, Predecessor.absenceRange]
+
+#print axioms link_absence_range_spec
+#print axioms Predecessor.a_point_or_membership_cannot_certify_a_range
+
 theorem link_review_changes_spec (wholesale : Bool) (expiring : Nat) (redacted : Bool) :
     review_changes_spec wholesale expiring redacted ↔ Predecessor.reviewChanges wholesale expiring redacted := by
   cases wholesale <;> cases redacted <;> simp [review_changes_spec, Predecessor.reviewChanges]
