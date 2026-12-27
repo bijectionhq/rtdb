@@ -378,7 +378,7 @@
       ],
       "require": {
         "a key of another Cell has no selector in the audience of this one": "TenantMember::CapabilityKey \\{ cell, key_digest \\} if cell == realm =>\\s*Some\\(Self::CapabilityKey \\{ cell: cell\\.clone\\(\\), key_digest \\}\\),\\s*TenantMember::CapabilityKey \\{ \\.\\. \\} => None,",
-        "restricted audiences match the same tenant selector that publication derives": "TenantSelector::from_member\\(realm, member\\)\\.is_some_and\\(\\|selector\\| self\\.0\\.contains\\(\\&selector\\)\\)"
+        "restricted audiences match the same tenant selector that publication derives": "pub fn admits\\(&self, realm: &CellName, member: TenantMember<'_>\\) -> bool \\{\\s*let Some\\(selector\\) = PrincipalIdentity::from_member\\(realm, member\\) else \\{ return false \\};\\s*self\\.0\\.contains\\(&selector\\) \\|\\| match selector \\{\\s*PrincipalIdentity::CapabilityKey \\{ key_digest, \\.\\. \\} =>\\s*self\\.0\\.iter\\(\\)\\.filter_map\\(\\|named\\| named\\.actor_key\\(realm\\)\\)\\.any\\(\\|key\\| key\\.digest == key_digest\\),\\s*PrincipalIdentity::Local \\{ \\.\\. \\} \\| PrincipalIdentity::Oidc \\{ \\.\\. \\} => false,\\s*\\}\\s*\\}"
       }
     },
     {

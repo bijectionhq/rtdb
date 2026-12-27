@@ -27,7 +27,7 @@ class ClaimReadShellTests(ShellCase):
             ("new transactions begin with an empty bounded footprint",
              "Self(Mutex::new(ClaimFootprint::from_regions([])))", "Self(Mutex::new(ClaimFootprint::default()))"),
             ("the merge receives both locked sets with their own cardinalities",
-             "claim_step::merge(held, incoming)", "claim_step::merge(incoming, held)"),
+             "reads_step::merge(held, incoming)", "reads_step::merge(incoming, held)"),
             ("every merge plan preserves its chosen regions",
              "old.union(new)", "old.intersection(new)"),
             ("every merge plan preserves its chosen regions",

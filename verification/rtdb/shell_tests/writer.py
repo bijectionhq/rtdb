@@ -916,6 +916,9 @@ class WriterShellTests(ShellCase):
         window = "a fresh retry must be above the effective floor and within the smaller window"
         stage = "stage_decided takes only a decided append and marks its key as deciding at its position"
         for law, original, mutant in (
+            ("the default retry window is one hour",
+             "DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);",
+             "DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(7_200);"),
             (window, "DEFAULT_MAX_RETRY_WINDOW.min(history_window)", "DEFAULT_MAX_RETRY_WINDOW"),
             (window, "key, witnessed_lower, folded, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),",
              "key, witnessed_lower, None, DEFAULT_MAX_RETRY_WINDOW.as_micros(), history_window.as_micros(),"),

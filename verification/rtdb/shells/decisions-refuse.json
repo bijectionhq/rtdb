@@ -37,7 +37,7 @@
         "rust/crates/domain/src/scope.rs"
       ],
       "require": {
-        "a restricted decision clears only readable or written support": "DecisionSupport::Labels\\(labels\\) => \\(Basis::Labels, labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\)\\),\\s*DecisionSupport::Written => \\(Basis::Written, false\\),\\s*DecisionSupport::Open => \\(Basis::Open, false\\),\\s*\\};\\s*cleared\\(basis, access == RowAccess::All, readable\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)",
+        "a restricted decision clears only readable or written support": "DecisionSupport::Labels\\(labels\\) => \\(Basis::Labels, labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\)\\),\\s*DecisionSupport::Written => \\(Basis::Written, false\\),\\s*DecisionSupport::Open => \\(Basis::Open, false\\),\\s*\\};\\s*supported\\(basis, access == RowAccess::All, readable\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)",
         "a SQL decision read clears its whole table": "Self::Decision\\(visibility\\) => visibility\\.clear\\(governed, DecisionSupport::Open\\),"
       }
     },
