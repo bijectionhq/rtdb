@@ -43,6 +43,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "apply_name_step_confuses_applykind_inner": {
+      "defect": "`apply_name_step` answers `\"apply-left-join\"` where it must answer `\"apply-cross-join\"` for `ApplyKind::Inner`.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/apply_push.rs",
+          "find": "ApplyKind::Inner => \"apply-cross-join\",",
+          "replace": "ApplyKind::Inner => \"apply-left-join\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/apply_push.rs",
+          "function": "apply_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

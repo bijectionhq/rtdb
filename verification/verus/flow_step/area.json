@@ -264,6 +264,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "phase_effects_without_finished": {
+      "defect": "`phase_effects` no longer asks for `finished`.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "find": "(!finished, finished && success)",
+          "replace": "(!finished, success)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "phase_effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

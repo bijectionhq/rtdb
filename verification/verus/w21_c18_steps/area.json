@@ -1040,6 +1040,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prepared_step_inverts_rows_1": {
+      "defect": "`prepared_step` compares `rows == 1` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "ColumnInput::Evaluate if rows == 1 => PreparedCell::TryBorrow,",
+          "replace": "ColumnInput::Evaluate if rows != 1 => PreparedCell::TryBorrow,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "prepared_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

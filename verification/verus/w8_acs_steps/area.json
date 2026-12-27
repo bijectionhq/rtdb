@@ -1483,6 +1483,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "select_witness_without_unstaged": {
+      "defect": "`select_witness` no longer asks for `unstaged`.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "unstaged && !every_place\n}",
+          "replace": "!every_place\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "select_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "membership_record_optional": {
+      "defect": "Requires a record for nonmembers and lets members omit it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "if membership && record.is_none()",
+          "replace": "if !membership && record.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "component_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

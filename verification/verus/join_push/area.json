@@ -236,6 +236,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "join_name_step_confuses_joinkind_inner": {
+      "defect": "`join_name_step` answers `\"cross-join\"` where it must answer `\"inner-join\"` for `JoinKind::Inner`.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "JoinKind::Inner => \"inner-join\",",
+          "replace": "JoinKind::Inner => \"cross-join\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "join_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

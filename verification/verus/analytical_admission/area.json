@@ -727,6 +727,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "read_limit_confuses_ok_some_kind_limit": {
+      "defect": "`read_limit` answers `Cause::DeliveryLimit` where it must answer `Cause::OrdinaryLimit(kind, limit)` for `Ok(Some((kind, limit)))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Ok(Some((kind, limit))) => Cause::OrdinaryLimit(kind, limit),",
+          "replace": "Ok(Some((kind, limit))) => Cause::DeliveryLimit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

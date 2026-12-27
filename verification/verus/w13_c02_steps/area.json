@@ -978,6 +978,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "batch_admitted_without_same_seal": {
+      "defect": "`batch_admitted` no longer asks for `same_seal`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "same_seal && well_formed && openings == commits\n}",
+          "replace": "well_formed && openings == commits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "batch_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "path_admitted_without_index_ordinal": {
+      "defect": "`path_admitted` no longer asks for `index == ordinal`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "find": "index == ordinal && same_segment && positioned\n}",
+          "replace": "same_segment && positioned\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/sealed_frame/sealed_frame_step.rs",
+          "function": "path_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_consume_without_same_epoch": {
+      "defect": "`may_consume` no longer asks for `same_epoch`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "find": "same_epoch && same_clock && same_opening && same_log && current && !withdrawn\n}",
+          "replace": "same_clock && same_opening && same_log && current && !withdrawn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/time_step.rs",
+          "function": "may_consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

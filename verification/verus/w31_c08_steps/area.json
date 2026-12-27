@@ -271,6 +271,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "withdrawal_inverts_version_expected": {
+      "defect": "`withdrawal` compares `version == expected` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
+          "find": "Attempt::Preparing(version) if version == expected => Some(true),",
+          "replace": "Attempt::Preparing(version) if version != expected => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
+          "function": "withdrawal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -115,6 +115,431 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "birth_generation_always_1": {
+      "defect": "`birth_generation` always ends with the answer `1`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn birth_generation() -> u64 {\n    0",
+          "replace": "pub(super) fn birth_generation() -> u64 {\n    1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "birth_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "corrects_without_answered_held": {
+      "defect": "`corrects` no longer asks for `answered > held`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn corrects(held: u64, answered: u64, names_pool: bool) -> bool {\n    answered > held && names_pool",
+          "replace": "pub(super) fn corrects(held: u64, answered: u64, names_pool: bool) -> bool {\n    names_pool"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "corrects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_node_rejected": {
+      "defect": "Refuses a pool limited to one node.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn node_limit_usable(max_nodes: Option<u32>) -> bool {\n    match max_nodes {\n        Some(max) => max > 0,",
+          "replace": "pub(super) fn node_limit_usable(max_nodes: Option<u32>) -> bool {\n    match max_nodes {\n        Some(max) => max > 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "node_limit_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_usable_without_names_pool": {
+      "defect": "`envelope_usable` no longer asks for `names_pool`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "names_pool && finite_share && node_limit_usable(max_nodes)",
+          "replace": "finite_share && node_limit_usable(max_nodes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "envelope_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "summary_usable_without_now_millis_refresh_by_millis": {
+      "defect": "`summary_usable` no longer asks for `now_millis < refresh_by_millis`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn summary_usable(now_millis: i64, refresh_by_millis: i64, finite_share: bool) -> bool {\n    now_millis < refresh_by_millis && finite_share",
+          "replace": "pub(super) fn summary_usable(now_millis: i64, refresh_by_millis: i64, finite_share: bool) -> bool {\n    finite_share"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "function": "summary_usable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_keeps_cut_inverts_at_through": {
+      "defect": "`page_keeps_cut` compares `at == through` with `!=` in place of `==`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "Some(at) => at == through,",
+          "replace": "Some(at) => at != through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "page_keeps_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_follows_moves_the_bound_of_through_cut": {
+      "defect": "`page_follows` compares `through >= cut` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "through >= cut",
+          "replace": "through > cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "page_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_reported_moves_the_bound_of_reported_version": {
+      "defect": "`envelope_reported` compares `reported >= version` with `>` in place of `>=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "Some(reported) => reported >= version,",
+          "replace": "Some(reported) => reported > version,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "envelope_reported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "earlier_generation_wins": {
+      "defect": "Keeps the earlier generation when accepting an offer.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "if offered > held { offered } else { held }",
+          "replace": "if offered < held { offered } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "later_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "after_admit_confuses_admitstep_admit": {
+      "defect": "`after_admit` answers `if took { AdmitTurn::Next(AdmitStep::Open) } else { AdmitTurn::Unanswered }` where it must answer `if took { AdmitTurn::Next(AdmitStep::Probe) } else { AdmitTurn::Refused }` for `AdmitStep::Admit`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Probe) } else { AdmitTurn::Refused },",
+          "replace": "AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Open) } else { AdmitTurn::Unanswered },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "after_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_pool_accepted": {
+      "defect": "Reverses the identity check on a close request.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "if !row.same_pool { return CloseTurn::Malformed; }",
+          "replace": "if row.same_pool { return CloseTurn::Malformed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "close_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reconciles_answers_false_for_poolstate_closed": {
+      "defect": "`reconciles` answers `false` where it must answer `true` for `PoolState::Closed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Closed => true,\n        PoolState::Admitting | PoolState::Open => unreported || marked,",
+          "replace": "PoolState::Closed => false,\n        PoolState::Admitting | PoolState::Open => unreported || marked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "reconciles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeats_answers_false_for_poolstate_open": {
+      "defect": "`repeats` answers `false` where it must answer `true` for `PoolState::Open`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Open => true,\n        PoolState::Admitting | PoolState::Closed => false,",
+          "replace": "PoolState::Open => false,\n        PoolState::Admitting | PoolState::Closed => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "repeats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "heeds_departure_answers_false_for_poolstate_closed": {
+      "defect": "`heeds_departure` answers `false` where it must answer `true` for `PoolState::Closed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Closed => true,\n        PoolState::Admitting | PoolState::Open => false,",
+          "replace": "PoolState::Closed => false,\n        PoolState::Admitting | PoolState::Open => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "heeds_departure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changes_report_answers_false_for_poolstate_open": {
+      "defect": "`changes_report` answers `false` where it must answer `true` for `PoolState::Open`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Open => true,\n        PoolState::Closed => departed,",
+          "replace": "PoolState::Open => false,\n        PoolState::Closed => departed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "changes_report",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_told_without_complete": {
+      "defect": "`roster_told` no longer asks for `complete`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "complete && changed\n}",
+          "replace": "changed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "roster_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "may_retire_without_released": {
+      "defect": "`may_retire` no longer asks for `released`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "released && (closed || drained)\n}",
+          "replace": "(closed || drained)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "may_retire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "progress_without_empty": {
+      "defect": "`progress` no longer asks for `empty`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "else if empty && may_request { Progress::Retire }",
+          "replace": "else if may_request { Progress::Retire }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stage_serves_answers_false_for_poolstate_open_poolstate_closed": {
+      "defect": "`stage_serves` answers `false` where it must answer `true` for `PoolState::Open | PoolState::Closed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub fn stage_serves(stage: PoolState) -> bool {\n    match stage {\n        PoolState::Open | PoolState::Closed => true,",
+          "replace": "pub fn stage_serves(stage: PoolState) -> bool {\n    match stage {\n        PoolState::Open | PoolState::Closed => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "stage_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pool_places_answers_true_for_poolstate_admitting_poolstate_closed": {
+      "defect": "`pool_places` answers `true` where it must answer `false` for `PoolState::Admitting | PoolState::Closed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "PoolState::Open => same_class,\n        PoolState::Admitting | PoolState::Closed => false,",
+          "replace": "PoolState::Open => same_class,\n        PoolState::Admitting | PoolState::Closed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "pool_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charter_serves_without_same_class": {
+      "defect": "`charter_serves` no longer asks for `same_class`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "same_class && stage_serves(stage)",
+          "replace": "stage_serves(stage)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "charter_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commissioned_stands_without_same_class": {
+      "defect": "`commissioned_stands` no longer asks for `same_class`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "same_class && !chartered\n}",
+          "replace": "!chartered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "commissioned_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_serves_answers_true_for_charterentry_removed": {
+      "defect": "`roster_serves` answers `true` where it must answer `false` for `CharterEntry::Removed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => false,",
+          "replace": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "roster_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_changed_inverts_same": {
+      "defect": "`roster_changed` takes `!same` without its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "Some(same) => !same,",
+          "replace": "Some(same) => same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "roster_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_order_moves_the_bound_of_left_sequence_right_sequence": {
+      "defect": "`birth_order` compares `left_sequence > right_sequence` with `>=` in place of `>`.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence > right_sequence {",
+          "replace": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence >= right_sequence {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "function": "birth_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

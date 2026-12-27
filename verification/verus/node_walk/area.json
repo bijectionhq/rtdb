@@ -135,6 +135,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "relationnode_rewrite_inputs_step_confuses_childinputs_one_body": {
+      "defect": "`rewrite_inputs_step` answers `self.child_inputs()` where it must answer `ChildInputs::One(body)`.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Self::Let { body, .. } => ChildInputs::One(body),",
+          "replace": "Self::Let { body, .. } => self.child_inputs(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "function": "rewrite_inputs_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relationnode_rewrite_step_confuses_ordinality_field_scope_childinputs": {
+      "defect": "`rewrite_step` answers `None` where it must answer `Some(Self::Ordinality { input, field, scope })` for `(Self::Ordinality { field, scope, .. }, ChildInputs::One(input))`.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "Some(Self::Ordinality { input, field, scope }),",
+          "replace": "None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "function": "rewrite_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

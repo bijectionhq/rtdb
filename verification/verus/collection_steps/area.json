@@ -951,6 +951,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resume_at_expiry": {
+      "defect": "Resumes a scan at the instant its interval expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "power_of_two && age < interval && room",
+          "replace": "power_of_two && age <= interval && room"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "resumable_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "save_continuation_in_backlog": {
+      "defect": "Includes the transient continuation in the durable backlog.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    Some((saved, reported))\n}",
+          "replace": "    Some((reported, reported))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "page_backlog",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
