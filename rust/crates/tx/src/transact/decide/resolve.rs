@@ -41,6 +41,10 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     ) {
         return Err(invalid_record());
     }
+    check_resolution_metadata(tx)
+}
+
+fn check_resolution_metadata(tx: &ResolvedTransact) -> Result<()> {
     if !resolve_step::resolution_metadata(
         tx.metadata.has_non_staging_edits(),
         tx.staging_settlement().map(|_| tx.has_erasure_staging_release()),

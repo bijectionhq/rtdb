@@ -35059,15 +35059,17 @@ rust/crates/tx/src/transact/decide.rs	session_resolution	shell	projects the inte
 rust/crates/tx/src/transact/decide.rs	table_unchanged	shell	Check the erase history before scanning the entities and pass intersecting histories through the visibility and change checks.
 rust/crates/tx/src/transact/decide.rs	validate_written_basis	shell	passes basis order to claim_step::covered and maps rejection to WRITTEN_BASIS
 rust/crates/tx/src/transact/decide/author.rs	names_a_unit	shell	applies the erased unit check to a stored units cell
-rust/crates/tx/src/transact/decide/author.rs	of	shell	checks table clearance, projects the units and id kinds of each put into untyped_put and maps its typed refusal before retaining the arm
+rust/crates/tx/src/transact/decide/author.rs	of	shell	Clears the tables before inspecting each put with untyped_rows and returns the first typed refusal.
 rust/crates/tx/src/transact/decide/author.rs	stages	shell	maps the staging refusal to invalid_record
 rust/crates/tx/src/transact/decide/author.rs	typed	shell	passes the admitted clearance to the client constructor
+rust/crates/tx/src/transact/decide/author.rs	untyped_rows	shell	Collects unit and binary ID evidence for untyped_put, skipping the ID scan when a unit already decides the refusal.
 rust/crates/tx/src/transact/decide/author.rs	writes	shell	constructs the engine witness inside the decision boundary
 rust/crates/tx/src/transact/decide/resolve.rs	canonical_resolution	shell	frames the admission and forwards the custody dependency to RecordedRequest
+rust/crates/tx/src/transact/decide/resolve.rs	check_resolution_metadata	shell	Passes non-staging edits and the optional release to resolution_metadata and maps rejection to invalid_record.
 rust/crates/tx/src/transact/decide/resolve.rs	decide_resolution	shell	Reads the retry, applies the named operations, and projects takes_models and resolution_deadline into the record. The expiry-folded-total and erasure-removal shells pin the cut, model operation and inherited deadlines.
 rust/crates/tx/src/transact/decide/resolve.rs	is_family_erase_resolution	shell	checks the namespace before passing the admission result to the resolution step
 rust/crates/tx/src/transact/decide/resolve.rs	retry_receipt	shell	looks up the member slot and translates replay eligibility to a receipt or key conflict
-rust/crates/tx/src/transact/decide/resolve.rs	validate_admission	shell	Projects the sole effect, sorted digests, scoped identity, timing and release evidence into unique_resolution, resolution_receipt and resolution_metadata.
+rust/crates/tx/src/transact/decide/resolve.rs	validate_admission	shell	Checks the sole effect and scoped retry through unique_resolution and resolution_receipt before checking the settlement.
 rust/crates/tx/src/transact/decide/router.rs	affected_model	shell	collects unmasked versions and the identity selected by the samples
 rust/crates/tx/src/transact/decide/router.rs	append_router	shell	assembles the record with the bounded erase deadline
 rust/crates/tx/src/transact/decide/router.rs	append_taint	shell	appends the paired lifecycle and model effects unless skip_taint applies
