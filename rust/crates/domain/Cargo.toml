@@ -3,7 +3,7 @@ name = "rtdb-domain"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
+license.workspace = true
 publish = false
 
 [package.metadata.verus]

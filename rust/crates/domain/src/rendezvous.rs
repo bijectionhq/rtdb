@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-FSL-1.1-Apache-2.0
+// SPDX-License-Identifier: MPL-2.0
 //! Generic rendezvous hashing with caller-owned domain separators.
 
 #[allow(clippy::indexing_slicing, reason = "The shared prefix bounds both byte slices.")]

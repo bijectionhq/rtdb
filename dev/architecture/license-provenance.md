@@ -25,17 +25,27 @@ The comparison finds copied text, and cannot find a rewrite.
 | --- | --- | --- |
 | `rtdb-budget` | No file carried the tag, and only common lines match. | Now `license.workspace = true` |
 | `rtdb-effects` | No file carried the tag. The lines that `guidance.rs` shares with Bijection's `dst_scope` were committed in RTDB first. | Now `license.workspace = true` |
-| `rtdb-domain` | `rendezvous.rs` carries the FSL SPDX line and descends from `affinity.rs`. | Unchanged |
-| `rtdb-value` | The tagged file has left, but `codec.rs` matches FSL source in Bijection. | Unchanged |
+| `rtdb-domain` | `rendezvous.rs` descends from `affinity.rs`, which Bijection wrote and Convex did not. | Now `license.workspace = true` |
+| `rtdb-value` | The tagged file has left. `codec.rs` matches source that Bijection wrote and Convex did not. | Now `license.workspace = true` |
 
-`rust/crates/domain/src/rendezvous.rs` keeps its SPDX line.
+The FSL term on `rtdb-domain` and `rtdb-value` came with Bijection's repository license, which covers both Convex's code and Bijection's own.
+The change of 2026-12-27 was requested on the rule that code which Bijection alone wrote is MPL-2.0 in RTDB.
+The history of Bijection includes the history of Convex, and no Convex code was found in either crate.
+
+`rust/crates/domain/src/rendezvous.rs` now names MPL-2.0 in its SPDX line.
 Its `score` and `rank` functions and one test follow `affinity.rs`.
-`rendezvous/prefix.rs` and `rendezvous_step.rs` were taken out of it later and carry no line of their own.
+In Bijection, `992fae210cf` (2026-10-18, Sacha Ichbiah) first wrote the score, its order and that test, in `crates/funrun/src/pool.rs`.
+The same author had created that file in `393d909a6fa` (2026-10-15), and `10d040f2354` moved the ranking to the `affinity` crate.
+Convex's tree at `30fb40c2820` (2026-11-13), an upstream commit later than the first two, has no rendezvous hashing.
+`rendezvous/prefix.rs` and `rendezvous_step.rs` were taken out of it later, in RTDB.
 
 `rust/crates/value/src/codec.rs` shares 116 of its 282 compared lines, mostly specifications, with `crates/value/src/digest/image.rs` and `restore.rs` in Bijection.
 Bijection had them on 2026-12-22 (`c5bea7d1e9a`), and RTDB on 2026-12-23 (`d6c76aa80b`).
-Both commits have the same author, and nothing found ties these lines to Convex source.
+Both commits have the same author, and the names of the shared traits and types do not occur in Convex's tree at `30fb40c2820`.
 `format_tag.rs` also matches Bijection, but RTDB committed it first.
+
+Every Rust file of both crates was compared with the Rust files under `crates/` in that tree, on lines of 25 characters or more.
+Only derives, attributes, imports, common signatures and similar single lines match, and at most six in one file.
 
 `rust/crates/value/data/tzdb` holds OpenJDK data with its own `LICENSE`, `ADDITIONAL_LICENSE_INFO` and `ASSEMBLY_EXCEPTION`.
 The license expression of `rtdb-value` has never named it.
@@ -51,9 +61,8 @@ Which of the two came first was not established.
 
 ## What needs a decision
 
-1. Whether `rendezvous.rs` and the two files taken out of it may be MPL-2.0, or should be replaced by an independent implementation.
-2. Whether the owner of Bijection licenses the shared part of `codec.rs` under MPL-2.0. If so, `rtdb-value` can use the workspace license, subject to the next question.
-3. Whether the expression of `rtdb-value` must name the license of the timezone data.
-4. Which license and notices `rtdb-geometry` must carry. Its adoption removed the license text and the copyright notice.
-5. Where `rtdb-text`'s shared lines came from.
-6. Whether the FSL text must return to this repository, which still names that license but no longer holds it.
+1. Confirmation, from whoever holds Bijection's copyright, of the rule applied to `rendezvous.rs` and `codec.rs`.
+2. Whether the expression of `rtdb-value` must name the license of the timezone data.
+3. Which license and notices `rtdb-geometry` must carry. Its adoption removed the license text and the copyright notice.
+4. Where `rtdb-text`'s shared lines came from.
+5. Whether the FSL text must return to this repository for `rtdb-geometry`. No manifest or source file names that license now.
