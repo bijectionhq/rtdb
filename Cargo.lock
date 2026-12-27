@@ -4727,7 +4727,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
- "sha2",
+ "sha2 0.10.9",
  "tokio",
  "tokio-util",
  "uuid",
@@ -4894,7 +4894,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-value",
  "serde",
- "sha2",
+ "sha2 0.10.9",
  "uuid",
 ]
 
