@@ -437,6 +437,8 @@
         "rtdb_adapter_api::typed_step::guard_recipe_consistent": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::membership_group_conflicts_ordered": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs",
+        "rtdb_adapter_api::typed_step::place_read": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::queries_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::ranked_cursor_bounds_valid": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::section_cursor_allowed": "rust/crates/adapter-api/src/typed_step.rs",
@@ -447,6 +449,34 @@
         "rtdb_adapter_api::typed_step::wkb_within_limit": "rust/crates/adapter-api/src/typed_step.rs"
       },
       "controls": {
+        "place_read_leaks_work": {
+          "function": "rtdb_adapter_api::typed_step::place_read",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "read.cut_evidence || read.work || read.record",
+          "replace": "read.cut_evidence || read.record",
+          "defect": "Lets a place reader request a database work report."
+        },
+        "place_read_admits_lookup": {
+          "function": "rtdb_adapter_api::typed_step::place_read",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "!read.join && !read.lookup && read.queries != 0",
+          "replace": "!read.join && read.queries != 0",
+          "defect": "Lets a lookup bypass the place predicates."
+        },
+        "place_read_accepts_system_field": {
+          "function": "rtdb_adapter_api::typed_step::place_operand",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "!matches!(first, Some(b'_'))",
+          "replace": "!matches!(first, Some(b'-'))",
+          "defect": "Admits a system field as an ordinary place column."
+        },
+        "place_read_accepts_registry": {
+          "function": "rtdb_adapter_api::typed_step::place_operand",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "PlaceOperand::Units | PlaceOperand::Registry => false,",
+          "replace": "PlaceOperand::Units => false, PlaceOperand::Registry => true,",
+          "defect": "Admits a registry that can name other places."
+        },
         "read_time_on_incomplete_opening": {
           "function": "rtdb_adapter_api::typed::read_admission::step::witnessed_time",
           "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",

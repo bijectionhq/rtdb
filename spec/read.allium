@@ -1549,7 +1549,9 @@ entity SealedSnapshotRead {
 -- Such a request is unwitnessed, holds at least one query and names exactly that place and no family in each of them.
 -- Its shapes are rows, primary rows, counts, groups, instant series, text, vector and spatial.
 -- It asks for no cut evidence, signed cut, epoch, work report, recorded answer, staged edit, join or speculative head.
+-- A lookup names its own targets and cannot accompany these place queries.
 -- Its filters choose no place by a registry and name no units, no span and no other system field spelled as a field.
+-- This restriction applies to spatial field names and keyset columns at every depth of a Boolean filter.
 -- Row visibility and the erasure masks apply to it as to every read.
 -- Its page names the cut, so its reader learns how far the log has advanced and nothing of what was written elsewhere.
 -- Data Read refuses every other restricted request before opening a database, requesting a read index or relaying the request.

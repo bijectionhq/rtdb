@@ -7,7 +7,8 @@
 
 use rtdb_domain::scope::ScopeFilter;
 
-use super::proto;
+use super::{proto, step};
+use step::PlaceOperand;
 
 /// Whether this reader may ask this read. A scope of no label or of several is refused, as is every request that reaches
 /// beyond the one place. The check reads the request and the scope alone, so a refusal tells nothing of what is stored.
@@ -26,11 +27,14 @@ fn stays_at(place: &[u8], request: &proto::ReadRequest) -> bool {
     // Every field is named, so a new one does not reach a reader of one place unseen.
     let proto::ReadRequest {
         identity: _, database: _, writer_epoch: _, wait_millis: _, max_page_bytes: _, require_audit_proof: _,
-        selector, queries, require_cut_evidence, report_work, expect_versions, record_answers, signed_cut, unwitnessed, join,
+        selector, queries, require_cut_evidence, report_work, expect_versions, record_answers, signed_cut, unwitnessed, join, lookup,
     } = request;
-    let asks_of_database = *require_cut_evidence || *report_work || *record_answers || expect_versions.is_some() || signed_cut.is_some()
-        || !*unwitnessed || matches!(selector, Some(proto::read_request::Selector::Speculative(_)));
-    !asks_of_database && join.is_none() && !queries.is_empty() && queries.iter().all(|query| query_stays_at(place, query))
+    step::place_read(step::PlaceRead {
+        cut_evidence: *require_cut_evidence, work: *report_work, record: *record_answers,
+        versions: expect_versions.is_some(), signed_cut: signed_cut.is_some(), unwitnessed: *unwitnessed,
+        speculative: matches!(selector, Some(proto::read_request::Selector::Speculative(_))),
+        join: join.is_some(), lookup: lookup.is_some(), queries: queries.len(),
+    }) && queries.iter().all(|query| query_stays_at(place, query))
 }
 
 fn query_stays_at(place: &[u8], query: &proto::Query) -> bool {
@@ -57,30 +61,38 @@ fn predicate_stays_at(place: &[u8], predicate: &proto::Predicate) -> bool {
 }
 
 fn filter_stays(filter: &proto::Filter) -> bool {
-    use proto::filter::Filter;
-    match &filter.filter {
-        // The decoder refuses an absent filter.
-        None => true,
-        Some(Filter::Compare(compare)) => column_stays(compare.column.as_ref()),
-        Some(Filter::In(within)) => column_stays(within.column.as_ref()),
-        Some(Filter::Prefix(prefix)) => column_stays(prefix.column.as_ref()),
-        Some(Filter::IsNull(column)) => column_stays(Some(column)),
-        Some(Filter::Contains(contains)) => column_stays(contains.column.as_ref()),
-        Some(Filter::Keyset(bound)) => bound.order.iter().all(|key| column_stays(key.column.as_ref())),
-        Some(Filter::And(filters) | Filter::Or(filters)) => filters.filters.iter().all(filter_stays),
-        Some(Filter::Not(filter)) => filter_stays(filter),
-        // These choose places by the rows of a registry, or leave out some of every place.
-        Some(Filter::PlaceSet(_) | Filter::PlaceSetUnion(_) | Filter::Cleared(_)) => false,
+    // The decoder refuses an absent filter.
+    filter.filter.as_ref().is_none_or(term_stays)
+}
+
+fn term_stays(term: &proto::filter::Filter) -> bool {
+    use proto::filter::{Compare, Contains, Filter, In, Prefix};
+    match term {
+        Filter::Compare(Compare { column, .. }) | Filter::In(In { column, .. })
+        | Filter::Prefix(Prefix { column, .. }) | Filter::Contains(Contains { column, .. }) => column_stays(column.as_ref()),
+        Filter::IsNull(column) => column_stays(Some(column)),
+        Filter::Spatial(area) => field_stays(&area.column),
+        Filter::Keyset(bound) => order_stays(&bound.order),
+        Filter::And(filters) | Filter::Or(filters) => filters.filters.iter().all(filter_stays),
+        Filter::Not(filter) => filter_stays(filter),
+        Filter::PlaceSet(_) | Filter::PlaceSetUnion(_) => step::place_operand(PlaceOperand::Registry),
     }
 }
 
-/// A condition on the units or the span of a row is served from an index that covers every place at once.
+fn order_stays(order: &[proto::OrderKey]) -> bool {
+    order.iter().all(|key| column_stays(key.column.as_ref()))
+}
+
+fn field_stays(name: &str) -> bool {
+    step::place_operand(PlaceOperand::Field(name.as_bytes().first().copied()))
+}
+
 fn column_stays(column: Option<&proto::Column>) -> bool {
     use proto::column::Column;
     match column.and_then(|column| column.column.as_ref()) {
-        Some(Column::Units(_)) => false,
-        Some(Column::Field(name)) => !name.starts_with('_'),
-        Some(Column::Id(_) | Column::ValidFrom(_) | Column::ValidTo(_) | Column::Expires(_)) | None => true,
+        Some(Column::Units(_)) => step::place_operand(PlaceOperand::Units),
+        Some(Column::Field(name)) => field_stays(name),
+        Some(Column::Id(_) | Column::ValidFrom(_) | Column::ValidTo(_) | Column::Expires(_)) | None => step::place_operand(PlaceOperand::Row),
     }
 }
 
@@ -123,6 +135,8 @@ mod tests {
     fn a_reader_of_one_place_reads_that_place() {
         assert!(reader_may_ask(&scope(&[PLACE]), &read(vec![query(&[PLACE]), query(&[PLACE])])));
         assert!(reader_may_ask(&scope(&[PLACE]), &filtered(is_null(Column::Field("amount".into())))));
+        let spatial = filter::Filter::Spatial(filter::Spatial { column: "location".into(), ..Default::default() });
+        assert!(reader_may_ask(&scope(&[PLACE]), &filtered(spatial)));
     }
 
     #[test]
@@ -146,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_reader_of_one_place_is_told_nothing_of_the_database() {
-        let asked: [fn(&mut proto::ReadRequest); 9] = [
+        let asked: [fn(&mut proto::ReadRequest); 11] = [
             |read| read.require_cut_evidence = true,
             |read| read.report_work = true,
             |read| read.record_answers = true,
@@ -155,6 +169,8 @@ mod tests {
             |read| read.unwitnessed = false,
             |read| read.join = Some(Default::default()),
             |read| read.selector = Some(proto::read_request::Selector::Speculative(proto::Empty {})),
+            |read| read.lookup = Some(proto::read_request::Lookup::Indexed(Default::default())),
+            |read| read.lookup = Some(proto::read_request::Lookup::System(Default::default())),
             |read| read.queries.clear(),
         ];
         for ask in asked {
@@ -171,7 +187,12 @@ mod tests {
             is_null(Column::Field("_span".into())),
             filter::Filter::PlaceSet(Default::default()),
             filter::Filter::PlaceSetUnion(Default::default()),
-            filter::Filter::Cleared(Default::default()),
+            filter::Filter::Spatial(filter::Spatial { column: "_span".into(), ..Default::default() }),
+            filter::Filter::Keyset(filter::KeysetBound {
+                order: vec![proto::OrderKey {
+                    column: Some(proto::Column { column: Some(Column::Units(proto::Empty {})) }), ..Default::default()
+                }], ..Default::default()
+            }),
         ];
         for reach in reaching {
             let nested = filter::Filter::And(filter::Filters { filters: vec![proto::Filter { filter: Some(reach.clone()) }] });

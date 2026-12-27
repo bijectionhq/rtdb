@@ -1,7 +1,7 @@
 //! Pure verified wire-codec validation and state-decision steps carved from `adapter-api/src/typed.rs`.
 //!
 //! Covers index-staging admission, stage failure shapes, index-option consistency, union selector
-//! classification, query/overlay limits, staged overlay mutual exclusion, describe/fuse/spatial
+//! classification, single-place reads, query/overlay limits, staged overlay mutual exclusion, describe/fuse/spatial
 //! query validation, ranked/section cursor validation, change projection rules, and guard recipe
 //! consistency.
 //!
@@ -11,6 +11,51 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The request fields that can widen a read beyond the caller's single place.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct PlaceRead {
+    pub(crate) cut_evidence: bool,
+    pub(crate) work: bool,
+    pub(crate) record: bool,
+    pub(crate) versions: bool,
+    pub(crate) signed_cut: bool,
+    pub(crate) unwitnessed: bool,
+    pub(crate) speculative: bool,
+    pub(crate) join: bool,
+    pub(crate) lookup: bool,
+    pub(crate) queries: usize,
+}
+
+/// Only a nonempty batch of unwitnessed queries can be confined to a place by its predicates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (read.queries > 0 && read.unwitnessed && !read.lookup && !read.join && !read.speculative
+        && !read.cut_evidence && !read.signed_cut && !read.work && !read.record && !read.versions),
+))]
+pub(crate) fn place_read(read: PlaceRead) -> bool {
+    let database = read.cut_evidence || read.work || read.record || read.versions || read.signed_cut;
+    read.unwitnessed && !database && !read.speculative && !read.join && !read.lookup && read.queries != 0
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum PlaceOperand {
+    Row,
+    Field(Option<u8>),
+    Units,
+    Registry,
+}
+
+/// Units and registry selections reach across places. A field spelling cannot stand for a system column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (operand is Row || (operand matches PlaceOperand::Field(first) && first != Some(b'_'))),
+))]
+pub(crate) fn place_operand(operand: PlaceOperand) -> bool {
+    match operand {
+        PlaceOperand::Row => true,
+        PlaceOperand::Field(first) => !matches!(first, Some(b'_')),
+        PlaceOperand::Units | PlaceOperand::Registry => false,
+    }
+}
 
 /// Decoded shape of a described stage's optional stall code and failed row.
 #[derive(Clone, Copy)]
