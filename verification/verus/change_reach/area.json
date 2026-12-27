@@ -112,8 +112,8 @@
       "mutate": [
         {
           "file": "verification/verus/change_reach/laws.rs",
-          "find": "expiring_at(place, from, to)",
-          "replace": "{ let _ = from; expiring_at(place, to, to) }"
+          "find": "Some((from, to)) => Some(expiring_at(place, from, to)),",
+          "replace": "Some((_, to)) => Some(expiring_at(place, to, to)),"
         }
       ],
       "expect": [
