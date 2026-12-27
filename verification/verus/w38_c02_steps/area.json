@@ -1,0 +1,54 @@
+{
+  "summary": "Pure decisions for the feeds, reads and failed sends of a hosted database, and for the rows that an index counts wrong for good.",
+  "caller_sources": [
+    "rust/crates/client/src/database.rs",
+    "rust/crates/tx/src/transact/left_counts.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_w38_step::makes_room": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::has_stood": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::asks_twice": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::copy_lane": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::sole": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::unopened": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::opening": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::following": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::next_feed": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::database_w38_step::undecided": "rust/crates/client/src/database/database_w38_step.rs",
+    "proof::left_counts_step::one_more": "rust/crates/tx/src/transact/left_counts/left_counts_step.rs",
+    "proof::laws::a_feed_ends_alike_before_and_after_its_registration": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::a_page_always_reaches_the_caller": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::only_a_broken_feed_is_opened_again": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::a_feed_that_never_opened_repeats_only_what_may_repeat": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::idle_feeds_stay_within_their_bound": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::a_recorded_read_has_one_copy": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::a_count_never_goes_down": "verification/verus/w38_c02_steps/laws.rs",
+    "proof::laws::counts_keep_their_order": "verification/verus/w38_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c02_left_counts_one_more": {
+      "defect": "Starts a full count again from zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/left_counts/left_counts_step.rs",
+          "find": "    if rows == u64::MAX { rows } else { rows + 1 }\n",
+          "replace": "    if rows == u64::MAX { 0 } else { rows + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/left_counts/left_counts_step.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

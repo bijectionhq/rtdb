@@ -1,4 +1,6 @@
 //! A staging attempt controls admission. Only a provider receipt settles the outstanding transfer.
+//!
+//! `verification/verus/w38_c09_steps` mounts this file.
 
 use rtdb_blob::CancelSettlement;
 #[cfg(verus_keep_ghost)]
@@ -37,22 +39,30 @@ pub enum CancelObligation {
     PhysicallyDischarged(CancelSettlement),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What the attempt still owes. Only a definite settlement discharges the provider handle, whatever the admission says.
+pub open spec fn owed(authority: CancelAuthority, settlement: CancelSettlement) -> CancelObligation {
+    if !(settlement is Pending) {
+        CancelObligation::PhysicallyDischarged(settlement)
+    } else if authority is Open {
+        CancelObligation::Open
+    } else {
+        CancelObligation::LogicallyClosedPhysicalOwed
+    }
+}
+
+}
+
 /// Classifies the logical-closure vs physical-reclamation obligation of a
 /// cancelled upload from:
 /// - the durable admission state of this operation's attempt,
 /// - the exact provider settlement produced by [`rtdb_blob::upload::settle_cancelled_upload`].
 /// A pending handle remains owed through both stages of closure.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match settlement {
-        CancelSettlement::Pending => {
-            if matches!(authority, CancelAuthority::Draining | CancelAuthority::LogicallyClosed) {
-                CancelObligation::LogicallyClosedPhysicalOwed
-            } else {
-                CancelObligation::Open
-            }
-        }
-        settled => CancelObligation::PhysicallyDischarged(settled),
-    }
+    out == owed(authority, settlement),
+    out is PhysicallyDischarged <==> !(settlement is Pending),
 ))]
 pub fn settle_cancel_obligation(
     authority: CancelAuthority,

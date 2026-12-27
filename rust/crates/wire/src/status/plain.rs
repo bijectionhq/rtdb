@@ -7,51 +7,13 @@ use rtdb_value::error::Anomaly;
 
 use crate::error_codec;
 
-/// The codes of gRPC, by their numbers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Code {
-    Ok = 0,
-    Cancelled = 1,
-    Unknown = 2,
-    InvalidArgument = 3,
-    DeadlineExceeded = 4,
-    NotFound = 5,
-    AlreadyExists = 6,
-    PermissionDenied = 7,
-    ResourceExhausted = 8,
-    FailedPrecondition = 9,
-    Aborted = 10,
-    OutOfRange = 11,
-    Unimplemented = 12,
-    Internal = 13,
-    Unavailable = 14,
-    DataLoss = 15,
-    Unauthenticated = 16,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plain_step;
+pub use plain_step::Code;
 
 impl Code {
     /// The code of `number`, or `Unknown` for a number that no code has.
-    pub const fn from_i32(number: i32) -> Self {
-        match number {
-            0 => Self::Ok,
-            1 => Self::Cancelled,
-            3 => Self::InvalidArgument,
-            4 => Self::DeadlineExceeded,
-            5 => Self::NotFound,
-            6 => Self::AlreadyExists,
-            7 => Self::PermissionDenied,
-            8 => Self::ResourceExhausted,
-            9 => Self::FailedPrecondition,
-            10 => Self::Aborted,
-            11 => Self::OutOfRange,
-            12 => Self::Unimplemented,
-            13 => Self::Internal,
-            14 => Self::Unavailable,
-            15 => Self::DataLoss,
-            16 => Self::Unauthenticated,
-            _ => Self::Unknown,
-        }
-    }
+    pub const fn from_i32(number: i32) -> Self { plain_step::code_of(number) }
 }
 
 #[derive(Clone, Debug)]

@@ -30,6 +30,8 @@ use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBo
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mask_w38_step;
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -838,12 +840,9 @@ impl LineageErasures {
                 retired.update(through.to_be_bytes());
                 // An opened run can cover more than the retirement floor.
                 // Its answers may advance without another floor change.
-                if let Some(run) = self.runs.get(&issuer) {
-                    retired.update([1]);
-                    retired.update(run.0.through().to_be_bytes());
-                } else {
-                    retired.update([0]);
-                }
+                let run = self.runs.get(&issuer);
+                retired.update([mask_w38_step::run_marker(run.is_some())]);
+                if let Some(run) = run { retired.update(run.0.through().to_be_bytes()); }
             }
             // Sorted keys let us finalize one prefix at a time. At most
             // 65536 commitments are shared across clones of this snapshot.
@@ -852,7 +851,7 @@ impl LineageErasures {
             while let Some(first) = keys.next() {
                 let prefix = ClosureScope::prefix(first);
                 let mut digest = Sha256::new_with_prefix(first);
-                while let Some(unit) = keys.next_if(|unit| ClosureScope::prefix(unit) == prefix) {
+                while let Some(unit) = keys.next_if(|unit| mask_w38_step::same_prefix(ClosureScope::prefix(unit), prefix)) {
                     digest.update(unit);
                 }
                 prefixes.push((prefix, digest.finalize().into()));

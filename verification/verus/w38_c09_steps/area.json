@@ -1,0 +1,151 @@
+{
+  "summary": "Pure decisions for the pages of an analytical client and for the obligation of a cancelled upload.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/analytical.rs",
+    "rust/crates/store/src/fork_upload/staging.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::analytical_step::fits": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::analytical_step::page_budget": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::analytical_step::is_plain": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::analytical_step::is_of_page": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::analytical_step::observed": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::analytical_step::cut_time": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "proof::cancellation::settle_cancel_obligation": "rust/crates/store/src/fork_upload/cancellation.rs",
+    "proof::laws::a_granted_limit_is_granted_again": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::a_lower_ceiling_grants_no_more": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::an_absence_is_never_read_as_a_version": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::only_the_first_position_has_no_time": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::closure_discharges_nothing": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::an_unfenced_upload_stays_owed": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::a_fenced_upload_is_discharged": "verification/verus/w38_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c09_analytical_fits": {
+      "defect": "Decodes a request one byte over the ceiling or more.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    framed <= ceiling\n",
+          "replace": "    framed >= ceiling\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_analytical_page_budget": {
+      "defect": "Grants a page that may hold no byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "bytes > 0 && bytes <= ceiling as u64",
+          "replace": "bytes <= ceiling as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "page_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_analytical_is_plain": {
+      "defect": "Takes a query that continues a section.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    same && !staged && !continued\n",
+          "replace": "    same && !staged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "is_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_analytical_is_of_page": {
+      "defect": "Answers a page with rows of another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    same_database && position == at && same_table\n",
+          "replace": "    same_database && same_table\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "is_of_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_analytical_observed": {
+      "defect": "Reports an absent version as the version of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "        None => Seen::NoneThrough(at),\n    }\n}\n\n/// The time",
+          "replace": "        None => Seen::Base(at),\n    }\n}\n\n/// The time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_analytical_cut_time": {
+      "defect": "Gives the position before the first commit a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    if at > 0 { Some(micros) } else { None }\n",
+          "replace": "    Some(micros)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c09_cancellation_settle_cancel_obligation": {
+      "defect": "Discharges an upload that may still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/cancellation.rs",
+          "find": "            } else {\n                CancelObligation::Open\n            }\n        }\n        settled =>",
+          "replace": "            } else {\n                CancelObligation::PhysicallyDischarged(settlement)\n            }\n        }\n        settled =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/cancellation.rs",
+          "function": "settle_cancel_obligation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

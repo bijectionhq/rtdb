@@ -17,6 +17,7 @@ use rtdb_domain::{
 use sha2::{Digest, Sha256};
 
 use crate::data::v1 as proto;
+use super::recovery_certificate::CertifiedDatabase;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;
@@ -96,6 +97,8 @@ pub fn verify(read: &proto::RecoveryCertificateRead, context: ReadContext<'_>, s
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod surviving_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_certificate_read_w38_step;
 
 /// The two kinds of admission cannot stand in for one another.
 pub enum LiveWriter {}
@@ -145,41 +148,12 @@ pub fn surviving_coverage(
     cut: &super::recovery_certificate::VerifiedCellCut<'_>, database: uuid::Uuid,
     reply: &crate::operator::v1::SurvivingRecoveryCertificate,
 ) -> Result<RecoveryProjection<SurvivingRegion>> {
-    use surviving_step::{CertifiedCut, FamilyHead, family_continues, same_cut};
     let selected = cut.certified(database)?;
-    let expected = selected.cut();
-    let bucket = &expected.bucket;
     let head = reply.certified_head.as_ref().ok_or_else(invalid)?;
-    let logical = head.cut.as_ref().ok_or_else(invalid)?;
-    let position = logical.position.ok_or_else(invalid)?;
     let digest: [u8; 32] = Sha256::digest(&reply.sealed_certificate).into();
-
-    let certified = CertifiedCut {
-        certificate: &expected.certificate_digest, database: database.as_bytes(),
-        version: expected.covered_version, log_position: expected.covered_position,
-        time: expected.covered_time.0, writer_epoch: expected.writer_epoch.get(),
-        domain: bucket.domain.as_bytes(), founder: bucket.founder.as_bytes(), class: bucket.class.as_bytes(),
-        format_epoch: bucket.epoch.get(), bucket_time: expected.bucket_time.0, bucket_start: bucket.start.0,
-        bucket_end: selected.bucket_end().0, bucket_expires: bucket.expires_at.0, escrow: bucket.escrow.number,
-        keys: bucket.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation.number)).collect(),
-    };
-    let reopened = CertifiedCut {
-        certificate: &digest, database: logical.database_id.as_ref(),
-        version: position, log_position: head.covered_log_position,
-        time: logical.time_micros.ok_or_else(invalid)?, writer_epoch: head.writer_epoch,
-        domain: head.storage_domain.as_bytes(), founder: head.founder_id.as_ref(), class: head.retention_class.as_bytes(),
-        format_epoch: head.format_epoch, bucket_time: head.bucket_time_micros, bucket_start: head.bucket_start_micros,
-        bucket_end: head.bucket_end_micros, bucket_expires: head.bucket_expires_at_micros, escrow: head.escrow_generation,
-        keys: head.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation)).collect(),
-    };
-    if reply.sealed_certificate.is_empty() || !same_cut(&certified, &reopened) { return Err(invalid()); }
-    let certified = head.certified_family_head.as_ref().ok_or_else(invalid)?;
-    let checked = reply.checked_family_head.as_ref().ok_or_else(invalid)?;
-    if !(certified.digest.len() == 32 && checked.digest.len() == 32
-        && family_continues(
-            &FamilyHead { revision: certified.revision, digest: certified.digest.as_ref() },
-            &FamilyHead { revision: checked.revision, digest: checked.digest.as_ref() },
-        )) { return Err(invalid()); }
+    let same = surviving_step::same_cut(&certified_cut(&selected, &database), &reopened_cut(head, &digest)?);
+    if !recovery_certificate_read_w38_step::is_reopened(reply.sealed_certificate.len(), same) { return Err(invalid()); }
+    require_continuity(head, reply)?;
     let certified = Certified::from_head(head).ok_or_else(invalid)?;
     if !certificate_step::is_witnessed(selected.witnessed_now().0, certified.bucket_time, certified.expires_at) {
         return Err(invalid());
@@ -187,6 +161,46 @@ pub fn surviving_coverage(
     Ok(RecoveryProjection {
         certified, witnessed: selected.witnessed_now().0, digest, source: std::marker::PhantomData,
     })
+}
+
+/// What the manifest of the lost Cell certified for `database`.
+fn certified_cut<'a>(selected: &CertifiedDatabase<'a>, database: &'a uuid::Uuid) -> surviving_step::CertifiedCut<'a> {
+    let expected = selected.cut();
+    let bucket = &expected.bucket;
+    surviving_step::CertifiedCut {
+        certificate: &expected.certificate_digest, database: database.as_bytes(),
+        version: expected.covered_version, log_position: expected.covered_position,
+        time: expected.covered_time.0, writer_epoch: expected.writer_epoch.get(),
+        domain: bucket.domain.as_bytes(), founder: bucket.founder.as_bytes(), class: bucket.class.as_bytes(),
+        format_epoch: bucket.epoch.get(), bucket_time: expected.bucket_time.0, bucket_start: bucket.start.0,
+        bucket_end: selected.bucket_end().0, bucket_expires: bucket.expires_at.0, escrow: bucket.escrow.number,
+        keys: bucket.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation.number)).collect(),
+    }
+}
+
+/// What the surviving region reopened, where `digest` is that of the certificate it sent.
+fn reopened_cut<'a>(head: &'a proto::RecoveryCertifiedHead, digest: &'a [u8; 32]) -> Result<surviving_step::CertifiedCut<'a>> {
+    let logical = head.cut.as_ref().ok_or_else(invalid)?;
+    Ok(surviving_step::CertifiedCut {
+        certificate: digest, database: logical.database_id.as_ref(),
+        version: logical.position.ok_or_else(invalid)?, log_position: head.covered_log_position,
+        time: logical.time_micros.ok_or_else(invalid)?, writer_epoch: head.writer_epoch,
+        domain: head.storage_domain.as_bytes(), founder: head.founder_id.as_ref(), class: head.retention_class.as_bytes(),
+        format_epoch: head.format_epoch, bucket_time: head.bucket_time_micros, bucket_start: head.bucket_start_micros,
+        bucket_end: head.bucket_end_micros, bucket_expires: head.bucket_expires_at_micros, escrow: head.escrow_generation,
+        keys: head.regional_keys.iter().map(|key| (key.region.as_bytes(), key.generation)).collect(),
+    })
+}
+
+/// Refuses a reply whose checked family head does not continue the certified one.
+fn require_continuity(head: &proto::RecoveryCertifiedHead, reply: &crate::operator::v1::SurvivingRecoveryCertificate) -> Result<()> {
+    let certified = head.certified_family_head.as_ref().ok_or_else(invalid)?;
+    let checked = reply.checked_family_head.as_ref().ok_or_else(invalid)?;
+    let whole = recovery_certificate_read_w38_step::are_digests(certified.digest.len(), checked.digest.len());
+    let earlier = surviving_step::FamilyHead { revision: certified.revision, digest: certified.digest.as_ref() };
+    let later = surviving_step::FamilyHead { revision: checked.revision, digest: checked.digest.as_ref() };
+    if !whole || !surviving_step::family_continues(&earlier, &later) { return Err(invalid()); }
+    Ok(())
 }
 
 fn invalid() -> Anomaly {

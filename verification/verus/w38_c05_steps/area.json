@@ -1,0 +1,245 @@
+{
+  "summary": "Pure decisions for submission footprints, closure evidence, fork descriptors, restore cuts, keyed feeds and the rows of a batch.",
+  "caller_sources": [
+    "rust/crates/client/src/footprint.rs",
+    "rust/crates/client/src/pipeline.rs",
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/history/src/fork_scope.rs",
+    "rust/crates/tx/src/restore_proof.rs",
+    "rust/crates/typed/src/changes/hash_range.rs",
+    "rust/crates/typed/src/submit/columnar.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reach_step::read_reach": "rust/crates/client/src/footprint/reach_step.rs",
+    "proof::reach_step::rows_meet": "rust/crates/client/src/footprint/reach_step.rs",
+    "proof::submission_step::single_place": "rust/crates/client/src/submission_step.rs",
+    "proof::submission_step::serial": "rust/crates/client/src/submission_step.rs",
+    "proof::submission_step::may_dispatch": "rust/crates/client/src/submission_step.rs",
+    "proof::mask_w38_step::run_marker": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+    "proof::mask_w38_step::same_prefix": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+    "proof::fork_scope_step::descriptors_align": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+    "proof::authentic_step::is_empty_cut": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+    "proof::authentic_step::may_have_frame": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+    "proof::keyed_step::key_admitted": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
+    "proof::placed::placed": "rust/crates/typed/src/submit/columnar/placed.rs",
+    "proof::laws::meeting_has_no_side": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::laws::a_wider_footprint_misses_nothing": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::laws::a_row_needs_a_place_and_an_id": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::laws::a_marker_tells_whether_a_run_is_open": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::laws::genesis_and_a_frame_never_prove_one_cut": "verification/verus/w38_c05_steps/laws.rs",
+    "proof::laws::a_column_divides_a_feed_by_a_valid_name": "verification/verus/w38_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c05_reach_read_reach": {
+      "defect": "Narrows a predicate without an ID to one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/footprint/reach_step.rs",
+          "find": "    } else if identified {\n        Reach::Row\n    } else {\n        Reach::Table\n    }\n}\n\n/// `shared`",
+          "replace": "    } else {\n        Reach::Row\n    }\n}\n\n/// `shared`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/footprint/reach_step.rs",
+          "function": "read_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_reach_rows_meet": {
+      "defect": "Lets a write overtake a submission that takes the whole table.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/footprint/reach_step.rs",
+          "find": "fn rows_meet(left_all: bool, right_all: bool, shared: bool) -> bool {\n    left_all || right_all || shared\n",
+          "replace": "fn rows_meet(left_all: bool, right_all: bool, shared: bool) -> bool {\n    left_all || shared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/footprint/reach_step.rs",
+          "function": "rows_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_sub_single_place": {
+      "defect": "Narrows a guard that also reads a family.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "find": ") -> bool {\n    places == 1 && !family && !membership\n",
+          "replace": ") -> bool {\n    places == 1 && !membership\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "function": "single_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_sub_serial": {
+      "defect": "Lets two payloads of one retry identity overtake each other.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "find": ") -> bool {\n    same_retry || left_global || right_global\n",
+          "replace": ") -> bool {\n    left_global || right_global\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "function": "serial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_sub_may_dispatch": {
+      "defect": "Sends a submission before those that it waits for.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "find": ") -> bool {\n    active < limit && !dispatched && behind == 0\n",
+          "replace": ") -> bool {\n    active < limit && !dispatched\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/submission_step.rs",
+          "function": "may_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_mask_run_marker": {
+      "defect": "Marks a ledger with an opened run like one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+          "find": "-> u8 {\n    if opened { 1 } else { 0 }\n}\n\n/// Whether",
+          "replace": "-> u8 {\n    if opened { 0 } else { 0 }\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+          "function": "run_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_mask_same_prefix": {
+      "defect": "Puts the unit of another prefix into a commitment.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+          "find": ") -> bool {\n    unit == held\n",
+          "replace": ") -> bool {\n    unit >= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
+          "function": "same_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_fork_descriptors_align": {
+      "defect": "Drops the descriptors that are left over.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+          "find": ") -> bool {\n    entries == descriptors\n",
+          "replace": ") -> bool {\n    entries <= descriptors\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+          "function": "descriptors_align",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_auth_is_empty_cut": {
+      "defect": "Takes an empty cut that states a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "fn is_empty_cut(version: u64, timed: bool) -> bool {\n    version == 0 && !timed\n",
+          "replace": "fn is_empty_cut(version: u64, timed: bool) -> bool {\n    version == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "function": "is_empty_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_auth_may_have_frame": {
+      "defect": "Lets a signed frame prove the empty cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "find": "fn may_have_frame(version: u64) -> bool {\n    version != 0\n",
+          "replace": "fn may_have_frame(version: u64) -> bool {\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
+          "function": "may_have_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_keyed_key_admitted": {
+      "defect": "Divides a feed by a column whose name is not valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
+          "find": "        Some(valid) => valid,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
+          "function": "key_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c05_placed_placed": {
+      "defect": "Counts the place of a row from the first row of the submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/placed.rs",
+          "find": "    Some((low, index - offsets[low]))\n",
+          "replace": "    Some((low, index))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/columnar/placed.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

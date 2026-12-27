@@ -22,6 +22,8 @@ use crate::{
 };
 
 pub mod follower;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trust_roots_w38_step;
 
 /// How long one read of the root registers admits, counted from its start through a host suspend: a removed root admits no
 /// longer than this after its removal (Lean `RTDB.Trust.RootStaleness.thirty_seconds`).
@@ -416,11 +418,14 @@ impl AdmittedCapability {
     /// its pool, audience and exact birth key against the serving attachment.
     pub fn admits_floor_request(&self, database: [u8; 16], now: WallTime) -> Result<bool> {
         use crate::rights::Right;
-        Ok(self.admits_lifecycle(AccessVerb::RaiseFloor, now)?
-            && self.may_cover_database(database)
-            && self.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted
-            && self.rights().contains(Right::Read)
-            && self.rights().contains(Right::Write))
+        let rights = self.rights();
+        Ok(trust_roots_w38_step::raises_floor(
+            self.admits_lifecycle(AccessVerb::RaiseFloor, now)?,
+            self.may_cover_database(database),
+            self.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted,
+            rights.contains(Right::Read),
+            rights.contains(Right::Write),
+        ))
     }
 
     /// Whether this capability holds the access of the lifecycle `verb`, over whatever it covers. This admits nothing alone.
@@ -474,8 +479,8 @@ impl AdmittedCapability {
     /// The signer to state an answer with. `None` while the pool has no signer at all, so that nobody could check a statement.
     /// Unavailable, to retry, while the pool has one that is not open here.
     pub fn stating_signer(&self) -> Result<Option<Arc<PoolSigner>>> {
-        if self.roots.pool_signer_slot()?.is_none() { return Ok(None); }
-        self.pool_signer().map(Some).ok_or_else(unavailable)
+        let has_signer = self.roots.pool_signer_slot()?.is_some();
+        trust_roots_w38_step::stating(has_signer, self.pool_signer()).ok_or_else(unavailable)
     }
 
     pub fn expires_at(&self) -> WallTime {

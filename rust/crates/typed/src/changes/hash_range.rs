@@ -10,6 +10,9 @@ use rtdb_domain::{
 use crate::{interest::{ChangeProjection, Selection}, model::{MAX_KEY_BYTES, TableName, declared_identifier}};
 use super::KeySelector;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_step;
+
 /// One keyed feed over a table and an exact logical place.
 pub struct KeyedSelection {
     rows: Selection,
@@ -27,7 +30,11 @@ impl KeyedSelection {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A keyed feed requires an exact typed place"));
         }
-        if matches!(&key, KeySelector::DeclaredColumn(column) if !declared_identifier(column)) {
+        let declared = match &key {
+            KeySelector::RowId => None,
+            KeySelector::DeclaredColumn(column) => Some(declared_identifier(column)),
+        };
+        if !keyed_step::key_admitted(declared) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A keyed feed requires a valid declared column name"));
         }

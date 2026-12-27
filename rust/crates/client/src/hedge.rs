@@ -3,7 +3,7 @@
 //! Such a read has one answer wherever it is served and changes nothing, so asking twice is safe. The second copy goes out on
 //! another connection once the first has taken longer than the recent p95. A bucket of tokens that only finished reads fill
 //! bounds the copies to a twentieth of the reads and a small burst, so they cannot make an overload worse.
-use std::{future::Future, pin::pin, time::Duration};
+use std::{future::Future, pin::{Pin, pin}, time::Duration};
 
 use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
@@ -12,8 +12,12 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 use crate::{hedge_step::{self, Answer}, sketch::Sketch};
 pub(crate) use crate::hedge_step::Copied;
 
-const FLOOR: Duration = Duration::from_millis(1);
-const CEILING: Duration = Duration::from_millis(25);
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hedge_w38_step;
+
+const FLOOR_NANOS: u64 = 1_000_000;
+const CEILING_NANOS: u64 = 25_000_000;
+const CEILING: Duration = Duration::from_nanos(CEILING_NANOS);
 const QUANTILE: f64 = 0.95;
 /// How often the delay is computed again, and how many reads that takes.
 const REFRESH: Duration = Duration::from_millis(100);
@@ -46,10 +50,24 @@ struct State {
     in_flight: u32,
 }
 
+impl State {
+    /// Takes the delay from the reads of the window, and opens the next one.
+    fn refresh(&mut self, now: Tick) {
+        if let Some(p95) = self.latencies.quantile(QUANTILE) {
+            self.delay = Duration::from_nanos(hedge_w38_step::bounded(p95.as_nanos(), FLOOR_NANOS, CEILING_NANOS));
+        }
+        self.latencies.clear();
+        self.refreshed = Some(now);
+    }
+}
+
 struct Permit<'a>(&'a Hedges);
 
 impl Drop for Permit<'_> {
-    fn drop(&mut self) { self.0.0.lock().in_flight -= 1; }
+    fn drop(&mut self) {
+        let mut state = self.0.0.lock();
+        state.in_flight = hedge_w38_step::released(state.in_flight);
+    }
 }
 
 impl Default for Hedges {
@@ -66,7 +84,7 @@ impl Hedges {
     fn permit(&self) -> Option<Permit<'_>> {
         let mut state = self.0.lock();
         state.tokens = hedge_step::spend(state.in_flight, IN_FLIGHT, state.tokens, COPY)?;
-        state.in_flight += 1;
+        state.in_flight = hedge_w38_step::occupied(state.in_flight);
         Some(Permit(self))
     }
 
@@ -75,10 +93,8 @@ impl Hedges {
         state.latencies.add(latency);
         state.tokens = hedge_step::credit(state.tokens, EARNED, MOST);
         let refreshed = *state.refreshed.get_or_insert(now);
-        if state.latencies.count() < WINDOW || now.saturating_duration_since(refreshed) < REFRESH { return; }
-        if let Some(p95) = state.latencies.quantile(QUANTILE) { state.delay = p95.clamp(FLOOR, CEILING); }
-        state.latencies.clear();
-        state.refreshed = Some(now);
+        let open = now.saturating_duration_since(refreshed);
+        if hedge_w38_step::is_due(state.latencies.count(), WINDOW, open.as_nanos(), REFRESH.as_nanos()) { state.refresh(now); }
     }
 
     /// Asks once, and a second time if the answer is late and the budget allows it. The first answer wins, and dropping the
@@ -87,11 +103,7 @@ impl Hedges {
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
-        self.exchange(clock, |delay| clock.sleep(delay), send, |answer| {
-            if answer.is_ok() { Answer::Served }
-            else if left_to_the_other(answer) { Answer::Transient }
-            else { Answer::Final }
-        }, |_| {}).await
+        self.exchange(clock, |delay| clock.sleep(delay), send, |answer| hedge_w38_step::classified(answer.is_ok(), left_to_the_other(answer)), |_| {}).await
     }
 
     /// Race at most two copies of the same idempotent exact read. An adapter
@@ -124,27 +136,37 @@ impl Hedges {
                 answer = &mut first => (Copied::First, answer),
                 answer = &mut second => (Copied::Second, answer),
             };
-            let other = hedge_step::other_copy(copy);
-            let (winner, answer) = if hedge_step::waits_for_copy(classify(&answer)) {
-                event(HedgeEvent::Transient(copy));
-                let next = match other {
-                    Copied::First => first.as_mut().await,
-                    Copied::Second => second.as_mut().await,
-                };
-                (other, next)
-            } else {
-                event(HedgeEvent::Dropped(other));
-                (copy, answer)
-            };
+            let waits = hedge_step::waits_for_copy(classify(&answer));
+            let (winner, answer) = settled(copy, answer, waits, first.as_mut(), second.as_mut(), &event).await;
             if hedge_step::hedge_won(winner, classify(&answer)) { event(HedgeEvent::Won); }
             answer
         }.await;
-        if matches!(classify(&answer), Answer::Served) {
+        if hedge_w38_step::earns(classify(&answer)) {
             let now = clock.now();
             self.finished(now, now.saturating_duration_since(asked));
         }
         answer
     }
+}
+
+/// Keeps the answer of `copy`, or waits for the other one.
+async fn settled<T, F>(
+    copy: Copied, answer: T, waits: bool, first: Pin<&mut F>, second: Pin<&mut F>, event: &impl Fn(HedgeEvent),
+) -> (Copied, T)
+where
+    F: Future<Output = T>,
+{
+    let other = hedge_step::other_copy(copy);
+    if !waits {
+        event(HedgeEvent::Dropped(other));
+        return (copy, answer);
+    }
+    event(HedgeEvent::Transient(copy));
+    let next = match other {
+        Copied::First => first.await,
+        Copied::Second => second.await,
+    };
+    (other, next)
 }
 
 /// Whether one copy failed for a cause that the other need not share. A judgement of the request is never hidden by a copy.
@@ -162,6 +184,8 @@ mod tests {
 
     use super::*;
     use crate::test_clock::TestClock;
+
+    const FLOOR: Duration = Duration::from_nanos(FLOOR_NANOS);
 
     fn funded() -> Hedges {
         let hedges = Hedges::new();

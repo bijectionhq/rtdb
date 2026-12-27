@@ -11,6 +11,8 @@ pub mod publication;
 #[path = "archive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod archive_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod archive_w38_step;
 
 pub type Digest = [u8; 32];
 pub type RowKey = [u8; 32];
@@ -26,21 +28,21 @@ pub struct ClosureScope(Box<[[u64; 32]; 32]>);
 impl ClosureScope {
     pub fn prefix(unit: &Digest) -> u16 {
         let [a, b, ..] = *unit;
-        u16::from_be_bytes([a, b])
+        archive_w38_step::prefix_of(a, b)
     }
 
     pub fn new<'a>(units: impl IntoIterator<Item = &'a Digest>) -> Self {
         let mut words = Box::new([[0; 32]; 32]);
         for unit in units {
-            let i = usize::from(Self::prefix(unit));
-            words[i >> 11][(i >> 6) & 31] |= 1_u64 << (i & 63);
+            let (row, word, bit) = archive_w38_step::place_of(Self::prefix(unit));
+            words[row][word] = archive_w38_step::marked(words[row][word], bit);
         }
         Self(words)
     }
 
     pub fn contains_prefix(&self, prefix: u16) -> bool {
-        let i = usize::from(prefix);
-        self.0[i >> 11][(i >> 6) & 31] & (1_u64 << (i & 63)) != 0
+        let (row, word, bit) = archive_w38_step::place_of(prefix);
+        archive_w38_step::is_marked(self.0[row][word], bit)
     }
 
     pub fn contains(&self, unit: &Digest) -> bool {

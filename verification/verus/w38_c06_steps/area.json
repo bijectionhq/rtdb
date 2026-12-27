@@ -1,0 +1,298 @@
+{
+  "summary": "Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk.",
+  "caller_sources": [
+    "rust/crates/client/src/pipeline.rs",
+    "rust/crates/history/src/archive.rs",
+    "rust/crates/outbound/src/egress.rs",
+    "rust/crates/trust/src/trust_roots.rs",
+    "rust/crates/typed/src/read/minimum.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pipeline_w38_step::is_full": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::pipeline_w38_step::after_start": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::pipeline_w38_step::after_leaving": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::pipeline_w38_step::with_earlier": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::pipeline_w38_step::still_behind": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::pipeline_w38_step::next_ticket": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+    "proof::archive_w38_step::prefix_of": "rust/crates/history/src/archive/archive_w38_step.rs",
+    "proof::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
+    "proof::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
+    "proof::archive_w38_step::is_marked": "rust/crates/history/src/archive/archive_w38_step.rs",
+    "proof::egress_w38_step::admits_port": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+    "proof::egress_w38_step::usable_port": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+    "proof::trust_roots_w38_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+    "proof::trust_roots_w38_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+    "proof::minimum_w38_step::is_exhausted": "rust/crates/typed/src/read/minimum/minimum_w38_step.rs",
+    "proof::laws::a_place_is_given_back": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::each_that_is_met_counts_once": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::a_prefix_has_one_place": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::a_marked_bit_is_held": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::a_mark_leaves_the_other_bits": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::a_listed_port_closes_the_others": "verification/verus/w38_c06_steps/laws.rs",
+    "proof::laws::a_narrower_reader_raises_no_floor": "verification/verus/w38_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c06_pipeline_is_full": {
+      "defect": "Lets one submission more than the bound start.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    active >= most\n",
+          "replace": "    active > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_pipeline_after_start": {
+      "defect": "Starts a submission without taking a place in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    active + 1\n",
+          "replace": "    active\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "after_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_pipeline_after_leaving": {
+      "defect": "Keeps the place of a submission that left.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if started { active - 1 }",
+          "replace": "if started { active }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "after_leaving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_pipeline_with_earlier": {
+      "defect": "Lets a submission overtake an earlier one that it meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if meets { behind + 1 }",
+          "replace": "if meets { behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "with_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_pipeline_still_behind": {
+      "defect": "Waits for an entry that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "if meets { behind - 1 }",
+          "replace": "if meets { behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "still_behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_pipeline_next_ticket": {
+      "defect": "Gives one ticket to two entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "find": "    ticket + 1\n",
+          "replace": "    ticket\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
+          "function": "next_ticket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_archive_prefix_of": {
+      "defect": "Reads only the second byte of a unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "find": "    high as u16 * 256 + low as u16\n",
+          "replace": "    low as u16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "function": "prefix_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_archive_place_of": {
+      "defect": "Puts prefixes that differ in their last bits at one place.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "find": "(prefix % 64) as u64)",
+          "replace": "0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_archive_marked": {
+      "defect": "Forgets the unit that is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "find": "    word | (1u64 << bit)\n",
+          "replace": "    word\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "function": "marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_archive_is_marked": {
+      "defect": "Finds no unit in a scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "find": "    word & (1u64 << bit) != 0\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "function": "is_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_egress_admits_port": {
+      "defect": "Lets a destination use a port that the policy does not list.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+          "find": "    lists_none || listed\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+          "function": "admits_port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_egress_usable_port": {
+      "defect": "Takes port zero for a destination.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+          "find": "if port == 0 { None } else { Some(port) }",
+          "replace": "Some(port)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
+          "function": "usable_port",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_trust_roots_raises_floor": {
+      "defect": "Lets a capability that cannot write raise a floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "find": "    acts && covers && unrestricted && reads && writes\n",
+          "replace": "    acts && covers && unrestricted && reads\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "function": "raises_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_trust_roots_stating": {
+      "defect": "States an answer without the signature that the pool owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "find": "        None => None,\n",
+          "replace": "        None => Some(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
+          "function": "stating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c06_minimum_is_exhausted": {
+      "defect": "Walks on past the end of a bounded range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/minimum/minimum_w38_step.rs",
+          "find": "    !followed || (bounded && passed)\n",
+          "replace": "    !followed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/minimum/minimum_w38_step.rs",
+          "function": "is_exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

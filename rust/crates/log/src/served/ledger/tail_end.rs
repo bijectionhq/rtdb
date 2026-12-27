@@ -8,6 +8,9 @@ use logkeeper_contract::{
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tail_end_step;
+
 /// What a head, or a genesis predecessor on its lineage, says of the segment
 /// a reader served from.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
@@ -158,7 +161,7 @@ impl TailEnd {
     >(segment: SegmentId, head: &Head, last_name: G, name: N, roster: R) -> Self {
         match head {
             Head::Hot { segment: current, genesis, .. } => {
-                if current.0 == segment.0 {
+                if tail_end_step::names_served(current.0, segment.0) {
                     TailEnd::Open
                 } else {
                     Self::in_predecessor(segment, &genesis.predecessor, name, roster)
@@ -168,7 +171,7 @@ impl TailEnd {
             Head::End { cause, basis, .. } => {
                 if let EndCause::Terminal { last: Some(last), .. } = cause {
                     let id = last_name(&**last);
-                    if id.0 == segment.0 {
+                    if tail_end_step::names_served(id.0, segment.0) {
                         TailEnd::Survives
                     } else {
                         Self::in_predecessor(segment, &last.predecessor, name, roster)
@@ -192,7 +195,7 @@ impl TailEnd {
     ) -> Self {
         match predecessor {
             Predecessor::Segment { id, end, members, .. } => {
-                if id.0 == segment.0 {
+                if tail_end_step::names_served(id.0, segment.0) {
                     TailEnd::Through { end: *end }
                 } else {
                     TailEnd::Before { segment: *id, members: roster(members) }
@@ -219,13 +222,13 @@ impl TailEnd {
             RootBasis::Empty | RootBasis::Fork { .. } => TailEnd::Unrelated,
             RootBasis::Checkpoint(cp) => Self::in_checkpoint(segment, &**cp, name, roster),
             RootBasis::Lost { durable, certificate } => {
-                if certificate.segment.0 == segment.0 {
+                if tail_end_step::names_served(certificate.segment.0, segment.0) {
                     return TailEnd::Lost { frontier: durable.through() };
                 }
                 if let DurablePoint::Checkpoint(cp) = durable {
                     if matches!(cp.evidence, CheckpointEvidence::Sealed { .. }) {
                         let id = name(cp.genesis());
-                        if id.0 == segment.0 {
+                        if tail_end_step::names_served(id.0, segment.0) {
                             return TailEnd::Through { end: cp.through };
                         }
                     }
@@ -251,7 +254,7 @@ impl TailEnd {
     ) -> Self {
         let header = checkpoint.genesis();
         let id = name(header);
-        if id.0 == segment.0 {
+        if tail_end_step::names_served(id.0, segment.0) {
             TailEnd::Through { end: checkpoint.through }
         } else {
             TailEnd::Before { segment: id, members: roster(&header.members) }
@@ -278,7 +281,7 @@ impl TailEnd {
         match self {
             TailEnd::Open | TailEnd::Before { .. } | TailEnd::Unrelated => TailSettled::Open,
             TailEnd::Through { end } => {
-                if claim.0 <= end.0 { TailSettled::Kept { through: *end } } else { TailSettled::Open }
+                if tail_end_step::covers(claim.0, end.0) { TailSettled::Kept { through: *end } } else { TailSettled::Open }
             }
             TailEnd::Survives => TailSettled::Kept { through: claim },
             TailEnd::Lost { frontier } => TailSettled::Revoked { frontier: *frontier },

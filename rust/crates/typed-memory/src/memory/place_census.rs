@@ -29,12 +29,9 @@ impl MemoryDatabase {
         self.census_page(request, scope, &report).await.map_err(|reason| report.refusal(reason))
     }
 
-    async fn census_page(&self, request: Request, scope: &ScopeFilter, report: &ReadReport) -> Result<ObservedPage> {
-        self.require_ordinary_history()?;
-        request.check_limit()?;
-        let sealer = TokenSealer::new(self.id);
-        let hold = request.hold.map(|name| self.census_hold(name)).transpose()?;
-        let (at, resume) = match request.start {
+    /// The cut that a page reads and the cursor that it resumes from. A held page always reads the fresh head.
+    fn census_start(&self, sealer: &TokenSealer, start: Start, hold: Option<&PlaceCensusHold>) -> Result<(u64, Option<Cursor>)> {
+        Ok(match start {
             Start::Head => (self.head, None),
             Start::At(at) => (at, None),
             Start::Resume(token) => {
@@ -42,14 +39,19 @@ impl MemoryDatabase {
                 let cursor = Cursor::decode(&payload)?;
                 (if hold.is_some() { self.head } else { cursor.cut.basis.position() }, Some(cursor))
             }
-        };
+        })
+    }
+
+    async fn census_page(&self, request: Request, scope: &ScopeFilter, report: &ReadReport) -> Result<ObservedPage> {
+        self.require_ordinary_history()?;
+        request.check_limit()?;
+        let sealer = TokenSealer::new(self.id);
+        let hold = request.hold.map(|name| self.census_hold(name)).transpose()?;
+        let (at, resume) = self.census_start(&sealer, request.start, hold.as_ref())?;
         let state = self.retained(at)?;
         report.observe_cover(state.custody_edep)?;
         let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
-        if !retention_step::census_scope_admitted(scope.for_table(table.visibility.is_some()) == RowAccess::All) {
-            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-                "A complete place census needs authority over every row of the table"));
-        }
+        require_whole_table(scope.for_table(table.visibility.is_some()))?;
         let erased = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
@@ -89,6 +91,14 @@ impl MemoryDatabase {
         let pin = self.retention.live_pin(&name);
         named_hold(name, pin, Version(self.retention.floor))
     }
+}
+
+fn require_whole_table(access: RowAccess<'_>) -> Result<()> {
+    if !retention_step::census_scope_admitted(access == RowAccess::All) {
+        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+            "A complete place census needs authority over every row of the table"));
+    }
+    Ok(())
 }
 
 impl PredecessorView<'_> {

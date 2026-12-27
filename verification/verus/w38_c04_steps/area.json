@@ -1,0 +1,96 @@
+{
+  "summary": "Pure decisions for the codes of a status, the reopened recovery certificate and the sorts of an operation.",
+  "caller_sources": [
+    "rust/crates/wire/src/status/plain.rs",
+    "rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs",
+    "rust/crates/typed/src/submit.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
+    "proof::recovery_certificate_read_w38_step::is_reopened": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+    "proof::recovery_certificate_read_w38_step::are_digests": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+    "proof::sorts::answers": "rust/crates/typed/src/submit/sorts.rs",
+    "proof::sorts::sorts_agree": "rust/crates/typed/src/submit/sorts.rs",
+    "proof::laws::a_code_is_told_again": "verification/verus/w38_c04_steps/laws.rs",
+    "proof::laws::a_number_names_one_code": "verification/verus/w38_c04_steps/laws.rs",
+    "proof::laws::an_unknown_number_is_no_success": "verification/verus/w38_c04_steps/laws.rs",
+    "proof::laws::upkeep_writes_nothing_of_a_caller": "verification/verus/w38_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c04_plain_code_of": {
+      "defect": "Takes a number that no code has for success.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "find": "        _ => Code::Unknown,\n",
+          "replace": "        _ => Code::Ok,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/status/plain/plain_step.rs",
+          "function": "code_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c04_certificate_is_reopened": {
+      "defect": "Accepts a reply that carries no certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+          "find": "    certificate != 0 && same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+          "function": "is_reopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c04_certificate_are_digests": {
+      "defect": "Leaves the digest of the checked head at any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+          "find": "    certified == 32 && checked == 32\n",
+          "replace": "    certified == 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/recovery_certificate_read_w38_step.rs",
+          "function": "are_digests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c04_sorts_answers": {
+      "defect": "Lets an erase go without the round that gives its time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/sorts.rs",
+          "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase { .. } | Sort::SettleCounter),",
+          "replace": "Ask::Round => matches!(sort, Sort::Bound | Sort::SettleCounter),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/sorts.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

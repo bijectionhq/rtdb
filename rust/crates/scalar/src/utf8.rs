@@ -1,19 +1,25 @@
+use std::iter::Peekable;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod utf8_step;
+
 /// Decode `bytes` as Java does: each ill-formed group becomes one replacement character.
-pub fn append_java_utf8(output: &mut String,bytes: impl Iterator<Item = u8>) {
+pub fn append_java_utf8(output: &mut String, bytes: impl Iterator<Item = u8>) {
     let mut bytes = bytes.peekable();
-    while let Some(first) = bytes.next() {
-        let width = match first { 0..=0x7f => 1,0xc2..=0xdf => 2,0xe0..=0xef => 3,0xf0..=0xf4 => 4,_ => 0 };
-        if width == 0 { output.push('\u{fffd}');continue; }
-        let mut consumed = 1;
-        let mut code = if width == 1 { u32::from(first) } else { u32::from(first & (0x7f >> width)) };
-        while consumed < width {
-            let continues = |next: &u8| (0x80..=0xbf).contains(next)
-                && !(consumed == 1 && ((first == 0xe0 && *next < 0xa0) || (first == 0xf0 && *next < 0x90) || (first == 0xf4 && *next > 0x8f)));
-            let Some(next) = bytes.next_if(continues) else { break; };
-            code = (code << 6) | u32::from(next & 0x3f);consumed += 1;
-        }
-        output.push(if consumed == width { char::from_u32(code).unwrap_or('\u{fffd}') } else { '\u{fffd}' });
+    while let Some(first) = bytes.next() { output.push(group(first, &mut bytes)); }
+}
+
+/// The character of the group that `first` begins. It takes from `rest` only the bytes that go on with the group.
+fn group(first: u8, rest: &mut Peekable<impl Iterator<Item = u8>>) -> char {
+    let width = utf8_step::width(first);
+    let mut code = utf8_step::lead_bits(first, width);
+    let mut consumed = 1;
+    while utf8_step::lacks(consumed, width) {
+        let Some(next) = rest.next_if(|next| utf8_step::continues(first, consumed, *next)) else { break };
+        code = utf8_step::extended(code, next);
+        consumed += 1;
     }
+    utf8_step::whole(consumed, width, code).and_then(char::from_u32).unwrap_or('\u{fffd}')
 }
 
 #[cfg(test)]

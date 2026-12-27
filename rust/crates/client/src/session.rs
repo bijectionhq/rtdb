@@ -8,6 +8,9 @@ use rtdb_wire::grpc::pool::DatabaseTarget;
 
 use crate::{SubmissionFootprint, SubmissionQueue, SubmissionTurn, retry::{Sends, may_repeat}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod session_step;
+
 /// Passive state of one database session. A move can raise the lower bound on
 /// routing, never change the database or grant authority in another pool.
 pub struct DatabaseSession {
@@ -33,7 +36,7 @@ impl DatabaseSession {
     pub(crate) fn learn(&self, anomaly: &Anomaly) {
         let Some((_, generation)) = anomaly.moved_to() else { return };
         let mut told = self.told.lock();
-        *told = (*told).max(Some(generation));
+        *told = Some(session_step::raised(*told, generation));
     }
 
     /// Repeat a read with no side effect. Each attempt can race two copies at

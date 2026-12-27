@@ -9,6 +9,8 @@ use tokio::sync::oneshot;
 
 use crate::{footprint::Footprint, submission_step};
 
+mod pipeline_w38_step;
+
 const IN_FLIGHT: usize = 64;
 
 struct Queue {
@@ -30,8 +32,9 @@ impl Queue {
 
     fn enter(&mut self, footprint: Footprint) -> u64 {
         let ticket = self.next;
-        self.next += 1;
-        let behind = self.entries.values().filter(|earlier| earlier.footprint.meets(&footprint)).count();
+        self.next = pipeline_w38_step::next_ticket(ticket);
+        let behind = self.entries.values()
+            .fold(0, |behind, earlier| pipeline_w38_step::with_earlier(behind, earlier.footprint.meets(&footprint)));
         self.entries.insert(ticket, Entry { footprint, behind, active: false });
         ticket
     }
@@ -40,10 +43,10 @@ impl Queue {
     fn start(&mut self) -> Vec<u64> {
         let mut started = Vec::new();
         for (ticket, entry) in &mut self.entries {
-            if self.active >= self.most { break; }
+            if pipeline_w38_step::is_full(self.active, self.most) { break; }
             if !submission_step::may_dispatch(self.active, self.most, entry.active, entry.behind) { continue; }
             entry.active = true;
-            self.active += 1;
+            self.active = pipeline_w38_step::after_start(self.active);
             started.push(*ticket);
         }
         started
@@ -51,9 +54,9 @@ impl Queue {
 
     fn leave(&mut self, ticket: u64) {
         let Some(left) = self.entries.remove(&ticket) else { return };
-        if left.active { self.active -= 1; }
+        self.active = pipeline_w38_step::after_leaving(self.active, left.active);
         for (_, later) in self.entries.range_mut(ticket..) {
-            if later.footprint.meets(&left.footprint) { later.behind -= 1; }
+            later.behind = pipeline_w38_step::still_behind(later.behind, later.footprint.meets(&left.footprint));
         }
     }
 }

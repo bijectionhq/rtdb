@@ -11,7 +11,11 @@ use crate::names::PoolName;
 mod envelope_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lifecycle;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_w38_step;
 pub mod roster;
+
+use pool_w38_step::{Retention, Room};
 
 /// A cached route hint for a database.
 /// RTDB's registers are the authority; the hint only saves a route read.
@@ -103,8 +107,12 @@ impl PoolEnvelope {
     /// Keep a newer summary even if a concurrent read came back late. Never
     /// return capacity from a stale or differently named pool.
     pub fn retain_fresh(held: &mut Option<Self>, offered: Self, now_millis: i64) -> Option<&Self> {
-        if held.as_ref().is_some_and(|prior| prior.pool != offered.pool) { return None; }
-        if held.as_ref().is_none_or(|prior| offered.newer_than(prior)) { *held = Some(offered); }
+        let prior = held.as_ref().map(|prior| (prior.pool == offered.pool, offered.newer_than(prior)));
+        match pool_w38_step::retention(prior) {
+            Retention::Refuse => return None,
+            Retention::Replace => *held = Some(offered),
+            Retention::Keep => {}
+        }
         held.as_ref().filter(|envelope| envelope.fresh(now_millis))
     }
 
@@ -113,10 +121,11 @@ impl PoolEnvelope {
     /// summary is stale, so a pool is never chosen on an old figure.
     pub fn free_nodes(&self, now_millis: i64) -> Option<f64> {
         let PoolHeadroom { live_nodes, free_node_capacity, .. } = self.headroom;
-        if !self.fresh(now_millis) {
-            return None;
-        }
-        let growth = envelope_step::growth(self.limits.max_nodes, live_nodes).map_or(f64::INFINITY, f64::from);
+        let growth = match pool_w38_step::room(self.fresh(now_millis), envelope_step::growth(self.limits.max_nodes, live_nodes)) {
+            Room::Stale => return None,
+            Room::Bounded(nodes) => f64::from(nodes),
+            Room::Unbounded => f64::INFINITY,
+        };
         Some(free_node_capacity.max(0.0) + growth)
     }
 

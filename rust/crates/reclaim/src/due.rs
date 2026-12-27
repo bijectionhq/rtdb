@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use crate::evidence::{CheckedEnding, EndingKind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
+
 /// A background pass item derived purely from folded state and collection/ledger evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DueItem {
@@ -30,6 +33,18 @@ pub struct DueEvidence {
 /// Derives the sorted, deduplicated set of due items for `evidence.database`.
 pub fn due_items(evidence: &DueEvidence) -> Vec<DueItem> {
     let mut items = Vec::new();
+    push_erases(evidence, &mut items);
+    if evidence.collection_pending {
+        items.push(DueItem::Collect { database: evidence.database });
+    }
+    if let Some(ending) = due_step::undisposed(evidence.ending, evidence.disposal_remaining) {
+        push_disposal(evidence, ending, &mut items);
+    }
+    items
+}
+
+/// The owed erases, in the order of their issuers and each at its earliest deadline.
+fn push_erases(evidence: &DueEvidence, items: &mut Vec<DueItem>) {
     let mut earliest_by_issuer: std::collections::BTreeMap<Uuid, Timestamp> = std::collections::BTreeMap::new();
     for &(issuer, deadline) in &evidence.owed_erases {
         earliest_by_issuer
@@ -40,19 +55,15 @@ pub fn due_items(evidence: &DueEvidence) -> Vec<DueItem> {
     for (issuer, due) in earliest_by_issuer {
         items.push(DueItem::Erase { issuer, due });
     }
-    if evidence.collection_pending {
-        items.push(DueItem::Collect { database: evidence.database });
-    }
-    if let Some(ending) = evidence.ending
-        && evidence.disposal_remaining
-    {
-        let due = match ending.kind() {
-            EndingKind::Dropped { retain_until } => retain_until,
-            EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
-        };
-        items.push(DueItem::Dispose { database: evidence.database, due });
-    }
-    items
+}
+
+/// Only a drop holds its database until a stated time.
+fn push_disposal(evidence: &DueEvidence, ending: CheckedEnding, items: &mut Vec<DueItem>) {
+    let due = match ending.kind() {
+        EndingKind::Dropped { retain_until } => retain_until,
+        EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
+    };
+    items.push(DueItem::Dispose { database: evidence.database, due });
 }
 
 #[cfg(test)]

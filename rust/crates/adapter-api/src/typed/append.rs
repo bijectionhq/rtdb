@@ -19,6 +19,8 @@ use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_w38_step;
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
@@ -249,12 +251,16 @@ pub fn limits(expects_epochs: bool) -> SubmitEnvelope {
 
 /// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
 fn erases_fit(request: &proto::SubmitRequest) -> bool {
+    let (mutations, bytes) = arm_erases(request)
+        .fold((0, 0), |held, erase| append_w38_step::with_erase(held, erase.encoded_len()));
+    let records = SubmitRecords { guards: 0, mutations }.within(SUBMIT_ENVELOPE);
+    append_w38_step::piece_fits(records, bytes, SUBMIT_ENVELOPE.max_bytes as usize)
+}
+
+fn arm_erases(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Mutation> {
     let on_false = request.alternative.iter().flat_map(|arm| &arm.on_false);
-    let (mutations, bytes) = request.mutations.iter().chain(on_false)
+    request.mutations.iter().chain(on_false)
         .filter(|mutation| matches!(mutation.op, Some(proto::mutation::Op::Erase(_))))
-        .fold((0usize, 0usize), |(count, bytes), erase| (count + 1, bytes.saturating_add(erase.encoded_len())));
-    SubmitRecords { guards: 0, mutations }.within(SUBMIT_ENVELOPE)
-        && append_step::operation_fits(bytes, SUBMIT_ENVELOPE.max_bytes as usize)
 }
 
 fn answer_recipe_bytes(guard: &proto::Guard) -> usize {

@@ -1,0 +1,324 @@
+{
+  "summary": "Pure decisions for the lanes, the tail and the last mixing of a MurmurHash3 state, and for the widths, bounds and codes of UTF-8 groups.",
+  "caller_sources": [
+    "rust/crates/scalar/src/murmur3.rs",
+    "rust/crates/scalar/src/utf8.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::murmur3_step::mixed": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::absorbed": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::advanced": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::stepped": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::tail_lane": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::with_tail": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::over_16": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::over_13": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::murmur3_step::finished": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+    "proof::utf8_step::width": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::lead_bits": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::least_second": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::greatest_second": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::continues": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::extended": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::lacks": "rust/crates/scalar/src/utf8/utf8_step.rs",
+    "proof::utf8_step::whole": "rust/crates/scalar/src/utf8/utf8_step.rs"
+  },
+  "controls": {
+    "w38_c10_murmur3_mixed": {
+      "defect": "Leaves out the second factor of a lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "    turned.wrapping_mul(0x1b87_3593u32)\n",
+          "replace": "    turned\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "mixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_absorbed": {
+      "defect": "Puts a lane into the hash as it was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "{\n    hash ^ mixed(lane)\n",
+          "replace": "{\n    hash ^ lane\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "absorbed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_advanced": {
+      "defect": "Moves the hash on without its constant.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "    turned.wrapping_mul(5u32).wrapping_add(0xe654_6b64u32)\n",
+          "replace": "    turned.wrapping_mul(5u32)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "advanced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_stepped": {
+      "defect": "Leaves the lane out of the hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "    advanced(absorbed(hash, lane))\n",
+          "replace": "    advanced(hash)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "stepped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_tail_lane": {
+      "defect": "Drops the second of two last bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "    } else if count == 2 {\n        (rest[0] as u32) | ((rest[1] as u32) << 8u32)\n",
+          "replace": "    } else if count == 2 {\n        rest[0] as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "tail_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_with_tail": {
+      "defect": "Ignores the bytes behind the last whole lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "{ hash } else { absorbed(hash, tail_lane(rest)) }\n}",
+          "replace": "{ hash } else { hash }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "with_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_over_16": {
+      "defect": "Gives the upper half back alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "fn over_16(hash: u32) -> u32 {\n    hash ^ (hash >> 16u32)",
+          "replace": "fn over_16(hash: u32) -> u32 {\n    hash >> 16u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "over_16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_over_13": {
+      "defect": "Moves the upper bits down by 16 places.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "fn over_13(hash: u32) -> u32 {\n    hash ^ (hash >> 13u32)",
+          "replace": "fn over_13(hash: u32) -> u32 {\n    hash ^ (hash >> 16u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "over_13",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_murmur3_finished": {
+      "defect": "Leaves the length out of the hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "find": "    let first = over_16(hash ^ length)",
+          "replace": "    let first = over_16(hash)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/murmur3/murmur3_step.rs",
+          "function": "finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_width": {
+      "defect": "Lets the overlong leads C0 and C1 begin a group.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "    } else if first < 0xc2 {\n",
+          "replace": "    } else if first < 0xc0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_lead_bits": {
+      "defect": "Keeps the length mark of a three-byte lead in the code.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "    } else if width == 3 {\n        (first & 0x0fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}\n\n/// The least",
+          "replace": "    } else if width == 3 {\n        (first & 0x1fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}\n\n/// The least"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "lead_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_least_second": {
+      "defect": "Takes an overlong group of four bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "else if first == 0xf0 { 0x90 } else { 0x80 }",
+          "replace": "else if first == 0xf0 { 0x80 } else { 0x80 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "least_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_greatest_second": {
+      "defect": "Takes a code above the last character.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "if first == 0xf4 { 0x8f } else { 0xbf }",
+          "replace": "if first == 0xf4 { 0xbf } else { 0xbf }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "greatest_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_continues": {
+      "defect": "Takes every byte above the least one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "    if next < least { false } else { next <= greatest }\n",
+          "replace": "    if next < least { false } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_extended": {
+      "defect": "Leaves out the bits of the next byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "    (code << 6u32) | ((next & 0x3fu8) as u32)\n}\n\n/// Whether the group",
+          "replace": "    code << 6u32\n}\n\n/// Whether the group"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "extended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_lacks": {
+      "defect": "Asks for one byte more than the group has.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "-> bool {\n    consumed < width\n",
+          "replace": "-> bool {\n    consumed <= width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "lacks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c10_utf8_whole": {
+      "defect": "Spells a group that was cut short.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "find": "{\n    if consumed == width { Some(code) } else { None }\n",
+          "replace": "{\n    if consumed <= width { Some(code) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

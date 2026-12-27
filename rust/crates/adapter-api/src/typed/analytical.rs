@@ -11,6 +11,10 @@ use rtdb_wire::status::Status;
 
 use super::{FootprintWitness, invalid, proto, query, sealed_answer_to_wire};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod analytical_step;
+use analytical_step as step;
+
 /// A read at one exact basis. The query owns no staging or section cursor.
 pub struct PrimaryPage {
     database: [u8; 16],
@@ -25,25 +29,14 @@ impl PrimaryPage {
     pub fn decode(
         bytes: &[u8], name: &str, database: [u8; 16], ceiling: usize,
     ) -> Result<Self, Status> {
-        use proto::read_request::{Identity, Selector};
-        let bad = || invalid("expected one exact analytical page");
-        if bytes.len() > ceiling { return Err(bad()); }
-        let request = proto::ReadRequest::decode(bytes).map_err(|_| bad())?;
-        let Some(&Selector::At(at)) = request.selector.as_ref() else { return Err(bad()) };
-        let [one] = request.queries.as_slice() else { return Err(bad()) };
-        let budget = request.max_page_bytes.map_or(Ok(ceiling), usize::try_from).map_err(|_| bad())?;
-        if budget == 0 || budget > ceiling || request != (proto::ReadRequest {
-            database: name.to_owned(),
-            identity: Some(Identity::DatabaseId(Bytes::copy_from_slice(&database))),
-            selector: Some(Selector::At(at)),
-            queries: vec![one.clone()],
-            max_page_bytes: request.max_page_bytes,
-            ..Default::default()
-        }) || one.staged.is_some() || one.section_after.is_some() {
-            return Err(bad());
-        }
+        if !step::fits(bytes.len(), ceiling) { return Err(not_a_page()); }
+        let request = proto::ReadRequest::decode(bytes).map_err(|_| not_a_page())?;
+        let (at, one) = exact_read(&request)?;
+        let Some(budget) = step::page_budget(request.max_page_bytes, ceiling) else { return Err(not_a_page()) };
+        let same = request == envelope(name, database, at, one.clone(), request.max_page_bytes);
+        if !step::is_plain(same, one.staged.is_some(), one.section_after.is_some()) { return Err(not_a_page()); }
         let query = query(one)?.query;
-        if query.primary_page_columns().is_none() { return Err(bad()); }
+        if query.primary_page_columns().is_none() { return Err(not_a_page()); }
         Ok(Self { database, at, query, budget })
     }
 
@@ -56,39 +49,71 @@ impl PrimaryPage {
     pub fn reply(
         &self, cut: TimedCut, answers: &[TypedAnswer], witnesses: &[Option<Vec<u8>>], custody: Option<u64>,
     ) -> Result<Vec<u8>, Status> {
-        use proto::edep_evidence::Observation;
-        let bad = || invalid("expected a witnessed primary page at the selected cut");
-        let ([answer], [witness]) = (answers, witnesses) else { return Err(bad()) };
-        if cut.basis.database_id() != self.database || cut.basis.position() != self.at
-            || answer.def.table != self.query.predicate.table
-        {
-            return Err(bad());
+        let ([answer], [witness]) = (answers, witnesses) else { return Err(not_witnessed()) };
+        let same_database = cut.basis.database_id() == self.database;
+        if !step::is_of_page(same_database, cut.basis.position(), self.at, answer.def.table == self.query.predicate.table) {
+            return Err(not_witnessed());
         }
         let mut wire = sealed_answer_to_wire(
             answer, FootprintWitness::sealed(witness.as_deref()), None, &MemoryBudget::new(self.budget),
         )?;
-        let evidence = proto::EdepEvidence {
-            observation: Some(custody.map_or(Observation::NoneThrough(self.at), Observation::Base)),
-        };
-        let Some(proto::answer::Answer::Rows(rows)) = &mut wire.answer else { return Err(bad()) };
+        let evidence = proto::EdepEvidence { observation: Some(observation(step::observed(custody, self.at))) };
+        let Some(proto::answer::Answer::Rows(rows)) = &mut wire.answer else { return Err(not_witnessed()) };
         // A primary scan can have no footprint at all. Never invent one.
         for footprint in rows.footprint.iter_mut().chain(wire.summary_footprint.iter_mut()) {
             footprint.edep_evidence = Some(evidence.clone());
         }
+        Ok(self.framed(cut, evidence, wire).encode_to_vec())
+    }
+
+    /// The whole reply around its one answer.
+    fn framed(&self, cut: TimedCut, evidence: proto::EdepEvidence, answer: proto::Answer) -> proto::ReadReply {
         let database_id = Bytes::copy_from_slice(&self.database);
-        let reply = proto::ReadReply {
+        proto::ReadReply {
             database_id: database_id.clone(),
             outcome: Some(proto::read_reply::Outcome::Page(proto::ReadPage {
                 cut: Some(proto::Cut {
-                    database_id, position: Some(self.at), time_micros: (self.at > 0).then_some(cut.system_time.0),
+                    database_id, position: Some(self.at), time_micros: step::cut_time(self.at, cut.system_time.0),
                 }),
                 edep_evidence: Some(evidence),
-                answers: vec![wire],
+                answers: vec![answer],
                 complete: true,
                 ..Default::default()
             })),
-        };
-        Ok(reply.encode_to_vec())
+        }
+    }
+}
+
+fn not_a_page() -> Status { invalid("expected one exact analytical page") }
+
+fn not_witnessed() -> Status { invalid("expected a witnessed primary page at the selected cut") }
+
+/// The basis and the only query of a request that names an exact one.
+fn exact_read(request: &proto::ReadRequest) -> Result<(u64, &proto::Query), Status> {
+    let Some(&proto::read_request::Selector::At(at)) = request.selector.as_ref() else { return Err(not_a_page()) };
+    let [one] = request.queries.as_slice() else { return Err(not_a_page()) };
+    Ok((at, one))
+}
+
+/// The request that the analytical client writes for `query`. Every other field stays unset.
+fn envelope(
+    name: &str, database: [u8; 16], at: u64, query: proto::Query, max_page_bytes: Option<u64>,
+) -> proto::ReadRequest {
+    use proto::read_request::{Identity, Selector};
+    proto::ReadRequest {
+        database: name.to_owned(),
+        identity: Some(Identity::DatabaseId(Bytes::copy_from_slice(&database))),
+        selector: Some(Selector::At(at)),
+        queries: vec![query],
+        max_page_bytes,
+        ..Default::default()
+    }
+}
+
+fn observation(seen: step::Seen) -> proto::edep_evidence::Observation {
+    match seen {
+        step::Seen::Base(version) => proto::edep_evidence::Observation::Base(version),
+        step::Seen::NoneThrough(position) => proto::edep_evidence::Observation::NoneThrough(position),
     }
 }
 

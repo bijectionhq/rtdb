@@ -1,0 +1,296 @@
+{
+  "summary": "Pure decisions for the route of a client session, the second copies of its reads, a lost page of the deadline index and the netted corpus of a commit.",
+  "caller_sources": [
+    "rust/crates/client/src/hedge.rs",
+    "rust/crates/client/src/session.rs",
+    "rust/crates/row-deadlines/src/lost_page.rs",
+    "rust/crates/text-epochs/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::session_step::raised": "rust/crates/client/src/session/session_step.rs",
+    "proof::hedge_w38_step::occupied": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_w38_step::released": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_w38_step::is_due": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_w38_step::bounded": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_w38_step::classified": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_w38_step::earns": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+    "proof::hedge_step::waits_for_copy": "rust/crates/client/src/hedge_step.rs",
+    "proof::hedge_step::other_copy": "rust/crates/client/src/hedge_step.rs",
+    "proof::hedge_step::hedge_won": "rust/crates/client/src/hedge_step.rs",
+    "proof::hedge_step::credit": "rust/crates/client/src/hedge_step.rs",
+    "proof::hedge_step::spend": "rust/crates/client/src/hedge_step.rs",
+    "proof::lost_page_step::is_lost": "rust/crates/row-deadlines/src/lost_page/lost_page_step.rs",
+    "proof::corpus_step::signed_length": "rust/crates/text-epochs/src/corpus_step.rs",
+    "proof::corpus_step::is_change": "rust/crates/text-epochs/src/corpus_step.rs",
+    "proof::laws::moves_may_arrive_in_any_order": "verification/verus/w38_c08_steps/laws.rs",
+    "proof::laws::a_bound_never_goes_back": "verification/verus/w38_c08_steps/laws.rs",
+    "proof::laws::only_a_local_failure_waits_for_the_other_copy": "verification/verus/w38_c08_steps/laws.rs",
+    "proof::laws::a_refusal_wins_no_race": "verification/verus/w38_c08_steps/laws.rs",
+    "proof::laws::the_delay_keeps_the_order_of_the_measures": "verification/verus/w38_c08_steps/laws.rs",
+    "proof::laws::the_two_signs_of_a_length_cancel": "verification/verus/w38_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w38_c08_session_raised": {
+      "defect": "A delayed answer rolls the route back.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/session/session_step.rs",
+          "find": "fn raised(held: Option<u64>, named: u64) -> u64 {\n    match held {\n        Some(known) => if known > named { known } else { named }",
+          "replace": "fn raised(held: Option<u64>, named: u64) -> u64 {\n    match held {\n        Some(known) => if known > named { named } else { named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/session/session_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_occupied": {
+      "defect": "Sends a copy without counting it.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "-> u32 {\n    active + 1\n}",
+          "replace": "-> u32 {\n    active\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "occupied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_released": {
+      "defect": "Keeps the slot of a copy that ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "-> u32 {\n    active - 1\n}",
+          "replace": "-> u32 {\n    active\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_is_due": {
+      "defect": "Computes the delay again at every read of a full window.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "-> bool {\n    reads >= window && open >= refresh\n}",
+          "replace": "-> bool {\n    reads >= window\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_bounded": {
+      "defect": "Lets a fast window take the delay below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "< floor as u128 {\n        floor",
+          "replace": "< floor as u128 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_classified": {
+      "defect": "Takes the failure of one copy for an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "} else if local {\n        Answer::Transient",
+          "replace": "} else if local {\n        Answer::Served"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "classified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_earns": {
+      "defect": "Lets a refused read earn a share of a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "find": "Answer::Transient | Answer::Final => false",
+          "replace": "Answer::Transient | Answer::Final => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w38_step.rs",
+          "function": "earns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_waits_for_copy": {
+      "defect": "Gives up the read when one copy fails for a cause of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "find": "fn waits_for_copy(answer: Answer) -> bool {\n    match answer {\n        Answer::Transient => true",
+          "replace": "fn waits_for_copy(answer: Answer) -> bool {\n    match answer {\n        Answer::Transient => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "function": "waits_for_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_other_copy": {
+      "defect": "Waits for the copy that has already failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "find": "fn other_copy(racer: Copied) -> Copied {\n    match racer {\n        Copied::First => Copied::Second",
+          "replace": "fn other_copy(racer: Copied) -> Copied {\n    match racer {\n        Copied::First => Copied::First"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "function": "other_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_hedge_won": {
+      "defect": "Counts a read that the first copy served as won by the hedge.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "find": "matches!(racer, Copied::Second) && matches!(answer, Answer::Served)",
+          "replace": "matches!(answer, Answer::Served)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "function": "hedge_won",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_credit": {
+      "defect": "Keeps more credit than the burst limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "find": "{ limit } else { held + earned }",
+          "replace": "{ held } else { held + earned }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "function": "credit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_hedge_spend": {
+      "defect": "Sends a copy when every slot is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "find": "if active < limit && credit >= price {",
+          "replace": "if credit >= price {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge_step.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_lost_page_is_lost": {
+      "defect": "Calls a page lost when the head can not be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/lost_page/lost_page_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/lost_page/lost_page_step.rs",
+          "function": "is_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_corpus_signed_length": {
+      "defect": "Adds the length of a document that a commit removes.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/corpus_step.rs",
+          "find": "{ -(length as i128) }",
+          "replace": "{ length as i128 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/corpus_step.rs",
+          "function": "signed_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w38_c08_corpus_is_change": {
+      "defect": "Drops a count that falls.",
+      "mutate": [
+        {
+          "file": "rust/crates/text-epochs/src/corpus_step.rs",
+          "find": "-> bool {\n    net != 0\n}",
+          "replace": "-> bool {\n    net > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text-epochs/src/corpus_step.rs",
+          "function": "is_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

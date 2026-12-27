@@ -6,6 +6,10 @@ use rtdb_value::{id::TableRef, place::row_key, retry_identity::RetryIdentity};
 
 use crate::submission_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reach_step;
+use reach_step::Reach;
+
 /// Two submissions whose footprints meet are decided in the order in which they were made.
 ///
 /// The footprint may be wider than the truth and never narrower. A guard counts like a write, so two submissions that only
@@ -22,6 +26,16 @@ enum Rows {
     /// By storage key.
     These(BTreeSet<Vec<u8>>),
     All,
+}
+
+impl Rows {
+    fn meets(&self, other: &Self) -> bool {
+        let shared = match (self, other) {
+            (Self::These(these), Self::These(those)) => !these.is_disjoint(those),
+            (Self::All, _) | (_, Self::All) => false,
+        };
+        reach_step::rows_meet(matches!(self, Self::All), matches!(other, Self::All), shared)
+    }
 }
 
 impl Footprint {
@@ -45,27 +59,31 @@ impl Footprint {
         }
         for guard in &request.guards { footprint.guard(guard); }
         for op in request.all_ops() { footprint.op(op); }
-        match request.alternative.as_ref().map(|alternative| &alternative.condition) {
-            None => {}
-            Some(Condition::Guards(group)) => for guard in group.guards() { footprint.guard(guard); },
-            Some(Condition::Adds(group)) => for add in group.adds() { footprint.row(add.table.table_ref(), row_key(&add.place, &add.id)); },
-            Some(Condition::AdmittedBoundFit(_)) => footprint.barrier(),
-            // They look for other holders of a value, or at a total, anywhere in the tables that they name.
-            Some(Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_)) => {
-                for table in request.tables() { footprint.table(table.table_ref()); }
-            }
-        }
+        if let Some(alternative) = &request.alternative { footprint.condition(request, &alternative.condition); }
         footprint
     }
 
+    /// What selects the alternative of `request`.
+    fn condition(&mut self, request: &Submit, condition: &Condition) {
+        match condition {
+            Condition::Guards(group) => for guard in group.guards() { self.guard(guard); },
+            Condition::Adds(group) => for add in group.adds() { self.row(add.table.table_ref(), row_key(&add.place, &add.id)); },
+            Condition::AdmittedBoundFit(_) => self.barrier(),
+            // They look for other holders of a value, or at a total, anywhere in the tables that they name.
+            Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::ScopedUnique(_) => {
+                for table in request.tables() { self.table(table.table_ref()); }
+            }
+        }
+    }
+
     pub fn meets(&self, other: &Self) -> bool {
-        let serial = submission_step::serial(self.retry == other.retry, self.tables.is_none(), other.tables.is_none());
-        let (Some(these), Some(those)) = (&self.tables, &other.tables) else { return serial };
-        if serial { return true; }
-        these.iter().any(|(table, rows)| those.get(table).is_some_and(|others| match (rows, others) {
-            (Rows::These(these), Rows::These(those)) => !these.is_disjoint(those),
-            (Rows::All, _) | (_, Rows::All) => true,
-        }))
+        submission_step::serial(self.retry == other.retry, self.tables.is_none(), other.tables.is_none()) || self.shares_rows(other)
+    }
+
+    /// Whether both take a row of one table. A footprint that does not say what it reaches shares rows with every other.
+    fn shares_rows(&self, other: &Self) -> bool {
+        let (Some(these), Some(those)) = (&self.tables, &other.tables) else { return true };
+        these.iter().any(|(table, rows)| those.get(table).is_some_and(|others| rows.meets(others)))
     }
 
     fn row(&mut self, table: TableRef, key: Vec<u8>) {
@@ -92,14 +110,12 @@ impl Footprint {
 
     /// A plain predicate can narrow its reach only on one exact place.
     pub fn read(&mut self, predicate: &Predicate) {
-        if !submission_step::single_place(predicate.places.len(), !predicate.families.is_empty(), predicate.has_membership()) {
-            self.observe(predicate);
-            return;
-        }
-        let table = predicate.table.table_ref();
-        match (predicate.point_id(), predicate.places.first()) {
-            (Some(id), Some(place)) => self.write(table, place, id),
-            _ => self.table(table),
+        let single = submission_step::single_place(predicate.places.len(), !predicate.families.is_empty(), predicate.has_membership());
+        let id = predicate.point_id();
+        match (reach_step::read_reach(single, id.is_some()), id, predicate.places.first()) {
+            (Reach::Selection, ..) => self.observe(predicate),
+            (Reach::Row, Some(id), Some(place)) => self.write(predicate.table.table_ref(), place, id),
+            (Reach::Row | Reach::Table, ..) => self.table(predicate.table.table_ref()),
         }
     }
 
@@ -113,14 +129,22 @@ impl Footprint {
             Mutation::Delta(delta) => self.row(delta.table.table_ref(), row_key(&delta.place, &delta.id)),
             Mutation::InstantSeries(edit) => self.row(edit.table.table_ref(), row_key(&edit.place, &edit.series_id)),
             Mutation::RowDeadline(edit) => self.row(edit.address.key.table.clone(), edit.address.key.bytes.to_vec()),
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+            | Mutation::DropTable { .. } | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Erase(_) | Mutation::Wakeup(_)
+            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_)
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => self.wide_op(op),
+        }
+    }
+
+    /// An operation that names no single row. One that also names no table takes a database-wide turn.
+    fn wide_op(&mut self, op: &Mutation) {
+        match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
             | Mutation::PrepareIndex { def, .. } => self.table(def.table.table_ref()),
             Mutation::DropTable { table, .. } => self.table(table.table_ref()),
             Mutation::RequireUnique(condition) => self.table(condition.table.table_ref()),
             Mutation::Observe(guard) => self.guard(guard),
-            Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-            | Mutation::ExpireIndexStage(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-            | Mutation::SettleOwnerCounter(_) => self.barrier(),
+            _ => self.barrier(),
         }
     }
 }

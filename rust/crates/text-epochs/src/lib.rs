@@ -19,6 +19,8 @@ use rtdb_index::{
     section::{Sign, SignedEntry, ValidSlice},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod corpus_step;
 pub mod epochs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod epochs_step;
@@ -42,30 +44,43 @@ pub fn signed_corpus_delta<'a>(
         let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
         let delta = places.entry(place).or_default();
-        match rest.split_first() {
-            Some((&TEXT_DOCUMENT, id)) => {
-                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
-                if !tail.is_empty() { return Err(corrupt_document()); }
-                let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
-                if epochs_step::expiry_is_bounded(expiry) { *delta.expiries.entry(expiry).or_default() += sign; }
-                delta.corpus.documents += sign;
-                delta.corpus.length += sign * i128::from(entry.summary.length);
-            }
-            Some((&TEXT_TERM, term_and_id)) => {
-                let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
-                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
-                if !epochs_step::posting_key_valid(term.is_empty(), tail.is_empty()) { return Err(corrupt_posting()); }
-                *delta.corpus.frequencies.entry(term).or_default() += sign;
-            }
-            _ => return Err(corrupt_document()),
-        }
+        count_part(delta, entry, sign, rest)?;
     }
-    places.retain(|_, delta| {
-        delta.corpus.frequencies.retain(|_, change| *change != 0);
-        delta.expiries.retain(|_, change| *change != 0);
-        epochs_step::corpus_change_nonempty(delta.corpus.documents, delta.corpus.length, delta.corpus.frequencies.is_empty(), delta.expiries.is_empty())
-    });
+    places.retain(|_, delta| net(delta));
     Ok(places)
+}
+
+fn count_part(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i128, rest: &[u8]) -> Result<()> {
+    match rest.split_first() {
+        Some((&TEXT_DOCUMENT, id)) => count_document(delta, entry, sign, id),
+        Some((&TEXT_TERM, term_and_id)) => count_posting(delta, sign, term_and_id),
+        _ => Err(corrupt_document()),
+    }
+}
+
+fn count_document(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i128, id: &[u8]) -> Result<()> {
+    let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
+    if !tail.is_empty() { return Err(corrupt_document()); }
+    let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
+    if epochs_step::expiry_is_bounded(expiry) { *delta.expiries.entry(expiry).or_default() += sign; }
+    delta.corpus.documents += sign;
+    delta.corpus.length += corpus_step::signed_length(sign, entry.summary.length);
+    Ok(())
+}
+
+fn count_posting(delta: &mut epochs::PartitionDelta, sign: i128, term_and_id: &[u8]) -> Result<()> {
+    let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
+    let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
+    if !epochs_step::posting_key_valid(term.is_empty(), tail.is_empty()) { return Err(corrupt_posting()); }
+    *delta.corpus.frequencies.entry(term).or_default() += sign;
+    Ok(())
+}
+
+/// Drops the counts of a place that both signs leave as they were. False if nothing is left of the place.
+fn net(delta: &mut epochs::PartitionDelta) -> bool {
+    delta.corpus.frequencies.retain(|_, change| corpus_step::is_change(*change));
+    delta.expiries.retain(|_, change| corpus_step::is_change(*change));
+    epochs_step::corpus_change_nonempty(delta.corpus.documents, delta.corpus.length, delta.corpus.frequencies.is_empty(), delta.expiries.is_empty())
 }
 
 pub fn corrupt_document() -> Anomaly {

@@ -7,6 +7,11 @@
 use super::*;
 use rtdb_value::retry_identity::RetryIdentity;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ancestry_step;
+
+use ancestry_step::Taken;
+
 const DOMAIN: &[u8] = b"rtdb.memory/ancestry/v1\0";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -24,36 +29,46 @@ pub(super) enum Step<'a> {
     Control,
 }
 
-impl Ancestry {
-    pub(super) fn after(self, key: &[u8; 32], database: &[u8; 16], position: u64, time: Option<Timestamp>, step: &Step<'_>) -> Self {
-        let mut took = Vec::new();
-        match step {
-            Step::Decided { receipt, fingerprint, branch } => {
-                took.push(match branch {
-                    None => 0,
-                    Some(rtdb_typed::submit::Branch::Primary) => 1,
-                    Some(rtdb_typed::submit::Branch::Alternative) => 2,
-                });
+impl Step<'_> {
+    fn taken(&self) -> Taken {
+        match self {
+            Self::Decided { branch, .. } => Taken::Decided {
+                alternative: branch.map(|arm| matches!(arm, rtdb_typed::submit::Branch::Alternative)),
+            },
+            Self::Resolved(_) => Taken::Resolved,
+            Self::Restored(_) => Taken::Restored,
+            Self::Control => Taken::Control,
+        }
+    }
+
+    /// The byte of what took the position, then what that names.
+    fn bytes(&self) -> Vec<u8> {
+        let mut took = vec![ancestry_step::tag(self.taken())];
+        match self {
+            Self::Decided { receipt, fingerprint, .. } => {
                 took.extend_from_slice(*fingerprint);
                 took.extend_from_slice(receipt.as_bytes());
             }
-            Step::Resolved(units) => {
-                took.push(3);
-                for unit in *units { took.extend_from_slice(&unit.0); }
-            }
-            Step::Restored(cap) => {
-                took.push(4);
-                took.extend_from_slice(&cap.to_be_bytes());
-            }
-            Step::Control => took.push(5),
+            Self::Resolved(units) => for unit in *units { took.extend_from_slice(&unit.0); },
+            Self::Restored(cap) => took.extend_from_slice(&cap.to_be_bytes()),
+            Self::Control => {}
         }
-        let time = time.map_or([0; 9], |time| {
-            let mut bytes = [1; 9];
-            bytes[1..].copy_from_slice(&time.0.to_be_bytes());
-            bytes
-        });
+        took
+    }
+}
+
+/// The time of a position behind the byte that says whether it has one.
+fn time_bytes(time: Option<Timestamp>) -> [u8; 9] {
+    let mut bytes = [0; 9];
+    bytes[0] = ancestry_step::time_tag(time.is_some());
+    if let Some(time) = time { bytes[1..].copy_from_slice(&time.0.to_be_bytes()); }
+    bytes
+}
+
+impl Ancestry {
+    pub(super) fn after(self, key: &[u8; 32], database: &[u8; 16], position: u64, time: Option<Timestamp>, step: &Step<'_>) -> Self {
         let next = rtdb_crypto::symmetric::hkdf_sha256::<32>(&[], key, &[
-            DOMAIN, &self.0, database, &position.to_be_bytes(), &time, &took,
+            DOMAIN, &self.0, database, &position.to_be_bytes(), &time_bytes(time), &step.bytes(),
         ]).expect("a digest has a length that the derivation admits");
         Self(*next)
     }

@@ -6,6 +6,11 @@ use std::{collections::BTreeMap, fmt::Debug};
 
 use super::lifecycle::{self as policy, PoolState};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod roster_step;
+
+use roster_step::Absence;
+
 /// Changes in a complete listing relative to the last observed directory.
 /// An omitted entry invalidates a local route. It never certifies retirement.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -44,10 +49,12 @@ impl<E: Entry> Roster<E> {
         let mut next: BTreeMap<_, _> = entries.into_iter().map(|row| (row.name().to_owned(), Some(row))).collect();
         let mut removed = Vec::new();
         for (name, row) in &self.charter {
-            if !next.contains_key(name) {
-                if row.is_some() { removed.push(name.clone()); }
-                next.insert(name.clone(), None);
+            match roster_step::absence(next.contains_key(name), row.is_some()) {
+                Absence::Listed => continue,
+                Absence::Lost => removed.push(name.clone()),
+                Absence::Kept => {}
             }
+            next.insert(name.clone(), None);
         }
         let changed = next != self.charter;
         self.charter = next;
@@ -115,11 +122,8 @@ impl<E: Entry> Roster<E> {
     pub fn births(&self, class: E::Class) -> Vec<String> {
         let charter = self.chartered()
             .filter(|(_, row)| policy::charter_serves(row.class() == class, row.state()))
-            .map(|(name, row)| BirthPool {
-                open: policy::pool_places(true, row.state()), sequence: row.sequence(), name: name.to_owned(),
-            });
-        let commissioned = self.commissioned_of(class)
-            .map(|name| BirthPool { open: true, sequence: 0, name: name.to_owned() });
+            .map(|(name, row)| BirthPool::chartered(name, row));
+        let commissioned = self.commissioned_of(class).map(BirthPool::commissioned);
         let mut pools: Vec<_> = charter.chain(commissioned).collect();
         pools.sort_unstable_by(BirthPool::order);
         pools.into_iter().map(|pool| pool.name).collect()
@@ -134,6 +138,15 @@ struct BirthPool {
 }
 
 impl BirthPool {
+    fn chartered<E: Entry>(name: &str, row: &E) -> Self {
+        Self { open: policy::pool_places(true, row.state()), sequence: row.sequence(), name: name.to_owned() }
+    }
+
+    fn commissioned(name: &str) -> Self {
+        let (open, sequence) = roster_step::commissioned_rank();
+        Self { open, sequence, name: name.to_owned() }
+    }
+
     /// The pool that a Create names first is less. Names break a tie, the last one first.
     fn order(&self, other: &Self) -> std::cmp::Ordering {
         match policy::birth_order(self.open, self.sequence, other.open, other.sequence) {

@@ -8,6 +8,9 @@ use rtdb_value::{error::Result, id::TableRef, place::Selector};
 pub use crate::fork_filter::{ForkScopeFilter, MAX_FORK_FILTER_ENTRIES, admit_fork_filter};
 use crate::fork_filter::{ForkFilterEntry, ForkIdRange};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_scope_step;
+
 /// Collects what a [`ForkScopeFilter`] selects, in any order.
 #[derive(Clone, Debug, Default)]
 pub struct ForkScopeFilterBuilder {
@@ -31,7 +34,7 @@ impl ForkScopeFilterBuilder {
     /// A transport can keep its own descriptors aligned without learning the
     /// storage ordering or inspecting an admitted filter.
     pub fn build_aligned<T>(self, payloads: Vec<T>) -> Result<(ForkScopeFilter, Vec<T>)> {
-        if self.entries.len() != payloads.len() {
+        if !fork_scope_step::descriptors_align(self.entries.len(), payloads.len()) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FORK_RANGE,
                 "A fork selection needs one descriptor per entry"));
         }

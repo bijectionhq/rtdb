@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 use rtdb_typed::model::TableName;
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod left_counts_step;
+
 /// How an index counts from now on.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Off {
@@ -28,7 +31,7 @@ impl LeftCounts {
         let charged = charged.into_iter().map(|index| (index, Off::Charged));
         for (index, off) in charged.chain(uncounted.into_iter().map(|index| (index, Off::Uncounted))) {
             let rows = self.0.entry((table.clone(), index.to_owned(), off)).or_default();
-            *rows = rows.saturating_add(1);
+            *rows = left_counts_step::one_more(*rows);
         }
     }
 

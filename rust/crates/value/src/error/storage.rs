@@ -111,111 +111,153 @@ impl Kind {
     /// The class of a request that ended with this kind, where nobody doubts an earlier use of its key.
     pub fn outcome_class(&self) -> OutcomeClass { OutcomeClass::ended(self.fate_under(false), self.unapplied_class()) }
 
-    /// The class if nothing was applied. Every kind is listed, so a new one is judged here. It is never `Done` or `Unknown`.
+    /// The class if nothing was applied. It is never `Done` or `Unknown`.
     pub fn unapplied_class(&self) -> OutcomeClass {
-        use StorageRefusal as Because;
+        storage_step::stated_or(self.refusal().map(OutcomeClass::Refused), OutcomeClass::Failed(self.failure()))
+    }
 
-        const PASSES: OutcomeClass = OutcomeClass::Failed(Failure::Transient);
-        const STAYS: OutcomeClass = OutcomeClass::Failed(Failure::Permanent);
-        OutcomeClass::Refused(match self {
-            Self::Incorrect(kind) => match kind {
-                IncorrectKind::LimitExceeded(_) | IncorrectKind::RowPageUnbounded => Because::QuotaExceeded,
-                IncorrectKind::PinConflict | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
-                | IncorrectKind::StaleWorkBoundLowered => Because::GuardConflict,
-                IncorrectKind::Invalid | IncorrectKind::ProtocolViolation | IncorrectKind::TransactionCharacteristicsFixed
-                | IncorrectKind::NumericValueOutOfRange | IncorrectKind::InputOutOfOrder | IncorrectKind::InvalidEntityId
-                | IncorrectKind::UnindexedTx | IncorrectKind::InvalidArgText | IncorrectKind::InvalidArgBinary
-                | IncorrectKind::UnknownBasis | IncorrectKind::InvalidPredicate | IncorrectKind::InvalidReadWitness
-                | IncorrectKind::ErasedAggregateField | IncorrectKind::OutOfWindow | IncorrectKind::UnitIdTooShort
-                | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged | IncorrectKind::ReservedColumn
-                | IncorrectKind::PublicationWrongDatabase | IncorrectKind::FounderAuthorityIntegrity
-                | IncorrectKind::NotAFounder | IncorrectKind::ClientAdmissionTagInvalid
-                | IncorrectKind::ClientAdmissionTagTooLarge => Because::InvalidRequest,
-            },
-            Self::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled) => {
-                Because::InvalidRequest
-            }
-            Self::NotFound(kind) => match kind {
-                NotFoundKind::KeyExpired => Because::KeyExhausted,
-                NotFoundKind::CutRetired | NotFoundKind::NotRetained => Because::HistoryTrimmed,
-                NotFoundKind::NotFound | NotFoundKind::FounderUndeclared | NotFoundKind::FenceRebuildUnknown
-                | NotFoundKind::Database | NotFoundKind::Table | NotFoundKind::CutUnsealable | NotFoundKind::NoHead => Because::NotFound,
-                // This node could not read what the answer needs. It does not say that it is lost.
-                NotFoundKind::IncompleteHistory | NotFoundKind::MissingObject => return PASSES,
-            },
-            Self::Forbidden(kind) => match kind {
-                // The deployment has to change, and not the request.
-                ForbiddenKind::ConfigurationDrift => return STAYS,
-                ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
-                | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
-                | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
-                | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-                | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor => Because::ScopeDenied,
-            },
-            Self::Conflict(kind) => match kind {
-                ConflictKind::KeyConflict | ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryBirthRebound
-                | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace | ConflictKind::RestoreGivenUp => {
-                    Because::KeyExhausted
-                }
-                ConflictKind::CutUndone | ConflictKind::EraseRetired => Because::HistoryTrimmed,
-                ConflictKind::CapacityExceeded | ConflictKind::ReservationStockExhausted(_) => Because::QuotaExceeded,
-                ConflictKind::ForkReservationMissing => Because::NotFound,
-                ConflictKind::BirthPoolUncovered => Because::ScopeDenied,
-                ConflictKind::Suspended | ConflictKind::Quarantined | ConflictKind::StandingState | ConflictKind::GenerationEnded
-                | ConflictKind::PoolClosed | ConflictKind::ForkDiscardSelected | ConflictKind::ForkIdSpent
-                | ConflictKind::BirthEndedUnborn => Because::Closed,
-                ConflictKind::ReadExpired => return PASSES,
-                ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure
-                | ConflictKind::AssertFailed | ConflictKind::PreparedQueryOutOfDate | ConflictKind::RankedContinuationStale
-                | ConflictKind::FusionImageConflict | ConflictKind::PublicationMoved { .. }
-                | ConflictKind::PublicationAbandoned { .. } | ConflictKind::StagedErased { .. }
-                | ConflictKind::StagedRestored { .. } | ConflictKind::HeadMoved | ConflictKind::Fenced
-                | ConflictKind::WriterEpochStale | ConflictKind::NameTaken | ConflictKind::ForkAttachSelected
-                | ConflictKind::LedgerOvertaken | ConflictKind::ClockRefused | ConflictKind::SuccessorMoved
-                | ConflictKind::LossRefuted | ConflictKind::Erased { .. } | ConflictKind::GenerationBelowFloor
-                | ConflictKind::UnitErasedSinceDecision | ConflictKind::Expired | ConflictKind::RowAbsent
-                | ConflictKind::Duplicate | ConflictKind::PoolNotEmpty | ConflictKind::GrantRootRotationStale
-                | ConflictKind::ShardLate | ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
-                | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
-                | ConflictKind::ReactionFiringNotPending | ConflictKind::ReactionSourcesRetired
-                | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => {
-                    Because::GuardConflict
-                }
-            },
-            Self::Busy(kind) => match kind {
-                BusyKind::BasisAhead => Because::BasisAhead,
-                BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::StagingExhausted | BusyKind::FlushPressure
-                | BusyKind::LogFull => Because::QuotaExceeded,
-                BusyKind::Busy | BusyKind::ErasurePending | BusyKind::ErasureBehind | BusyKind::EraseStagingHeld
-                | BusyKind::ErasureFenced | BusyKind::NeedReads | BusyKind::UncertifiedCoverage | BusyKind::ParkUnsettled
-                | BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable | BusyKind::FenceRegisterBehind
-                | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled | BusyKind::SpanBusy
-                | BusyKind::NoBirthPool => return PASSES,
-            },
-            Self::Unavailable(kind) => return match kind {
-                UnavailableKind::KeyMissing | UnavailableKind::ReplicationDiffers => STAYS,
-                UnavailableKind::Unavailable | UnavailableKind::Stopping | UnavailableKind::PeerIo
-                | UnavailableKind::TerminalUnsealed | UnavailableKind::ReadRestartsExhausted
-                | UnavailableKind::VectorUncalibrated | UnavailableKind::OutcomeUnknown | UnavailableKind::LogUnavailable
-                | UnavailableKind::SegmentExpired => PASSES,
-            },
-            Self::Interrupted(kind) => match kind {
-                InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded
-                | InterruptedKind::CompletionUnknown => Because::Cancelled,
-                InterruptedKind::Equivocated => return STAYS,
-            },
-            Self::Fault(
+    /// Why the storage decided against the request, if it did. Every kind is listed, so a new one is judged here.
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            Self::Incorrect(kind) => Some(kind.refusal()), Self::Unsupported(kind) => Some(kind.refusal()),
+            Self::NotFound(kind) => kind.refusal(),
+            Self::Forbidden(kind) => kind.refusal(),
+            Self::Conflict(kind) => kind.refusal(),
+            Self::Busy(kind) => kind.refusal(),
+            Self::Interrupted(kind) => kind.refusal(),
+            Self::Route(route) => route.refusal(), Self::Unavailable(_) | Self::Fault(_) => None,
+        }
+    }
+
+    /// How long the cause lasts where the request is not refused. What refuses a request stays until the request changes.
+    fn failure(&self) -> Failure {
+        match self {
+            Self::NotFound(_) | Self::Conflict(_) | Self::Busy(_) | Self::Route(_) => Failure::Transient,
+            Self::Unavailable(kind) => kind.failure(),
+            Self::Incorrect(_) | Self::Unsupported(_) | Self::Forbidden(_) | Self::Interrupted(_)
+            | Self::Fault(
                 FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed
                 | FaultKind::PlainCommitment | FaultKind::NonEraseRecord | FaultKind::DisposedMarkLost
                 | FaultKind::ErasureIncident | FaultKind::UnrecordableDecision,
-            ) => return STAYS,
-            Self::Route(route) => match route {
-                RouteRefusal::Gone => Because::NotFound,
-                // Another node takes the same request.
-                RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter
-                | RouteRefusal::NotSeat => return PASSES,
-            },
+            ) => Failure::Permanent,
+        }
+    }
+}
+
+impl IncorrectKind {
+    fn refusal(&self) -> StorageRefusal {
+        match self {
+            Self::LimitExceeded(_) | Self::RowPageUnbounded => StorageRefusal::QuotaExceeded,
+            Self::PinConflict | Self::NotDisposed | Self::NotEnded | Self::StaleWorkBoundLowered => StorageRefusal::GuardConflict,
+            Self::Invalid | Self::ProtocolViolation | Self::TransactionCharacteristicsFixed | Self::NumericValueOutOfRange
+            | Self::InputOutOfOrder | Self::InvalidEntityId | Self::UnindexedTx | Self::InvalidArgText | Self::InvalidArgBinary
+            | Self::UnknownBasis | Self::InvalidPredicate | Self::InvalidReadWitness | Self::ErasedAggregateField
+            | Self::OutOfWindow | Self::UnitIdTooShort | Self::MemberIpv4 | Self::KeyColumnChanged | Self::ReservedColumn
+            | Self::PublicationWrongDatabase | Self::FounderAuthorityIntegrity | Self::NotAFounder
+            | Self::ClientAdmissionTagInvalid | Self::ClientAdmissionTagTooLarge => StorageRefusal::InvalidRequest,
+        }
+    }
+}
+
+impl UnsupportedKind {
+    fn refusal(&self) -> StorageRefusal {
+        match self {
+            Self::Unsupported | Self::BehindSchema | Self::ReservationDisabled => StorageRefusal::InvalidRequest,
+        }
+    }
+}
+
+impl NotFoundKind {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            Self::KeyExpired => Some(StorageRefusal::KeyExhausted),
+            Self::CutRetired | Self::NotRetained => Some(StorageRefusal::HistoryTrimmed),
+            Self::NotFound | Self::FounderUndeclared | Self::FenceRebuildUnknown | Self::Database | Self::Table
+            | Self::CutUnsealable | Self::NoHead => Some(StorageRefusal::NotFound),
+            // This node could not read what the answer needs. It does not say that it is lost.
+            Self::IncompleteHistory | Self::MissingObject => None,
+        }
+    }
+}
+
+impl ForbiddenKind {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            // The deployment has to change, and not the request.
+            Self::ConfigurationDrift => None,
+            Self::PermissionDenied | Self::AuthenticationFailed | Self::NoMatchingRule | Self::OutOfScope | Self::IdTaken
+            | Self::LedgerClass | Self::NotOwner | Self::GrantRootRotationNotAuthorized | Self::ProtectedRowUnreadable
+            | Self::ConstraintAboveWriter | Self::FenceEnrolledCellMove | Self::ReactionAuthorityRevoked
+            | Self::NoStableActor => Some(StorageRefusal::ScopeDenied),
+        }
+    }
+}
+
+impl ConflictKind {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        Some(match self {
+            Self::KeyConflict | Self::RetryUnverifiable { .. } | Self::RetryBirthRebound | Self::RetryHistoryLost
+            | Self::RetryAnotherPlace | Self::RestoreGivenUp => StorageRefusal::KeyExhausted,
+            Self::CutUndone | Self::EraseRetired => StorageRefusal::HistoryTrimmed,
+            Self::CapacityExceeded | Self::ReservationStockExhausted(_) => StorageRefusal::QuotaExceeded,
+            Self::ForkReservationMissing => StorageRefusal::NotFound,
+            Self::BirthPoolUncovered => StorageRefusal::ScopeDenied,
+            Self::Suspended | Self::Quarantined | Self::StandingState | Self::GenerationEnded | Self::PoolClosed
+            | Self::ForkDiscardSelected | Self::ForkIdSpent | Self::BirthEndedUnborn => StorageRefusal::Closed,
+            Self::ReadExpired => return None,
+            Self::Conflict | Self::OptimisticConflict | Self::SerializationFailure | Self::AssertFailed | Self::PreparedQueryOutOfDate
+            | Self::RankedContinuationStale | Self::FusionImageConflict | Self::PublicationMoved { .. } | Self::PublicationAbandoned { .. }
+            | Self::StagedErased { .. } | Self::StagedRestored { .. } | Self::HeadMoved | Self::Fenced | Self::WriterEpochStale | Self::NameTaken
+            | Self::ForkAttachSelected | Self::LedgerOvertaken | Self::ClockRefused | Self::SuccessorMoved | Self::LossRefuted
+            | Self::Erased { .. } | Self::GenerationBelowFloor | Self::UnitErasedSinceDecision | Self::Expired | Self::RowAbsent | Self::Duplicate
+            | Self::PoolNotEmpty | Self::GrantRootRotationStale | Self::ShardLate | Self::FenceValueChanged | Self::FencesUnconfirmed
+            | Self::IncarnationChanged | Self::FenceLineageSuperseded | Self::GlobalChanged | Self::ReactionFiringNotPending
+            | Self::ReactionSourcesRetired | Self::LayoutGenerationStale | Self::HoldGated | Self::FenceRebuildConflict => StorageRefusal::GuardConflict,
         })
+    }
+}
+
+impl BusyKind {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            Self::BasisAhead => Some(StorageRefusal::BasisAhead),
+            Self::Overloaded(_) | Self::ResourceExhausted | Self::StagingExhausted | Self::FlushPressure | Self::LogFull => {
+                Some(StorageRefusal::QuotaExceeded)
+            }
+            Self::Busy | Self::ErasurePending | Self::ErasureBehind | Self::EraseStagingHeld | Self::ErasureFenced | Self::NeedReads
+            | Self::UncertifiedCoverage | Self::ParkUnsettled | Self::FencesUnenrolled | Self::FenceRegistersUnavailable
+            | Self::FenceRegisterBehind | Self::FenceRegisterRebuilt | Self::FenceCensusUnsettled | Self::SpanBusy
+            | Self::NoBirthPool => None,
+        }
+    }
+}
+
+impl InterruptedKind {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            Self::Cancelled | Self::Withdrawn | Self::DeadlineExceeded | Self::CompletionUnknown => Some(StorageRefusal::Cancelled),
+            Self::Equivocated => None,
+        }
+    }
+}
+
+impl RouteRefusal {
+    fn refusal(&self) -> Option<StorageRefusal> {
+        match self {
+            Self::Gone => Some(StorageRefusal::NotFound),
+            // Another node takes the same request.
+            Self::Moved { .. } | Self::NotHere { .. } | Self::WriterClosing | Self::NoWriter | Self::NotSeat => None,
+        }
+    }
+}
+
+impl UnavailableKind {
+    fn failure(&self) -> Failure {
+        match self {
+            Self::KeyMissing | Self::ReplicationDiffers => Failure::Permanent,
+            Self::Unavailable | Self::Stopping | Self::PeerIo | Self::TerminalUnsealed | Self::ReadRestartsExhausted
+            | Self::VectorUncalibrated | Self::OutcomeUnknown | Self::LogUnavailable | Self::SegmentExpired => Failure::Transient,
+        }
     }
 }
 

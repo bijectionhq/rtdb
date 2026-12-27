@@ -4,6 +4,9 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod egress_w38_step;
+
 /// Scheme of an admitted outbound destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DestinationScheme {
@@ -102,7 +105,7 @@ impl EgressPolicy {
     /// rebinding into link-local/metadata (`169.254.169.254`), loopback, or private networks.
     pub fn admit_socket_addr(&self, addr: SocketAddr) -> Result<SocketAddr> {
         self.check_ip(addr.ip())?;
-        if !self.allowed_ports.is_empty() && !self.allowed_ports.contains(&addr.port()) {
+        if !egress_w38_step::admits_port(self.allowed_ports.is_empty(), self.allowed_ports.contains(&addr.port())) {
             return Err(egress_denied(format!(
                 "Outbound port {} is not permitted by egress policy",
                 addr.port()
@@ -249,7 +252,7 @@ impl Destination {
         }
         let host = url.host_str().ok_or_else(|| egress_denied("Outbound URL is missing host"))?
             .trim_start_matches('[').trim_end_matches(']');
-        let port = url.port_or_known_default().filter(|port| *port != 0)
+        let port = egress_w38_step::usable_port(url.port_or_known_default())
             .ok_or_else(|| egress_denied("Outbound URL requires a non-zero port"))?;
         let path = match url.query() {
             Some(query) => format!("{}?{query}", url.path()),

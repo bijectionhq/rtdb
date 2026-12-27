@@ -1,18 +1,10 @@
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod murmur3_step;
+
 /// MurmurHash3 x86 32-bit, matching `xtdb.util.Hasher.Murmur3` when `seed` is zero.
 pub fn murmur3_32(bytes: &[u8], seed: u32) -> u32 {
-    let mix = |lane: u32| lane.wrapping_mul(0xcc9e_2d51).rotate_left(15).wrapping_mul(0x1b87_3593);
-    let mut hash = seed;
     let (chunks, remainder) = bytes.as_chunks::<4>();
-    for chunk in chunks {
-        hash ^= mix(u32::from_le_bytes(*chunk));
-        hash = hash.rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64);
-    }
-    let tail = remainder.iter().enumerate().fold(0, |lane, (index, byte)| lane | (u32::from(*byte) << (index * 8)));
-    if !remainder.is_empty() { hash ^= mix(tail); }
-    hash ^= bytes.len() as u32;
-    hash ^= hash >> 16;
-    hash = hash.wrapping_mul(0x85eb_ca6b);
-    hash ^= hash >> 13;
-    hash = hash.wrapping_mul(0xc2b2_ae35);
-    hash ^ (hash >> 16)
+    let hash = chunks.iter().fold(seed, |hash, chunk| murmur3_step::stepped(hash, u32::from_le_bytes(*chunk)));
+    murmur3_step::finished(murmur3_step::with_tail(hash, remainder), bytes.len() as u32)
 }
