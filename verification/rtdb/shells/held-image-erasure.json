@@ -128,10 +128,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/client_write.rs"
+        "rust/crates/domain/src/typed_tables.rs"
       ],
       "require": {
-        "an untyped write is refused every schema of the engine and of the typed tables": "may_touch\\(Caller::Untyped, owner\\(&table\\.schema, &table\\.table\\), Act::Put\\)"
+        "an untyped write is refused every schema of the engine and of the typed tables": "pub fn untyped_may_write\\(table: &TableRef\\) -> bool \\{\\s*!engine_table\\(&table\\.schema, &table\\.table\\) && !is_typed_schema\\(&table\\.schema\\)\\s*\\}"
       }
     },
     {

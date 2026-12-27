@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/domain/src/typed_tables.rs"
+      ],
+      "require": {
+        "the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub fn is_retention_hold\\(&self\\) -> bool \\{\\s*matches_retention_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub fn is_retention_hold\\(&self\\) -> bool \\{\\s*rtdb_value::id::matches_retention_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}[\\s\\S]*?pub fn retention_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::RETENTION_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::RETENTION_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
+        "the definition of the typed held table uses the canonical rtdb.held identity (SHARD-v2 R33, R75)": "pub fn retention_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::RETENTION_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::RETENTION_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
       }
     },
     {

@@ -7,7 +7,7 @@
         "only a binary group key or the bound parent can name a fold source": "let key = match cells\\.get\\(\"_id\"\\) \\{ Some\\(Value::Binary\\(id\\)\\) => Some\\(id\\), _ => None \\};\\s*let name = match cells\\.get\\(\"table\"\\) \\{ Some\\(Value::Utf8\\(name\\)\\) => Some\\(name\\), _ => None \\};\\s*match read_set_step::fold_source\\(table == groups, key, name\\) \\{\\s*FoldSource::Group\\(id\\) => crate::history::CountedGroup::counted_table\\(id\\),\\s*FoldSource::Bound\\(name\\) => \\{\\s*let \\(end, start\\) = cells_step::qualified\\(name\\.as_bytes\\(\\)\\)\\?;\\s*Some\\(TableRef::new\\(name\\.get\\(\\.\\.end\\)\\?, name\\.get\\(start\\.\\.\\)\\?\\)\\)\\s*\\}\\s*FoldSource::Unknown => None,",
         "a put contributes its own identity and document": "for event in events \\{\\s*if let Some\\(\\(iid, cells\\)\\) = cells_step::is_depended_on\\(event\\.iid, event\\.operation\\.document\\(\\)\\) \\{\\s*self\\.extend_row\\(table, iid, cells\\);",
         "a range uses the upper key only when bounded": "let end = cells_step::is_bounded\\(hi\\.len\\(\\)\\)\\.then\\(\\|\\| EntityId::Binary\\(hi\\.to_vec\\(\\)\\)\\);\\s*TypedRange::between\\(&EntityId::Binary\\(lo\\.to_vec\\(\\)\\), end\\.as_ref\\(\\)\\)",
-        "a damaged unit column depends on every erasure": "for column in rtdb_typed::erase::unit_columns\\(table\\) \\{\\s*match attached\\(cells\\.get\\(\\*column\\), <\\[u8\\]>::to_vec\\) \\{\\s*Some\\(units\\) => read\\.units\\(units\\),\\s*None => read\\.any\\(\\),"
+        "a damaged unit column depends on every erasure": "for column in rtdb_domain::typed_tables::unit_columns\\(table\\) \\{\\s*match attached\\(cells\\.get\\(\\*column\\), <\\[u8\\]>::to_vec\\) \\{\\s*Some\\(units\\) => read\\.units\\(units\\),\\s*None => read\\.any\\(\\),"
       }
     },
     {
@@ -447,7 +447,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "a pass that waits for a member visits no unit posting": "if self\\.leaves_postings \\{ tables\\.retain\\(\\|table\\| !rtdb_typed::seek::is_units\\(table\\)\\); \\}\\s*Ok\\(Visited \\{"
+        "a pass that waits for a member visits no unit posting": "if self\\.leaves_postings \\{ tables\\.retain\\(\\|table\\| !rtdb_domain::typed_tables::is_units\\(table\\)\\); \\}\\s*Ok\\(Visited \\{"
       }
     },
     {
@@ -493,7 +493,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a resolution reads the unit postings under its own masks": "let\\s*head\\s*=\\s*if\\s*matches!\\(&kernel,\\s*Request::HeldCopies\\(record\\)\\s*if\\s*!record\\.removes\\(\\)\\)\\s*\\{\\s*head\\s*\\}\\s*else\\s*\\{\\s*let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_typed::seek::is_units\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)\\s*\\};"
+        "a resolution reads the unit postings under its own masks": "let\\s*head\\s*=\\s*if\\s*matches!\\(&kernel,\\s*Request::HeldCopies\\(record\\)\\s*if\\s*!record\\.removes\\(\\)\\)\\s*\\{\\s*head\\s*\\}\\s*else\\s*\\{\\s*let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_domain::typed_tables::is_units\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)\\s*\\};"
       }
     },
     {

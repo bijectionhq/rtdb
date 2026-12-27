@@ -106,7 +106,7 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "after a restore the files of unit index entries are rid of their caps before compaction": "self\\.declares_accelerators\\(table\\) \\|\\| self\\.undid_versions\\(\\) && rtdb_typed::seek::is_units\\(table\\)"
+        "after a restore the files of unit index entries are rid of their caps before compaction": "self\\.declares_accelerators\\(table\\) \\|\\| self\\.undid_versions\\(\\) && rtdb_domain::typed_tables::is_units\\(table\\)"
       }
     },
     {
