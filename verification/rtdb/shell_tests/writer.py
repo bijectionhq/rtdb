@@ -1284,8 +1284,8 @@ class WriterShellTests(ShellCase):
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "DecisionContext::for_write(frame, member_clock.now, write.with_answer_replays",
-             "DecisionContext::for_write(frame, census_moment, write.with_answer_replays"),
+             "DecisionContext::for_write(frame, now, write.with_answer_replays",
+             "DecisionContext::for_write(frame, Timestamp(0), write.with_answer_replays"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
@@ -1293,7 +1293,7 @@ class WriterShellTests(ShellCase):
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_witnessed_lower(member_clock.now)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "                    checked.as_ref(),\n                    &kernel,", "                    None,\n                    &kernel,"),
+             "            Some(&answer_replays),\n            checked.as_ref(),\n            &kernel,\n            context,\n            None,\n            preparation,", "            Some(&answer_replays),\n            None,\n            &kernel,\n            context,\n            None,\n            preparation,"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "let kernel = enrich_group_request(self.database, request).await?;",
              "let kernel = None;"),
@@ -1312,7 +1312,7 @@ class WriterShellTests(ShellCase):
         one_now = "        let scope = order.authority();\n        let now = witnessed.lower();\n"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(Unsent::Current(receipt)));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));\n                }\n"
+        group_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(MemberResult::Planned(Planned::Answer(Unsent::Current(receipt))));\n        }\n"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              ".map(Duration::from_micros)", ".map(Duration::from_millis)"),
@@ -2300,13 +2300,13 @@ class WriterShellTests(ShellCase):
             ("the last retention search and completed cut phases stop fresh intake",
              "CutWork::Retention(_) => CheckpointWork::Retention,", "CutWork::Retention(_) => CheckpointWork::Image,"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
-             "|| prepared.durable.cut() != durable.cut()", ""),
+             "prepared.durable.cut() == durable.cut(),", "true,"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
-             "decisions.push(GroupDecision::Missed(None));", "break;"),
+             "pass.miss(None);", "return;"),
             ("a stale receipt skips only its own order and a pinned member stops bypass",
-             "if missed && preparation == Preparation::Pinned", "if false"),
+             "if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned)", "if false"),
             ("a missing round yields its own read credit without staging a grant",
-             "decisions.push(GroupDecision::Missed(repair));", "break;"),
+             "self.decisions.push(GroupDecision::Missed(repair));", "return;"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
@@ -2394,7 +2394,7 @@ class WriterShellTests(ShellCase):
              "() = self.input.closed() => return Err(lost(asked::Loss::Unanswered(asked::Asked::Write))),",
              "() = self.input.closed() => return Err(self.unsent(asked::Asked::Write)),"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
-             "let mut complete = reads.rebase(cut, fresh)?;", "let mut complete = reads;"),
+             "let complete = reads.rebase(cut, fresh)?;", "let complete = reads;"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
              "round = ReadRound { reads, missing: more };", "round = ReadRound { reads, missing: BTreeSet::new() };"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
@@ -5310,7 +5310,7 @@ class WriterShellTests(ShellCase):
              "                self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await,\n                Ok(None)\n",
              ("                self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await,\n                Ok(_)\n",)),
             ("a moved candidate is judged only after its key was looked up at the acknowledged head",
-             "                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));\n                }\n",
+             "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(MemberResult::Planned(Planned::Answer(Unsent::Current(receipt))));\n        }\n",
              ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

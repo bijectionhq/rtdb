@@ -211,3 +211,11 @@ pub fn census_source(cutoff: Option<i64>, generation: bool) -> CensusSource {
         None => CensusSource::Ordinary,
     }
 }
+
+/// A group member cannot move the census clock behind the speculative predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= ordered, out >= predecessor, out == ordered || out == predecessor,
+))]
+pub fn member_moment(ordered: i64, predecessor: i64) -> i64 {
+    if ordered >= predecessor { ordered } else { predecessor }
+}

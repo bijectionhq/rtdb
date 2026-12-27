@@ -272,6 +272,79 @@ impl MemberClock {
     }
 }
 
+/// Evidence and outstanding read charges shared by the members of a closed pass.
+struct GroupPass {
+    features: &'static [&'static str],
+    buffers: Arc<BufferPool>,
+    decisions: Vec<GroupDecision>,
+    closure: Result<rtdb_fold_core::erasure::LedgerMark>,
+    clock: GroupClock,
+    deferred_drops: Vec<Prefetched>,
+    missed: bool,
+}
+
+impl GroupPass {
+    fn miss(&mut self, repair: Option<Repair>) {
+        // A provisional ordered sample must not mask a later request's own witness.
+        self.clock.invalidate();
+        self.decisions.push(GroupDecision::Missed(repair));
+        self.missed = true;
+    }
+}
+
+enum MemberResult {
+    Planned(Planned),
+    Missed(Option<Repair>),
+}
+
+struct OrderedMember {
+    admission: Admission,
+    request_matched: bool,
+    writer_epoch: AppendAuthority,
+    stream: FrameCoordinates,
+    member_clock: MemberClock,
+    checked: Option<rtdb_typed_model::reservation::Check>,
+    kernel: Option<Request>,
+    features: &'static [&'static str],
+}
+
+struct OrderedReads<'a> {
+    admission: Admission,
+    checked: Option<rtdb_typed_model::reservation::Check>,
+    kernel: Option<Request>,
+    frame: Frame,
+    now: Timestamp,
+    write: rtdb_tx::decide::WriteContext<'a>,
+    preparation: Preparation,
+}
+
+impl OrderedReads<'_> {
+    async fn resolve_group_reads(
+        self, pipeline: &SpeculativeHead, request: &GuardedWrite, prefetched: &mut Option<Prefetched>,
+        buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Resolution> {
+        let Self { mut admission, checked, kernel, frame, now, write, preparation } = self;
+        let kernel = match kernel { Some(kernel) => kernel, None => Request::Write(Box::new(request.clone())) };
+        let (head, keys) = pipeline.read_keys_for(&kernel, write.authority)?;
+        let reads = first_reads(pipeline, &head, &kernel, keys, prefetched.take(), &mut admission)?;
+        let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(memory));
+        let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write.with_answer_replays(&answer_replays));
+        resolve_reads(
+            pipeline,
+            head,
+            buffers,
+            reads,
+            admission,
+            Some(&answer_replays),
+            checked.as_ref(),
+            &kernel,
+            context,
+            None,
+            preparation,
+        ).await
+    }
+}
+
 /// Shared witness scoped to one closed `decide_group` pass.
 #[derive(Default)]
 struct GroupClock {
@@ -761,136 +834,150 @@ impl Writes<'_> {
         &mut self,
         requests: Vec<DecisionInput<'_>>,
     ) -> Vec<GroupDecision> {
-        let mut missed = false;
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
-        let mut decisions = Vec::with_capacity(requests.len());
+        let decisions = Vec::with_capacity(requests.len());
         let closure = match self.database.erasure_work().hold_family_closure().await {
             Ok(()) => self.database.family_hold_mask_read(),
             Err(error) => Err(error),
         };
-        let mut clock = GroupClock::default();
-        let mut deferred_drops: Vec<Prefetched> = Vec::new();
+        let mut pass = GroupPass {
+            features, buffers, decisions, closure, clock: GroupClock::default(), deferred_drops: Vec::new(), missed: false,
+        };
         let mut remaining = requests.into_iter();
         while !remaining.as_slice().is_empty() {
-            if !missed && let Ok(family_mask_read) = &closure && decisions_w29_step::wave_repays(remaining.len()) {
-                let installed = Box::pin(self.try_parallel_adapter_wave(
-                    remaining.as_mut_slice(), &mut decisions, &mut deferred_drops, &mut clock,
-                    features, family_mask_read,
-                )).await;
-                if let Some(last) = resolution_step::installed_tail(installed) {
-                    remaining.nth(last);
-                    continue;
-                }
-            }
-            let Some(input) = remaining.next() else { break };
-            if input.preparation != Preparation::Pinned
-                && let Some(writer) = self.database.seat.phase.serving()
-                && self.database.require_locally_clear().is_ok()
-                && self.database.durable_transactions()
-                    .is_ok_and(|durable| input.needs_receipt_refresh(writer.pipeline.generation(), durable))
-            {
-                tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
-                clock.invalidate();
-                decisions.push(GroupDecision::Missed(None));
-                missed = true;
+            if let Some(last) = self.install_group_wave(remaining.as_mut_slice(), &mut pass).await {
+                remaining.nth(last);
                 continue;
             }
-            let DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } = input;
-            let mut repair = None;
-            if resolution_step::stop_at_pinned(missed, preparation == Preparation::Pinned) {
+            let Some(input) = remaining.next() else { break };
+            if resolution_step::stop_at_pinned(pass.missed, input.preparation == Preparation::Pinned) {
                 break;
             }
-            let decision = async {
-                if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
-                    return Ok(Some(Planned::Answer(Unsent::Current(receipt))));
-                }
-                let family_mask_read = closure.as_ref().map_err(Clone::clone)?;
-                let authority = order.authority();
-                let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { features };
-                let (mut admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
-                let writer_epoch = self.database.authority()?;
-                let stream = self.database.require_prefix()?.stream;
-                let member_clock = clock.acquire_for_member(
-                    self.database, request, writer_epoch.epoch, stream, append_witness, prefetched.as_mut(),
-                ).await?;
-                let checked = self.database.check_local_turn(request, self.database.reservation_now().max(member_clock.now))?;
-                let kernel = enrich_group_request(self.database, request).await?;
-                let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
-                let census_moment = member_clock.census_moment.max(writer.pipeline.meta().census_fold().moment_time());
-                let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
-                let (ceiling, decided_wall_us) = member_clock.append_ceiling(&grant)?;
-                let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);
-                let frame = match member_clock.ceiling {
-                    Some(ceiling) => frame.with_witnessed_upper(ceiling),
-                    None => frame,
-                };
-                let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
-                    .with_counter_epoch(writer_epoch.epoch);
-                if decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
-                    && let Some(candidate) = try_resolve_preresolved(
-                        &writer.pipeline,
-                        prefetched,
-                        request,
-                        request_matched,
-                        rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write),
-                        writer_epoch.epoch,
-                        &mut admission,
-                        &mut deferred_drops,
-                    )?
-                {
-                    let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
-                    let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
-                        writer_epoch, stream, family_mask_read.clone())?;
-                    tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
-                    return Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
-                }
-                let kernel = kernel.unwrap_or_else(|| Request::Write(Box::new(request.clone())));
-                let (head, keys) = writer.pipeline.read_keys_for(&kernel, authority)?;
-                let reads = first_reads(&writer.pipeline, &head, &kernel, keys, prefetched.take(), &mut admission)?;
-                let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
-                let context = rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write.with_answer_replays(&answer_replays));
-                let resolution = resolve_reads(
-                    &writer.pipeline,
-                    head,
-                    &buffers,
-                    reads,
-                    admission,
-                    Some(&answer_replays),
-                    checked.as_ref(),
-                    &kernel,
-                    context,
-                    None,
-                    preparation,
-                ).await?;
-                let (decision, admission) = match resolution {
-                    Resolution::Complete(decision, admission) => (decision, admission),
-                    Resolution::Incomplete(round, charge) => {
-                        repair = build_repair(&writer.pipeline, &self.database.options.memory, round, &charge);
-                        return Ok(None);
-                    }
-                };
-                let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
-                Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
-            }.await;
-            let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower());
-            self.database.write_state.erase_hold.observe(
-                request.uses_erasure(), decision.as_ref().map(Option::is_some), lower,
-            );
-            match decision.transpose() {
-                Some(result) => decisions.push(GroupDecision::Decided(self.database.answer_decided(request, result).await)),
-                None => {
-                    // A provisional ordered sample must not mask a later request's own witness.
-                    clock.invalidate();
-                    decisions.push(GroupDecision::Missed(repair));
-                    missed = true;
-                }
+            self.decide_member(input, &mut pass).await;
+        }
+        if !pass.deferred_drops.is_empty() {
+            logkeeper_effects::release(self.database.options.monotonic.as_ref(), pass.deferred_drops);
+        }
+        pass.decisions
+    }
+
+    async fn install_group_wave(&mut self, requests: &mut [DecisionInput<'_>], pass: &mut GroupPass) -> Option<usize> {
+        if pass.missed || !decisions_w29_step::wave_repays(requests.len()) { return None; }
+        let Ok(family_mask_read) = &pass.closure else { return None };
+        let installed = Box::pin(self.try_parallel_adapter_wave(
+            requests, &mut pass.decisions, &mut pass.deferred_drops, &mut pass.clock, pass.features, family_mask_read,
+        )).await;
+        resolution_step::installed_tail(installed)
+    }
+
+    fn stale_member(&self, input: &DecisionInput<'_>) -> bool {
+        if input.preparation != Preparation::Pinned
+            && let Some(writer) = self.database.seat.phase.serving()
+            && self.database.require_locally_clear().is_ok()
+            && self.database.durable_transactions()
+                .is_ok_and(|durable| input.needs_receipt_refresh(writer.pipeline.generation(), durable))
+        {
+            return true;
+        }
+        false
+    }
+
+    async fn decide_member(&mut self, input: DecisionInput<'_>, pass: &mut GroupPass) {
+        if self.stale_member(&input) {
+            tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
+            pass.miss(None);
+            return;
+        }
+        let request = input.request;
+        let decision = self.plan_group_member(input, pass).await;
+        let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower());
+        self.database.write_state.erase_hold.observe(
+            request.uses_erasure(), decision.as_ref().map(|result| matches!(result, MemberResult::Planned(_))), lower,
+        );
+        let planned = match decision {
+            Ok(MemberResult::Missed(repair)) => return pass.miss(repair),
+            Ok(MemberResult::Planned(planned)) => Ok(planned),
+            Err(error) => Err(error),
+        };
+        pass.decisions.push(GroupDecision::Decided(self.database.answer_decided(request, planned).await));
+    }
+
+    async fn plan_group_member(&mut self, input: DecisionInput<'_>, pass: &mut GroupPass) -> Result<MemberResult> {
+        let DecisionInput { append_witness, request, prefetched, order, premises, preparation, claims } = input;
+        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
+            return Ok(MemberResult::Planned(Planned::Answer(Unsent::Current(receipt))));
+        }
+        let family_mask_read = pass.closure.as_ref().map_err(Clone::clone)?;
+        let authority = order.authority();
+        let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { pass.features };
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
+        let writer_epoch = self.database.authority()?;
+        let stream = self.database.require_prefix()?.stream;
+        let member_clock = pass.clock.acquire_for_member(
+            self.database, request, writer_epoch.epoch, stream, append_witness, prefetched.as_mut(),
+        ).await?;
+        let checked = self.database.check_local_turn(request, self.database.reservation_now().max(member_clock.now))?;
+        let kernel = enrich_group_request(self.database, request).await?;
+        let ordered = OrderedMember {
+            admission, request_matched, writer_epoch, stream, member_clock, checked, kernel, features,
+        };
+        self.stage_group_member(request, order, claims, prefetched, preparation, ordered,
+            &pass.buffers, family_mask_read, &mut pass.deferred_drops).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn stage_group_member(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &VerifiedClaims,
+        prefetched: &mut Option<Prefetched>, preparation: Preparation, ordered: OrderedMember,
+        buffers: &Arc<BufferPool>, family_mask_read: &rtdb_fold_core::erasure::LedgerMark, deferred_drops: &mut Vec<Prefetched>,
+    ) -> Result<MemberResult> {
+        let OrderedMember {
+            mut admission, request_matched, writer_epoch, stream, member_clock, checked, kernel, features,
+        } = ordered;
+        let authority = order.authority();
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
+        let census_moment = Timestamp(decision_step::member_moment(member_clock.census_moment.0, writer.pipeline.meta().census_fold().moment_time().0));
+        let grant = writer.grant_at_floor(stream, census_moment.max(member_clock.now), rtdb_tx::time_window::TimeWindow::of(request))?;
+        let (ceiling, decided_wall_us) = member_clock.append_ceiling(&grant)?;
+        let frame = grant.frame().with_witnessed_lower(member_clock.now).with_census_moment(census_moment);
+        let frame = match member_clock.ceiling {
+            Some(ceiling) => frame.with_witnessed_upper(ceiling),
+            None => frame,
+        };
+        let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
+            .with_counter_epoch(writer_epoch.epoch);
+        if decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
+            && let Some(candidate) = try_resolve_preresolved(
+                &writer.pipeline,
+                prefetched,
+                request,
+                request_matched,
+                rtdb_tx::decide::DecisionContext::for_write(frame, member_clock.now, write),
+                writer_epoch.epoch,
+                &mut admission,
+                deferred_drops,
+            )?
+        {
+            let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
+            let planned = stage_ordered(writer, SpeculationDecision::Append(candidate), grant,
+                writer_epoch, stream, family_mask_read.clone())?;
+            tracing::debug!(target: "rtdb::writer::commit", judge_fast_hits = 1u64);
+            return Ok(MemberResult::Planned(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)));
+        }
+        let reads = OrderedReads { admission, checked, kernel, frame, now: member_clock.now, write, preparation };
+        let resolution = reads.resolve_group_reads(
+            &writer.pipeline, request, prefetched, buffers, &self.database.options.memory,
+        ).await?;
+        let (decision, admission) = match resolution {
+            Resolution::Complete(decision, admission) => (decision, admission),
+            Resolution::Incomplete(round, charge) => {
+                let repair = build_repair(&writer.pipeline, &self.database.options.memory, round, &charge);
+                return Ok(MemberResult::Missed(repair));
             }
-        }
-        if !deferred_drops.is_empty() {
-            logkeeper_effects::release(self.database.options.monotonic.as_ref(), deferred_drops);
-        }
-        decisions
+        };
+        let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
+        Ok(MemberResult::Planned(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
     }
 
     /// Deterministically orders a contiguous prefix of strictly disjoint, pre-resolved plain adapter

@@ -119,7 +119,8 @@
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
+    "proof::decision_step::census_source": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1666,12 +1667,12 @@
       ]
     },
     "writer_read_action": {
-      "defect": "Let a deadline-only round reach the kernel without settlement.",
+      "defect": "Let a round with pending replay or missing keys reach the kernel before its reads.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "    if !needs_task && !deadline_due {",
-          "replace": "    if !needs_task {"
+          "find": "    if !needs_task {",
+          "replace": "    if needs_task {"
         }
       ],
       "expect": [
@@ -1695,6 +1696,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "census_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_member_moment": {
+      "defect": "Ignore the newer census clock of an earlier group member.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    if ordered >= predecessor { ordered } else { predecessor }",
+          "replace": "    ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "member_moment",
           "category": "postcondition not satisfied"
         }
       ]

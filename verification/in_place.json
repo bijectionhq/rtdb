@@ -118866,6 +118866,7 @@
         "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -122931,6 +122932,13 @@
           "replace": "if last <= through && count < limit",
           "defect": "Request a further link after reaching the vote."
         },
+        "writer_member_moment": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    if ordered >= predecessor { ordered } else { predecessor }",
+          "replace": "    ordered",
+          "defect": "Ignore the newer census clock of an earlier group member."
+        },
         "writer_must_reprepare_wrong_result": {
           "function": "rtdb_writer::pipeline::flush::publication_step::must_reprepare",
           "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
@@ -123025,9 +123033,9 @@
         "writer_read_action": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::read_action",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "    if !needs_task && !deadline_due {",
-          "replace": "    if !needs_task {",
-          "defect": "Let a deadline-only round reach the kernel without settlement."
+          "find": "    if !needs_task {",
+          "replace": "    if needs_task {",
+          "defect": "Let a round with pending replay or missing keys reach the kernel before its reads."
         },
         "writer_reader_head": {
           "function": "rtdb_writer::pipeline::seat::seat_step::reader_head",
