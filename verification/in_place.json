@@ -24588,6 +24588,7 @@
         "rtdb_client::arrow::refusal::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_dependency": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
@@ -24852,6 +24853,18 @@
           "file": "rust/crates/client/src/window_step.rs",
           "find": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Foreign\n    }\n}",
           "replace": "fn registration(at_cursor: bool, awaited: bool) -> Registration {\n    if !at_cursor {\n        Registration::Reopen\n    } else if awaited {\n        Registration::Take\n    } else {\n        Registration::Take\n    }\n}"
+        },
+        "primary_rows_accepts_feed_limit": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_limit",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Ok(None) => Cause::DeliveryLimit,",
+          "replace": "Ok(None) => Cause::OrdinaryLimit(PAGE_BYTES, None),"
+        },
+        "primary_rows_retries_lost_selection": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::diagnose",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "| Cause::Undone => ReadError::SelectionUnavailable,",
+          "replace": "| Cause::Undone => ReadError::Transient(\"unavailable\"),"
         },
         "w38_c05_hedge_credit": {
           "function": "rtdb_client::hedge_step::credit",

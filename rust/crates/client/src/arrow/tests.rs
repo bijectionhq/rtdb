@@ -266,6 +266,17 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
 }
 
 #[test]
+fn primary_rows_preserves_selection_and_route_diagnostics() {
+    let refusal = |reason| ReadError::from(wire::Refusal {
+        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
+    });
+    assert_eq!(refusal(Reason::UnknownTable(Default::default())), ReadError::SelectionUnavailable);
+    assert_eq!(refusal(Reason::Undone(Default::default())), ReadError::SelectionUnavailable);
+    assert_eq!(refusal(Reason::Redirect(Default::default())), ReadError::Transient("redirect"));
+    assert_eq!(refusal(Reason::Moved(Default::default())), ReadError::Transient("moved"));
+}
+
+#[test]
 fn only_an_admitted_refusal_can_reduce_the_page_size() {
     use wire::refusal::{Effect, LimitExceeded};
 

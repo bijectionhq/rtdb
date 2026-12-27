@@ -21,11 +21,66 @@ const _: () = assert!(
 );
 
 pub use refusal_step::ReadError;
+use refusal_step::Cause;
+
+fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
+    refusal_step::read_limit(error.admitted_bound().map(|bound| match bound {
+        Bound::Ordinary { kind, limit } => Some((kind as i32, limit)),
+        Bound::Delivery { .. } => None,
+    }))
+}
+
+fn selection_cause(reason: Reason) -> Cause {
+    match reason {
+        Reason::BasisRetired(_) => Cause::BasisRetired,
+        Reason::HistoryTruncated(_) => Cause::HistoryTruncated,
+        Reason::IncompleteHistory(_) => Cause::IncompleteHistory,
+        Reason::Gone(_) => Cause::Gone,
+        Reason::CutRetired(_) => Cause::CutRetired,
+        Reason::CutUnsealable(_) => Cause::CutUnsealable,
+        Reason::Undone(_) => Cause::Undone,
+        other => request_cause(other),
+    }
+}
+
+fn request_cause(reason: Reason) -> Cause {
+    match reason {
+        Reason::UnknownTable(_) => Cause::UnknownTable,
+        Reason::Unauthorized(_) => Cause::Unauthorized,
+        Reason::Forbidden(_) => Cause::Forbidden,
+        Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
+        Reason::RowPageUnbounded(_) => Cause::RowPageUnbounded,
+        Reason::Unsupported(error) => Cause::Unsupported(error.feature),
+        Reason::LimitExceeded(error) => limit_cause(error),
+        other => route_cause(other),
+    }
+}
+
+fn route_cause(reason: Reason) -> Cause {
+    match reason {
+        Reason::Unavailable(_) => Cause::Unavailable,
+        Reason::Overloaded(_) => Cause::Overloaded,
+        Reason::NotWriter(_) => Cause::NotWriter,
+        Reason::Redirect(_) => Cause::Redirect,
+        Reason::SealUnavailable(_) => Cause::SealUnavailable,
+        Reason::Suspended(_) => Cause::Suspended,
+        Reason::NotResident(_) => Cause::NotResident,
+        other => placement_cause(other),
+    }
+}
+
+fn placement_cause(reason: Reason) -> Cause {
+    match reason {
+        Reason::Moved(_) => Cause::Moved,
+        Reason::SpanBusy(_) => Cause::SpanBusy,
+        Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
+        Reason::Busy(error) => Cause::Busy(error.code),
+        _ => Cause::Other,
+    }
+}
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
-        use refusal_step::Cause;
-
         // PrimaryRows sends no order and requests no work report.
         if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
             return Self::Protocol("invalid Data.Read refusal envelope");
@@ -35,38 +90,7 @@ impl From<wire::Refusal> for ReadError {
             return Self::Protocol("invalid custody evidence on a refusal");
         }
         let Some(reason) = refusal.reason else { return Self::Protocol("missing Data.Read refusal reason") };
-        let cause = match reason {
-            Reason::BasisRetired(_) => Cause::BasisRetired,
-            Reason::HistoryTruncated(_) => Cause::HistoryTruncated,
-            Reason::IncompleteHistory(_) => Cause::IncompleteHistory,
-            Reason::Gone(_) => Cause::Gone,
-            Reason::UnknownTable(_) => Cause::UnknownTable,
-            Reason::CutRetired(_) => Cause::CutRetired,
-            Reason::CutUnsealable(_) => Cause::CutUnsealable,
-            Reason::Undone(_) => Cause::Undone,
-            Reason::Unauthorized(_) => Cause::Unauthorized,
-            Reason::Forbidden(_) => Cause::Forbidden,
-            Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
-            Reason::RowPageUnbounded(_) => Cause::RowPageUnbounded,
-            Reason::Unsupported(error) => Cause::Unsupported(error.feature),
-            Reason::LimitExceeded(error) => match error.admitted_bound() {
-                Ok(Bound::Ordinary { kind, limit }) => Cause::OrdinaryLimit(kind as i32, limit),
-                Ok(Bound::Delivery { .. }) => Cause::DeliveryLimit,
-                Err(_) => Cause::MalformedLimit,
-            },
-            Reason::Unavailable(_) => Cause::Unavailable,
-            Reason::Overloaded(_) => Cause::Overloaded,
-            Reason::NotWriter(_) => Cause::NotWriter,
-            Reason::Redirect(_) => Cause::Redirect,
-            Reason::SealUnavailable(_) => Cause::SealUnavailable,
-            Reason::Suspended(_) => Cause::Suspended,
-            Reason::NotResident(_) => Cause::NotResident,
-            Reason::Moved(_) => Cause::Moved,
-            Reason::SpanBusy(_) => Cause::SpanBusy,
-            Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
-            Reason::Busy(error) => Cause::Busy(error.code),
-            _ => Cause::Other,
-        };
+        let cause = selection_cause(reason);
         refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
     }
 }

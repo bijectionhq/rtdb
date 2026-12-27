@@ -7647,6 +7647,9 @@ rust/crates/client/src/arrow.rs	arrow_once	shell	asks once within the time of th
 rust/crates/client/src/arrow.rs	arrow_page	shell	builds the request, asks it through the session and its hedges, and unpacks the page
 rust/crates/client/src/arrow.rs	batches	shell	decodes an Arrow stream and words its failure
 rust/crates/client/src/arrow/admission.rs	admit	shell	projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to an admitted page, a refusal or a protocol error
+rust/crates/client/src/arrow/admission.rs	admit_page	shell	Checks the witnessed row projection with answer and strictly_advances before returning IPC bytes.
+rust/crates/client/src/arrow/admission.rs	non_key_scalar	shell	Preserves the tag of non-key values so cursor_position can refuse them.
+rust/crates/client/src/arrow/admission.rs	page_position	shell	Projects page shape and cut into one_page and select_cut before opening custody.
 rust/crates/client/src/arrow/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position
 rust/crates/client/src/arrow/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
 rust/crates/client/src/arrow/admission.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
@@ -7655,6 +7658,11 @@ rust/crates/client/src/arrow/refusal.rs	decode	shell	checks and decodes the wire
 rust/crates/client/src/arrow/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
 rust/crates/client/src/arrow/refusal.rs	from	shell	passes the read envelope and each owner to refusal_step and forwards the raw Busy name, other reasons and admitted limits to diagnose
+rust/crates/client/src/arrow/refusal.rs	limit_cause	shell	Projects ordinary and delivery bounds into read_limit, preserving malformed bounds as errors.
+rust/crates/client/src/arrow/refusal.rs	placement_cause	shell	Preserves the raw Busy name for diagnose and projects movement and erasure.
+rust/crates/client/src/arrow/refusal.rs	request_cause	shell	Copies request diagnostics and delegates limits and routing.
+rust/crates/client/src/arrow/refusal.rs	route_cause	shell	Projects serving failures into diagnose and forwards placement reasons.
+rust/crates/client/src/arrow/refusal.rs	selection_cause	shell	Projects lost selections into diagnose and passes other reasons to request_cause.
 rust/crates/client/src/caller.rs	grant	shell	reads the rights of one grant
 rust/crates/client/src/caller.rs	on	shell	looks a name up, else the grant of every other database
 rust/crates/client/src/caller.rs	order	shell	order_of decides over the number; gives each order its own verb

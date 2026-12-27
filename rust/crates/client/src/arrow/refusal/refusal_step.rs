@@ -64,6 +64,22 @@ pub(super) enum Cause {
     Other,
 }
 
+/// Only an ordinary admitted limit can supply the reader with a page bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is MalformedLimit <==> bound is Err,
+        out is DeliveryLimit <==> bound == Ok(None),
+        out matches Cause::OrdinaryLimit(kind, limit) ==> bound == Ok(Some((kind, limit))),
+        bound matches Ok(Some((kind, limit))) ==> out == Cause::OrdinaryLimit(kind, limit),
+))]
+pub(super) fn read_limit<E>(bound: Result<Option<(i32, Option<u64>)>, E>) -> Cause {
+    match bound {
+        Ok(Some((kind, limit))) => Cause::OrdinaryLimit(kind, limit),
+        Ok(None) => Cause::DeliveryLimit,
+        Err(_) => Cause::MalformedLimit,
+    }
+}
+
 /// A lost selection cannot become a transient retry. Only ordinary limits retain a page bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -39,15 +39,8 @@ pub(super) enum Reply {
 }
 
 impl Asked<'_> {
-    pub(super) fn admit(&self, reply: wire::ReadReply) -> Result<Reply, ReadError> {
-        use wire::read_reply::Outcome;
+    fn page_position(&self, page: &wire::ReadPage) -> Result<u64, ReadError> {
         let database = &self.database.0;
-        let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
-            Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
-            Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
-            Envelope::Addressed(Outcome::Page(page)) => page,
-            Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
-        };
         if !reply_step::one_page(page.complete, page.speculative.is_some(), page.audit.is_some(), page.answers.len()) {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
@@ -58,6 +51,19 @@ impl Asked<'_> {
             Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
             Selection::Exact(position) => position,
         };
+        Ok(position)
+    }
+
+    pub(super) fn admit(&self, reply: wire::ReadReply) -> Result<Reply, ReadError> {
+        use wire::read_reply::Outcome;
+        let database = &self.database.0;
+        let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
+            Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
+            Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
+            Envelope::Addressed(Outcome::Page(page)) => page,
+            Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
+        };
+        let position = self.page_position(&page)?;
         let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
         let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
         let custody = match reply_step::page_evidence(opening, position, sent(page.edep_evidence.as_ref())) {
@@ -66,6 +72,11 @@ impl Asked<'_> {
             Evidence::Observed(version) => version,
         };
         check_footprints(&page).map_err(Protocol)?;
+        self.admit_page(page, custody)
+    }
+
+    fn admit_page(&self, page: wire::ReadPage, custody: Option<u64>) -> Result<Reply, ReadError> {
+        let named = page.cut.as_ref().ok_or(Protocol("missing cut"))?;
         let answer = page.answers.into_iter().next().ok_or(Protocol("missing PrimaryRows answer"))?;
         let witnessed = answer.agrees_on_witness(false);
         let rows = match answer.answer {
@@ -105,14 +116,20 @@ fn resume(keyset: wire::Keyset) -> Result<Keyset, ReadError> {
 /// The value as a cursor of primary keys can hold it. A cursor holds no value of another type.
 fn scalar(value: &Value) -> Option<Scalar<'_>> {
     Some(match value {
+        Value::Binary(bytes) => write_term(CursorTerm::Key(bytes)),
+        Value::Timestamp(time) => write_term(CursorTerm::Start(*time)),
+        Value::Id(bytes) => Scalar::Id(bytes),
+        other => return non_key_scalar(other),
+    })
+}
+
+fn non_key_scalar(value: &Value) -> Option<Scalar<'_>> {
+    Some(match value {
         Value::Null => Scalar::Null,
         Value::Bool(value) => Scalar::Bool(*value),
         Value::Int64(value) => Scalar::Int64(*value),
         Value::Float64(F64(value)) => Scalar::Float64(value.to_bits()),
         Value::Utf8(text) => Scalar::Utf8(text),
-        Value::Binary(bytes) => write_term(CursorTerm::Key(bytes)),
-        Value::Timestamp(time) => write_term(CursorTerm::Start(*time)),
-        Value::Id(bytes) => Scalar::Id(bytes),
         _ => return None,
     })
 }
