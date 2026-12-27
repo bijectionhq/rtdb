@@ -19,7 +19,7 @@
     "proof::log_w33_step::tail_sequence": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::first_uncovered": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::reach": "rust/crates/embedded/src/log/log_w33_step.rs",
-    "proof::log_w33_step::silence_ms": "rust/crates/embedded/src/log/log_w33_step.rs",
+    "proof::log_w33_step::another_seal": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::unsent": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::failure": "rust/crates/embedded/src/log/log_w33_step.rs",
     "proof::log_w33_step::buffered": "rust/crates/embedded/src/log/log_w33_step.rs",
@@ -133,19 +133,19 @@
         }
       ]
     },
-    "w33_c02_log_silence_ms": {
-      "defect": "Asks again before the last writer was silent for long enough.",
+    "w33_c02_log_another_seal": {
+      "defect": "Sleeps after exhausting the seal attempts.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/log/log_w33_step.rs",
-          "find": "{ remaining + 1 }",
-          "replace": "{ remaining }"
+          "find": "attempt + 1 < limit",
+          "replace": "attempt + 1 <= limit"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/embedded/src/log/log_w33_step.rs",
-          "function": "silence_ms",
+          "function": "another_seal",
           "category": "postcondition not satisfied"
         }
       ]

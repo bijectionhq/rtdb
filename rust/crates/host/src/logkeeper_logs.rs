@@ -167,13 +167,8 @@ struct SegmentKeyHome(keyhome::SegmentRetirements);
 impl SegmentKeyReconciliation for SegmentKeyHome {
     fn reconcile(
         &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
-        Box::pin(async move {
-            match self.0.follow(db, segment).await {
-                Ok(true) => KeyTombstone::Retired,
-                Ok(false) | Err(_) => KeyTombstone::Pending,
-            }
-        })
+    ) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
+        Box::pin(async move { KeyTombstone::from_follow(self.0.follow(db, segment).await) })
     }
 
     fn unretired(

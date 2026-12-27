@@ -10699,3 +10699,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **fix(storage): fence reply delivery and preserve keeper settlement across rotation (unverified)**
   Owes `cargo test --locked -p rtdb-typed-memory --lib durable::`, `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test database --test power_loss` and `cargo test --locked -p rtdb-host --lib logkeeper_logs::`.
   Source review only. Shared image locks, declared loss, registered checkpoint settlement, simulated host recovery and typed retirement also need downstream exercise. Physical power loss remains unqualified.
+- **fix(storage): serialize creation and preserve keeper runtime, timing and retirement contracts (unverified)**
+  Owes `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test database --test power_loss` and the library tests of `rtdb-log`, `rtdb-host`, `rtdb-reclaim-ledger` and `rtdb-typed-memory`.
+  Source review only. Revisit the fence budget and embedded controls in W14-C06, W33-C02 and W33-C08. Physical power loss remains unqualified.

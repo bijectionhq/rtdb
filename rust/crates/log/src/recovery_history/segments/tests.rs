@@ -88,9 +88,9 @@ struct AcknowledgedKey {
 }
 
 impl SegmentKeyReconciliation for AcknowledgedKey {
-    fn reconcile(&self, db: DbId, segment: SegmentId) -> BoxFuture<'_, KeyTombstone> {
+    fn reconcile(&self, db: DbId, segment: SegmentId) -> BoxFuture<'_, rtdb_value::error::Result<KeyTombstone>> {
         Box::pin(async move {
-            if db == self.db && segment == self.segment { KeyTombstone::Retired } else { KeyTombstone::Pending }
+            Ok(if db == self.db && segment == self.segment { KeyTombstone::Retired } else { KeyTombstone::Pending })
         })
     }
 
@@ -333,18 +333,26 @@ async fn recovery_slots_retire_only_for_the_acknowledged_segment_and_database() 
     let manifest = keys.manifest().unwrap();
     let unrelated = SegmentKeys::new(&other.db, segment).manifest().unwrap();
 
-    assert!(other.reconcile_segment_drop(segment).await.is_none());
-    assert!(log.reconcile_segment_drop(segment).await.is_none());
+    assert!(other.reconcile_segment_drop(segment).await.unwrap().is_none());
+    assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
     home.mark_unsettled_retirement(&log.db, segment);
-    assert!(log.reconcile_segment_drop(segment).await.is_none());
+    assert!(log.reconcile_segment_drop(segment).await.unwrap().is_none());
     logkeeper_contract::SegmentKeys::delete(home.as_ref(), &logkeeper_testkit::dead_key(&log.db, segment)).await.unwrap();
-    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
+    let denied = logkeeper_contract::SegmentKeyObservationError::Denied {
+        operation: logkeeper_contract::ObjectOperation::Get,
+        object: "secondary".into(),
+    };
+    home.set_observe_override(log.db.db, segment, Some(Err(denied.clone())));
+    let error = log.reconcile_segment_drop(segment).await.err().unwrap();
+    assert_eq!(error, crate::log_error(denied.into()));
+    home.set_observe_override(log.db.db, segment, None);
+    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
     let refusal = other.retire_segment_recovery(acknowledgement, base, end).await.unwrap_err();
     assert_eq!(refusal.code, crate::log_error(Refusal::InvalidBasis).code);
     assert!(archive.get(unrelated.as_str()).await.unwrap().is_none());
     assert!(!archive.get(manifest.as_str()).await.unwrap().unwrap().0.is_empty());
 
-    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap();
+    let acknowledgement = log.reconcile_segment_drop(segment).await.unwrap().unwrap();
     assert_eq!(log.retire_segment_recovery(acknowledgement, base, end).await.unwrap(), segment);
     for key in [manifest, keys.chunk(base).unwrap(), keys.chunk(end).unwrap()] {
         assert!(archive.get(key.as_str()).await.unwrap().unwrap().0.is_empty());

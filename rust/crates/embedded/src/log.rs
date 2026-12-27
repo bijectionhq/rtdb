@@ -208,11 +208,12 @@ async fn take_over(log: &LocalLog, db: &DbRef, version: HeadVersion, effects: &d
     -> io::Result<Box<dyn Writer>>
 {
     let envelope = SealEnvelope::new(db, version, Next::Hot { checkpoint: None, last_allowed: None });
-    for _ in 0..ATTEMPTS {
+    for attempt in 0..ATTEMPTS {
         match log.seal(envelope.clone()).await {
             Ok(sealed) => return sealed.into_parts().1.ok_or_else(|| invalid("the seal gave no writer")),
             Err(WriteError::Definite(LogRefusal::NotSilent { remaining_ms })) => {
-                effects.sleep(Duration::from_millis(step::silence_ms(remaining_ms))).await;
+                if !step::another_seal(attempt, ATTEMPTS) { break; }
+                effects.sleep(logkeeper_contract::fence_retry_after(remaining_ms)).await;
             }
             Err(error) => return Err(io::Error::other(error)),
         }
@@ -620,6 +621,13 @@ mod tests {
 
     const ID: [u8; 16] = [8; 16];
     const KEY: [u8; 32] = [5; 32];
+
+    #[test]
+    fn the_last_seal_attempt_never_sleeps() {
+        assert!(step::another_seal(ATTEMPTS - 2, ATTEMPTS));
+        assert!(!step::another_seal(ATTEMPTS - 1, ATTEMPTS));
+        assert!(!step::another_seal(usize::MAX, usize::MAX));
+    }
 
     fn new_log(path: &std::path::Path) -> io::Result<EmbeddedLog> {
         Ok(create(site::create(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),

@@ -75124,7 +75124,7 @@
         "rtdb_log::served::served_step::needs_claim": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::owes": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
-        "rtdb_log::served::served_step::silent_wait_ms": "rust/crates/log/src/served/served_step.rs",
+        "rtdb_log::served::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
         "rtdb_log::served::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
@@ -76209,11 +76209,11 @@
           "find": "{ named == asked }",
           "replace": "{ named <= asked }"
         },
-        "w14_c06_served_silent_wait_ms": {
-          "function": "rtdb_log::served::served_step::silent_wait_ms",
+        "w14_c06_served_fits_wait_budget": {
+          "function": "rtdb_log::served::served_step::fits_wait_budget",
           "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ remaining_ms + 1 } else",
-          "replace": "{ remaining_ms } else"
+          "find": "wait <= WAIT_BUDGET_US - spent",
+          "replace": "wait < WAIT_BUDGET_US - spent"
         },
         "w14_c06_served_standing_lapsed": {
           "function": "rtdb_log::served::served_step::standing_lapsed",

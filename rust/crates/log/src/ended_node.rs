@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
-use crate::served::{Revocations, node_served_log, served_step, settle_step};
+use crate::served::{Revocations, fence_wait, node_served_log, served_step, settle_step};
 use covered_end::covered_end;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -197,13 +197,15 @@ impl EndedNodeLogs {
 
     async fn seal(&self, db: &DbRef, version: logkeeper_contract::HeadVersion, end: Lsn) -> Result<()> {
         let mut waits = 0;
+        let mut spent = Duration::ZERO;
         loop {
             let ending = Next::End(Ending::Terminal { expected_end: end, memo: Bytes::new() });
             match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
                 Ok(_) => return Ok(()),
-                Err(WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
+                Err(error @ WriteError::Definite(Refusal::NotSilent { remaining_ms })) if served_step::waits_again(waits) => {
+                    let Some(wait) = fence_wait(&mut spent, remaining_ms) else { return Err(crate::write_error(error)); };
                     waits = ended_node_step::waited_once(waits);
-                    tokio::time::sleep(Duration::from_millis(served_step::silent_wait_ms(remaining_ms))).await;
+                    tokio::time::sleep(wait).await;
                 }
                 Err(error) => return Err(crate::write_error(error)),
             }

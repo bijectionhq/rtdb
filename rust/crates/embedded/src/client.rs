@@ -2,10 +2,10 @@
 //!
 //! The caller's thread waits for each call, also inside another runtime. The log's own tasks never run there, so a caller that
 //! blocks its runtime cannot stop them.
-use std::{future::Future, io, sync::{Arc, mpsc}, time::Duration};
+use std::{future::Future, io, sync::{Arc, mpsc}};
 
-use bijection_effects::{Monotonic, Tick, WallTime};
-use logkeeper::{LogConfig, NodePorts};
+use bijection_effects::{Host, Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
+use logkeeper::NodePorts;
 use logkeeper_contract::{CellId, Clock as _, DomainId, Key32, PoolId, PoolName, Scope};
 use logkeeper_local::{InstallationId, LocalConfig, LocalLog};
 use rtdb_history::frame_header::LOCAL_CELL;
@@ -15,11 +15,7 @@ use tokio::runtime::{Builder, Runtime};
 use crate::{images::Roots, site::Medium};
 
 mod client_w33_step;
-use client_w33_step::{binds_host_clock, counted_on};
-
-/// How long the last writer of a database has to be silent before another opening fences it. Must exceed
-/// `logkeeper-local`'s handover poll interval (`20 ms`) so a live holder can yield the keeper cleanly.
-const QUIET: Duration = Duration::from_millis(50);
+use client_w33_step::counted_on;
 
 struct Worker(Option<Runtime>);
 
@@ -45,6 +41,26 @@ impl Drop for Worker {
     fn drop(&mut self) {
         if let Some(runtime) = self.0.take() { runtime.shutdown_background(); }
     }
+}
+
+/// Directory storage keeps the caller's timeline. Its keeper offloads and
+/// handover watcher belong to the worker, even when the caller can spawn.
+struct DirectoryRuntime {
+    timeline: Arc<dyn Monotonic>,
+    executor: Host,
+}
+
+impl Monotonic for DirectoryRuntime {
+    fn now(&self) -> Tick { self.timeline.now() }
+    fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.timeline.sleep_until(deadline) }
+    fn sleep(&self, duration: std::time::Duration) -> Pause<'_> { self.timeline.sleep(duration) }
+    fn yield_now(&self) -> Pause<'_> { self.timeline.yield_now() }
+    fn cooperate(&self) -> Pause<'_> { self.timeline.cooperate() }
+    fn through_suspend(&self) -> Option<std::time::Duration> { self.timeline.through_suspend() }
+
+    fn offload(&self, work: Work) -> Pause<'_> { self.executor.offload(work) }
+    fn spawn(&self, task: Task) -> Result<Spawned, Task> { self.executor.spawn(task) }
+    fn parallel(&self) -> bool { self.executor.parallel() }
 }
 
 /// The time that the log goes by.
@@ -73,36 +89,36 @@ impl Stopwatch {
 
 #[derive(Clone)]
 pub(crate) struct Client {
-    worker: Arc<Worker>,
     pub(crate) log: LocalLog,
     monotonic: Arc<dyn Monotonic>,
+    // Drop the keeper and its watcher before shutting down their executor.
+    worker: Arc<Worker>,
 }
 
 impl Client {
     pub(crate) fn open(
-        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, mut effects: NodePorts,
+        medium: &Medium, key: Key32, installation: InstallationId, roots: Arc<Roots>, effects: NodePorts,
     ) -> io::Result<Self> {
         let worker = Arc::new(Worker::start()?);
-        if binds_host_clock(matches!(medium, Medium::Directory(_)), effects.monotonic.parallel()) {
-            // `EmbeddedConfig::new` may run outside a Tokio runtime, leaving `Host`'s handle unset so
-            // `logkeeper-local`'s handover watcher cannot spawn. Bind the host monotonic clock inside
-            // the worker's multi-threaded runtime.
-            effects.monotonic = worker.run(|| async { NodePorts::host().monotonic })?;
-        }
-        let monotonic = effects.monotonic.clone();
         let mut config = LocalConfig::new(key, installation, scope()?);
-        config.log = LogConfig::new(QUIET);
         config.roots = roots;
         config.ports = effects;
-        let log = match medium {
+        let (log, monotonic) = match medium {
             Medium::Directory(path) => {
                 let path = path.clone();
-                worker.run(move || async move { LocalLog::open(&path, config).await })?
+                worker.run(move || async move {
+                    config.ports.monotonic = Arc::new(DirectoryRuntime {
+                        timeline: config.ports.monotonic, executor: Host::new(),
+                    });
+                    let clock = config.ports.monotonic.clone();
+                    (LocalLog::open(&path, config).await, clock)
+                })?
             }
             #[cfg(feature = "sim")]
             Medium::Memory(memory) => {
                 let memory = memory.clone();
-                worker.run(move || async move { LocalLog::open_memory(&memory, config).await })?
+                let clock = config.ports.monotonic.clone();
+                (worker.run(move || async move { LocalLog::open_memory(&memory, config).await })?, clock)
             }
         };
         Ok(Self { worker, log: log.map_err(io::Error::other)?, monotonic })
@@ -155,6 +171,45 @@ fn scope() -> io::Result<Scope> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Clock(Host, AtomicUsize);
+        impl Monotonic for Clock {
+            fn now(&self) -> Tick {
+                self.1.fetch_add(1, Ordering::Relaxed);
+                self.0.now()
+            }
+            fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.0.sleep_until(deadline) }
+            fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
+            fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
+            fn through_suspend(&self) -> Option<std::time::Duration> { self.0.through_suspend() }
+        }
+        let parent = tempfile::tempdir().unwrap();
+        let timeline = Arc::new(Clock(Host::new(), AtomicUsize::new(0)));
+        let mut config = crate::EmbeddedConfig::new([1; 16], [2; 32]);
+        config.effects.monotonic = timeline.clone();
+        let database = crate::EmbeddedDatabase::open_local(parent.path().join("db"), config).unwrap();
+        assert!(timeline.1.load(Ordering::Relaxed) > 0);
+        drop(database);
+    }
+
+    #[test]
+    fn keeper_work_outlives_the_runtime_that_created_the_config() {
+        let parent = tempfile::tempdir().unwrap();
+        let path = parent.path().join("db");
+        let outer = Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let config = outer.block_on(async { crate::EmbeddedConfig::new([1; 16], [2; 32]) });
+        assert!(config.effects.monotonic.parallel());
+        drop(outer);
+        let mut database = crate::EmbeddedDatabase::open_local(&path, config.clone()).unwrap();
+        database.checkpoint().unwrap();
+        let cut = database.cut().unwrap();
+        drop(database);
+        let reopened = crate::EmbeddedDatabase::open_local(&path, config).unwrap();
+        assert_eq!(reopened.cut().unwrap(), cut);
+    }
 
     #[test]
     fn a_call_ends_on_the_callers_thread_also_inside_a_runtime() {

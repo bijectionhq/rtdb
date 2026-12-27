@@ -1871,7 +1871,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn reconcile_segment_drop(&self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent) -> Result<DropDisposition> {
-        let Some(acknowledgement) = log.reconcile_segment_drop(segment).await else { return Ok(DropDisposition::Pending) };
+        let Some(acknowledgement) = log.reconcile_segment_drop(segment).await? else { return Ok(DropDisposition::Pending) };
         self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         Ok(DropDisposition::Dropped)
     }
@@ -2281,7 +2281,7 @@ impl<'a> CollectionRecords<'a> {
         use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
         use rtdb_log::SegmentKeyState;
         let mut in_flight = FuturesUnordered::new();
-        let mut confirmed = Vec::new();
+        let mut completed = Vec::new();
         let mut follows = 0;
         for (index, &id) in pending.iter().enumerate() {
             let segment = SegmentId(id.as_u128());
@@ -2295,14 +2295,14 @@ impl<'a> CollectionRecords<'a> {
                 futures::select_biased! {
                     state = probe => break state,
                     result = in_flight.next() => {
-                        if let Some(Some(id)) = result {
-                            confirmed.push(id);
+                        if let Some(result) = result {
+                            completed.push(result);
                         }
                     }
                 }
             };
             match state {
-                SegmentKeyState::Tombstoned => { confirmed.push(id); }
+                SegmentKeyState::Tombstoned => completed.push(Ok(Some(id))),
                 SegmentKeyState::Unsettled => {
                     // Poll in row order. A pending follow owns its slot but cannot
                     // withhold the remaining slots or the rotation from this pass.
@@ -2310,10 +2310,10 @@ impl<'a> CollectionRecords<'a> {
                         continue;
                     }
                     let mut follow = Box::pin(async move {
-                        log.reconcile_segment_drop(segment).await.map(|_| id)
+                        log.reconcile_segment_drop(segment).await.map(|drop| drop.map(|_| id))
                     });
                     match futures::poll!(&mut follow) {
-                        std::task::Poll::Ready(result) => confirmed.extend(result),
+                        std::task::Poll::Ready(result) => completed.push(result),
                         std::task::Poll::Pending => in_flight.push(follow),
                     }
                     follows += 1;
@@ -2325,15 +2325,25 @@ impl<'a> CollectionRecords<'a> {
                         }).await?;
                     }
                 }
-                SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Inaccessible(_) => {}
+                SegmentKeyState::Inaccessible(refusal) => completed.push(Err(rtdb_log::log_error(refusal))),
+                SegmentKeyState::Live | SegmentKeyState::Missing => {}
             }
         }
         // A pending sibling can delay the caller, but cannot veto an
         // independently confirmed batch. Never reuse an earlier upper bound.
-        let mut batches = futures::stream::iter(confirmed)
-            .chain(in_flight.filter_map(futures::future::ready))
+        let mut failure = None;
+        let mut batches = futures::stream::iter(completed)
+            .chain(in_flight)
             .ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE);
-        while let Some(batch) = batches.next().await {
+        while let Some(results) = batches.next().await {
+            let batch: Vec<_> = results.into_iter().filter_map(|result| match result {
+                Ok(id) => id,
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    None
+                }
+            }).collect();
+            if batch.is_empty() { continue; }
             for id in &batch {
                 self.take_over_listed(log, SegmentId(id.as_u128())).await?;
             }
@@ -2344,7 +2354,7 @@ impl<'a> CollectionRecords<'a> {
                 Ok(())
             }).await?;
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     async fn tagged_lease_row(&self, key: &ObjectKey) -> Result<(LeaseRow, Option<Tag>)> {
@@ -3242,10 +3252,10 @@ mod tests {
             seen: std::sync::Mutex<Vec<SegmentId>>,
         }
         impl SegmentKeyReconciliation for CountingPendingReconciler {
-            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+            fn reconcile(&self, _db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
                 self.calls.fetch_add(1, Ordering::SeqCst);
                 self.seen.lock().unwrap().push(segment);
-                Box::pin(async { KeyTombstone::Pending })
+                Box::pin(async { Ok(KeyTombstone::Pending) })
             }
             fn unretired(&self, _db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
                 Box::pin(async { Ok(Vec::new()) })

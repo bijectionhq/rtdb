@@ -527,7 +527,8 @@ pub struct UnretiredSegmentPage {
 /// Judges segment keys by what both regions hold of them, never by whether a keeper answers for the segment.
 pub trait SegmentKeyReconciliation: Send + Sync {
     /// Follows only a tombstone already present at the exact segment-key object.
-    fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone>;
+    /// An unanswered follow preserves the debt and reports the cause.
+    fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>>;
 
     /// Every segment key of `db` that is not tombstoned in both regions, an unreadable one included. It fails unless
     /// both regions answer, so an empty answer proves that neither opens a segment of `db`.
@@ -615,6 +616,16 @@ fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<RegionServed> {
 pub enum KeyTombstone {
     Pending,
     Retired,
+}
+
+impl KeyTombstone {
+    pub fn from_follow(answer: std::result::Result<bool, SegmentKeyObservationError>) -> Result<Self> {
+        match answer {
+            Ok(true) => Ok(Self::Retired),
+            Ok(false) => Ok(Self::Pending),
+            Err(error) => Err(crate::log_error(retirement_refusal(error))),
+        }
+    }
 }
 
 /// Regional acknowledgement for one exact segment key.
@@ -1435,13 +1446,12 @@ impl DatabaseLog {
     }
 
     /// Follows an existing key tombstone to both regions.
-    pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Option<RegionalSegmentDrop> {
-        let port = self.segment_key_reconciliation.as_ref()?;
-        if port.reconcile(self.db.db, segment).await == KeyTombstone::Pending { return None; }
-        match key_step::done(self.segment_key_state(&self.db, segment).await.told(), key_step::Port::Retired) {
-            key_step::Done::Yes => Some(self.regional_segment_drop(segment)),
-            key_step::Done::NotYet | key_step::Done::Unread => None,
-        }
+    /// Neither a failed follow nor a failed independent observation settles the debt.
+    pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
+        let Some(port) = &self.segment_key_reconciliation else { return Ok(None); };
+        if port.reconcile(self.db.db, segment).await? == KeyTombstone::Pending { return Ok(None); }
+        let key = self.segment_key_state(&self.db, segment).await;
+        self.observed_drop(segment, key, key_step::Port::Retired)
     }
 
     /// Confirms positive two-region tombstone retirement (`SegmentKeyState::Tombstoned`) via
@@ -1453,12 +1463,16 @@ impl DatabaseLog {
     pub async fn confirm_tombstoned_segment_drop(&self, segment: SegmentId) -> Result<Option<RegionalSegmentDrop>> {
         let key = self.segment_key_state(&self.db, segment).await;
         let port = match &self.segment_key_reconciliation {
-            Some(port) if key.is_tombstoned() => match port.reconcile(self.db.db, segment).await {
+            Some(port) if key.is_tombstoned() => match port.reconcile(self.db.db, segment).await? {
                 KeyTombstone::Retired => key_step::Port::Retired,
                 KeyTombstone::Pending => key_step::Port::Pending,
             },
             _ => key_step::Port::NotAsked,
         };
+        self.observed_drop(segment, key, port)
+    }
+
+    fn observed_drop(&self, segment: SegmentId, key: SegmentKeyState, port: key_step::Port) -> Result<Option<RegionalSegmentDrop>> {
         match key_step::done(key.told(), port) {
             key_step::Done::Yes => Ok(Some(self.regional_segment_drop(segment))),
             key_step::Done::NotYet => Ok(None),
@@ -1762,7 +1776,7 @@ impl DatabaseLog {
         *attempts += 1;
         self.register_pre_barrier_key(auth, register, segment).await?;
         let Some(port) = &self.segment_key_reconciliation else { return Ok(Some(false)); };
-        if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) { return Ok(Some(false)); }
+        if port.reconcile(self.db.db, segment).await? == KeyTombstone::Pending { return Ok(Some(false)); }
         Ok(None)
     }
 
@@ -3165,18 +3179,12 @@ impl DatabaseLog {
     }
 }
 
-fn key_observation_error_state(error: SegmentKeyObservationError) -> SegmentKeyState {
+// Keep retirement conflicts and malformed requests distinct from throttling and scope misses.
+fn retirement_refusal(error: SegmentKeyObservationError) -> Refusal {
     match error {
-        SegmentKeyObservationError::Retry(_) => SegmentKeyState::Inaccessible(Refusal::Busy),
-        SegmentKeyObservationError::Conflict => SegmentKeyState::Inaccessible(Refusal::SegmentKeyConflict),
-        SegmentKeyObservationError::Unavailable(_) => SegmentKeyState::Inaccessible(Refusal::Unreachable),
-        SegmentKeyObservationError::Denied { operation, object } => {
-            SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
-        }
-        SegmentKeyObservationError::Corrupt(_) | SegmentKeyObservationError::Diverged(_) => {
-            SegmentKeyState::Inaccessible(Refusal::Corrupted)
-        }
-        SegmentKeyObservationError::Invalid(_) => SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey),
+        SegmentKeyObservationError::Conflict => Refusal::SegmentKeyConflict,
+        SegmentKeyObservationError::Invalid(_) => Refusal::InvalidSegmentKey,
+        other => other.into(),
     }
 }
 
@@ -3185,7 +3193,7 @@ pub(crate) fn segment_key_state_from_observation(
 ) -> SegmentKeyState {
     let ok = match observation {
         Ok(ok) => ok,
-        Err(error) => return key_observation_error_state(error),
+        Err(error) => return SegmentKeyState::Inaccessible(retirement_refusal(error)),
     };
     let kind = match ok {
         SegmentKeyRetirement::Retired => crate::scope_step::KeyObsKind::Retired,
@@ -3574,14 +3582,11 @@ mod history_holding_tests {
             db_ref: DbRef,
         }
         impl SegmentKeyReconciliation for TestReconciler {
-            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
                 let keys = Arc::clone(&self.keys);
                 let db_ref = self.db_ref.clone();
                 Box::pin(async move {
-                    match keys.follow_retirement(&db_ref.pool.domain, db, segment).await {
-                        Ok(true) => KeyTombstone::Retired,
-                        Ok(false) | Err(_) => KeyTombstone::Pending,
-                    }
+                    KeyTombstone::from_follow(keys.follow_retirement(&db_ref.pool.domain, db, segment).await)
                 })
             }
             fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {
@@ -3790,13 +3795,11 @@ mod history_holding_tests {
 
         struct ListingReconciler(Arc<logkeeper_testkit::MemorySegmentKeys>);
         impl SegmentKeyReconciliation for ListingReconciler {
-            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+            fn reconcile(&self, db: DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, Result<KeyTombstone>> {
                 Box::pin(async move {
                     let domain = DomainId::new(logkeeper_testkit::TEST_DOMAIN).unwrap();
-                    match self.0.observe_retirement(&domain, db, segment).await {
-                        Ok(SegmentKeyRetirement::Retired) => KeyTombstone::Retired,
-                        _ => KeyTombstone::Pending,
-                    }
+                    KeyTombstone::from_follow(self.0.observe_retirement(&domain, db, segment).await
+                        .map(|state| state == SegmentKeyRetirement::Retired))
                 })
             }
             fn unretired(&self, db: DbId) -> logkeeper_contract::BoxFuture<'_, Result<Vec<SegmentId>>> {

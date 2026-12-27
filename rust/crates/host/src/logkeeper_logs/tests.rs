@@ -92,7 +92,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
     let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
-    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
+    assert_eq!(port.reconcile(db.db, segment).await.unwrap_err().code, rtdb_log::log_error(Refusal::Busy).code);
     assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
     assert_eq!(port.unretired_page(db.db, None, 1).await.unwrap().segments, vec![segment]);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
@@ -105,7 +105,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
         writes.lose_reply = Some(lose);
         writes.available = true;
     }
-    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    assert_eq!(port.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Retired);
     assert!(port.unretired(db.db).await.unwrap().is_empty());
     lost.try_recv().unwrap();
     assert_eq!(recovery.faults.lock()[&stored].stored, 1);
@@ -116,9 +116,9 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let retry = SegmentKeyHome(restarted.segment_retirements(&db.pool.domain).unwrap());
     recovery.faults.lock().insert(stored.clone(), Default::default());
-    assert_eq!(retry.reconcile(DbId(99), segment).await, KeyTombstone::Pending);
-    assert_eq!(retry.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
-    assert_eq!(retry.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    assert_eq!(retry.reconcile(DbId(99), segment).await.unwrap(), KeyTombstone::Pending);
+    assert_eq!(retry.reconcile(db.db, SegmentId(3)).await.unwrap(), KeyTombstone::Pending);
+    assert_eq!(retry.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Retired);
 }
 
 #[tokio::test]
@@ -140,8 +140,8 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
         Err(SegmentKeyError::Corrupt(message)) if message.contains("missing pool KEK")));
 
     let port = SegmentKeyHome(home.segment_retirements(&db.pool.domain).unwrap());
-    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
-    assert_eq!(port.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
+    assert_eq!(port.reconcile(db.db, segment).await.unwrap(), KeyTombstone::Pending);
+    assert_eq!(port.reconcile(db.db, SegmentId(3)).await.unwrap(), KeyTombstone::Pending);
     assert_eq!(port.unretired(db.db).await.unwrap(), vec![segment]);
 }
 

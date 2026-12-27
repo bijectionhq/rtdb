@@ -60,6 +60,15 @@ pub(crate) mod served_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod settle_step;
 
+/// Logkeeper owns the quiet window and clock margin. If the full delay
+/// cannot fit, return the original refusal without an early retry.
+pub(crate) fn fence_wait(spent: &mut Duration, remaining_ms: u64) -> Option<Duration> {
+    let wait = logkeeper_contract::fence_retry_after(remaining_ms);
+    if !served_step::fits_wait_budget(spent.as_micros(), wait.as_micros()) { return None; }
+    *spent += wait;
+    Some(wait)
+}
+
 /// How long a position stays served once its claim is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServedStanding {
@@ -331,6 +340,7 @@ impl Revocations {
         if turn.is_none() {
             let opening = self.attempt();
             let mut attempt = 0u8;
+            let mut spent = Duration::ZERO;
             let (log, replayed) = loop {
                 match ServedLog::open(
                     self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.db.clone(),
@@ -342,11 +352,13 @@ impl Revocations {
                     // A fast process restart under the same node identity can reach its own
                     // served log before the previous incarnation's `quiet_ms` silence window
                     // finishes; wait out the remaining silence and retry cleanly.
-                    Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
+                    Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                         logkeeper_contract::Refusal::NotSilent { remaining_ms },
                     ))) if served_step::waits_again(attempt) => {
+                        let Some(wait) = fence_wait(&mut spent, remaining_ms) else {
+                            return Err(opening.failed(served_log_error(error)));
+                        };
                         attempt += 1;
-                        let wait = std::time::Duration::from_millis(served_step::silent_wait_ms(remaining_ms));
                         tokio::time::sleep(wait).await;
                     }
                     Err(error) => return Err(opening.failed(served_log_error(error))),
@@ -616,6 +628,25 @@ mod tests {
 
     const DB: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
+
+    #[test]
+    fn a_fence_wait_spends_the_whole_keeper_interval_or_nothing() {
+        let mut spent = Duration::ZERO;
+        for remaining in [0, 900, 6_000] {
+            let before = spent;
+            let required = logkeeper_contract::fence_retry_after(remaining);
+            assert_eq!(fence_wait(&mut spent, remaining), Some(required));
+            assert_eq!(spent, before + required);
+        }
+        let before = spent;
+        assert_eq!(fence_wait(&mut spent, 14_000), None);
+        assert_eq!(fence_wait(&mut spent, u64::MAX), None);
+        assert_eq!(spent, before);
+        let mut exact = Duration::from_secs(20) - logkeeper_contract::fence_retry_after(1);
+        assert!(fence_wait(&mut exact, 1).is_some());
+        assert_eq!(exact, Duration::from_secs(20));
+        assert_eq!(fence_wait(&mut exact, 0), None);
+    }
 
     /// The served database `id` as its log names it.
     fn database(id: Uuid) -> DbRef {

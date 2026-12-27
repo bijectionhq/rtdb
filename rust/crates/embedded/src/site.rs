@@ -4,12 +4,14 @@
 //! |---|---|
 //! | `session.lock` | a lock for as long as the database is open |
 //! | `images.lock` | shared during reply delivery, exclusive during takeover and image replacement |
-//! | `creating` | nothing, and only until the creation is complete |
+//! | `cache.lock` | excludes all creators, irrespective of the selected storage kind |
+//! | `creating.<kind>` | the sole kind allowed to restart an interrupted creation |
+//! | `ready.<kind>` | the published kind, renamed from the creation marker |
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
 //!
-//! An opaque journal (`journal`) is created by the same steps, with `cache.lock` and `keeper/` in place of the locks and
-//! directories above.
+//! An opaque journal uses `keeper/` in place of `images/` and `log/`. It keeps `cache.lock` instead of the standalone
+//! session and image locks if the journal excludes competing caches.
 //!
 //! The session lock keeps two processes from one database, and says so at once. Who may write is decided by the head register
 //! of the log alone. A lock that the system lost costs an answer, never a decision.
@@ -18,18 +20,51 @@ use std::{fmt, fs::{self, DirBuilder, File, OpenOptions, TryLockError}, io::{sel
 use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
 use logkeeper_local::LocalMemory;
+use rtdb_effects::journal::Kind;
 
 mod site_step;
 use site_step::Part;
 
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
+#[cfg(feature = "sim")]
 pub(crate) const CREATING: &str = "creating";
 const LOG: &str = "log";
 pub(crate) const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
-/// The lock of an opaque journal.
-pub(crate) const CACHE_LOCK: &str = "cache.lock";
+const CACHE_LOCK: &str = "cache.lock";
+pub(crate) const KEEPER: &str = "keeper";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile { Standalone, Family, Installation, Attachment }
+
+impl From<Kind> for Profile {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Family => Self::Family,
+            Kind::Installation => Self::Installation,
+            Kind::Attachment => Self::Attachment,
+        }
+    }
+}
+
+impl Profile {
+    fn markers(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Standalone => ("creating.standalone", "ready.standalone"),
+            Self::Family => ("creating.family", "ready.family"),
+            Self::Installation => ("creating.installation", "ready.installation"),
+            Self::Attachment => ("creating.attachment", "ready.attachment"),
+        }
+    }
+
+    fn parts(self) -> &'static [&'static str] {
+        match self {
+            Self::Standalone => &[LOG, IMAGES],
+            Self::Family | Self::Installation | Self::Attachment => &[KEEPER],
+        }
+    }
+}
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +115,8 @@ pub(crate) struct Site {
 }
 
 enum Creation {
-    Directory(PathBuf),
+    Directory(Claim),
+    Existing,
     #[cfg(feature = "sim")]
     Memory(crate::simulation::Simulation),
 }
@@ -89,7 +125,8 @@ impl Site {
     /// The database exists from here on.
     pub(crate) fn created(&self) -> io::Result<()> {
         match &self.creation {
-            Creation::Directory(path) => finish(path),
+            Creation::Directory(claim) => claim.finish(),
+            Creation::Existing => Err(io::ErrorKind::AlreadyExists.into()),
             #[cfg(feature = "sim")]
             Creation::Memory(simulation) => simulation.created(),
         }
@@ -103,17 +140,74 @@ impl Site {
     }
 }
 
-/// Whether `path` holds a database or a journal. A directory with anything else in it does too: nothing is created over it,
-/// and it does not open.
-pub(crate) fn present(path: &Path) -> io::Result<bool> {
-    let exists = path.try_exists()?;
-    let creating = exists && path.join(CREATING).try_exists()?;
-    if !site_step::may_hold(exists, creating) { return Ok(false); }
-    for entry in fs::read_dir(path)? {
-        let name = entry?.file_name();
-        if name != LOCK && name != IMAGE_LOCK && name != CACHE_LOCK { return Ok(true); }
+/// An unrecognized layout is occupied. No creation can erase it and no opening can serve it.
+enum Layout {
+    Vacant,
+    Creating(Profile),
+    Ready(Profile),
+    Foreign,
+}
+
+fn marker(name: &str) -> Option<Layout> {
+    for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
+        let (creating, ready) = profile.markers();
+        if name == creating { return Some(Layout::Creating(profile)); }
+        if name == ready { return Some(Layout::Ready(profile)); }
     }
-    Ok(false)
+    None
+}
+
+fn layout(path: &Path) -> io::Result<Layout> {
+    let entries = match fs::read_dir(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Layout::Vacant),
+        other => other?,
+    };
+    let mut found = Layout::Vacant;
+    let mut standalone = false;
+    let mut keeper = false;
+    for entry in entries {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else { return Ok(Layout::Foreign) };
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            match name.as_str() {
+                LOG | IMAGES => standalone = true,
+                KEEPER => keeper = true,
+                _ => return Ok(Layout::Foreign),
+            }
+        } else {
+            if !kind.is_file() || entry.metadata()?.len() != 0 { return Ok(Layout::Foreign); }
+            match name.as_str() {
+                CACHE_LOCK => {}
+                LOCK | IMAGE_LOCK => standalone = true,
+                _ => {
+                    if !matches!(found, Layout::Vacant) { return Ok(Layout::Foreign); }
+                    let Some(state) = marker(&name) else { return Ok(Layout::Foreign) };
+                    found = state;
+                }
+            }
+        }
+    }
+    let conflicts = match found {
+        Layout::Vacant => standalone || keeper,
+        Layout::Creating(Profile::Standalone) | Layout::Ready(Profile::Standalone) => keeper,
+        Layout::Creating(_) | Layout::Ready(_) => standalone,
+        Layout::Foreign => true,
+    };
+    Ok(if conflicts { Layout::Foreign } else { found })
+}
+
+pub(crate) fn present(path: &Path) -> io::Result<bool> {
+    let state = layout(path)?;
+    Ok(site_step::may_hold(!matches!(state, Layout::Vacant), matches!(state, Layout::Creating(_))))
+}
+
+fn require_ready(path: &Path, profile: Profile) -> io::Result<()> {
+    match layout(path)? {
+        Layout::Ready(owner) if owner == profile => Ok(()),
+        Layout::Ready(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "another storage kind owns this directory")),
+        Layout::Creating(_) | Layout::Vacant | Layout::Foreign => Err(io::ErrorKind::NotFound.into()),
+    }
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -124,7 +218,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)
 }
 
-pub(crate) fn private_file() -> OpenOptions {
+fn private_file() -> OpenOptions {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
@@ -151,48 +245,94 @@ fn unless(expected: io::ErrorKind, done: io::Result<()>) -> io::Result<()> {
     if site_step::must_stop(failure) { done } else { Ok(()) }
 }
 
-/// The durable directory of a creation, under an existing parent. It is new, or an earlier creation was interrupted in it.
-pub(crate) fn claim(path: &Path) -> io::Result<PathBuf> {
-    if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
-    unless(io::ErrorKind::AlreadyExists, private_dir(path))?;
-    let path = path.canonicalize()?;
-    sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
-    Ok(path)
+/// Creation is passive. Only this exclusive holder may restart or publish the marked profile.
+pub(crate) struct Claim {
+    path: PathBuf,
+    profile: Profile,
+    cache: File,
 }
 
-/// Marks the claimed `path` as incomplete and removes the `parts` that an interrupted creation left. The caller holds the
-/// lock that every creation in `path` takes.
-pub(crate) fn begin(path: &Path, parts: &[&str]) -> io::Result<()> {
-    // Another creation can have finished before this one had the lock.
-    if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
-    private_file().open(path.join(CREATING))?;
-    sync_directory(path, SyncPolicy::Full)?;
-    for name in parts {
-        unless(io::ErrorKind::NotFound, fs::remove_dir_all(path.join(name)))?;
+impl Claim {
+    fn acquire(path: &Path, profile: Profile) -> io::Result<Self> {
+        if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
+        unless(io::ErrorKind::AlreadyExists, private_dir(path))?;
+        let path = path.canonicalize()?;
+        sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
+        let cache = private_file().open(path.join(CACHE_LOCK))?;
+        cache.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock if profile == Profile::Standalone => io::Error::from(AlreadyOpen),
+            other => io::Error::from(other),
+        })?;
+        // The pre-lock observation is no authority to remove even an unfinished directory.
+        match layout(&path)? {
+            Layout::Vacant => { private_file().create_new(true).open(path.join(profile.markers().0))?; }
+            Layout::Creating(owner) if owner == profile => {}
+            _ => return Err(io::ErrorKind::AlreadyExists.into()),
+        }
+        sync_directory(&path, SyncPolicy::Full)?;
+        Ok(Self { path, profile, cache })
     }
-    Ok(())
+
+    fn clear(&self) -> io::Result<()> {
+        for name in self.profile.parts() {
+            unless(io::ErrorKind::NotFound, fs::remove_dir_all(self.path.join(name)))?;
+        }
+        Ok(())
+    }
+
+    fn finish(&self) -> io::Result<()> {
+        if !matches!(layout(&self.path)?, Layout::Creating(owner) if owner == self.profile) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "storage kind changed during creation"));
+        }
+        let (creating, ready) = self.profile.markers();
+        fs::rename(self.path.join(creating), self.path.join(ready))?;
+        sync_directory(&self.path, SyncPolicy::Full)
+    }
+
+    pub(crate) fn journal(path: &Path, kind: Kind) -> io::Result<Self> {
+        let claim = Self::acquire(path, kind.into())?;
+        claim.clear()?;
+        Ok(claim)
+    }
+
+    pub(crate) fn keeper(&self) -> PathBuf { self.path.join(KEEPER) }
+
+    pub(crate) fn publish(self) -> io::Result<File> {
+        self.finish()?;
+        Ok(self.cache)
+    }
 }
 
-/// What was created in `path` exists from here on.
-pub(crate) fn finish(path: &Path) -> io::Result<()> {
-    fs::remove_file(path.join(CREATING))?;
-    sync_directory(path, SyncPolicy::Full)
+/// Family opens exclude creators only through the directory barrier. Logkeeper owns takeover.
+pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Result<(PathBuf, Option<File>)> {
+    let path = path.canonicalize()?;
+    require_ready(&path, kind.into())?;
+    let cache = OpenOptions::new().read(true).write(true).open(path.join(CACHE_LOCK))?;
+    let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };
+    locked.map_err(io::Error::from)?;
+    require_ready(&path, kind.into())?;
+    let keeper = path.join(KEEPER);
+    if !keeper.is_dir() { return Err(io::ErrorKind::NotFound.into()); }
+    // A previous rename may have been visible when its directory sync failed.
+    sync_directory(&path, SyncPolicy::Full)?;
+    Ok((keeper, exclusive.then_some(cache)))
 }
 
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
 pub(crate) fn create(path: &Path) -> io::Result<Site> {
-    let path = claim(path)?;
+    let claim = Claim::acquire(path, Profile::Standalone)?;
+    let path = claim.path.clone();
     let session = lock(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
-    begin(&path, &[LOG, IMAGES])?;
+    claim.clear()?;
     private_dir(&path.join(IMAGES))?;
     sync_directory(&path, SyncPolicy::Full)?;
-    Ok(directory(path, session, image_turn))
+    Ok(directory(path, session, image_turn, Creation::Directory(claim)))
 }
 
 pub(crate) fn open(path: &Path) -> io::Result<Site> {
     let path = path.canonicalize()?;
-    if !present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
+    require_ready(&path, Profile::Standalone)?;
     // Logkeeper makes a log where there is none. A database that lost its log must not get a new one.
     if let Some(part) = site_step::missing_part(path.join(LOG).is_dir(), path.join(IMAGES).is_dir()) {
         let name = match part { Part::Log => LOG, Part::Images => IMAGES };
@@ -200,18 +340,17 @@ pub(crate) fn open(path: &Path) -> io::Result<Site> {
     }
     let session = lock(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;
-    if !present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
-    // A previous unlink may be visible even though its directory sync failed.
-    // Neither the creation marker nor a retired root may return after this opening.
+    require_ready(&path, Profile::Standalone)?;
+    // Neither an interrupted creation nor a retired root may return after this opening.
     sync_directory(&path, SyncPolicy::Full)?;
     sync_directory(&path.join(IMAGES), SyncPolicy::Full)?;
-    Ok(directory(path, session, image_turn))
+    Ok(directory(path, session, image_turn, Creation::Existing))
 }
 
-fn directory(path: PathBuf, session: Session, image_turn: Session) -> Site {
+fn directory(path: PathBuf, session: Session, image_turn: Session, creation: Creation) -> Site {
     Site {
         session, image_turn, medium: Medium::Directory(path.join(LOG)), files: Arc::new(ImageDirectory(path.join(IMAGES))),
-        creation: Creation::Directory(path),
+        creation,
     }
 }
 
@@ -322,6 +461,41 @@ mod tests {
         assert!(open(&path).err().unwrap().get_ref().unwrap().is::<AlreadyOpen>());
         drop(turn);
         assert!(open(&path).is_ok());
+    }
+
+    #[test]
+    fn only_a_single_matching_incomplete_marker_can_authorize_cleanup() -> io::Result<()> {
+        for extra in ["notes", "ready.standalone", "creating.family", "creating"] {
+            let parent = tempfile::tempdir()?;
+            let path = parent.path().join("db");
+            let site = create(&path)?;
+            site.files.put("survivor", b"first")?;
+            drop(site);
+            fs::write(path.join(extra), b"")?;
+            assert!(present(&path)?);
+            assert!(open(&path).is_err());
+            assert_eq!(create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(path.join(IMAGES).join("survivor"))?, b"first");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_lock_alone_is_a_vacant_site_but_an_unmarked_store_is_occupied() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path();
+        fs::write(path.join(CACHE_LOCK), b"")?;
+        assert!(!present(path)?);
+        let site = create(path)?;
+        fs::create_dir(path.join(LOG))?;
+        site.created()?;
+        drop(site);
+        fs::remove_file(path.join(Profile::Standalone.markers().1))?;
+        assert!(present(path)?);
+        assert!(open(path).is_err());
+        assert_eq!(create(path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert!(path.join(LOG).is_dir());
+        Ok(())
     }
 
     #[test]

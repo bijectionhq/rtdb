@@ -1,4 +1,4 @@
-//! What a stopwatch reads, and which clock a log is opened with.
+//! What a stopwatch reads.
 //!
 //! `verification/verus/w33_c08_steps` mounts this file.
 
@@ -27,11 +27,4 @@ pub(super) open spec fn counted(from: int, micros: int) -> int {
 pub(super) fn counted_on(from: i64, micros: u128) -> i64 {
     let room = (i64::MAX as i128 - from as i128) as u128;
     if micros <= room { (from as i128 + micros as i128) as i64 } else { i64::MAX }
-}
-
-/// Whether a log must take the host's clock from inside its own runtime. A directory needs one that can watch for a handover
-/// beside the caller, and a simulated log keeps the clock of its simulation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> directory && !parallel))]
-pub(super) fn binds_host_clock(directory: bool, parallel: bool) -> bool {
-    directory && !parallel
 }

@@ -73,6 +73,9 @@
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.
 -- A standalone database opens one exclusive RTDB cache over one Logkeeper installation.
+-- Every on-disk creator holds the same exclusive directory lock through publication of its storage kind.
+-- Only that kind may clear its unfinished payload after syncing the creation marker. A missing marker over data, mixed kinds or unrelated contents block both creation and opening.
+-- A standalone directory uses the embedded worker for keeper tasks and offloads. The caller supplies time and entropy. Simulation also supplies scheduling.
 -- A session lock refuses a second opening at once. The head register alone decides which opening may write, and every live answer asks it first.
 -- Every standalone live reply takes shared image ownership before head validation through delivery, including a refusal, cached retry, settlement or stationary maintenance result.
 -- Exclusive turns reacquire the guard before changing caller-owned cursor state or returning an answer.

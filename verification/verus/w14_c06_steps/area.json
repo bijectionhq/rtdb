@@ -61,7 +61,7 @@
     "proof::served_step::owes": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::takes_log": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::waits_again": "rust/crates/log/src/served/served_step.rs",
-    "proof::served_step::silent_wait_ms": "rust/crates/log/src/served/served_step.rs",
+    "proof::served_step::fits_wait_budget": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::database_bytes": "rust/crates/log/src/served/served_step.rs",
     "proof::registry_step::shard_of": "rust/crates/host/src/metrics/registry_step.rs",
     "proof::registry_step::has_room": "rust/crates/host/src/metrics/registry_step.rs",
@@ -791,19 +791,19 @@
         }
       ]
     },
-    "w14_c06_served_silent_wait_ms": {
-      "defect": "Opens again before the silence has passed.",
+    "w14_c06_served_fits_wait_budget": {
+      "defect": "Refuses the full keeper interval when it exactly fits the sleep budget.",
       "mutate": [
         {
           "file": "rust/crates/log/src/served/served_step.rs",
-          "find": "{ remaining_ms + 1 } else",
-          "replace": "{ remaining_ms } else"
+          "find": "wait <= WAIT_BUDGET_US - spent",
+          "replace": "wait < WAIT_BUDGET_US - spent"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/served/served_step.rs",
-          "function": "silent_wait_ms",
+          "function": "fits_wait_budget",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10481,7 +10481,15 @@ rust/crates/embedded/src/client.rs	close	shell	yields the keeper; the next openi
 rust/crates/embedded/src/client.rs	confirm_clock	shell	hands the time to the log
 rust/crates/embedded/src/client.rs	drop	shell	leaves the runtime to end behind the caller
 rust/crates/embedded/src/client.rs	now	shell	reads the monotonic clock; client_w33_step::counted_on decides
-rust/crates/embedded/src/client.rs	open	shell	opens the log of a directory or a simulation on its own runtime; client_w33_step::binds_host_clock decides
+rust/crates/embedded/src/client.rs	open	shell	binds directory execution to the worker while leaving the simulated port intact
+rust/crates/embedded/src/client.rs	sleep_until	shell	waits on the supplied timeline
+rust/crates/embedded/src/client.rs	sleep	shell	waits on the supplied timeline
+rust/crates/embedded/src/client.rs	through_suspend	shell	reads the supplied suspend clock
+rust/crates/embedded/src/client.rs	yield_now	shell	hands the yield to the supplied timeline
+rust/crates/embedded/src/client.rs	cooperate	shell	hands the yield to the supplied timeline
+rust/crates/embedded/src/client.rs	offload	shell	submits blocking work to the worker
+rust/crates/embedded/src/client.rs	spawn	shell	submits tasks to the worker
+rust/crates/embedded/src/client.rs	parallel	shell	reports the worker's parallelism
 rust/crates/embedded/src/client.rs	run	shell	hands one call to the runtime of the log and waits for its answer; a runtime that is gone is named
 rust/crates/embedded/src/client.rs	scope	shell	names the one cell of an embedded database
 rust/crates/embedded/src/client.rs	start	shell	builds the runtime of the log with two threads
@@ -10604,7 +10612,7 @@ rust/crates/embedded/src/log.rs	spans_below	shell	log_w33_step::reach decides fo
 rust/crates/embedded/src/log.rs	start	shell	orders the steps of an opening; spans_below judges the segments
 rust/crates/embedded/src/log.rs	stopped	shell	words the refusal of a log that stopped
 rust/crates/embedded/src/log.rs	survey	shell	walks from the head to the segment that rests on a root and carries what it reads
-rust/crates/embedded/src/log.rs	take_over	shell	seals the last segment again after the wait of log_w33_step::silence_ms, a fixed number of times
+rust/crates/embedded/src/log.rs	take_over	shell	Logkeeper supplies the fence delay and log_w33_step::another_seal bounds the retries
 rust/crates/embedded/src/log.rs	tip_of	shell	reads both ends of a segment; log_w33_step::tail_sequence counts between them
 rust/crates/embedded/src/log.rs	witness	shell	reads the batch of the shown frame and joins its parts
 rust/crates/embedded/src/log.rs	write	shell	rolls a segment that the log asks to end, and binds the waiting decisions to one claim
@@ -22998,7 +23006,7 @@ rust/crates/log/src/ended_node.rs	end_served	shell	Seals the replayed served log
 rust/crates/log/src/ended_node.rs	ended_own_log	shell	Checks the two derived node log addresses before requesting end evidence
 rust/crates/log/src/ended_node.rs	of	shell	Registers the two log addresses after excluding the local node
 rust/crates/log/src/ended_node.rs	read_claims	shell	Reads and validates database heads, records live segments and settles readable claims
-rust/crates/log/src/ended_node.rs	seal	shell	retries a definite silence refusal only through served_step::waits_again and silent_wait_ms
+rust/crates/log/src/ended_node.rs	seal	shell	retries a definite silence refusal only through served_step::waits_again and fence_wait
 rust/crates/log/src/ended_node.rs	settle	shell	Collects open and waiting claims and translates the settlement verdict
 rust/crates/log/src/ended_node.rs	settle_history	shell	Runs the bounded history walk, propagating a broken served log
 rust/crates/log/src/ended_node.rs	spend	shell	sends the domain-separated unborn retirement request and translates its two outcomes

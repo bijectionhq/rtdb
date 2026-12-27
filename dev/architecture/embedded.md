@@ -43,6 +43,7 @@ The database and log coordinate these parts.
 
 | Part | Job |
 | --- | --- |
+| `cache.lock` | Serializes creation of every on-disk storage kind through publication |
 | `session.lock` | Tells a second opening at once that the database is open |
 | `images.lock` | Shared from head validation through reply delivery, exclusive during creation, takeover and checkpoint changes through retirement |
 | Head register | Decides who may write, and every live answer asks it first |
@@ -50,9 +51,11 @@ The database and log coordinate these parts.
 
 A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
-The creation of a database or of an opaque journal writes the file `creating` before any content and removes it last, under the lock of the directory.
-A directory that still has the file holds nothing yet: it does not open, and the next `create` empties it and starts again.
-`Directory::present` tells a host which of the two calls to make. The existence of the path does not.
+The creator syncs `creating.<kind>` before clearing any unfinished payload, then renames it to `ready.<kind>` and syncs the directory after the first image is durable.
+Only the same kind can restart an interrupted creation. The kinds are standalone, family, installation and attachment.
+Installation and attachment keep the exclusive cache lock for the session. A family opening shares it through the directory barrier and leaves takeover to Logkeeper.
+`Directory::present` guides a host choosing between open and create. The operations check ownership again under lock.
+An unmarked store, mixed layout, conflicting markers or foreign contents cannot be opened or cleared. Recreate older stores in a fresh directory.
 The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
 RTDB chooses their names and publication order. The disk owns staging, recovery of unfinished publications, faults and crashes.
 Local keeper stores and RTDB's image directory both require full sync on Apple platforms.
@@ -62,6 +65,8 @@ Local keeper stores and RTDB's image directory both require full sync on Apple p
 The composition crate joins the typed writer to the [local keeper](https://github.com/bijectionhq/logkeeper/blob/main/docs/endgame/LOCAL.md).
 Use the same database identity, logical judge and recovery fold on local disk and on a simulated disk.
 The composition owns the host calls for opening, waiting for barriers, settling uncertain appends, checkpointing and retirement.
+Directory keepers run background tasks and blocking work on the embedded worker while using the supplied clock and entropy. Simulation keeps its own scheduler.
+The standalone log uses Logkeeper's default quiet window and waits the full `fence_retry_after` delay before another seal attempt.
 The passive typed database emits a complete decided record on the caller's task.
 Before appending, the writer counts the next full checkpoint through the native snapshot codecs, including indexes, retained answers, outstanding claims, reserved erase publication slots and the checkpoint envelope.
 Only the lengths of identical immutable history entries can be reused across admissions.

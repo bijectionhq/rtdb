@@ -162,10 +162,10 @@ pub(super) fn reach(start: u64, next: u64) -> Reach {
     }
 }
 
-/// The wait after which a writer that was silent for all but `remaining` is silent for good.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out as int == least(remaining + 1, u64::MAX as int)))]
-pub(super) fn silence_ms(remaining: u64) -> u64 {
-    if remaining < u64::MAX { remaining + 1 } else { remaining }
+/// Spend a keeper silence interval only if another seal can follow it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (attempt + 1 < limit)))]
+pub(super) fn another_seal(attempt: usize, limit: usize) -> bool {
+    attempt < limit && attempt + 1 < limit
 }
 
 /// Only a busy writer is worth another attempt.

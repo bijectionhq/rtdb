@@ -1,8 +1,7 @@
-//! The opaque journal of a family or of a registered installation, over Logkeeper's local journal.
+//! The opaque journal of a family, installation or attachment, over Logkeeper's local journal.
 //! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
-use std::{fs::{File, OpenOptions}, io, path::Path};
+use std::{fs::File, io};
 
-use logkeeper_durable::{SyncPolicy, sync_directory};
 use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};
 use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Held, Position, Settlement, Write};
@@ -15,9 +14,6 @@ use self::journal_step::{Registration, Standing};
 
 mod journal_step;
 mod journal_w34_step;
-
-/// Where Logkeeper keeps the journal inside its directory.
-const KEEPER: &str = "keeper";
 
 /// How the local log registers a journal of `kind`.
 fn registered(kind: Kind) -> Registration {
@@ -44,47 +40,29 @@ struct BoundJournal {
     _cache: Option<File>,
 }
 
-/// Takes the lock of the journal in `path`, or says at once that another opening or creation has it.
-fn lock_cache(path: &Path, options: &OpenOptions) -> io::Result<File> {
-    let file = options.open(path.join(site::CACHE_LOCK))?;
-    file.try_lock().map_err(io::Error::from)?;
-    Ok(file)
-}
-
 impl JournalDirectory for Directory {
-    /// The journal exists once its first image is held. A creation that ended before that is started again by the next one.
+    /// Only publish after Logkeeper holds the first image. An interrupted creation restarts under the same kind.
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
         if !journal_step::image_fits(image.len(), logkeeper_local::MAX_LOCAL_BYTES) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let path = site::claim(self.path())?;
-        // A family takes the lock too, until it exists: a second creation would remove what the first one is writing.
-        let creation = lock_cache(&path, &site::private_file())?;
-        site::begin(&path, &[KEEPER])?;
+        let creation = site::Claim::journal(self.path(), kind)?;
         let registration = registered(kind);
         let installation = installation(registration, id);
-        let mut log = LocalLog::create(path.join(KEEPER), installation, id, key)?;
+        let mut log = LocalLog::create(creation.keeper(), installation, id, key)?;
         log.checkpoint(0, image).map_err(io::Error::other)?;
-        site::finish(&path)?;
-        let cache = journal_step::excludes_caches(registration).then_some(creation);
+        let lock = creation.publish()?;
+        let cache = journal_step::excludes_caches(registration).then_some(lock);
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
 
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
-        let path = self.path().canonicalize()?;
-        // A journal that is complete stays so, and no creation touches it any more.
-        if !site::present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
         let registration = registered(kind);
-        let cache = if journal_step::excludes_caches(registration) {
-            Some(lock_cache(&path, OpenOptions::new().read(true).write(true))?)
-        } else { None };
-        // The creation can have ended between the removal of its marker and the sync. The marker must not return after this.
-        sync_directory(&path, SyncPolicy::Full)?;
+        let (keeper, cache) = site::open_journal(self.path(), kind, journal_step::excludes_caches(registration))?;
         let installation = installation(registration, id);
-        let log = LocalLog::open(path.join(KEEPER), installation, id, key)?;
+        let log = LocalLog::open(keeper, installation, id, key)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
-
 }
 
 enum Backend {
@@ -211,11 +189,11 @@ impl Directory {
     /// installation exclusively and supplies an already protected body.
     /// No held object, register or acknowledged ordinal is edited.
     pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
-        logkeeper_local::test_support::tear_staged_write(&self.path().join(KEEPER), protected, offset)
+        logkeeper_local::test_support::tear_staged_write(&self.path().join(site::KEEPER), protected, offset)
     }
 
     pub fn staged_write_exists(&self) -> io::Result<bool> {
-        logkeeper_local::test_support::staged_write_exists(&self.path().join(KEEPER))
+        logkeeper_local::test_support::staged_write_exists(&self.path().join(site::KEEPER))
     }
 }
 
@@ -223,7 +201,7 @@ impl Directory {
 mod tests {
     use std::{fs, io, path::Path, sync::{Arc, Mutex}};
 
-    use super::{Disk, JournalDirectory, KEEPER, SimFile, Simulated, lock_cache};
+    use super::{Disk, JournalDirectory, LocalLog, SimFile, Simulated, installation, registered};
     use crate::{Directory, site};
     use rtdb_effects::journal::{CommitError, Held, Kind, Position, Settlement, Write};
 
@@ -281,24 +259,16 @@ mod tests {
         // What is on the disk after a crash at each step of a creation.
         let interruptions: [fn(&Path, Kind); 5] = [
             |path, _| fs::create_dir(path).unwrap(),
-            |path, _| {
-                fs::create_dir(path).unwrap();
-                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
-            },
-            |path, _| {
-                fs::create_dir(path).unwrap();
-                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
-                fs::write(path.join(site::CREATING), b"").unwrap();
-            },
-            |path, _| {
-                fs::create_dir_all(path.join(KEEPER).join("keys-primary")).unwrap();
-                fs::write(path.join(KEEPER).join("lock"), b"").unwrap();
-                fs::write(path.join(site::CACHE_LOCK), b"").unwrap();
-                fs::write(path.join(site::CREATING), b"").unwrap();
+            |path, kind| drop(site::Claim::journal(path, kind).unwrap()),
+            |path, kind| fs::create_dir(site::Claim::journal(path, kind).unwrap().keeper()).unwrap(),
+            |path, kind| {
+                let claim = site::Claim::journal(path, kind).unwrap();
+                drop(LocalLog::create(claim.keeper(), installation(registered(kind), ID), ID, KEY).unwrap());
             },
             |path, kind| {
-                drop(create(path, kind, b"interrupted").unwrap());
-                fs::write(path.join(site::CREATING), b"").unwrap();
+                let claim = site::Claim::journal(path, kind).unwrap();
+                let mut log = LocalLog::create(claim.keeper(), installation(registered(kind), ID), ID, KEY).unwrap();
+                log.checkpoint(0, b"interrupted").unwrap();
             },
         ];
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
@@ -325,15 +295,80 @@ mod tests {
     fn a_creation_removes_nothing_of_another_that_is_under_way() {
         for kind in [Kind::Family, Kind::Installation, Kind::Attachment] {
             let parent = tempfile::tempdir().unwrap();
-            let path = site::claim(&parent.path().join("journal")).unwrap();
-            let first = lock_cache(&path, &site::private_file()).unwrap();
-            site::begin(&path, &[KEEPER]).unwrap();
-            fs::create_dir(path.join(KEEPER)).unwrap();
+            let path = parent.path().join("journal");
+            let first = site::Claim::journal(&path, kind).unwrap();
+            fs::create_dir(first.keeper()).unwrap();
             assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::WouldBlock);
-            assert!(path.join(KEEPER).is_dir());
+            assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+            assert!(first.keeper().is_dir());
             drop(first);
+            assert_eq!(site::create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(create(&path, kind, b"second").unwrap().root(), (0, b"second".as_slice()));
         }
+    }
+
+    #[test]
+    fn a_standalone_creation_cannot_be_taken_over_by_a_journal() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let first = site::create(&path)?;
+        first.files.put("survivor", b"first")?;
+        let kinds = [Kind::Family, Kind::Installation, Kind::Attachment];
+        for kind in kinds {
+            assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::WouldBlock);
+        }
+        drop(first);
+        for kind in kinds {
+            assert_eq!(create(&path, kind, b"second").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(fs::read(path.join(site::IMAGES).join("survivor"))?, b"first");
+        let restarted = site::create(&path)?;
+        assert!(restarted.files.names()?.is_empty());
+        fs::create_dir(path.join("log"))?;
+        restarted.created()?;
+        drop(restarted);
+        for kind in kinds {
+            assert_eq!(open(&path, kind).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_published_journal_cannot_restart_without_its_keeper() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("journal");
+        drop(create(&path, Kind::Attachment, b"birth")?);
+        fs::remove_dir_all(path.join(site::KEEPER))?;
+        assert!(Directory::new(&path).present()?);
+        assert_eq!(open(&path, Kind::Attachment).err().unwrap().kind(), io::ErrorKind::NotFound);
+        assert_eq!(create(&path, Kind::Attachment, b"again").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert!(!path.join(site::KEEPER).try_exists()?);
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_and_published_journals_belong_to_one_kind() -> io::Result<()> {
+        for (kind, other) in [
+            (Kind::Attachment, Kind::Family),
+            (Kind::Family, Kind::Installation),
+            (Kind::Installation, Kind::Attachment),
+        ] {
+            let parent = tempfile::tempdir()?;
+            let path = parent.path().join("journal");
+            let claim = site::Claim::journal(&path, kind)?;
+            fs::create_dir(claim.keeper())?;
+            let previous = claim.keeper().join("survivor");
+            fs::write(&previous, b"first")?;
+            drop(claim);
+            assert_eq!(create(&path, other, b"foreign").err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&previous)?, b"first");
+            drop(create(&path, kind, b"second")?);
+            assert!(!previous.try_exists()?);
+            assert_eq!(open(&path, other).err().unwrap().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(site::open(&path).err().unwrap().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(open(&path, kind)?.root(), (0, b"second".as_slice()));
+        }
+        Ok(())
     }
 
     #[test]

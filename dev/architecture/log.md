@@ -159,6 +159,8 @@ Keepers provision the initial directory head and zone root with create-only writ
 An HTTP 403 is a typed storage denial, including when a client reads an unprovisioned zone under a policy that cannot list the hint namespace.
 RTDB reports Logkeeper's `StorageDenied` with the same `rtdb.storage/permission-denied` code as its own store's denial, carrying the operation and object; it is never retried.
 The feed-key lookup and cut certification hand an RTDB store denial back to Logkeeper as `RegisterError::Denied`, so it never folds into a retried `Unreachable`.
+Observing a segment key and following its retirement preserve the same error categories. A failed secondary follow leaves the retirement pending, even when the error requires operator action.
+When reopening served logs or recording an ended node, RTDB budgets four waits and 20 seconds of total sleep. Each retry waits Logkeeper's full `fence_retry_after` delay. If it cannot fit, RTDB returns the refusal.
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.

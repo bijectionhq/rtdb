@@ -8,9 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// How often an open waits for the silence of the process before it, and the longest of these waits.
+/// The number of waits and total sleep budget for one opening or terminal seal.
 const SILENT_WAITS: u8 = 4;
-const LONGEST_WAIT_MS: u64 = 5_000;
+const WAIT_BUDGET_US: u128 = 20_000_000;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -56,15 +56,10 @@ pub(super) fn takes_log(broken: bool, records: usize) -> bool { broken || record
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (waited < 4)))]
 pub(crate) fn waits_again(waited: u8) -> bool { waited < SILENT_WAITS }
 
-/// How long to wait when `remaining_ms` of the silence are left.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        1 <= out <= 5_000,
-        remaining_ms < 5_000 ==> out == remaining_ms + 1,
-        remaining_ms >= 5_000 ==> out == 5_000,
-))]
-pub(crate) fn silent_wait_ms(remaining_ms: u64) -> u64 {
-    if remaining_ms < LONGEST_WAIT_MS { remaining_ms + 1 } else { LONGEST_WAIT_MS }
+/// A retry must fit the entire interval supplied by Logkeeper.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (spent + wait <= 20_000_000)))]
+pub(super) fn fits_wait_budget(spent: u128, wait: u128) -> bool {
+    spent <= WAIT_BUDGET_US && wait <= WAIT_BUDGET_US - spent
 }
 
 /// The first 16 bytes of a digest, which name a node's own database.
