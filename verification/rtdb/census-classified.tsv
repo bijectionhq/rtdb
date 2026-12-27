@@ -12448,9 +12448,7 @@ rust/crates/erasure/src/passes/collection/unrooted_uploads.rs	witnessed_through	
 rust/crates/erasure/src/passes/collector.rs	admitted_verdict	shell	check holds and drive the storage effects of the admitted disposal verdict
 rust/crates/erasure/src/passes/collector.rs	apply_disposal	shell	check holds and drive the storage effects of the admitted disposal verdict
 rust/crates/erasure/src/passes/collector.rs	await_disposal	shell	check holds and drive the storage effects of the admitted disposal verdict
-rust/crates/erasure/src/passes/collector.rs	birth_without_head	shell	asks the log of each recorded fork for its head
 rust/crates/erasure/src/passes/collector.rs	clear_late_writes	shell	destroy_late_writes decides; raises an incident for each damaged object
-rust/crates/erasure/src/passes/collector.rs	clear_unread_deadlines	shell	birth_without_head decides; clears the copies
 rust/crates/erasure/src/passes/collector.rs	close_mark	shell	same_database decides; opens the lost holds, then closes the mark
 rust/crates/erasure/src/passes/collector.rs	closed_mark	shell	Dispatches MarkStanding and obtains close admission before closing an open mark or reporting unadmitted ledger loss
 rust/crates/erasure/src/passes/collector.rs	destroys	shell	check holds and drive the storage effects of the admitted disposal verdict
@@ -13107,10 +13105,7 @@ rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the ar
 rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Passes the judged count to give_up and writes the entry and missing lines only on GivenUp. Returns Published or OwedSince unchanged. The purge-receipt shell pins the register and mark arguments.
 rust/crates/erasure/src/settlement/missing.rs	subject_lines	shell	Reads subjects and projects audit and router evidence into missing lines.
 rust/crates/erasure/src/storage.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
-rust/crates/erasure/src/storage.rs	clear_ended_deadlines	shell	Delegate to the copy reader selected by storage_step and raise damage incidents
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
-rust/crates/erasure/src/storage.rs	fork_staging	shell	Passes the object registers, domain and database to ForkStaging::new
-rust/crates/erasure/src/storage.rs	holds_deadline_of	shell	Delegate to the copy reader selected by storage_step and raise damage incidents
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
 rust/crates/erasure/src/storage.rs	object_names	shell	takes the names of lineage_keys

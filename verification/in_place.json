@@ -29984,6 +29984,13 @@
           "find": "Some(false) | None => None,",
           "replace": "Some(false) | None => Some((database, end)),"
         },
+        "discard_repeats_lease": {
+          "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::step",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Lease, self)",
+          "defect": "Reissues a request without consuming the answer or decreasing the remaining work."
+        },
         "earlier_rewrite_lends_claim": {
           "function": "rtdb_erasure::receipt::window::attributed",
           "file": "rust/crates/erasure/src/receipt/window.rs",
@@ -30301,6 +30308,13 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "    disposal && corrupt\n}",
           "replace": "    corrupt\n}"
+        },
+        "send_repeats_announcement": {
+          "function": "rtdb_erasure::passes::erasure::swap::send_run::SendRun::step",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Announce, self)",
+          "defect": "Reissues a request without consuming the answer or decreasing the remaining work."
         },
         "stay_silent_without_a_witness": {
           "function": "rtdb_erasure::passes::erasure::deadline::pages",
