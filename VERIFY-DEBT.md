@@ -11985,3 +11985,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Exercise mTLS account mapping, issuer and pool mismatches, expiry during delivery, table restrictions across query shapes, Flight SQL sessions, and receipt replay through snapshot, peer forwarding and restore.
   Reconcile the Lean, Verus and authorization inventories with the removed modules and the new credential, receipt and decision formats before running their proof gates.
   No builds, tests, generation, lint, type checks or proofs ran for this cut.
+
+- fix(graph): close the keeper quarantine after deadline retirement (unverified)
+  Recheck the graph gate against locked metadata, including the writer exception and the remaining quarantined crates.
