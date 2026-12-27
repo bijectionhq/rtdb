@@ -741,9 +741,6 @@
       "model": "HostLifecycle",
       "test": "rust/crates/cli/src/main.rs::combined_readiness_names_control_and_node_and_reports_each_local_listener_independently"
     },
-    "rust/crates/client-api/src/archive/journal.rs::at_once": {
-      "test": "rust/crates/client-api/src/archive/journal.rs::an_observation_that_waits_is_refused_on_the_first_poll"
-    },
     "rust/crates/client/src/admin.rs::in_time": {
       "model": "NetAndGrpcConcurrency"
     },
@@ -785,10 +782,6 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/attached.rs::a_departed_reopen_cannot_end_the_replacements_wait"
     },
-    "rust/crates/delivery/src/egress.rs::check": {
-      "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/database/src/delivery/egress.rs::one_streams_lapsed_answer_leaves_another_stream_of_its_connection_open"
-    },
     "rust/crates/adapter-feeds/src/feeds/feed.rs::poll_attachment": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/host/tests/session_serving.rs::a_waiting_change_page_answers_when_the_next_write_applies"
@@ -825,38 +818,6 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/view_cache.rs::cancelling_a_delayed_refresh_leader_releases_the_next_round"
     },
-    "rust/crates/delivery/src/delivery.rs::deliver": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::an_answer_window_closes_on_the_runtime_clock"
-    },
-    "rust/crates/delivery/src/delivery.rs::grant": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::a_write_dropped_at_any_await_takes_its_grant_with_it"
-    },
-    "rust/crates/delivery/src/delivery.rs::poll_flush": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::buffered_plaintext_cannot_renew_past_its_read_lease"
-    },
-    "rust/crates/delivery/src/delivery.rs::poll_read": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::a_relayed_cutoff_is_monotonic_only_and_closes_across_a_host_suspend"
-    },
-    "rust/crates/delivery/src/delivery.rs::poll_shutdown": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::a_window_without_a_wall_clock_closes_across_a_host_suspend"
-    },
-    "rust/crates/delivery/src/delivery.rs::poll_write": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::socket_write_checks_again_after_work_runs_in_the_same_poll"
-    },
-    "rust/crates/delivery/src/delivery.rs::poll_write_vectored": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::socket_write_checks_again_after_work_runs_in_the_same_poll"
-    },
-    "rust/crates/delivery/src/delivery.rs::writing": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/delivery/src/delivery.rs::a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says"
-    },
     "rust/crates/effects/src/task.rs::capture": {
       "test": "rust/crates/effects/src/task.rs::a_request_from_outside_the_single_thread_executor_runs_on_the_opening_runtime"
     },
@@ -887,10 +848,6 @@
     },
     "rust/crates/log/src/scoped_head.rs::decode_public_head": {
       "test": "rust/crates/log/src/scoped_head/birth_gate.rs::a_reader_of_stored_bytes_sees_the_public_head_of_an_unfinished_birth_and_a_pending_restore"
-    },
-    "rust/crates/s3/src/aws_credentials/refresh.rs::get_or_refresh": {
-      "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/s3/src/aws_credentials/refresh.rs::only_transient_refresh_failure_can_use_a_still_live_credential"
     },
     "rust/crates/deploy/src/providers.rs::issued_identity": {
       "model": "IdentityAndMembershipConcurrency",
@@ -1596,10 +1553,6 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/outbound/src/aws.rs::a_service_has_ten_seconds_to_answer_after_the_upload_and_never_more_than_the_exchange"
     },
-    "rust/crates/outbound/src/connection_pool.rs::drive": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/outbound/src/http_client.rs::streams_and_reuses_an_admitted_connection_only_after_the_body_finishes"
-    },
     "rust/crates/outbound/src/http_client.rs::start": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/outbound/src/http_client.rs::an_unanswered_exchange_ends_before_a_body_that_still_arrives"
@@ -2056,11 +2009,6 @@
       "prefix": "rust/crates/arrow-ipc/",
       "tier": "trusted",
       "reason": "Apache Arrow's IPC library with RTDB's changes, assumed to meet its specification at the proof boundary; the Verus areas decoder_counts and decoder_types prove two modules"
-    },
-    {
-      "prefix": "rust/vendor/",
-      "tier": "trusted",
-      "reason": "third-party library assumed to meet its specification at the proof boundary"
     },
     {
       "prefix": "lang/",

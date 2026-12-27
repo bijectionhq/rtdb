@@ -22,7 +22,6 @@ rust/crates/conformance	not-shipped	220	0	0	14	0	184	0	0	8	14	7.07	0	0.00	0
 rust/crates/cow-tree	kernel	123	20	2	7	0	0	0	60	23	11	32.58	22	24.72	0
 rust/crates/crypto	kernel+out-of-scope	230	68	0	16	0	3	0	56	81	6	58.74	68	47.55	3
 rust/crates/database	kernel+out-of-scope	1859	287	62	178	0	33	13	859	333	94	36.80	349	24.37	0
-rust/crates/delivery	kernel	83	12	0	11	0	0	8	28	22	2	38.98	12	20.34	0
 rust/crates/deploy	kernel+out-of-scope	465	55	0	21	0	73	3	147	134	32	25.42	55	18.39	0
 rust/crates/domain	kernel	278	79	10	41	0	14	0	83	31	20	57.27	89	39.21	0
 rust/crates/effects	kernel	494	53	14	73	0	13	6	187	124	24	40.46	65	18.79	0
@@ -87,7 +86,6 @@ rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3269	1108	112	265	0	206	0	885	505	188	57.65	1218	47.28	14
 rust/crates/wire	kernel	223	70	9	1	0	0	0	63	56	24	55.94	72	50.35	0
 rust/crates/writer	kernel	7151	1071	153	270	0	177	27	2105	2950	398	39.28	1191	31.32	0
-rust/crates/xtdb-wire	out-of-scope	203	0	0	0	0	0	0	0	203	0	-	0	-	0
 rust/crates/xtql	kernel	546	44	0	0	0	19	0	200	264	19	16.73	44	16.73	0
 TOTAL	-	105678	19437	1738	6035	978	4328	437	38157	28753	5815	38.26	21010	29.55	27
 # RTDB: covered 27210/71110 in scope = 38.26% [contract with a planted error 21010/71110 = 29.55%; decisions covered 27210/32953 = 82.57%; shells reviewed 38157/71110 = 53.66%] (verified 19437, linked 1738, glue 6035; trusted 978, open 4328, schedule 437, reviewed shell 38157; out of scope 28753; types 5815); kernel tier 27210/70133 = 38.80%; Verus-only twins 0; unused links 0; order and time 437 (modelled 434, only tested 0, none 3; steps proved 0); assumed of our own code 27; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 426, named by a run of older source 0; contracts only assumed 0; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 198 functions, covered 14, open 184
