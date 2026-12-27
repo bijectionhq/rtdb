@@ -84,10 +84,7 @@ impl Site {
     /// The database exists from here on.
     pub(crate) fn created(&self) -> io::Result<()> {
         match &self.creation {
-            Creation::Directory(path) => {
-                fs::remove_file(path.join(CREATING))?;
-                sync_directory(path, SyncPolicy::Full)
-            }
+            Creation::Directory(path) => finish(path),
             #[cfg(feature = "sim")]
             Creation::Memory(simulation) => simulation.created(),
         }
@@ -122,7 +119,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
     builder.create(path)
 }
 
-fn private_file() -> OpenOptions {
+pub(crate) fn private_file() -> OpenOptions {
     let mut options = OpenOptions::new();
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
@@ -149,21 +146,40 @@ fn unless(expected: io::ErrorKind, done: io::Result<()>) -> io::Result<()> {
     if site_step::must_stop(failure) { done } else { Ok(()) }
 }
 
-/// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
-pub(crate) fn create(path: &Path) -> io::Result<Site> {
+/// The durable directory of a creation, under an existing parent. It is new, or an earlier creation was interrupted in it.
+pub(crate) fn claim(path: &Path) -> io::Result<PathBuf> {
     if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
     unless(io::ErrorKind::AlreadyExists, private_dir(path))?;
     let path = path.canonicalize()?;
     sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
-    let session = lock(&path.join(LOCK))?;
-    let image_turn = lock(&path.join(IMAGE_LOCK))?;
-    // Another opening can have finished one before this one had the lock.
-    if present(&path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    Ok(path)
+}
+
+/// Marks the claimed `path` as incomplete and removes the `parts` that an interrupted creation left. The caller holds the
+/// lock that every creation in `path` takes.
+pub(crate) fn begin(path: &Path, parts: &[&str]) -> io::Result<()> {
+    // Another creation can have finished before this one had the lock.
+    if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
     private_file().open(path.join(CREATING))?;
-    sync_directory(&path, SyncPolicy::Full)?;
-    for name in [LOG, IMAGES] {
+    sync_directory(path, SyncPolicy::Full)?;
+    for name in parts {
         unless(io::ErrorKind::NotFound, fs::remove_dir_all(path.join(name)))?;
     }
+    Ok(())
+}
+
+/// What was created in `path` exists from here on.
+pub(crate) fn finish(path: &Path) -> io::Result<()> {
+    fs::remove_file(path.join(CREATING))?;
+    sync_directory(path, SyncPolicy::Full)
+}
+
+/// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
+pub(crate) fn create(path: &Path) -> io::Result<Site> {
+    let path = claim(path)?;
+    let session = lock(&path.join(LOCK))?;
+    let image_turn = lock(&path.join(IMAGE_LOCK))?;
+    begin(&path, &[LOG, IMAGES])?;
     private_dir(&path.join(IMAGES))?;
     sync_directory(&path, SyncPolicy::Full)?;
     Ok(directory(path, session, image_turn))
