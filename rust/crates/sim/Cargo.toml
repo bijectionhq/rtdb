@@ -29,23 +29,18 @@ logkeeper-contract.workspace = true
 mimalloc.workspace = true
 rtdb-auth.workspace = true
 rtdb-principal.workspace = true
-rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-budget.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
 rtdb-cell-records.workspace = true
 rtdb-columnar.workspace = true
 rtdb-history.workspace = true
-rtdb-host = { workspace = true, default-features = false, features = ["sim", "test-support"] }
-rtdb-identity.workspace = true
-rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
-rtdb-net = { workspace = true, features = ["test-support"] }
+rtdb-host = { workspace = true, default-features = false, features = ["test-fixtures"] }
+rtdb-log = { workspace = true, features = ["sim"] }
 rtdb-session.workspace = true
 rtdb-store.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-typed-memory = { workspace = true, features = ["test-support"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "test-util"] }

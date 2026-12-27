@@ -67,8 +67,7 @@ use rtdb_value::{
 };
 use tokio::time::Instant;
 
-#[path = "support/history_law.rs"]
-mod history_law;
+use rtdb_host::simulation::history_law;
 #[path = "support/storage_law.rs"]
 mod storage_law;
 #[path = "support/placed.rs"]

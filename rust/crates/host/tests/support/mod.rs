@@ -2,7 +2,8 @@
 //! and `CellMedia`, the pairing of one seed's deterministic effects with memory media whose only route to port handles
 //! decorates.
 
-#![allow(dead_code)]
+pub mod backoff;
+pub mod history_law;
 
 use std::sync::Arc;
 
@@ -14,12 +15,12 @@ use rtdb_effects::Effects;
 use rtdb_effects::deterministic::{
     CallSite, Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry,
 };
-use rtdb_host::memory::MemoryMedia;
-use rtdb_host::providers::{
+use crate::memory::MemoryMedia;
+use crate::providers::{
     ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders, OpenedObjects, Providers, StorageMedia,
     WorkerProviders,
 };
-use rtdb_host::spec::ProcessSpec;
+use crate::spec::ProcessSpec;
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_log::keeper::faulty::{ArcKeeperPort, ArcObjects, Faulty as FaultyKeepers, FaultyRegisters};
@@ -309,7 +310,8 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 /// trust and certification (obtained before decoration), the keeper verifier and observers
 /// (no port calls), and the pool KEKs, the log's key home, due keys, keyrings, session-state keys, control head census and provider retirement handle
 /// (no decorator yet).
-pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
+#[allow(clippy::panic, reason = "The simulation must fail if a keeper port escapes fault injection.")]
+fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
             effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, pool_keks,

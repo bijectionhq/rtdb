@@ -13,8 +13,7 @@
 //! wake after a loss) are seeded in `cell.rs` and judged by `storage_law::revocations` over the incident feed.
 //! `verification/rtdb/TRACE.md` § Simulation oracles maps each control to its planter and law.
 
-#[path = "support/history_law.rs"]
-mod history_law;
+use rtdb_host::simulation::history_law;
 #[path = "support/storage_law.rs"]
 mod storage_law;
 

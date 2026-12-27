@@ -26,6 +26,9 @@ pub mod assemble;
 pub mod handle;
 #[cfg(any(test, feature = "memory"))]
 pub mod memory;
+#[cfg(feature = "test-fixtures")]
+#[path = "../tests/support/mod.rs"]
+pub mod simulation;
 pub mod providers;
 pub mod spec;
 pub mod process;

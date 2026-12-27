@@ -1,7 +1,7 @@
 
 #![recursion_limit = "256"]
 
-//! Deterministic whole-system simulation scenarios over [`support::CellMedia`] and
+//! Deterministic whole-system simulation scenarios over [`CellMedia`] and
 //! [`rtdb_host::assemble::assemble`] (Pass O §3.2, N8, N9, N10, X9).
 //!
 //! Every scenario runs on `DeterministicEffects` with `CellMedia`'s exhaustively decorated
@@ -10,11 +10,6 @@
 
 include!("support/allocator.rs");
 
-#[path = "support/history_law.rs"]
-mod history_law;
-mod support;
-#[path = "support/backoff.rs"]
-mod backoff;
 #[path = "support/seed.rs"]
 mod seed;
 #[path = "support/shrink.rs"]
@@ -53,7 +48,7 @@ use rtdb_value::{
     timestamp::Timestamp,
     value::Value,
 };
-use support::CellMedia;
+use rtdb_host::simulation::{CellMedia, backoff, history_law};
 
 /// Parse the engine defaults once. An explicit nodeId keeps the initializer off the
 /// thread entropy stream. Each process still draws exactly one UUID, even on a hit.

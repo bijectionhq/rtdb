@@ -2,15 +2,7 @@
 
 //! The search of the cluster simulation as tests. `stack dst run rtdb-cluster` searches the same world for longer.
 
-include!("../../host/tests/support/allocator.rs");
-
-#[path = "../../host/tests/support/backoff.rs"]
-mod backoff;
 mod cluster;
-#[path = "../../host/tests/support/history_law.rs"]
-mod history_law;
-#[path = "../../host/tests/support/mod.rs"]
-mod support;
 
 use std::cmp::Reverse;
 use std::collections::btree_map::Entry;

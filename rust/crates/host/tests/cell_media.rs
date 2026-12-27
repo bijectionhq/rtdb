@@ -1,12 +1,10 @@
 
-mod support;
-
 use {rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 use rtdb_effects::deterministic::{CallFault, CallRule, FaultPlan, Occurrence, ProcessIdentity, Seed, TraceOutcome};
 use rtdb_keys::KeyService;
 use rtdb_host::providers::Providers;
 use rtdb_value::error::Anomaly;
-use support::CellMedia;
+use rtdb_host::simulation::CellMedia;
 
 const REFUSED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/key-service-refused", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 

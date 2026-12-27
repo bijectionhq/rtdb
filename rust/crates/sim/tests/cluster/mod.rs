@@ -31,6 +31,7 @@ use rtdb_host::{
     config::NodeConfiguration,
     driver::HostExit,
     handle::HostHandle,
+    simulation::{CellMedia, backoff, history_law},
     spec::{ControlSections, NodeSections, ProcessSpec, Role},
 };
 use rtdb_log::memory::{KeeperMedia, SimDiskFaults, SimDiskStats};
@@ -46,7 +47,9 @@ use rtdb_typed::{
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
-use crate::{backoff, history_law, support::CellMedia};
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// Abstract cluster protocol states in the RTDB distributed failover formal model:
 /// wiped_zones (4) x crashed_zones (4) x ack_settled (2) x erasure_active (2) x fault_class (3) = 192.

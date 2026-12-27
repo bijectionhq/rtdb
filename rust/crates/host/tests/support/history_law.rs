@@ -6,7 +6,7 @@
 //! `spec/rtdb.allium` guarantee it refines. `verification/rtdb/TRACE.md` § Simulation oracles maps every oracle to its
 //! law and back.
 
-#![allow(dead_code)]
+#![allow(clippy::indexing_slicing, reason = "The oracle indexes pairs from windows of two and cuts it has collected.")]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
