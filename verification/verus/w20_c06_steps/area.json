@@ -66,7 +66,6 @@
     "proof::register_step::forgets_any": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::entry_start": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::stored_totals": "rust/crates/fold-persisted/src/census/register_step.rs",
-    "proof::register_step::stored_counter": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::totals_due": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::has_every_total": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -949,23 +948,6 @@
         }
       ]
     },
-    "w20_c06_register_stored_counter": {
-      "defect": "Says that a counter lacks the value which it states.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoMoment",
-          "replace": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoValue"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "function": "stored_counter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c06_register_totals_due": {
       "defect": "Asks for no total of the rows outside every group.",
       "mutate": [
@@ -984,12 +966,12 @@
       ]
     },
     "w20_c06_register_has_every_total": {
-      "defect": "Takes an aggregate that lacks a counter.",
+      "defect": "Takes an aggregate that lacks a total.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "totals == due && counters == declared",
-          "replace": "totals == due"
+          "find": "totals == due",
+          "replace": "totals <= due"
         }
       ],
       "expect": [

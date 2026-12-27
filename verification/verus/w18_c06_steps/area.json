@@ -32,9 +32,6 @@
     "proof::node_step::age_millis": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
     "proof::logical_census_step::is_asked_head": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::is_final": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::needs_mark": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-    "proof::logical_census_step::final_after_mark": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
     "proof::logical_census_step::read_time": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
     "proof::logical_census_step::stood_still": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
     "proof::logical_census_step::head_fate": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
@@ -65,8 +62,6 @@
     "proof::laws::a_keyring_never_seals_more_than_it_may": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::the_room_for_the_largest_block_holds_each_other": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::an_older_probe_states_no_smaller_age": "verification/verus/w18_c06_steps/laws.rs",
-    "proof::laws::final_totals_answer_each_earlier_moment": "verification/verus/w18_c06_steps/laws.rs",
-    "proof::laws::a_mark_takes_no_final_totals_back": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_cover_ignores_the_order_of_its_stamps": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_counter_ignores_the_order_of_its_parts": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs",
@@ -310,57 +305,6 @@
         {
           "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
           "function": "is_asked_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c06_census_is_final": {
-      "defect": "Gives totals that a batch can still change.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "        Some(at) => at <= as_of,\n        None => true,\n    }\n}\n\n/// Whether the writer",
-          "replace": "        Some(_) => true,\n        None => true,\n    }\n}\n\n/// Whether the writer"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "function": "is_final",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c06_census_needs_mark": {
-      "defect": "Asks the writer for a mark of totals that are final already.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "as_of < at,",
-          "replace": "as_of <= at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "function": "needs_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c06_census_final_after_mark": {
-      "defect": "Believes a mark that was made above the totals.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "if cut >= marked && time > as_of {",
-          "replace": "if time > as_of {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "function": "final_after_mark",
           "category": "postcondition not satisfied"
         }
       ]

@@ -64,15 +64,11 @@
     "proof::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
     "proof::laws::refusal_effect_crosses": "verification/verus/w17_c05_steps/laws.rs",
     "proof::census_step::fits_register": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::census_step::counter_after": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::census_step::counters_together": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::census_step::moments_together": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::weight_with": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::entries_with": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::enters_index": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::key_weight": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::counts_table": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::census_step::agrees_or_excused": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::equality_step::scramble": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::stir": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
     "proof::equality_step::with_cell": "rust/crates/query-operators/src/keys/equality/equality_step.rs",
@@ -94,8 +90,6 @@
     "proof::laws::a_comment_ends_within_the_text": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_word_begins_with_no_digit_and_no_blank": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::lists_count_in_any_order": "verification/verus/w17_c05_steps/laws.rs",
-    "proof::laws::a_row_that_comes_and_goes_leaves_its_counter": "verification/verus/w17_c05_steps/laws.rs",
-    "proof::laws::moments_merge_in_any_order": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_skipped_time_has_a_hash_of_its_own": "verification/verus/w17_c05_steps/laws.rs",
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
@@ -813,69 +807,18 @@
       ]
     },
     "w17_c05_census_fits_register": {
-      "defect": "Admits an aggregate with a counter too few.",
+      "defect": "Admits an aggregate with a total too few.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    totals > 0 && totals - 1 == groups && values == counters\n",
-          "replace": "    totals > 0 && totals - 1 == groups\n"
+          "find": "    totals > 0 && totals - 1 == groups\n",
+          "replace": "    totals > 0 && totals - 1 <= groups\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
           "function": "fits_register",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c05_census_counter_after": {
-      "defect": "Adds what the replaced row counted.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    let next = held as i128 + comes - left;\n",
-          "replace": "    let next = held as i128 + comes + left;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "function": "counter_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c05_census_counters_together": {
-      "defect": "Leaves the counter of a shard out.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    counter_after(one, None, Some(other))\n",
-          "replace": "    counter_after(one, None, None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "function": "counters_together",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c05_census_moments_together": {
-      "defect": "Wraps a moment one too high.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "        held - (u128::MAX - delta) - 1\n",
-          "replace": "        held - (u128::MAX - delta)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "function": "moments_together",
           "category": "postcondition not satisfied"
         }
       ]
@@ -961,23 +904,6 @@
         {
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
           "function": "counts_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c05_census_agrees_or_excused": {
-      "defect": "Holds an excused moment to the other aggregate.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    excused || same\n",
-          "replace": "    same\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "function": "agrees_or_excused",
           "category": "postcondition not satisfied"
         }
       ]

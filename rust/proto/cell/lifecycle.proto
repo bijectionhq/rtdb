@@ -146,16 +146,6 @@ enum LineagePolicy {
 message CensusRegister {
   uint32 version = 1;
   repeated CensusGroup groups = 2;
-  repeated CensusCounter counters = 3;
-}
-
-message CensusCounter {
-  // A fixed name, as for a group.
-  string name = 1;
-  rtdb.data.v1.Table table = 2;
-  bytes key = 3;
-  // The BoundedAdd field, "n".
-  string field = 4;
 }
 
 // The rows of one typed table at the places a selector admits. Groups of one

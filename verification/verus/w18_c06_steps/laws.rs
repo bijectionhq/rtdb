@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{logical_census_step, node_step, record_payload_step, window_step, work_step};
+use crate::{node_step, record_payload_step, window_step, work_step};
 use vstd::prelude::*;
 
 verus! {
@@ -26,20 +26,6 @@ proof fn an_older_probe_states_no_smaller_age(young: u128, old: u128)
 {
 }
 
-/// Totals that are final up to one moment are final for every earlier one.
-proof fn final_totals_answer_each_earlier_moment(asked: i64, earlier: i64, as_of: i64)
-    requires logical_census_step::covers(Some(asked), as_of), earlier <= asked,
-    ensures logical_census_step::covers(Some(earlier), as_of),
-{
-}
-
-/// A mark of the time never takes back that totals were final.
-proof fn a_mark_takes_no_final_totals_back(asked: Option<i64>, as_of: i64, time: i64)
-    requires logical_census_step::covers(asked, as_of),
-    ensures logical_census_step::covers(asked, logical_census_step::later(as_of, time)),
-{
-}
-
 /// The cover of a read does not depend on the order of its stamps.
 proof fn a_cover_ignores_the_order_of_its_stamps(cover: Option<u64>, one: Option<u64>, other: Option<u64>)
     ensures
@@ -62,5 +48,4 @@ proof fn each_part_of_numbered_rows_is_numbered(rows: int, part: int)
     ensures window_step::numbered(part),
 {
 }
-
 }

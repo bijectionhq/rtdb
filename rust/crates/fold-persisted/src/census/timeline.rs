@@ -19,21 +19,15 @@ fn index_at(segments: &[(Interval, u64)], time: i64) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Contribution {
     pub(super) size: RowSize,
-    pub(super) counter: i64,
     pub(super) system_from: Timestamp,
     pub(super) version: u64,
     pub(super) ordinal: u64,
 }
 
-// Also behind `Aggregate::replace`, which test recounts outside this crate call.
 impl Contribution {
-    pub(super) fn measured(size: RowSize) -> Self {
-        Self::measured_at(size, Timestamp(0))
-    }
-
     fn measured_at(size: RowSize, time: Timestamp) -> Self {
-        let (counter, system_from, version, ordinal) = timeline_step::unversioned(time.0);
-        Self { size, counter, system_from: Timestamp(system_from), version, ordinal }
+        let (system_from, version, ordinal) = timeline_step::unversioned(time.0);
+        Self { size, system_from: Timestamp(system_from), version, ordinal }
     }
 }
 
@@ -132,11 +126,6 @@ impl RowTimeline {
 
     /// Whether a version that `covered` names contributes now or at a later valid time.
     pub(super) fn holds(&self, covered: impl Fn(Contribution) -> bool) -> bool { self.versions().any(covered) }
-
-    /// Whether both contribute the same versions from now on, whenever each was last advanced.
-    pub(super) fn same_versions(&self, other: &Self) -> bool {
-        self.current == other.current && self.changes == other.changes
-    }
 
     /// Takes the versions that `covered` names out of every valid time, and says whether there was one.
     pub(super) fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {

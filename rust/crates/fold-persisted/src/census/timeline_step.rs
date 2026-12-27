@@ -75,8 +75,8 @@ pub(super) fn index_bytes(segment: Option<u64>) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (0i64, system_from, 0u64, 0u64),
+    ensures out == (system_from, 0u64, 0u64),
 ))]
-pub(super) fn unversioned(system_from: i64) -> (i64, i64, u64, u64) {
-    (0, system_from, 0, 0)
+pub(super) fn unversioned(system_from: i64) -> (i64, u64, u64) {
+    (system_from, 0, 0)
 }

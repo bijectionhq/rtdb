@@ -35,8 +35,6 @@
     "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::parked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::frontier_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -57,9 +55,8 @@
     "proof::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::directory_step::head_moved": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_stands": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::is_early": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::log_cut_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::entries_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::groups_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::covers_time": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::none_there": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::generation_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -135,40 +132,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "registered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "truncated_census_moment": {
-      "defect": "A short moment passes as a complete measurement.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "    present && moment == 16",
-          "replace": "    present && moment <= 16"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "measurement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "counter_shadows_group": {
-      "defect": "A group and a counter share their name.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "name != 0 && !also_group && measurement(present, moment)",
-          "replace": "name != 0 && measurement(present, moment)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "counter_fits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -836,23 +799,6 @@
         }
       ]
     },
-    "w18_c10_dir_is_early": {
-      "defect": "Calls a census early that is just in time.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "=> as_of < at,",
-          "replace": "=> as_of <= at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "is_early",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c10_dir_log_cut_told": {
       "defect": "Takes a time before the first record.",
       "mutate": [
@@ -870,19 +816,19 @@
         }
       ]
     },
-    "w18_c10_dir_entries_fit": {
-      "defect": "Counts the groups and the counters apart.",
+    "w18_c10_dir_groups_fit": {
+      "defect": "Refuses a census that has as many groups as it may have.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "groups <= most && counters <= most - groups",
-          "replace": "groups <= most && counters <= most"
+          "find": "    groups <= most\n",
+          "replace": "    groups < most\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "entries_fit",
+          "function": "groups_fit",
           "category": "postcondition not satisfied"
         }
       ]

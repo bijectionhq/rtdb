@@ -23,9 +23,6 @@ pub(crate) enum TableGap { Schema, Table }
 /// The first field that a census group lacks.
 pub(crate) enum GroupGap { Name, Table(TableGap), Selector }
 
-/// The first field that a census counter lacks.
-pub(crate) enum CounterGap { Name, Table(TableGap), Key, Field }
-
 /// Why a persisted census entry is refused.
 pub(crate) enum EntryGap { Shard, Repeated, Digest }
 
@@ -117,28 +114,6 @@ pub(super) fn group_fields<N, T, S>(
         (Some(_), Err(gap), _) => Err(GroupGap::Table(gap)),
         (Some(_), Ok(_), None) => Err(GroupGap::Selector),
         (Some(name), Ok(table), Some(selector)) => Ok((name, table, selector)),
-    }
-}
-
-/// The fields that every census counter names. `table` is what [`table_fields`] says of its table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Ok(held) => name == Some(held.0) && table == Ok::<T, TableGap>(held.1) && key == Some(held.2) && field == Some(held.3),
-        Err(CounterGap::Name) => name is None,
-        Err(CounterGap::Table(gap)) => name is Some && table == Err::<T, TableGap>(gap),
-        Err(CounterGap::Key) => name is Some && table is Ok && key is None,
-        Err(CounterGap::Field) => name is Some && table is Ok && key is Some && field is None,
-    },
-))]
-pub(super) fn counter_fields<N, T, K, F>(
-    name: Option<N>, table: Result<T, TableGap>, key: Option<K>, field: Option<F>,
-) -> Result<(N, T, K, F), CounterGap> {
-    match (name, table, key, field) {
-        (None, _, _, _) => Err(CounterGap::Name),
-        (Some(_), Err(gap), _, _) => Err(CounterGap::Table(gap)),
-        (Some(_), Ok(_), None, _) => Err(CounterGap::Key),
-        (Some(_), Ok(_), Some(_), None) => Err(CounterGap::Field),
-        (Some(name), Ok(table), Some(key), Some(field)) => Ok((name, table, key, field)),
     }
 }
 

@@ -67,7 +67,7 @@ pub enum NoErasable {
     ForkFilter,
     /// The bytes a database retains.
     Footprint,
-    /// The groups and counters a database declared for its census, its cut and its suspension identity, with no total, or
+    /// The groups a database declared for its census, its cut and its suspension identity, with no total, or
     /// the totals of a birth root that holds no row.
     CensusRegister,
     /// The fence lineages an actor enrolled, by the names it gave them.

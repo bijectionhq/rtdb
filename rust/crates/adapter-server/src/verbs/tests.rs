@@ -3357,7 +3357,7 @@ fn confirm_scopes_names_up_to_1024_distinct_databases() {
 fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_identity() {
     use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
     let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
     let valid_held = SuspensionIdentity {
         retry_key: Bytes::from_static(&[5; 16]),
@@ -3391,94 +3391,60 @@ fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_i
 }
 
 #[test]
-fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
-    use proto::{
-        CensusTotals, LogicalCensus,
-        logical_census::{Contents, Counter, Group, Groups},
-        logical_census_entry::Outcome,
-    };
+fn a_logical_census_carries_every_total_of_every_group() {
+    use proto::{CensusTotals, LogicalCensus, logical_census::{Contents, Group, Groups}, logical_census_entry::Outcome};
 
     let database_id = head_query(1).database_id;
-    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
-    let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
-    let moment = |v: u128| Bytes::from(v.to_be_bytes().to_vec());
-    let valid_totals = || CensusTotals {
-        live_keys: Some(2),
-        logical_key_bytes: Some(12),
-        logical_value_bytes: Some(34),
-        index_bytes: Some(56),
-        live_keys_moment: moment(200),
-        logical_key_bytes_moment: moment(1_200),
-        logical_value_bytes_moment: moment(3_400),
-        index_bytes_moment: moment(5_600),
+    let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2) };
+    let totals = || CensusTotals {
+        live_keys: Some(2), logical_key_bytes: Some(12), logical_value_bytes: Some(34), index_bytes: Some(56),
     };
-    let valid_groups = || Groups {
-        groups: vec![Group { name: "rows".into(), totals: Some(valid_totals()) }],
-        ungrouped: Some(valid_totals()),
-        counters: vec![Counter { name: "balance".into(), value: Some(-7), moment: moment((-7i128 as u128).wrapping_mul(100)) }],
-    };
-    let census = |groups| Outcome::Census(LogicalCensus {
+    let groups = || Groups { groups: vec![Group { name: "rows".into(), totals: Some(totals()) }], ungrouped: Some(totals()) };
+    let stands = |groups| directory::logical_census_reply(&request, &Outcome::Census(LogicalCensus {
         head_version: 2,
-        cut: Some(valid_cut.clone()),
+        cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) }),
         log_cut: None,
         register_version: 1,
         register_digest: vec![4; 32].into(),
         as_of_micros: 500,
         contents: Some(Contents::Groups(groups)),
-    });
+    })).is_ok();
+    assert!(stands(groups()));
 
-    assert!(directory::logical_census_reply(&request, &census(valid_groups())).is_ok());
-
-    let mut bad_ungrouped = valid_groups();
-    bad_ungrouped.ungrouped.as_mut().unwrap().live_keys_moment = Bytes::from_static(&[0; 8]);
-    assert!(directory::logical_census_reply(&request, &census(bad_ungrouped)).is_err());
-
-    let mut bad_group = valid_groups();
-    bad_group.groups[0].totals.as_mut().unwrap().index_bytes_moment = Bytes::new();
-    assert!(directory::logical_census_reply(&request, &census(bad_group)).is_err());
-
-    let mut lost_total = valid_groups();
-    lost_total.groups[0].totals.as_mut().unwrap().index_bytes = None;
-    assert!(directory::logical_census_reply(&request, &census(lost_total)).is_err(), "a lost total is no empty group");
-
-    let mut lost_counter = valid_groups();
-    lost_counter.counters[0].value = None;
-    assert!(directory::logical_census_reply(&request, &census(lost_counter)).is_err());
-
-    let mut bad_counter = valid_groups();
-    bad_counter.counters[0].moment = Bytes::from_static(&[1; 15]);
-    assert!(directory::logical_census_reply(&request, &census(bad_counter)).is_err());
+    for lost in [
+        CensusTotals { live_keys: None, ..totals() }, CensusTotals { logical_key_bytes: None, ..totals() },
+        CensusTotals { logical_value_bytes: None, ..totals() }, CensusTotals { index_bytes: None, ..totals() },
+    ] {
+        assert!(!stands(Groups { ungrouped: Some(lost.clone()), ..groups() }));
+        assert!(!stands(Groups { groups: vec![Group { name: "rows".into(), totals: Some(lost) }], ..groups() }), "a lost total is no empty group");
+    }
+    assert!(!stands(Groups { ungrouped: None, ..groups() }));
+    let named = |name: String| Group { name, totals: Some(totals()) };
+    let most = rtdb_value::census::MAX_CENSUS_GROUPS;
+    assert!(stands(Groups { groups: (0..most).map(|at| named(format!("g{at:03}"))).collect(), ..groups() }));
+    assert!(!stands(Groups { groups: (0..=most).map(|at| named(format!("g{at:03}"))).collect(), ..groups() }));
 }
 
 #[test]
-fn a_logical_census_without_a_named_head_is_total_or_not_final() {
-    use proto::{LogicalCensus, logical_census::{Contents, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
+fn a_logical_census_without_a_named_head_is_total() {
+    use proto::{LogicalCensus, logical_census::{Contents, Groups}, logical_census_entry::{HeadChanged, Outcome}};
 
     let database_id = head_query(1).database_id;
     let cut = Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) });
-    let ask = |final_at_micros| proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: None, final_at_micros };
-    let not_final = Outcome::NotFinal(NotFinal { head_version: 7, cut: cut.clone(), as_of_micros: 500 });
-    assert!(directory::logical_census_reply(&ask(Some(501)), &not_final).is_ok());
-    assert!(directory::logical_census_reply(&ask(Some(500)), &not_final).is_err());
-    assert!(directory::logical_census_reply(&ask(None), &not_final).is_err());
-
-    let moment = || Bytes::from_static(&[0; 16]);
+    let request = proto::LogicalCensusQuery { database_id, expected_head_version: None };
     let totals = proto::CensusTotals {
         live_keys: Some(0), logical_key_bytes: Some(0), logical_value_bytes: Some(0), index_bytes: Some(0),
-        live_keys_moment: moment(), logical_key_bytes_moment: moment(), logical_value_bytes_moment: moment(), index_bytes_moment: moment(),
     };
     let census = Outcome::Census(LogicalCensus {
         head_version: 7, cut: cut.clone(), log_cut: None, register_version: 1, register_digest: vec![4; 32].into(), as_of_micros: 500,
-        contents: Some(Contents::Groups(Groups { groups: vec![], ungrouped: Some(totals), counters: vec![] })),
+        contents: Some(Contents::Groups(Groups { groups: vec![], ungrouped: Some(totals) })),
     });
-    assert!(directory::logical_census_reply(&ask(None), &census).is_ok());
-    assert!(directory::logical_census_reply(&ask(Some(500)), &census).is_ok());
-    assert!(directory::logical_census_reply(&ask(Some(501)), &census).is_err());
+    assert!(directory::logical_census_reply(&request, &census).is_ok());
 
     let changed = Outcome::HeadChanged(HeadChanged {
         current_head_version: 7, current_cut: cut, current_log_cut: None, held: None, register_version: 1, register_digest: vec![4; 32].into(),
     });
-    assert!(directory::logical_census_reply(&ask(None), &changed).is_err());
+    assert!(directory::logical_census_reply(&request, &changed).is_err());
 }
 
 #[test]
@@ -3493,7 +3459,7 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
     assert!(decode(&retired).is_err());
     let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
-        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: Some(1), final_at_micros: None,
+        database_id: id.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
     }).collect() };
     let DecodedCensusRequest(decoded) = decode(&batch).unwrap();
     assert_eq!(decoded.len(), 1024);
@@ -3501,7 +3467,7 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     assert_eq!(decoded[1023].database, DatabaseId(1024u128.to_be_bytes()));
     assert_eq!(decoded[0].expected_head_version.map(std::num::NonZeroU64::get), Some(1));
     batch.databases.push(proto::LogicalCensusQuery {
-        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: Some(1), final_at_micros: None,
+        database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: Some(1),
     });
     assert!(decode(&batch).is_err());
     batch.databases.pop();

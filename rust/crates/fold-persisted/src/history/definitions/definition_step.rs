@@ -109,18 +109,6 @@ pub(super) fn is_redefined(dropped: bool, generation: u64, position: u64) -> boo
     !dropped && generation > 0 && generation == position
 }
 
-/// Whether a commit that dropped the table can be gone: the oldest kept entry already has the generation of a drop.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (oldest matches Some(generation) && generation != 0),
-))]
-pub(super) fn lost_drop(oldest: Option<u64>) -> bool {
-    match oldest {
-        Some(generation) => generation > 0,
-        None => false,
-    }
-}
-
 /// Whether a table stands at a basis: it has a definition there, and that is no drop.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

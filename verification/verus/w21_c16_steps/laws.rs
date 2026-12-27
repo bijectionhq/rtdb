@@ -120,9 +120,9 @@ proof fn one_more_row_costs_one_cell(rows: int, size: int)
     assert((rows + 1) * size == rows * size + size) by (nonlinear_arith);
 }
 
-proof fn the_ungrouped_bucket_is_bounded(groups: usize, counters: usize, limit: usize)
-    requires census_step::fits(groups as int, counters as int, limit as int),
-    ensures census_step::bucket(None, groups) + counters <= limit,
+proof fn the_ungrouped_bucket_is_bounded(groups: usize, limit: usize)
+    requires census_step::fits(groups as int, limit as int),
+    ensures census_step::bucket(None, groups) <= limit,
 {
 }
 
@@ -131,5 +131,4 @@ proof fn a_found_bucket_precedes_the_remainder(index: usize, count: usize)
     ensures census_step::bucket(Some(index), count) < census_step::bucket(None, count),
 {
 }
-
 }

@@ -54,11 +54,6 @@ pub open spec fn stands(expected: Option<u64>, head: u64) -> bool {
     head > 0 && (expected is Some ==> expected->0 == head)
 }
 
-/// A state as of this time comes before the time that the caller waits for.
-pub open spec fn early(final_at: Option<i64>, as_of: i64) -> bool {
-    final_at is Some && as_of < final_at->0
-}
-
 
 }
 
@@ -170,15 +165,6 @@ pub(super) fn head_stands(expected: Option<u64>, head: u64) -> bool {
     }
 }
 
-/// Whether a census would be of a time before the one that the caller waits for.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> early(final_at, as_of)))]
-pub(super) fn is_early(final_at: Option<i64>, as_of: i64) -> bool {
-    match final_at {
-        Some(at) => as_of < at,
-        None => false,
-    }
-}
-
 /// Whether a cut of the log states its position, and a time only behind the first record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (position is Some && (timed ==> position->0 > 0)),
@@ -190,10 +176,10 @@ pub(super) fn log_cut_told(position: Option<u64>, timed: bool) -> bool {
     }
 }
 
-/// Whether the groups and the counters of a census are together no more than it may have.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> groups + counters <= most))]
-pub(super) fn entries_fit(groups: usize, counters: usize, most: usize) -> bool {
-    groups <= most && counters <= most - groups
+/// Whether a census has no more groups than it may have.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> groups <= most))]
+pub(super) fn groups_fit(groups: usize, most: usize) -> bool {
+    groups <= most
 }
 
 /// Whether the time of an answer is no earlier than that of its cut.
@@ -314,22 +300,6 @@ pub(super) fn refusal_fits(version: u64, stated: &[bool], told: bool) -> bool {
 ))]
 pub(super) fn registered(version: u32, digest: usize) -> bool {
     version != 0 && digest == 32
-}
-
-/// A zero measurement is still a value and has its own 128-bit moment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (present && moment == 16),
-))]
-pub(super) fn measurement(present: bool, moment: usize) -> bool {
-    present && moment == 16
-}
-
-/// A counter names a measurement outside the set of group names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (name > 0 && present && moment == 16 && !also_group),
-))]
-pub(super) fn counter_fits(name: usize, present: bool, moment: usize, also_group: bool) -> bool {
-    name != 0 && !also_group && measurement(present, moment)
 }
 
 /// What the floor claims about a birth. The floor itself is checked separately by restorable_floor.
@@ -489,17 +459,11 @@ mod tests {
     }
 
     #[test]
-    fn census_counters_need_distinct_names_and_complete_measurements() {
-        use super::{registered, counter_fits};
+    fn a_census_register_has_a_version_and_a_whole_digest() {
+        use super::registered;
         assert!(registered(1, 32));
         assert!(!registered(0, 32));
         assert!(!registered(1, 31));
-        assert!(counter_fits(1, true, 16, false));
-        assert!(!counter_fits(0, true, 16, false));
-        assert!(!counter_fits(1, true, 16, true));
-        assert!(!counter_fits(1, false, 16, false));
-        assert!(!counter_fits(1, true, 15, false));
-        assert!(!counter_fits(1, true, 17, false));
     }
 
     #[test]

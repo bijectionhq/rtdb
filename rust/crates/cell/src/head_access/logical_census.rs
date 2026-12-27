@@ -18,21 +18,6 @@ pub enum CensusContents {
     WriterQuarantined,
 }
 
-/// What a census is asked for.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CensusAsk {
-    /// The head that the totals belong to, for a caller that holds a park or a suspension of it. An awake database needs
-    /// none: its totals name their own cut.
-    pub expected: Option<u64>,
-    /// The time below which no batch may be missing from the totals.
-    pub final_at: Option<Timestamp>,
-}
-
-impl CensusAsk {
-    /// The totals of exactly the head at `version`.
-    pub fn of_head(version: u64) -> Self { Self { expected: Some(version), final_at: None } }
-}
-
 /// Where a census was read. A recorded head also names its position in the log, which differs from the version on a
 /// database that was imported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,8 +40,6 @@ pub struct CensusAt {
 #[derive(Debug)]
 pub enum Census {
     At(CensusAt),
-    /// A batch timed before the moment asked for can still follow `cut`.
-    NotFinal { version: u64, cut: CensusCut, as_of: Timestamp },
     HeadChanged(CensusHead),
 }
 
@@ -101,17 +84,8 @@ impl Counted {
         Ok(Self { version: observed.head.version.0, cut, register, as_of, aggregate, reader: Some(reader) })
     }
 
-    /// The writer grants no time below `mark` to a batch above it, so the totals are final up to there if they hold it.
-    fn marked(self, mark: rtdb_writer::writer::IdleMark) -> Self {
-        let as_of = logical_census_step::final_after_mark(self.cut.version.0, mark.at.0, self.as_of.0, mark.time.0);
-        Self { as_of: Timestamp(as_of), ..self }
-    }
-
-    async fn release(self, ask: CensusAsk) -> Result<Cleared<Census>> {
+    async fn release(self) -> Result<Cleared<Census>> {
         let Self { version, cut, register, as_of, aggregate, reader } = self;
-        if !logical_census_step::is_final(ask.final_at.map(|at| at.0), as_of.0) {
-            return Ok(Cleared::unerasable(Census::NotFinal { version, cut, as_of }, NoErasable::CensusRegister));
-        }
         let census = Census::At(CensusAt { version, cut, register, as_of, contents: CensusContents::Exact(aggregate) });
         let Some(reader) = reader else { return Ok(Cleared::unerasable(census, NoErasable::CensusRegister)) };
         Cleared::under_recorded_masks(census, &reader, cut.version.0).await?.ok_or_else(masks_changed)
@@ -151,14 +125,17 @@ impl HeadAccess {
     /// The census of a database. Totals leave only while the masks they were computed under still hold every committed
     /// erase of the family, checked last. They refuse `rtdb.census/masks-changed` otherwise, until the writer commits the
     /// inherited mask and so advances the head.
+    ///
+    /// `expected` is the head that the totals belong to, for a caller that holds a park or a suspension of it. An awake
+    /// database needs none: its totals name their own cut.
     pub async fn logical_census(
-        &self, pool: &str, database: AdmittedDatabase, ask: CensusAsk, inventory: Option<&FootprintInventory>,
+        &self, pool: &str, database: AdmittedDatabase, expected: Option<u64>, inventory: Option<&FootprintInventory>,
     ) -> Result<Cleared<Census>> {
         let db = Db(database.uuid());
         let here = Pool::new(pool);
         let pool = self.logs.of(&here).await?;
         for _ in 0..3 {
-            if let Some(census) = self.census_of_head(&here, &pool, db, ask, inventory).await? {
+            if let Some(census) = self.census_of_head(&here, &pool, db, expected, inventory).await? {
                 return Ok(census);
             }
         }
@@ -167,17 +144,17 @@ impl HeadAccess {
 
     /// The census of the head as it stands now, or `None` where the head moved during the read.
     async fn census_of_head(
-        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, ask: CensusAsk, inventory: Option<&FootprintInventory>,
+        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, expected: Option<u64>, inventory: Option<&FootprintInventory>,
     ) -> Result<Option<Cleared<Census>>> {
         let observed = head_evidence::observe(pool, db).await?;
-        if !logical_census_step::is_asked_head(ask.expected, observed.head.version.0) {
+        if !logical_census_step::is_asked_head(expected, observed.head.version.0) {
             return self.changed_census_head(here, pool, db, observed, inventory).await.map(Some);
         }
         self.ended_or_moved(here, db, &observed.head).await?;
         if !matches!(observed.head.value, Head::Hot { .. }) {
-            return self.recorded_census(here, pool, db, &observed, ask, inventory).await;
+            return self.recorded_census(here, pool, db, &observed, inventory).await;
         }
-        match self.awake_census(here, pool, db, &observed, ask, inventory).await {
+        match self.awake_census(here, pool, db, &observed, inventory).await {
             Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => Ok(None),
             census => census.map(Some),
         }
@@ -186,7 +163,7 @@ impl HeadAccess {
     /// The census of a head that no writer appends behind, or `None` where the head moved during the read. Nothing is in
     /// flight there, and the fence is durable before the head is looked at again, so whoever wakes the database reads it.
     async fn recorded_census(
-        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, observed: &HeadObservation, ask: CensusAsk,
+        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, observed: &HeadObservation,
         inventory: Option<&FootprintInventory>,
     ) -> Result<Option<Cleared<Census>>> {
         let log = pool.database(db.0);
@@ -204,45 +181,23 @@ impl HeadAccess {
         if !logical_census_step::stood_still(observed.head.version.0, current.head.version.0) { return Ok(None); }
         self.ended_or_moved(here, db, &current.head).await?;
         Ok(Some(match counted {
-            Some(counted) => counted.release(ask).await?,
+            Some(counted) => counted.release().await?,
             None => unknown_census(&log, observed, inventory).await?,
         }))
     }
 
-    /// The census of an awake database. No writer waits for it: the totals are read on a copy ([`Counted::awake`]). Only a
-    /// quiet database is asked for a mark of the time, and only where its last batch lies before the moment asked for.
+    /// The census of an awake database. No writer waits for it: the totals are read on a copy ([`Counted::awake`]).
     async fn awake_census(
-        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, observed: &HeadObservation, ask: CensusAsk,
+        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, observed: &HeadObservation,
         inventory: Option<&FootprintInventory>,
     ) -> Result<Cleared<Census>> {
         let log = pool.database(db.0);
         if self.census_quarantined(&log, db, observed).await? { return unknown_census(&log, observed, inventory).await; }
-        let mut read = Counted::awake(&log, observed, inventory).await;
-        let short = logical_census_step::needs_mark(ask.final_at.map(|at| at.0), read.as_ref().ok().map(|counted| counted.as_of.0));
-        if short && let Some(mark) = self.idle_mark(here, db, inventory).await {
-            read = Counted::awake(&log, observed, inventory).await.map(|counted| counted.marked(mark));
-        }
+        let read = Counted::awake(&log, observed, inventory).await;
         if self.incident_pending(db).await? { return unknown_census(&log, observed, inventory).await; }
         let counted = read?;
         self.ended_or_moved(here, db, &head_evidence::observe(pool, db).await?.head).await?;
-        counted.release(ask).await
-    }
-
-    /// Asks the writer of a quiet database for the time. `None` where it wrote a moment ago or cannot be reached: then the
-    /// last batch says up to when the totals are final.
-    async fn idle_mark(&self, here: &Pool, db: Db, inventory: Option<&FootprintInventory>) -> Option<rtdb_writer::writer::IdleMark> {
-        let through = Version(u64::MAX);
-        let seat = self.owner_time_seats.get().and_then(std::sync::Weak::upgrade)
-            .filter(|seats| seats.pool().as_str() == here.as_str()).and_then(|seats| seats.held(db));
-        let marked = match (seat, inventory.and_then(|inventory| inventory.1.as_ref())) {
-            (Some(seat), _) => seat.advance_idle_owner_time(Version(0), through).await,
-            (None, Some(beacon)) => beacon.request(DatabaseId::from(db.0), through).await,
-            (None, None) => return None,
-        };
-        marked.unwrap_or_else(|error| {
-            tracing::debug!(database = %db.0, code = %error.code.name, "No writer marked the time for a census");
-            None
-        })
+        counted.release().await
     }
 
     async fn incident_pending(&self, db: Db) -> Result<bool> {

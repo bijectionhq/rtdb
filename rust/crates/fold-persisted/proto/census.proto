@@ -22,20 +22,11 @@ message CensusGroup {
   optional CensusSelector selector = 5;
 }
 
-message CensusCounter {
-  optional string name = 1;
-  optional string schema = 2;
-  optional string table = 3;
-  optional bytes key = 4;
-  optional string field = 5;
-}
-
 // Installs a new census register declaration version.
 message CensusRegisterEdit {
   optional uint32 previous = 1;
   optional uint32 version = 2;
   repeated CensusGroup groups = 3;
-  repeated CensusCounter counters = 4;
 }
 
 message PersistedCensusEntry {
@@ -48,32 +39,24 @@ message CensusSnapshot {
   repeated PersistedCensusEntry entries = 1;
 }
 
-// A census register declaration: its version, groups and counters.
+// A census register declaration: its version and groups.
 message CensusDeclaration {
   optional uint32 version = 1;
   repeated CensusGroup groups = 2;
-  repeated CensusCounter counters = 3;
 }
 
-// One group's exact totals and their first moments (each a big-endian u128).
+// One group's exact totals.
 message CensusGroupTotals {
   optional uint64 live_keys = 1;
   optional uint64 logical_key_bytes = 2;
   optional uint64 logical_value_bytes = 3;
   optional uint64 index_bytes = 4;
-  repeated bytes moments = 5;
 }
 
-message CensusCounterTotal {
-  optional sint64 value = 1;
-  optional bytes moment = 2;
-}
-
-// The exact aggregate under one declaration: one totals entry per group plus the ungrouped remainder, one per counter.
+// The exact aggregate under one declaration: one totals entry per group plus the ungrouped remainder.
 message CensusAggregate {
   optional CensusDeclaration register = 1;
   repeated CensusGroupTotals totals = 2;
-  repeated CensusCounterTotal counters = 3;
 }
 
 // One declaration in force from log position `at` on.

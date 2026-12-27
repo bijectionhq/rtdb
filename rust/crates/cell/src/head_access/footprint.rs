@@ -41,13 +41,11 @@ pub struct RetainedFootprint {
     pub bytes: FootprintBound,
 }
 
-/// Read-only access to the durable objects a head names, and the way to a writer on another node that can mark the time.
-pub struct FootprintInventory(pub(super) DatabaseOpener, pub(super) Option<Arc<dyn super::IdleBeacon>>);
+/// Read-only access to the durable objects a head names.
+pub struct FootprintInventory(pub(super) DatabaseOpener);
 
 impl FootprintInventory {
-    pub fn new(opener: DatabaseOpener) -> Self { Self(opener, None) }
-
-    pub fn with_idle_beacon(self, beacon: Arc<dyn super::IdleBeacon>) -> Self { Self(self.0, Some(beacon)) }
+    pub fn new(opener: DatabaseOpener) -> Self { Self(opener) }
 
     async fn measure(&self, database: Uuid, image: &ColdImage) -> Result<Option<FootprintBound>> {
         let cold = image.decode()?;

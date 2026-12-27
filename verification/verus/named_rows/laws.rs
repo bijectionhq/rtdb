@@ -3,7 +3,7 @@
 // Left open: that the caller gives every entry of a reached row, that it asks each end which the erase took, that what an erase reached is what the ledger entries say, and that
 // the read of the newest root shows every version that stands and no other.
 
-use crate::named_rows::{Ended, combine_end, counted_row_stands, counter_needed, retains_name, NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay, named_end};
+use crate::named_rows::{NamedEnd, holds_erase, may_stay, named_end};
 use vstd::prelude::*;
 
 verus! {
@@ -11,21 +11,6 @@ verus! {
 fn unknown_expiry_evidence_needs_the_exact_end(at: i64, left: Vec<i64>) {
     let entry = named_end(at, left, None);
     assert(may_stay(entry) <==> left@.contains(at));
-}
-
-fn any_whole_erase_needs_a_later_sighting(left: Ended, right: Ended, reflected: u64, version: u64, shown: bool) {
-    let combined = combine_end(left, right);
-    let reversed = combine_end(right, left);
-    assert(combined == reversed);
-    let live = counted_row_stands(combined, reflected, version, shown);
-    let held = retains_name(Some(live));
-    assert(!held <==> (shown && ((left is Whole || right is Whole) ==> reflected < version)));
-}
-
-fn an_excluded_counter_has_no_reached_row(reached: Option<usize>, sighting: Option<bool>) {
-    let review = counter_needed(reached);
-    let held = retains_name(sighting);
-    assert(!(review && held) ==> (reached == Some(0usize) || sighting == Some(true)));
 }
 
 /// LAW: where the review passes, each entry that it asks belongs to a version that is left, by the end of that version.
@@ -72,11 +57,4 @@ pub(crate) fn a_busy_row_holds_no_erase(entries: &[NamedEnd])
     assert(forall|i: int| 0 <= i < entries@.len() ==> may_stay(#[trigger] entries@[i]));
     assert(held is None);
 }
-
-/// LAW: a counted row that was written again after an erase of the whole row is a live row, and one from before it is not.
-pub(crate) fn a_counted_row_is_live_from_its_erase_on(version: u64, erase: u64) {
-    let live = is_standing(RootVersion { version, shown: true, reached: Reached::Through(erase) });
-    assert(live == (version > erase));
-}
-
 }

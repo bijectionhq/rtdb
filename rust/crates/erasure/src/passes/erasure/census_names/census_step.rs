@@ -5,10 +5,10 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (counters > 0 || groups > 0),
+    ensures !out <==> (groups > 0),
 ))]
-pub(super) fn names_nothing(counters: usize, groups: usize) -> bool {
-    counters == 0 && groups == 0
+pub(super) fn names_nothing(groups: usize) -> bool {
+    groups == 0
 }
 
 /// Only a version of the current table gets a mask lookup.

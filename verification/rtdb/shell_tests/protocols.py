@@ -71,8 +71,8 @@ class ProtocolsShellTests(ShellCase):
             "census_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref())",
             ("census_step::slot(&entry.database_id, &entry.database_id, entry.outcome.as_ref())",))
         self.check_rejected_replacements(
-            "history-evidence-requests", "A census counter cannot reuse a group name",
-            "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
+            "history-evidence-requests", "A census names each of its groups once and in order",
+            "census_step::names_advance(before.name.as_bytes(), after.name.as_bytes())", ("true",))
 
     def test_typed_query_wire_bindings(self):
         filters = "Typed predicates preserve keyset, logical structure and membership residuals"
@@ -156,13 +156,11 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
 
     def test_census_register_projection_keeps_the_canonical_declaration(self):
-        law = "The canonical census declaration retains its version, ordered selector groups, tables and counter fields"
+        law = "The canonical census declaration retains its version, ordered selector groups and tables"
         for original, mutant in (
             ("register.groups().iter().map(|group|", "register.groups().iter().rev().map(|group|"),
-            ("ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family))",
-             "ValueSelector::Family(family) => Kind::Family(Bytes::new())"),
-            ("key: Bytes::copy_from_slice(&counter.key), field: counter.field.clone()", "key: Bytes::new(), field: counter.field.clone()"),
-            ("version: register.version(), groups, counters", "version: 0, groups, counters"),
+            ("selector: Some(place_selector(&group.selector))", "selector: None"),
+            ("version: register.version(), groups", "version: 0, groups"),
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, (mutant,))
 
@@ -541,7 +539,7 @@ class ProtocolsShellTests(ShellCase):
             ("a consent opens only under its own key for exactly the requested publication",
              "if consented != *self {", "if consented.child != self.child {"),
             ("a fresh audience and its publication consent are given together",
-             "Audience::Inherited => AttachAudience::Inherited(", "Audience::Inherited | Audience::Unpaired => AttachAudience::Inherited("),
+             "Audience::Unpaired => Err(Malformed(", "Audience::Unpaired => Ok(("),
             ("copy claims check the exact root observation and current terminal facts",
              "? != *self.root_snapshot", "? == *self.root_snapshot"),
             ("copy claims check the exact root observation and current terminal facts",

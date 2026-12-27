@@ -318,7 +318,7 @@ async fn open_inherited_catalog(
         let deferred = Cut { basis: Basis::new(*database.as_bytes(), cut.basis.position()), system_time: cut.system_time };
         meta.census_fold_mut().defer_boundary(deferred);
     }
-    meta.census_fold_mut().start_moments(birth_time);
+    meta.census_fold_mut().start_at(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
     Ok((catalogs.following(head), cut, parent_meta.owner_counters_through(cut.basis.version())))
@@ -431,7 +431,7 @@ fn own_projection(
         Owner::Foreign => Err(install_refused("the catalog belongs to another database")),
         Owner::Lost => {
             let mut meta = meta.rebase_fork_birth(*database.as_bytes())?;
-            meta.census_fold_mut().start_moments(fork.birth_time);
+            meta.census_fold_mut().start_at(fork.birth_time);
             if let Some(mut birth) = meta.filtered_birth_census().cloned() {
                 birth.aggregate = meta.census_fold().aggregate().clone();
                 meta = meta.with_filtered_birth_census(birth);

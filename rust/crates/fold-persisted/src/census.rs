@@ -3,8 +3,6 @@ mod change;
 mod census_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counted;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod counter_slots;
 mod fold;
 mod held;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -61,7 +59,7 @@ impl Totals {
 
     fn of(four: Option<sums::Four>) -> Result<Self> {
         let (live_keys, logical_key_bytes, logical_value_bytes, index_bytes) = four.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::TOTALS_OUT_OF_RANGE, "A census counter is outside the unsigned 64-bit range")
+            Anomaly::from_code(crate::errors::TOTALS_OUT_OF_RANGE, "A census total is outside the unsigned 64-bit range")
         })?;
         Ok(Self { live_keys, logical_key_bytes, logical_value_bytes, index_bytes })
     }
@@ -84,84 +82,28 @@ impl From<RowSize> for Totals {
     }
 }
 
-/// A first moment modulo 2^128, including negative contributions from erases and signed counters.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Moment([u8; 16]);
-
-impl Moment {
-    pub fn value(self) -> u128 { u128::from_be_bytes(self.0) }
-
-    pub fn to_be_bytes(self) -> [u8; 16] { self.0 }
-
-    fn add(self, delta: u128) -> Self {
-        Self(census_step::moments_together(self.value(), delta).to_be_bytes())
-    }
-
-    fn change(self, before: i128, after: i128, at: Timestamp) -> Self {
-        self.add(((after - before) as u128).wrapping_mul(at.0 as u128))
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GroupTotals {
-    pub totals: Totals,
-    pub moments: [Moment; 4],
-}
-
-impl GroupTotals {
-    fn transition(&mut self, next: Totals, at: Timestamp) {
-        let before = self.totals.values();
-        for ((moment, before), after) in self.moments.iter_mut().zip(before).zip(next.values()) {
-            *moment = moment.change(i128::from(before), i128::from(after), at);
-        }
-        self.totals = next;
-    }
-
-    fn merge(self, shard: Self) -> Result<Self> {
-        let mut moments = self.moments;
-        for (moment, shard) in moments.iter_mut().zip(shard.moments) { *moment = moment.add(shard.value()); }
-        Ok(Self { totals: self.totals.plus(shard.totals)?, moments })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CounterTotal {
-    pub value: i64,
-    pub moment: Moment,
-}
-
-impl CounterTotal {
-    fn transition(&mut self, next: i64, at: Timestamp) {
-        self.moment = self.moment.change(i128::from(self.value), i128::from(next), at);
-        self.value = next;
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "AggregateWire")]
 pub struct Aggregate {
     register: CensusRegister,
-    totals: Vec<GroupTotals>,
-    counters: Vec<CounterTotal>,
+    totals: Vec<Totals>,
 }
 
 #[derive(Deserialize)]
 struct AggregateWire {
     register: CensusRegister,
-    totals: Vec<GroupTotals>,
-    counters: Vec<CounterTotal>,
+    totals: Vec<Totals>,
 }
 
 impl TryFrom<AggregateWire> for Aggregate {
     type Error = Anomaly;
 
     fn try_from(wire: AggregateWire) -> Result<Self> {
-        let AggregateWire { register, totals, counters } = wire;
-        if !census_step::fits_register(totals.len(), register.groups().len(), counters.len(), register.counters().len()) {
+        let AggregateWire { register, totals } = wire;
+        if !census_step::fits_register(totals.len(), register.groups().len()) {
             return Err(register_mismatch());
         }
-        Ok(Self { register, totals, counters })
+        Ok(Self { register, totals })
     }
 }
 
@@ -174,56 +116,33 @@ pub struct FilteredBirthCensus {
 
 impl Aggregate {
     pub fn empty(register: CensusRegister) -> Self {
-        let totals = vec![GroupTotals::default(); register.groups().len() + 1];
-        let counters = vec![CounterTotal::default(); register.counters().len()];
-        Self { register, totals, counters }
+        let totals = vec![Totals::default(); register.groups().len() + 1];
+        Self { register, totals }
     }
 
     pub fn register(&self) -> &CensusRegister { &self.register }
 
     pub fn groups(&self) -> impl ExactSizeIterator<Item = (&str, Totals)> {
-        self.group_moments().map(|(name, group)| (name, group.totals))
-    }
-
-    pub fn group_moments(&self) -> impl ExactSizeIterator<Item = (&str, GroupTotals)> {
         self.register.groups().iter().zip(&self.totals).map(|(group, total)| (group.name.as_str(), *total))
     }
 
-    pub fn ungrouped(&self) -> Totals { self.ungrouped_moments().totals }
-
     #[allow(clippy::indexing_slicing, reason = "An aggregate holds one total past its groups; `AggregateWire` with another count is refused.")]
-    pub fn ungrouped_moments(&self) -> GroupTotals { self.totals[self.register.groups().len()] }
-
-    pub fn counters(&self) -> impl ExactSizeIterator<Item = (&str, CounterTotal)> {
-        self.register.counters().iter().zip(&self.counters).map(|(counter, total)| (counter.name.as_str(), *total))
-    }
+    pub fn ungrouped(&self) -> Totals { self.totals[self.register.groups().len()] }
 
     /// Moves one row's measured size, the row of `table` at storage key `key`, as a test recount does, here and in the
     /// writer.
     #[doc(hidden)]
     pub fn replace(&mut self, table: &TableRef, key: &[u8], before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
         let bucket = self.register.bucket(table, key);
-        self.replace_in(bucket, &[], before.map(Contribution::measured), after.map(Contribution::measured), Timestamp(0))
+        self.replace_in(bucket, before, after)
     }
 
-    fn replace_in(
-        &mut self, bucket: usize, counter_slots: &[u8], before: Option<Contribution>, after: Option<Contribution>, at: Timestamp,
-    ) -> Result<()> {
+    fn replace_in(&mut self, bucket: usize, before: Option<RowSize>, after: Option<RowSize>) -> Result<()> {
         let group = self.totals.get_mut(bucket).ok_or_else(register_mismatch)?;
-        let mut next = group.totals;
-        if let Some(before) = before { next = next.without(before.size.into())?; }
-        if let Some(after) = after { next = next.plus(after.size.into())?; }
-
-        let (left, comes) = (before.map(|row| row.counter), after.map(|row| row.counter));
-        let counters = counter_slots.iter().map(|&slot| {
-            let previous = self.counters.get(usize::from(slot)).ok_or_else(register_mismatch)?.value;
-            let next = census_step::counter_after(previous, left, comes).ok_or_else(register_mismatch)?;
-            Ok((usize::from(slot), next))
-        }).collect::<Result<Vec<_>>>()?;
-        group.transition(next, at);
-        for (slot, next) in counters {
-            self.counters.get_mut(slot).ok_or_else(register_mismatch)?.transition(next, at);
-        }
+        let mut next = *group;
+        if let Some(before) = before { next = next.without(before.into())?; }
+        if let Some(after) = after { next = next.plus(after.into())?; }
+        *group = next;
         Ok(())
     }
 
@@ -231,52 +150,13 @@ impl Aggregate {
         if self.register != shard.register {
             return Err(register_mismatch());
         }
-        let totals = self.totals.iter().zip(&shard.totals)
-            .map(|(&left, &right)| left.merge(right))
-            .collect::<Result<_>>()?;
-        let counters = self.counters.iter().zip(&shard.counters).map(|(left, right)| {
-            let value = census_step::counters_together(left.value, right.value).ok_or_else(register_mismatch)?;
-            Ok(CounterTotal { value, moment: left.moment.add(right.moment.value()) })
-        }).collect::<Result<_>>()?;
-        self.totals = totals;
-        self.counters = counters;
+        self.totals = self.totals.iter().zip(&shard.totals).map(|(&left, &right)| left.plus(right)).collect::<Result<_>>()?;
         Ok(())
-    }
-
-    fn same_values(&self, other: &Self) -> bool {
-        self.register == other.register
-            && self.totals.iter().zip(&other.totals).all(|(left, right)| left.totals == right.totals)
-            && self.counters.iter().zip(&other.counters).all(|(left, right)| left.value == right.value)
-    }
-
-    /// Whether both are equal but for the moments of the groups and counters of a table that `named` admits, and of the
-    /// ungrouped rows, which can be of any table.
-    fn same_but_for_moments_of(&self, other: &Self, named: impl Fn(&TableRef) -> bool) -> bool {
-        let groups = self.register.groups().iter().map(|group| named(&group.table)).chain([true]);
-        self.same_values(other)
-            && self.totals.iter().zip(&other.totals).zip(groups).all(|((left, right), named)| census_step::agrees_or_excused(named, left == right))
-            && self.register.counters().iter().zip(self.counters.iter().zip(&other.counters))
-                .all(|(counter, (left, right))| census_step::agrees_or_excused(named(&counter.table), left == right))
-    }
-
-    fn reset_moments(&mut self, at: Timestamp) {
-        let mut start = Self::empty(self.register.clone());
-        start.transition_to(self, at);
-        *self = start;
-    }
-
-    fn transition_to(&mut self, next: &Self, at: Timestamp) {
-        for (group, next) in self.totals.iter_mut().zip(&next.totals) {
-            group.transition(next.totals, at);
-        }
-        for (counter, next) in self.counters.iter_mut().zip(&next.counters) {
-            counter.transition(next.value, at);
-        }
     }
 }
 
 pub(crate) fn register_mismatch() -> Anomaly {
-    Anomaly::from_code(crate::errors::REGISTER_MISMATCH, "The census counters do not match the register declaration")
+    Anomaly::from_code(crate::errors::REGISTER_MISMATCH, "The census totals do not match the register declaration")
 }
 
 pub fn includes(table: &TableRef) -> bool {

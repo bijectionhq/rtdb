@@ -35,7 +35,6 @@
     "proof::definition_step::is_dropped": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::knows_drop": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::is_redefined": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-    "proof::definition_step::lost_drop": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::stands": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::definition_step::carries": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
     "proof::cose_step::rows_word": "rust/crates/keys/src/family_head/recovery/cose/cose_step.rs",
@@ -409,23 +408,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
           "function": "is_redefined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c02_definition_lost_drop": {
-      "defect": "Finds a forgotten drop where none ever was.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-          "find": "pub(super) fn lost_drop(oldest: Option<u64>) -> bool {\n    match oldest {\n        Some(generation) => generation > 0",
-          "replace": "pub(super) fn lost_drop(oldest: Option<u64>) -> bool {\n    match oldest {\n        Some(generation) => generation == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-          "function": "lost_drop",
           "category": "postcondition not satisfied"
         }
       ]

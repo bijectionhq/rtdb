@@ -58,9 +58,9 @@ pub enum ImagesHeld {
     /// An interest wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: Uuid },
-    /// Census declarations that kept roots carry name the key or the place of an erased row, and no live row has it. Only an
-    /// operator changes a declaration: `entries` are the counters and groups to drop.
-    CensusKey { entries: BTreeSet<census_names::CensusEntry> },
+    /// Census declarations that kept roots carry name the place of an erased row, and no live row is at it. Only an operator
+    /// changes a declaration: `groups` are the ones to drop.
+    CensusKey { groups: BTreeSet<String> },
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
@@ -190,7 +190,7 @@ struct ImageReview<'a> {
 }
 
 /// The history that a member still answers from, the places that the erase reached in it and the entries that name them.
-type AnsweredHistory = (rtdb_log::deadline::KeptHistory, ErasedPlaces, Option<Vec<(Uuid, u64)>>);
+type AnsweredHistory = (rtdb_log::deadline::KeptHistory, ErasedPlaces);
 
 type ClaimsByObject = BTreeMap<ObjectKey, Vec<Claim>>;
 
@@ -453,7 +453,7 @@ impl Collector {
             Some(oldest) => {
                 let entries = self.naming_entries(member, issuer, position, entry).await?;
                 let places = self.erased_places(member, entries.as_deref()).await?;
-                Some((rtdb_log::deadline::KeptHistory { oldest, erased: Version(images.reflected_at) }, places, entries))
+                Some((rtdb_log::deadline::KeptHistory { oldest, erased: Version(images.reflected_at) }, places))
             }
             None => None,
         };
@@ -469,7 +469,7 @@ impl Collector {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         // A database that keeps no root and has no record of its end is still being disposed of, which clears its copies.
         let basis = match (kept, disposed) {
-            (Some((kept, places, _)), _) => Some(CopyBasis::Kept(*kept, places)),
+            (Some((kept, places)), _) => Some(CopyBasis::Kept(*kept, places)),
             (None, Some(receipt)) => receipt.unread(member, now).map(CopyBasis::Unread),
             (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss(now)).map(CopyBasis::Unread),
         };
@@ -495,7 +495,7 @@ impl Collector {
             }
         };
         let names_ended_row = match &kept {
-            Some((_, places, _)) => self.names_ended_row(member, places, &live).await?,
+            Some((_, places)) => self.names_ended_row(member, places, &live).await?,
             None => !live.is_empty(),
         };
         if names_ended_row { return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)); }
@@ -505,13 +505,12 @@ impl Collector {
     /// Goes on only once no kept root names an erased row in its census or holds a turn from before the erase.
     async fn judge_kept(&self, review: ImageReview<'_>, images: &KeptImages, kept: Option<AnsweredHistory>) -> Result<ImageStanding> {
         let ImageReview { asked: Asked { member, issuer, position, now }, due, .. } = review;
-        let reflected_at = images.reflected_at;
-        if let Some((_, places, entries)) = &kept
-            && let Some(held) = self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
+        if let Some((_, places)) = &kept
+            && let Some(held) = self.census_names_erased(member, issuer, position, places).await?
         {
             return Ok(Standing::owed(held, due, now));
         }
-        if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {
+        if kept.is_some() && let Some(held) = self.turns_before(member, images.reflected_at).await? {
             return Ok(Standing::owed(held, due, now));
         }
         self.record_images_retired(review, images).await

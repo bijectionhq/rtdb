@@ -16,8 +16,7 @@
         "rust/crates/fold-persisted/src/census/change.rs"
       ],
       "require": {
-        "only binary row ids and signed amounts enter the measured counter": "let has_binary_id = matches!\\(cells\\.get\\(\"_id\"\\), Some\\(Value::Binary\\(_\\) \\| Value::FixedSizeBinary\\(_\\)\\)\\);\\s*let amount = counter_slots::amount\\(has_binary_id, match cells\\.get\\(COUNTER_FIELD\\) \\{\\s*Some\\(Value::I64\\(value\\)\\) => Some\\(\\*value\\),\\s*_ => None,\\s*\\}\\);\\s*let \\(key, size\\) = measure\\(table, definition, cells\\)\\?;\\s*Ok\\(Self \\{ key, amount, size \\}\\)",
-        "the rebound key names every counter of the same table and selects its bucket": "let counters = register\\.counters\\(\\);\\s*let \\(counter_slots, counter\\) = counter_slots::contribution\\(self\\.amount, counters\\.len\\(\\), \\|slot\\| \\{\\s*counters\\.get\\(slot\\)\\.is_some_and\\(\\|counter\\| counter\\.table == \\*table && counter\\.key == self\\.key\\)\\s*\\}\\);\\s*CountedPut \\{ bucket: register\\.bucket\\(table, &self\\.key\\), counter_slots, counter, size: self\\.size \\}",
+        "a row is counted in the group of its own table and key": "pub fn counted\\(&self, register: &CensusRegister, table: &TableRef\\) -> CountedPut \\{\\s*CountedPut::in_group\\(register\\.bucket\\(table, &self\\.key\\), self\\.size\\)\\s*\\}",
         "a redacted operation deletes the version and only an erase removes its history": "Ok\\(match operation \\{\\s*StoredOperation::Put\\(cells\\) => Self::Put\\(MeasuredImage::of\\(table, definition, cells\\)\\?\\.counted\\(register, table\\)\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Redacted => Self::Delete,\\s*StoredOperation::Erase => Self::Erase,\\s*\\}\\)"
       }
     },
@@ -35,9 +34,7 @@
       ],
       "require": {
         "the opened suffix starts after the head reflection or shared ancestor prefix": "self\\.meta\\.applied_erase_mask\\(database\\)\\.max\\(self\\.meta\\.shared_ancestor_through\\(database\\)\\)[\\s\\S]*?reader\\.open_inherited_masks\\(&ranges\\)\\.await",
-        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*if let Err\\(mismatch\\) = BoundedCatalog::check_census_digest\\(&derived, digest\\) \\{\\s*return self\\.census_despite_a_redefined_table\\(census, derived\\)\\?\\.ok_or_else\\(\\|\\| self\\.naming_forgotten_drops\\(mismatch\\)\\);\\s*\\}\\s*Ok\\(derived\\)",
-        "a mismatch passes only where a table was redefined in the commit of its drop": "\\.redefined_as_dropped\\(\\)[\\s\\S]*?if redefined\\.is_empty\\(\\) \\{ return Ok\\(None\\); \\}",
-        "a mismatch passes only in the moments of a redefined table": "if !recorded\\.same_but_for_moments_of\\(&derived, &redefined\\) \\{ return Ok\\(None\\); \\}",
+        "replay compares a derived root after opening the snapshot pages": "pub async fn load_lineage_mask_census[\\s\\S]*?let digest = snapshot\\.base_digest\\(\\)\\?;\\s*let census = self\\.read_census_snapshot\\(digest\\)\\.await\\?;[\\s\\S]*?let derived = self\\.census_for_lineage_masks\\(census\\.moment_time\\(\\), masks\\)\\?;\\s*BoundedCatalog::check_census_digest\\(&derived, digest\\)\\?;\\s*Ok\\(derived\\)",
         "Restore binds the snapshot's two time coordinates to the cap and marker": "census\\.time\\(\\) != restore\\.cap\\s*\\|\\| restore\\.marker_commit != Some\\(census\\.moment_time\\(\\)\\)"
       }
     },

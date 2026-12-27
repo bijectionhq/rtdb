@@ -635,8 +635,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
-          "find": "    (0, system_from, 0, 0)\n",
-          "replace": "    (0, 0, 0, 0)\n"
+          "find": "    (system_from, 0, 0)\n",
+          "replace": "    (0, 0, 0)\n"
         }
       ],
       "expect": [

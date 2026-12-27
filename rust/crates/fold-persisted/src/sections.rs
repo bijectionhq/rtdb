@@ -25,7 +25,7 @@ pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextWriteEdit, 
 use std::collections::BTreeSet;
 
 use prost::Message;
-use sections_step::{CounterGap, EntryGap, GroupGap, PinGap, TableGap, Together};
+use sections_step::{EntryGap, GroupGap, PinGap, TableGap, Together};
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::Version,
@@ -245,8 +245,8 @@ pub struct CensusRegisterEdit {
 
 impl CensusRegisterEdit {
     pub(crate) fn to_proto(&self) -> proto::CensusRegisterEdit {
-        let proto::CensusDeclaration { version, groups, counters } = declaration_to_proto(&self.declaration);
-        proto::CensusRegisterEdit { previous: Some(self.previous), version, groups, counters }
+        let proto::CensusDeclaration { version, groups } = declaration_to_proto(&self.declaration);
+        proto::CensusRegisterEdit { previous: Some(self.previous), version, groups }
     }
 }
 
@@ -265,23 +265,15 @@ pub(crate) fn declaration_to_proto(declaration: &rtdb_value::census::CensusRegis
                 rtdb_value::place::Selector::Family(family) => proto::census_selector::Kind::Family(family.clone()),
             }) }),
         }).collect(),
-        counters: declaration.counters().iter().map(|counter| proto::CensusCounter {
-            name: Some(counter.name.clone()),
-            schema: Some(counter.table.schema.clone()),
-            table: Some(counter.table.table.clone()),
-            key: Some(counter.key.clone()),
-            field: Some(counter.field.clone()),
-        }).collect(),
     }
 }
 
 /// The census declaration a protobuf message carries, refusing any absent field and any declaration
-/// [`rtdb_value::census::CensusRegister::with_counters`] refuses.
+/// [`rtdb_value::census::CensusRegister::new`] refuses.
 pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_value::census::CensusRegister> {
     let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
     let groups = declaration.groups.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
-    let counters = declaration.counters.into_iter().map(counter_from_proto).collect::<Result<Vec<_>>>()?;
-    rtdb_value::census::CensusRegister::with_counters(version, groups, counters)
+    rtdb_value::census::CensusRegister::new(version, groups)
 }
 
 fn group_from_proto(group: proto::CensusGroup) -> Result<rtdb_value::census::CensusGroup> {
@@ -310,23 +302,6 @@ fn group_lacks(gap: GroupGap) -> Anomaly {
     })
 }
 
-fn counter_from_proto(counter: proto::CensusCounter) -> Result<rtdb_value::census::CensusCounter> {
-    let named = sections_step::table_fields(counter.schema, counter.table);
-    let (name, (schema, table), key, field) =
-        sections_step::counter_fields(counter.name, named, counter.key, counter.field).map_err(counter_lacks)?;
-    Ok(rtdb_value::census::CensusCounter { name, table: rtdb_value::id::TableRef::new(schema, table), key, field })
-}
-
-fn counter_lacks(gap: CounterGap) -> Anomaly {
-    invalid(match gap {
-        CounterGap::Name => "A census counter requires its name",
-        CounterGap::Table(TableGap::Schema) => "A census counter requires its schema",
-        CounterGap::Table(TableGap::Table) => "A census counter requires its table",
-        CounterGap::Key => "A census counter requires its key",
-        CounterGap::Field => "A census counter requires its field",
-    })
-}
-
 impl Schema for CensusRegisterEdit {
     const NAME: &'static str = CENSUS_REGISTER_EDIT_NAME;
     const ID: SchemaId = CENSUS_REGISTER_EDIT_ID;
@@ -345,9 +320,7 @@ impl TryFrom<proto::CensusRegisterEdit> for CensusRegisterEdit {
 
     fn try_from(edit: proto::CensusRegisterEdit) -> Result<Self> {
         let previous = edit.previous.ok_or_else(|| invalid("A census register edit requires its previous version"))?;
-        let declaration = declaration_from_proto(proto::CensusDeclaration {
-            version: edit.version, groups: edit.groups, counters: edit.counters,
-        })?;
+        let declaration = declaration_from_proto(proto::CensusDeclaration { version: edit.version, groups: edit.groups })?;
         Ok(Self { previous, declaration })
     }
 }
@@ -518,20 +491,14 @@ mod tests {
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 15]), erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 16]), erase: None }.encode_to_vec()).is_err());
 
-        let register = rtdb_value::census::CensusRegister::with_counters(
+        let register = rtdb_value::census::CensusRegister::new(
             2,
             vec![rtdb_value::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) }],
-            vec![rtdb_value::census::CensusCounter {
-                name: "balance".into(),
-                table: rtdb_value::id::TableRef::new("public", "balances"),
-                key: b"one".to_vec(),
-                field: rtdb_value::census::COUNTER_FIELD.into(),
-            }],
         ).unwrap();
         let edit = CensusRegisterEdit { previous: 1, declaration: register };
         assert_eq!(CensusRegisterEdit::try_decode(&edit.encode().unwrap()).unwrap(), edit);
         assert!(CensusRegisterEdit::try_decode(&proto::CensusRegisterEdit {
-            previous: None, version: Some(2), groups: Vec::new(), counters: Vec::new(),
+            previous: None, version: Some(2), groups: Vec::new(),
         }.encode_to_vec()).is_err());
 
         let snapshot = CensusSnapshot {

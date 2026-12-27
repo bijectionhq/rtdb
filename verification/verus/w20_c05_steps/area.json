@@ -67,14 +67,11 @@
     "proof::census_step::holds_without_root": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
     "proof::census_step::may_reach": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
     "proof::census_step::key_after": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-    "proof::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-    "proof::laws::a_counter_needs_an_unmasked_version": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::a_group_needs_an_unambiguous_place": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::missing_expiry_evidence_cannot_release_an_entry": "verification/verus/w20_c05_steps/laws.rs",
     "proof::laws::the_first_missing_end_blocks_the_page": "verification/verus/w20_c05_steps/laws.rs",
@@ -123,14 +120,6 @@
       "defect": "A skipped prefix is treated as if all rows were present.",
       "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset, fetch)","replace":"if is_whole_sort(false, fetch)"}],
       "expect": [{"file":"rust/crates/plan/src/physical_step.rs","function":"order_step","category":"postcondition not satisfied"}]
-    },
-    "release_a_counter_at_the_erase_version": {
-      "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "find": "Ended::Whole => Reached::Through(reflected_at),",
-        "replace": "Ended::Whole => Reached::Versions,"
-      }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "function": "counted_row_stands", "category": "postcondition not satisfied"}]
     },
     "a_matching_prefix_releases_a_colliding_place": {
       "mutate": [{

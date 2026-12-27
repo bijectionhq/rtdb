@@ -234,10 +234,6 @@ theorem link_answers_for_rows (units : Nat) (deferred : Bool) :
     answers_for_rows units deferred ↔ Review.AnswersForRows units deferred := by
   cases deferred <;> simp [answers_for_rows, Review.AnswersForRows]
 
-theorem link_counter_needed (reached : Option Nat) :
-    counter_needed reached ↔ Review.CounterNeeded reached := by
-  cases reached <;> simp [counter_needed, Review.CounterNeeded]
-
 theorem link_identifies_place (alone unique same : Bool) :
     identifies_place alone unique same ↔ Review.IdentifiesPlace alone unique same := by
   cases alone <;> cases unique <;> cases same <;> simp [identifies_place, Review.IdentifiesPlace]
@@ -460,7 +456,6 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_owes_reading_spec
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
-#print axioms link_counter_needed
 #print axioms link_identifies_place
 #print axioms link_asks_live_end
 #print axioms link_retains_name

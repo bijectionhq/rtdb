@@ -794,9 +794,9 @@ pub enum ErasureIncident {
     /// keep the newest point incomplete. It is empty where a pass over a relative withdrew the point: the next pass of
     /// `database` completes a newer one, or names what that one misses.
     RecoveryPointLost { database: Uuid, objects: String },
-    /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
-    /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
-    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, entry: census_names::CensusEntry },
+    /// The group `group` of a census declaration of `database` names the place of a row the erase at `position` of `issuer`
+    /// erased, and no live row is at it. The erase stays pending until an operator replaces the declaration.
+    CensusKeyErased { issuer: Uuid, position: u64, database: Uuid, group: String },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, the unit postings that the erase at `position` of `issuer` covers are still
     /// stored, because `waits_for` databases have not resolved it, `members` among them. They hold digests of units, and no value.
     PostingsHeldLate { issuer: Uuid, position: u64, erase_by: Timestamp, waits_for: usize, members: Vec<Uuid> },
@@ -1005,9 +1005,9 @@ impl ErasureIncident {
                     "This database has no whole recovery point from now on. If its region is lost, its recovery history cannot give it back. Where objects are named here, put their bytes back, from a version that the provider keeps. The next collection pass of the database then makes a new recovery point");
                 Some((IncidentKind::RecoveryPointLost, Some(*database)))
             }
-            Self::CensusKeyErased { issuer, position, database, entry } => {
-                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, ?entry,
-                    "A census entry names an erased row or its place, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
+            Self::CensusKeyErased { issuer, position, database, group } => {
+                tracing::error!(metric = IncidentKind::CensusKeyErased.metric(), %issuer, position, %database, %group,
+                    "A census group names the place of an erased row, so the erase waits. Replace the census register without it, once. The replaced declaration leaves with the roots cut after the history floor passed that edit, and RaiseFloor to a later commit does that at once");
                 Some((IncidentKind::CensusKeyErased, Some(*database)))
             }
             Self::PostingsHeldLate { issuer, position, erase_by, waits_for, members } => {

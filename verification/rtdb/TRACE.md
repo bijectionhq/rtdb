@@ -941,7 +941,7 @@ The table says what is registered. A run record says what passed.
 | [`cell_scan`](../verus/cell_scan/area.json) | 11 | 13 | `rust/crates/query-operators/src/cell_scan.rs` |
 | [`cells_reaching`](../verus/cells_reaching/area.json) | 2 | 4 | `rust/crates/index/src/spatial/reaching.rs` |
 | [`census_disposal`](../verus/census_disposal/area.json) | 5 | 7 | `rust/crates/cell-records/src/fences/disposal_step.rs` |
-| [`census_rows`](../verus/census_rows/area.json) | 8 | 11 | `rust/crates/fold-persisted/src/census/counter_slots.rs`, `rust/crates/fold-persisted/src/census/held.rs` |
+| [`census_rows`](../verus/census_rows/area.json) | 8 | 11 | `rust/crates/fold-persisted/src/census/held.rs` |
 | [`census_tree`](../verus/census_tree/area.json) | 7 | 5 | `rust/crates/fold-persisted/src/catalog/pages/census_shape.rs` |
 | [`certificate_names`](../verus/certificate_names/area.json) | 24 | 23 | `rust/crates/identity/src/names_step.rs` |
 | [`change_images`](../verus/change_images/area.json) | 35 | 27 | `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed/src/judge/row_history.rs`, `rust/crates/typed/src/liveness.rs` |

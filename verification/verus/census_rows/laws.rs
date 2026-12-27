@@ -1,7 +1,6 @@
 //! Laws of the rows that a census holds.
 
 use crate::{
-    counter_slots::{amount, ascending, contribution, slots},
     held::{ShownRow, forget, hold, in_step, reads_next, schedule},
     keyed::{Contained, Members, Rows, Tables},
     timestamp::Timestamp,
@@ -107,32 +106,6 @@ fn a_restored_calendar_is_the_kept_one<K: Copy, R: ShownRow, Held: Rows<K, R>, T
         }
     }
     made
-}
-
-/// CENSUS-ROWS-4: the slots that a commit writes for a row ascend, as a restore requires, so no counter counts a row twice.
-fn a_restore_takes_the_slots_of_a_commit(count: usize, one: usize, other: usize) -> (out: Vec<u8>)
-    requires count <= 256, one < count, other < count,
-    ensures ascending(out@), out@.contains(one as u8), out@.contains(other as u8),
-{
-    slots(count, |slot: usize| -> (named: bool) ensures named == (slot == one || slot == other) { slot == one || slot == other })
-}
-
-/// A zero or absent amount has the same membership as a negative or positive amount.
-fn counter_membership(binary: bool, value: Option<i64>, count: usize, target: usize)
-    requires count <= 256, target < count,
-{
-    let projected = amount(binary, value);
-    let (hits, total) = contribution(projected, count, |slot: usize| -> (named: bool)
-        ensures named == (slot == target)
-    { slot == target });
-    assert(ascending(hits@));
-    assert(hits@.contains(target as u8) <==> binary);
-    if binary {
-        assert(hits@.len() > 0);
-        assert(total == match value { Some(n) => n, None => 0i64 });
-    } else {
-        assert(hits@.len() == 0 && total == 0);
-    }
 }
 
 /// M59 at the protobuf field boundary. The aggregate is carried intact, even when the clocks differ.

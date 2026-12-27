@@ -5,7 +5,7 @@ use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
-use rtdb_value::census::COUNTER_FIELD;
+use rtdb_typed::model::COUNT;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, wakeup_lane::MemberStart};
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
@@ -2104,7 +2104,7 @@ async fn adapter_rows(database: &WriterCore) -> Vec<(Vec<u8>, Vec<u8>)> {
 /// The counter column of the adapter row `id` at `database`'s head.
 async fn counter_of(database: &WriterCore, id: &[u8]) -> Option<i64> {
     let key = adapter_key(id);
-    stored_rows(database).await.into_iter().find(|(stored, _)| *stored == key).and_then(|(_, cells)| match cells.get(COUNTER_FIELD) {
+    stored_rows(database).await.into_iter().find(|(stored, _)| *stored == key).and_then(|(_, cells)| match cells.get(COUNT) {
         Some(Value::I64(value)) => Some(*value),
         _ => None,
     })
@@ -2298,21 +2298,14 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
 }
 
 #[tokio::test]
-async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_value::census::{CensusCounter, CensusRegister};
-
+async fn a_bounded_add_changes_its_counter_column_and_dates_the_census_by_its_commit() {
     let cell = Cell::new();
-    let register = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
-        name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"account"), field: COUNTER_FIELD.into(),
-    }]).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     cell.logs.set_time(1_000);
     let epoch = define_rows(&cell, &mut writer).await;
     let mut expected = 0i64;
-    let mut moment = 0u128;
+    let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         cell.logs.set_time(keeper_ts);
         let upper = keeper_ts + i64::try_from(logkeeper_contract::ClockBounds::DEFAULT.max_behind_us).unwrap();
@@ -2324,126 +2317,50 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
         assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: delta }]);
         assert_eq!(receipt.system_time, Timestamp(upper + 1));
         expected += delta;
-        moment = moment.wrapping_add((delta as u128).wrapping_mul(upper as u128));
-        assert_eq!(counter_of(&writer, b"account").await, Some(expected), "the typed counter column holds the sum");
-        let head = writer.head();
-        assert_eq!(head.meta.census_fold().moment_time(), Timestamp(upper));
-        let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
-        assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
+        dated = Timestamp(upper);
+        assert_eq!(counter_of(&writer, b"account").await, Some(expected));
+        assert_eq!(writer.head().meta.census_fold().moment_time(), dated);
     }
     writer.flush_writer().park().await.unwrap();
     let reader = cell.reader(DATABASE).await;
-    let head = reader.head();
-    let (name, counter) = head.meta.census_aggregate().counters().next().unwrap();
-    assert_eq!((name, counter.value, counter.moment.value()), ("balance", expected, moment));
+    assert_eq!(counter_of(&reader, b"account").await, Some(expected));
+    assert_eq!(reader.head().meta.census_fold().moment_time(), dated);
 }
 
 #[tokio::test]
-async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_value::census::{CensusCounter, CensusRegister};
+async fn a_census_group_equals_a_recount_after_a_restore_and_after_an_erase() {
+    use rtdb_value::census::CensusRegister;
 
     let cell = Cell::new();
-    let register = CensusRegister::with_counters(
-        1,
-        vec![adapter_group("rows", family(b"d"))],
-        vec![CensusCounter {
-            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"acct"), field: COUNTER_FIELD.into(),
-        }],
-    ).unwrap();
-    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-    cell.logs.bear(DATABASE, &birth).await.unwrap();
-    let mut writer = cell.writer(DATABASE, 1).await;
-
-    let snapshot_state = |writer: &WriterCore| {
-        let head = writer.head();
-        let aggregate = head.meta.census_aggregate();
-        let rows = aggregate.groups().next().unwrap().1.values();
-        let ungrouped = aggregate.ungrouped().values();
-        let counter = aggregate.counters().next().unwrap().1.value;
-        (rows, ungrouped, counter)
-    };
-    let mut history: Vec<(i64, [u64; 4], [u64; 4], i64)> = Vec::new();
-    let mut push_state = |t: i64, writer: &WriterCore| {
-        let (rows, ungrouped, counter) = snapshot_state(writer);
-        history.push((t, rows, ungrouped, counter));
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let grouped = adapter_group("rows", family(b"d"));
+    writer.edit_census_register(CensusRegister::new(2, vec![grouped.clone()]).unwrap()).await.unwrap();
+    let assert_counted = async |database: &WriterCore, live_keys: u64| {
+        let expected = recount_group(&stored_rows(database).await, &grouped);
+        assert_eq!(expected.live_keys, live_keys);
+        assert_eq!(database.head().meta.census_aggregate().groups().collect::<Vec<_>>(), vec![("rows", expected)]);
     };
 
-    // The table's definition, and its index tables, enter the ungrouped totals from keeper time 5_000.
-    cell.logs.set_time(5_000);
-    let epoch = define_rows(&cell, &mut writer).await;
-    push_state(5_000, &writer);
-
-    let s1 = submission(&cell, &writer, 1, vec![], vec![
-        put_in_family(b"d/one", b"alpha", &[UNIT]),
-        put_in_family(b"u/one", b"beta", &[]),
-        add(b"acct", 7, -100, 100, Overflow::Refuse),
+    let first = submission(&cell, &writer, 1, vec![], vec![
+        put_in_family(b"d/one", b"alpha", &[UNIT]), put_in_family(b"d/two", b"beta", &[]),
     ]);
-    cell.logs.set_time(10_000);
-    let r1 = submit(&mut writer, epoch, s1).await;
-    push_state(10_000, &writer);
-
-    let s2 = submission(&cell, &writer, 2, vec![], vec![
-        put_in_family(b"d/one", b"alpha-longer", &[]),
-        put_in_family(b"d/two", b"gamma", &[]),
-        add(b"acct", -4, -100, 100, Overflow::Refuse),
+    let kept = submit(&mut writer, epoch, first).await;
+    assert_counted(&writer, 2).await;
+    let second = submission(&cell, &writer, 2, vec![], vec![
+        put_in_family(b"d/one", b"alpha-longer", &[]), put_in_family(b"d/three", b"gamma", &[]),
     ]);
-    cell.logs.set_time(25_000);
-    submit(&mut writer, epoch, s2).await;
-    push_state(25_000, &writer);
+    submit(&mut writer, epoch, second).await;
+    assert_counted(&writer, 3).await;
 
-    let s3 = submission(&cell, &writer, 3, vec![], vec![delete_in_family(b"u/one")]);
-    cell.logs.set_time(40_000);
-    submit(&mut writer, epoch, s3).await;
-    push_state(40_000, &writer);
-
-    cell.logs.set_time(60_000);
-    writer.forks().restore_to(r1.system_time).await.unwrap();
-    let head = writer.head();
-    let marker_time = head.meta.restores().last().unwrap().marker_commit.unwrap().0;
-    assert!(marker_time >= 60_000 && marker_time < 85_000);
-    push_state(marker_time, &writer);
-
-    // Erase the unit d/one's restored version carries at keeper time 85_000: continuous across erase.
-    let s4 = submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]);
-    cell.logs.set_time(85_000);
-    let erased = submit(&mut writer, epoch, s4).await;
+    writer.forks().restore_to(kept.system_time).await.unwrap();
+    assert_counted(&writer, 2).await;
+    let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
+    let erased = submit(&mut writer, epoch, erase).await;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
-    push_state(85_000, &writer);
-
-    let t_end = 100_000_i64;
-    let mut brute_rows = [0u128; 4];
-    let mut brute_ungrouped = [0u128; 4];
-    let mut brute_counter = 0i128;
-    for window in history.windows(2) {
-        let dt = (window[1].0 - window[0].0) as u128;
-        for i in 0..4 {
-            brute_rows[i] = brute_rows[i].wrapping_add(u128::from(window[0].1[i]).wrapping_mul(dt));
-            brute_ungrouped[i] = brute_ungrouped[i].wrapping_add(u128::from(window[0].2[i]).wrapping_mul(dt));
-        }
-        brute_counter += i128::from(window[0].3) * i128::from(window[1].0 - window[0].0);
-    }
-    let last = history.last().unwrap();
-    let tail_dt = (t_end - last.0) as u128;
-    for i in 0..4 {
-        brute_rows[i] = brute_rows[i].wrapping_add(u128::from(last.1[i]).wrapping_mul(tail_dt));
-        brute_ungrouped[i] = brute_ungrouped[i].wrapping_add(u128::from(last.2[i]).wrapping_mul(tail_dt));
-    }
-    brute_counter += i128::from(last.3) * i128::from(t_end - last.0);
-
+    assert_counted(&writer, 1).await;
     writer.flush_writer().park().await.unwrap();
-    let reader = cell.reader(DATABASE).await;
-    let head = reader.head();
-    let aggregate = head.meta.census_aggregate();
-    let rows_group = aggregate.group_moments().next().unwrap().1;
-    let ungrouped = aggregate.ungrouped_moments();
-    let counter = aggregate.counters().next().unwrap().1;
-    let t = t_end as u128;
-    for i in 0..4 {
-        assert_eq!(u128::from(rows_group.totals.values()[i]).wrapping_mul(t).wrapping_sub(rows_group.moments[i].value()), brute_rows[i]);
-        assert_eq!(u128::from(ungrouped.totals.values()[i]).wrapping_mul(t).wrapping_sub(ungrouped.moments[i].value()), brute_ungrouped[i]);
-    }
-    assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), brute_counter as u128);
+    assert_counted(&cell.reader(DATABASE).await, 1).await;
 }
 
 /// The register's fence is read once, when a writer opens, and holds for every batch of that writer.
@@ -2600,12 +2517,6 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
     let head_after = writer.head();
     let census = head_after.meta.census_aggregate();
     assert_eq!(census.register(), &edited);
-    let start = head_after.meta.census_fold().moment_time().0 as u128;
-    for (_, group) in census.group_moments().chain(std::iter::once(("", census.ungrouped_moments()))) {
-        for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
-            assert_eq!(moment.value(), u128::from(value).wrapping_mul(start));
-        }
-    }
     let rows_group = recount_group(&rows, &grouped);
     assert_eq!(census.groups().collect::<Vec<_>>(), vec![("rows", rows_group)]);
     let regrouped: [u64; 4] = std::array::from_fn(|i| census.ungrouped().values()[i] + rows_group.values()[i]);
@@ -2699,12 +2610,6 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     // No filtered birth ever lost a batch time: its parent's root has them all in files, and nothing is live beside it.
     assert_eq!(recorded, Some(cut.system_time), "the filter selects rows, and every batch time through the cut is kept");
     assert_eq!(cold_head.meta.census_fold().moment_time(), origin.birth_time);
-    let time = origin.birth_time.0 as u128;
-    for (_, group) in census.aggregate.group_moments().chain(std::iter::once(("", census.aggregate.ungrouped_moments()))) {
-        for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
-            assert_eq!(moment.value(), u128::from(value).wrapping_mul(time));
-        }
-    }
     assert_eq!((census.position, census.time), (cut.basis.position(), cut.system_time));
     let free = adapter_group("free", places(&[&family_place(b"left/free")]));
     assert_eq!(census.aggregate.groups().collect::<Vec<_>>(), vec![
@@ -4213,7 +4118,7 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("the group spells the place of the erased row");
     };
-    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Group("vip".into())].into() });
+    assert_eq!(held, ImagesHeld::CensusKey { groups: ["vip".to_owned()].into() });
 
     let again = submission(&cell, &writer, 3, vec![], vec![put_in_family(b"ada", b"again", &[])]);
     submit(&mut writer, epoch, again).await;
@@ -4222,63 +4127,18 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
-/// Two census counters name the keys of rows an erase by unit reached. One row lost its every version, and holds the erase
-/// until a live row has its key again. The other keeps a version the erase did not name, from before it, and holds nothing.
-#[tokio::test]
-async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_a_live_row_has_the_key() {
-    use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_value::census::{CensusCounter, CensusRegister};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let counter = |name: &str, key: &[u8]| CensusCounter {
-        name: name.into(), table: adapter_table().table_ref(), key: adapter_key(key), field: COUNTER_FIELD.into(),
-    };
-    let register = CensusRegister::with_counters(2, Vec::new(), vec![counter("emptied", b"gone"), counter("reduced", b"kept")]).unwrap();
-    writer.edit_census_register(register).await.unwrap();
-    let rows = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"erase", UNIT), put_unit(b"kept", b"erase", UNIT)]);
-    submit(&mut writer, epoch, rows).await;
-    let released = submission(&cell, &writer, 2, vec![], vec![put_value(b"kept", b"free")]);
-    submit(&mut writer, epoch, released).await;
-    let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
-    submit(&mut writer, epoch, erase).await;
-    assert_eq!(adapter_rows(&writer).await, [(b"kept".to_vec(), b"free".to_vec())]);
-    writer.forks().retained_root(None).await.unwrap();
-    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
-    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    let log = cell.logs.observer(DATABASE);
-    let collect = async || collect_past_uploads(&cell, &log).await;
-    collect().await;
-    let ImageStanding::Owed { held, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
-        panic!("a counter names the key of a row that has no version left");
-    };
-    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Counter("emptied".into())].into() });
-    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, held, None).await.to_string();
-    assert!(alert.contains("emptied") && !alert.contains("reduced"), "the late alert names the counter to drop: {alert}");
-
-    let again = submission(&cell, &writer, 4, vec![], vec![put_value(b"gone", b"again")]);
-    submit(&mut writer, epoch, again).await;
-    writer.forks().retained_root(None).await.unwrap();
-    collect().await;
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
-}
-
-/// An operator drops a counter on an erased row between the erase and its purge, with one register edit. The erase waits
+/// An operator drops a group that spells an erased place between the erase and its purge, with one register edit. The erase waits
 /// while a cut below the edit is readable, and settles once the history floor passed it. No second edit is made.
 #[tokio::test]
 async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_passed_it() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_value::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::CensusRegister;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let counter = CensusCounter {
-        name: "gone".into(), table: adapter_table().table_ref(), key: adapter_key(b"gone"), field: COUNTER_FIELD.into(),
-    };
-    writer.edit_census_register(CensusRegister::with_counters(2, Vec::new(), vec![counter]).unwrap()).await.unwrap();
-    let row = submission(&cell, &writer, 1, vec![], vec![put_unit(b"gone", b"erase", UNIT)]);
+    writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("gone", places(&[b"gone"]))]).unwrap()).await.unwrap();
+    let row = submission(&cell, &writer, 1, vec![], vec![put_in_family(b"gone", b"erase", &[UNIT])]);
     submit(&mut writer, epoch, row).await;
     let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
     submit(&mut writer, epoch, erase).await;
@@ -4288,19 +4148,19 @@ async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_pass
     let log = cell.logs.observer(DATABASE);
     let collect = async || collect_past_uploads(&cell, &log).await;
 
-    writer.edit_census_register(CensusRegister::with_counters(3, Vec::new(), Vec::new()).unwrap()).await.unwrap();
+    writer.edit_census_register(CensusRegister::new(3, Vec::new()).unwrap()).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
     collect().await;
     let ImageStanding::Owed { held, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
         panic!("a cut below the edit still reads the replaced declaration");
     };
-    assert_eq!(held, ImagesHeld::CensusKey { entries: [rtdb_erasure::CensusEntry::Counter("gone".into())].into() });
+    assert_eq!(held, ImagesHeld::CensusKey { groups: ["gone".to_owned()].into() });
 
     let later = submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"free")]);
     submit(&mut writer, epoch, later).await;
     let passed = writer.head().cut().basis.position();
     writer.raise_floor(passed).await.unwrap();
-    assert!(writer.head().meta.census_declarations().all(|declaration| declaration.counters().is_empty()));
+    assert!(writer.head().meta.census_declarations().all(|declaration| declaration.groups().is_empty()));
     collect().await;
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
@@ -7755,36 +7615,17 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 }
 
 #[tokio::test]
-async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_resets_to_zero() {
+async fn a_fork_and_a_register_edit_each_date_the_census_by_their_own_time() {
     use rtdb_fold_persisted::{
-        census::Aggregate,
         meta::DEFAULT_HISTORY_WINDOW,
         persisted::history::ForkFrom,
         durable_roots::{ColdImage, put_birth_root},
     };
-    use rtdb_value::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::CensusRegister;
     use rtdb_value::coord::TimedCut as Cut;
 
-    fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {
-        let t = at.0 as u128;
-        for (_, group) in aggregate.group_moments().chain(std::iter::once(("", aggregate.ungrouped_moments()))) {
-            for (value, moment) in group.totals.values().into_iter().zip(group.moments) {
-                assert_eq!(u128::from(value).wrapping_mul(t).wrapping_sub(moment.value()), 0);
-            }
-        }
-        for (_, counter) in aggregate.counters() {
-            assert_eq!((counter.value as u128).wrapping_mul(t).wrapping_sub(counter.moment.value()), 0);
-        }
-    }
-
     let cell = Cell::new();
-    let register = CensusRegister::with_counters(
-        1,
-        vec![adapter_group("left", family(b"left"))],
-        vec![CensusCounter {
-            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
-        }],
-    ).unwrap();
+    let register = CensusRegister::new(1, vec![adapter_group("left", family(b"left"))]).unwrap();
     let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::LineagePolicy::Mutable, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
     cell.logs.bear(DATABASE, &birth).await.unwrap();
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -7794,16 +7635,12 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let first = submission(&cell, &parent, 1, vec![], vec![
         put_in_family(b"left/a", b"at cut", &[]),
         put_in_family(b"other", b"ungrouped", &[]),
-        add(b"left/acct", 5, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.set_time(10_000);
     let r1 = submit(&mut parent, epoch, first).await;
     let cut1 = Cut { basis: r1.basis, system_time: r1.system_time };
 
-    let second = submission(&cell, &parent, 2, vec![], vec![
-        put_in_family(b"left/b", b"later", &[]),
-        add(b"left/acct", 3, -10, 100, Overflow::Refuse),
-    ]);
+    let second = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"left/b", b"later", &[])]);
     cell.logs.set_time(20_000);
     submit(&mut parent, epoch, second).await;
 
@@ -7818,13 +7655,12 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let head_reader = cell.reader(head_child).await;
     assert_eq!(head_reader.head().meta.census_fold().moment_time(), Timestamp(500_000));
     assert_ne!(head_reader.head().meta.census_fold().time(), Timestamp(500_000));
-    assert_zero_integral(head_reader.head().meta.census_aggregate(), Timestamp(500_000));
 
     parent.flush_writer().park().await.unwrap();
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
     parked.forks().load_newest_root().await.unwrap();
 
-    // (2) Capped shared fork of a parked parent starts moments at its independent birth time while keeping cut1's data time.
+    // (2) Capped shared fork of a parked parent dates its census by its own birth time and keeps cut1's data time.
     let shared_child = Uuid::from_u128(0x5002);
     let shared_origin = parked.forks().cold_fork_point(shared_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(600_000));
@@ -7834,25 +7670,18 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let shared_reader = cell.reader(shared_child).await;
     assert_eq!(shared_reader.head().meta.census_fold().time(), cut1.system_time);
     assert_eq!(shared_reader.head().meta.census_fold().moment_time(), Timestamp(600_000));
-    assert_zero_integral(shared_reader.head().meta.census_aggregate(), Timestamp(600_000));
 
-    // (3) Filtered fork starts moments at its independent birth time and integrates subsequent child writes from it.
+    // (3) Filtered fork dates its census by its own birth time, and a later child write by its commit.
     let filtered_child = Uuid::from_u128(0x5003);
     let filtered_origin = parked.forks().cold_fork_point(filtered_child, ForkFrom::Position(cut1.basis.position())).await.unwrap()
         .with_birth_time(Timestamp(700_000));
-    // The family's rows, and the counter row at the adapter place.
-    let filter = adapter_filter([
-        (family(b"left"), None),
-        (places(&[ADAPTER_PLACE]), Some((b"left/", Some(b"right/")))),
-    ]);
+    let filter = adapter_filter([(family(b"left"), None)]);
     let filtered_birth = parked.forks().filtered_birth(filtered_child, &filtered_origin, DEFAULT_HISTORY_WINDOW, &filter, cut1, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     put_birth_root(cell.store.as_ref(), filtered_child, &filtered_birth, None).await.unwrap();
     cell.logs.observer(filtered_child).adopt_fork(filtered_birth.root, filtered_birth.basis).await.unwrap();
     let filtered_reader = cell.reader(filtered_child).await;
-    let birth_agg = filtered_reader.head().meta.census_aggregate().clone();
     assert_eq!(filtered_reader.head().meta.filtered_birth_census().unwrap().time, cut1.system_time);
     assert_eq!(filtered_reader.head().meta.census_fold().moment_time(), Timestamp(700_000));
-    assert_zero_integral(&birth_agg, Timestamp(700_000));
 
     let mut child_writer = cell.writer(filtered_child, 1).await;
     let child_epoch = child_writer.writes().adapter_writer().await.unwrap().epoch;
@@ -7861,46 +7690,15 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     let child_write = submission(&cell, &child_writer, 10, vec![], vec![
         define(),
         put_in_family(b"left/c", b"after birth", &[]),
-        add(b"left/acct", 4, -10, 100, Overflow::Refuse),
     ]);
     cell.logs.set_time(850_000);
     submit(&mut child_writer, child_epoch, child_write).await;
-    let after_write = child_writer.head().meta.census_aggregate().clone();
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(850_000));
-    let dt_birth = 850_000_u128 - 700_000_u128;
-    let birth_left = birth_agg.group_moments().next().unwrap().1.totals;
-    let after_left = after_write.group_moments().next().unwrap().1;
-    for ((before, after), moment) in birth_left.values().into_iter().zip(after_left.totals.values()).zip(after_left.moments) {
-        assert_eq!(u128::from(after).wrapping_mul(850_000).wrapping_sub(moment.value()), u128::from(before) * dt_birth);
-    }
-    let birth_counter = birth_agg.counters().next().unwrap().1.value;
-    let after_counter = after_write.counters().next().unwrap().1;
-    assert_eq!((after_counter.value as u128).wrapping_mul(850_000).wrapping_sub(after_counter.moment.value()), (birth_counter as u128) * dt_birth);
 
-    // (4) Register edit starts moments fresh at its keeper commit time (S * t_edit - M = 0) and integrates forward from t_edit.
-    let edited = CensusRegister::with_counters(
-        2,
-        vec![adapter_group("left", family(b"left"))],
-        vec![CensusCounter {
-            name: "balance".into(), table: adapter_table().table_ref(), key: adapter_key(b"left/acct"), field: COUNTER_FIELD.into(),
-        }],
-    ).unwrap();
+    // (4) A register edit dates the census by its keeper commit time.
     cell.logs.set_time(950_000);
-    child_writer.edit_census_register(edited).await.unwrap();
-    let at_edit = child_writer.head().meta.census_aggregate().clone();
+    child_writer.edit_census_register(CensusRegister::new(2, vec![adapter_group("left", family(b"left"))]).unwrap()).await.unwrap();
     assert_eq!(child_writer.head().meta.census_fold().moment_time(), Timestamp(950_000));
-    assert_zero_integral(&at_edit, Timestamp(950_000));
-
-    let post_edit = submission(&cell, &child_writer, 11, vec![], vec![add(b"left/acct", -2, -10, 100, Overflow::Refuse)]);
-    cell.logs.set_time(1_100_000);
-    submit(&mut child_writer, child_epoch, post_edit).await;
-    let after_post = child_writer.head().meta.census_aggregate().clone();
-    let edit_counter = at_edit.counters().next().unwrap().1.value;
-    let post_counter = after_post.counters().next().unwrap().1;
-    assert_eq!(
-        (post_counter.value as u128).wrapping_mul(1_100_000).wrapping_sub(post_counter.moment.value()),
-        (edit_counter as u128) * (1_100_000 - 950_000),
-    );
 }
 
 /// A seek at the head holds each key's versions visible there, and answers as the same seek over its retained history:

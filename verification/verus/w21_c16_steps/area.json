@@ -66,15 +66,13 @@
     "proof::floats_step::needs_offsets": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::floats_step::copy_reservation": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::census_step::valid_version": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::groups_fit": "rust/crates/value/src/census_step.rs",
     "proof::census_step::name_length": "rust/crates/value/src/census_step.rs",
     "proof::census_step::name_byte": "rust/crates/value/src/census_step.rs",
     "proof::census_step::fixed_name": "rust/crates/value/src/census_step.rs",
     "proof::census_step::names_table": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::valid_counter": "rust/crates/value/src/census_step.rs",
     "proof::census_step::intersects": "rust/crates/value/src/census_step.rs",
     "proof::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
-    "proof::census_step::hash_counters": "rust/crates/value/src/census_step.rs",
     "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
@@ -890,19 +888,19 @@
         }
       ]
     },
-    "w21_c16_census_entries_fit": {
+    "w21_c16_census_groups_fit": {
       "defect": "Rejects a full register of groups.",
       "mutate": [
         {
           "file": "rust/crates/value/src/census_step.rs",
-          "find": "    groups <= limit && counters <= limit - groups\n",
-          "replace": "    groups < limit && counters <= limit - groups\n"
+          "find": "(groups: usize, limit: usize) -> bool {\n    groups <= limit\n",
+          "replace": "(groups: usize, limit: usize) -> bool {\n    groups < limit\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/census_step.rs",
-          "function": "entries_fit",
+          "function": "groups_fit",
           "category": "postcondition not satisfied"
         }
       ]
@@ -975,23 +973,6 @@
         }
       ]
     },
-    "w21_c16_census_valid_counter": {
-      "defect": "Accepts a counter on the wrong field.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    correct_field && named\n",
-          "replace": "    named\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "valid_counter",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c16_census_intersects": {
       "defect": "Rejects overlapping selectors of different tables.",
       "mutate": [
@@ -1022,23 +1003,6 @@
         {
           "file": "rust/crates/value/src/census_step.rs",
           "function": "bucket_index",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c16_census_hash_counters": {
-      "defect": "Omits the sole counter from the register digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/census_step.rs",
-          "function": "hash_counters",
           "category": "postcondition not satisfied"
         }
       ]

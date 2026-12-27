@@ -767,18 +767,17 @@ fn test_audience(keys: &[u8]) -> proto::CapabilityAudience {
 
 #[test]
 fn census_wire_preserves_the_validated_register() -> rtdb_value::error::Result<()> {
-    use rtdb_value::{census::{COUNTER_FIELD, CensusGroup, CensusCounter, CensusRegister}, id::TableRef, place::Selector};
+    use rtdb_value::{census::{CensusGroup, CensusRegister}, id::TableRef, place::Selector};
 
     let table = TableRef::new("sys", "items");
     let groups = vec![
         CensusGroup { name: "items".into(), table: table.clone(), selector: Selector::Family(b"items".to_vec()) },
         CensusGroup {
-            name: "home".into(), table: table.clone(),
+            name: "home".into(), table,
             selector: Selector::Places([b"west".to_vec(), b"east".to_vec()].into_iter().collect()),
         },
     ];
-    let counter = CensusCounter { name: "count".into(), table, key: vec![0, 255], field: COUNTER_FIELD.into() };
-    let register = CensusRegister::with_counters(5, groups, vec![counter])?;
+    let register = CensusRegister::new(5, groups)?;
     let mut wire = rtdb_adapter_api::typed::census_register_to_wire(&register);
     let decoded = census_register(Some(&wire))?;
     assert_eq!(decoded, register);
@@ -789,7 +788,7 @@ fn census_wire_preserves_the_validated_register() -> rtdb_value::error::Result<(
 }
 
 fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::error::Result<rtdb_value::census::CensusRegister> {
-    use rtdb_value::census::{CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_value::id::TableRef;
 
     match declaration {
@@ -804,22 +803,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
                     Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
                 })
                 .collect::<rtdb_value::error::Result<_>>()?;
-            let counters = declaration
-                .counters
-                .iter()
-                .map(|counter| {
-                    let table = counter.table.as_ref().ok_or_else(|| {
-                        Anomaly::from_code(rtdb_value::errors::CENSUS_REGISTER, "A census counter must name a table")
-                    })?;
-                    Ok(CensusCounter {
-                        name: counter.name.clone(),
-                        table: TableRef::new(&table.schema, &table.name),
-                        key: counter.key.to_vec(),
-                        field: counter.field.clone(),
-                    })
-                })
-                .collect::<rtdb_value::error::Result<_>>()?;
-            CensusRegister::with_counters(declaration.version, groups, counters)
+            CensusRegister::new(declaration.version, groups)
         }
         None => Ok(CensusRegister::ungrouped()),
     }
@@ -1764,5 +1748,4 @@ mod tests {
         assert_eq!(decoded.child_database_id, DatabaseId([7; 16]));
         assert!(DecodedForkFilterOpeningRequest::try_from(request(15)).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
     }
-
 }

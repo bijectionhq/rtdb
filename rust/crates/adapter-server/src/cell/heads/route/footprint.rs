@@ -2,7 +2,7 @@ use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAsk, CensusAt, CensusContents, CensusCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
+    Census, CensusAt, CensusContents, CensusCut, FootprintBound, FootprintUnknown, Incarnation, IncarnationFloors,
 }};
 use rtdb_database::serving::AttachmentAccess;
 use std::num::NonZeroU64;
@@ -219,14 +219,14 @@ impl BoundHeads {
     async fn census(
         &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<(Cleared<proto::logical_census_entry::Outcome>, AnswerRelease)> {
-        use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
+        use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
-        let ask = CensusAsk { expected: query.expected_head_version.map(NonZeroU64::get), final_at: query.final_at };
-        let result = node.access.logical_census(pool, *database, ask, node.footprint_inventory.as_ref()).await;
+        let expected = query.expected_head_version.map(NonZeroU64::get);
+        let result = node.access.logical_census(pool, *database, expected, node.footprint_inventory.as_ref()).await;
         let release = grant.release(self.renewed().await?, &binding)?;
         let cut_message = |cut: CensusCut| proto::Cut {
             database_id: database_id.clone(), position: Some(cut.version.0), time_micros: cut.time_micros,
@@ -252,9 +252,6 @@ impl BoundHeads {
                         cell: node.access.cell().to_owned(),
                     }),
                 }),
-            }),
-            Census::NotFinal { version, cut, as_of } => Outcome::NotFinal(NotFinal {
-                head_version: version, cut: Some(cut_message(cut)), as_of_micros: as_of.0,
             }),
             Census::At(CensusAt { version, cut, register, as_of, contents }) => {
                 Outcome::Census(proto::LogicalCensus {
@@ -287,34 +284,25 @@ fn told_bound(bytes: FootprintBound) -> (Bound, BoundReason) {
 }
 
 fn census_contents(contents: CensusContents) -> proto::logical_census::Contents {
-    use proto::logical_census::{Contents, Counter, Group, Groups};
+    use proto::logical_census::{Contents, Group, Groups};
 
     match contents {
         CensusContents::WriterQuarantined => Contents::Unknown(proto::CensusUnknown::WriterQuarantined.into()),
         CensusContents::Exact(aggregate) => Contents::Groups(Groups {
-            groups: aggregate.group_moments().map(|(name, group)| Group {
-                name: name.to_owned(), totals: Some(census_totals(group)),
+            groups: aggregate.groups().map(|(name, totals)| Group {
+                name: name.to_owned(), totals: Some(census_totals(totals)),
             }).collect(),
-            ungrouped: Some(census_totals(aggregate.ungrouped_moments())),
-            counters: aggregate.counters().map(|(name, total)| Counter {
-                name: name.to_owned(),
-                value: Some(total.value),
-                moment: total.moment.to_be_bytes().to_vec().into(),
-            }).collect(),
+            ungrouped: Some(census_totals(aggregate.ungrouped())),
         }),
     }
 }
 
-fn census_totals(group: rtdb_cell::head_access::GroupTotals) -> proto::CensusTotals {
+fn census_totals(totals: rtdb_cell::head_access::Totals) -> proto::CensusTotals {
     proto::CensusTotals {
-        live_keys: Some(group.totals.live_keys),
-        logical_key_bytes: Some(group.totals.logical_key_bytes),
-        logical_value_bytes: Some(group.totals.logical_value_bytes),
-        index_bytes: Some(group.totals.index_bytes),
-        live_keys_moment: group.moments[0].to_be_bytes().to_vec().into(),
-        logical_key_bytes_moment: group.moments[1].to_be_bytes().to_vec().into(),
-        logical_value_bytes_moment: group.moments[2].to_be_bytes().to_vec().into(),
-        index_bytes_moment: group.moments[3].to_be_bytes().to_vec().into(),
+        live_keys: Some(totals.live_keys),
+        logical_key_bytes: Some(totals.logical_key_bytes),
+        logical_value_bytes: Some(totals.logical_value_bytes),
+        index_bytes: Some(totals.index_bytes),
     }
 }
 

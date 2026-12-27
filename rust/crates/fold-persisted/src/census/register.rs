@@ -14,7 +14,7 @@ use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section, SectionFamily};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use super::{Aggregate, CounterTotal, FilteredBirthCensus, GroupTotals, Moment, Totals};
+use super::{Aggregate, FilteredBirthCensus, Totals};
 use crate::{
     history::{IndexHead, declared_line::{DeclaredLine, PastCut}},
     proto,
@@ -29,7 +29,7 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod register_step;
 
-use register_step::{EntryStart, StoredCounter, StoredTotals};
+use register_step::{EntryStart, StoredTotals};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CensusHostRegister {
@@ -215,45 +215,26 @@ pub(super) fn aggregate_to_proto(aggregate: &Aggregate) -> proto::CensusAggregat
     proto::CensusAggregate {
         register: Some(declaration_to_proto(&aggregate.register)),
         totals: aggregate.totals.iter().map(|group| proto::CensusGroupTotals {
-            live_keys: Some(group.totals.live_keys),
-            logical_key_bytes: Some(group.totals.logical_key_bytes),
-            logical_value_bytes: Some(group.totals.logical_value_bytes),
-            index_bytes: Some(group.totals.index_bytes),
-            moments: group.moments.iter().map(|moment| moment.to_be_bytes().to_vec()).collect(),
-        }).collect(),
-        counters: aggregate.counters.iter().map(|counter| proto::CensusCounterTotal {
-            value: Some(counter.value),
-            moment: Some(counter.moment.to_be_bytes().to_vec()),
+            live_keys: Some(group.live_keys),
+            logical_key_bytes: Some(group.logical_key_bytes),
+            logical_value_bytes: Some(group.logical_value_bytes),
+            index_bytes: Some(group.index_bytes),
         }).collect(),
     }
 }
 
-/// The aggregate a protobuf message carries: one totals entry per group plus the ungrouped remainder, one per counter,
-/// each moment 16 bytes.
+/// The aggregate a protobuf message carries: one totals entry per group plus the ungrouped remainder.
 pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<Aggregate> {
     let register = declaration_from_proto(aggregate.register.ok_or_else(|| invalid("A census aggregate requires its register"))?)?;
     let totals = aggregate.totals.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
-    let counters = aggregate.counters.into_iter().map(counter_from_proto).collect::<Result<Vec<_>>>()?;
-    if !register_step::has_every_total(totals.len(), register.groups().len(), counters.len(), register.counters().len()) {
+    if !register_step::has_every_total(totals.len(), register.groups().len()) {
         return Err(register_mismatch());
     }
-    Ok(Aggregate { register, totals, counters })
+    Ok(Aggregate { register, totals })
 }
 
-fn group_from_proto(group: proto::CensusGroupTotals) -> Result<GroupTotals> {
-    let moments: [Vec<u8>; 4] = group.moments.try_into().map_err(|_| invalid("A census group carries four moments"))?;
-    let [a, b, c, d] = moments;
-    let stored = register_step::stored_totals(
-        group.live_keys, group.logical_key_bytes, group.logical_value_bytes, group.index_bytes,
-    );
-    Ok(GroupTotals {
-        totals: whole_totals(stored)?,
-        moments: [moment_from_proto(a)?, moment_from_proto(b)?, moment_from_proto(c)?, moment_from_proto(d)?],
-    })
-}
-
-fn whole_totals(stored: StoredTotals) -> Result<Totals> {
-    match stored {
+fn group_from_proto(group: proto::CensusGroupTotals) -> Result<Totals> {
+    match register_step::stored_totals(group.live_keys, group.logical_key_bytes, group.logical_value_bytes, group.index_bytes) {
         StoredTotals::Whole { live_keys, key_bytes, value_bytes, index_bytes } => Ok(Totals {
             live_keys, logical_key_bytes: key_bytes, logical_value_bytes: value_bytes, index_bytes,
         }),
@@ -262,18 +243,6 @@ fn whole_totals(stored: StoredTotals) -> Result<Totals> {
         StoredTotals::NoValueBytes => Err(invalid("A census group requires its value bytes")),
         StoredTotals::NoIndexBytes => Err(invalid("A census group requires its index bytes")),
     }
-}
-
-fn counter_from_proto(counter: proto::CensusCounterTotal) -> Result<CounterTotal> {
-    match register_step::stored_counter(counter.value, counter.moment) {
-        StoredCounter::Whole { value, moment } => Ok(CounterTotal { value, moment: moment_from_proto(moment)? }),
-        StoredCounter::NoValue => Err(invalid("A census counter total requires its value")),
-        StoredCounter::NoMoment => Err(invalid("A census counter total requires its moment")),
-    }
-}
-
-fn moment_from_proto(bytes: Vec<u8>) -> Result<Moment> {
-    bytes.try_into().map(Moment).map_err(|_| invalid("A census moment has 16 bytes"))
 }
 
 fn register_mismatch() -> Anomaly { super::register_mismatch() }
@@ -291,7 +260,7 @@ mod tests {
     use rtdb_value::coord::HOME_OWNER;
 
     fn grouped() -> CensusRegister {
-        CensusRegister::with_counters(2, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }], Vec::new()).unwrap()
+        CensusRegister::new(2, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }]).unwrap()
     }
 
     #[test]

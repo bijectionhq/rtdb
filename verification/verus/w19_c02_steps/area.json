@@ -19,8 +19,6 @@
   "required_functions": {
     "proof::directory_step::replacement_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::registered": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -253,40 +251,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "registered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "truncated_census_moment": {
-      "defect": "A short moment passes as a complete measurement.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "    present && moment == 16",
-          "replace": "    present && moment <= 16"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "measurement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "counter_shadows_group": {
-      "defect": "A group and a counter share their name.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "name != 0 && !also_group && measurement(present, moment)",
-          "replace": "name != 0 && measurement(present, moment)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "function": "counter_fits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -3086,7 +3086,6 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let census_query = |db| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
         expected_head_version: std::num::NonZeroU64::new(expected_version),
-        final_at: None,
     };
     let footprint = configured.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(footprint[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
@@ -3220,7 +3219,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
             let bound = fixture.heads.clone().bind(issue(coverage, RightSet::only(Right::Read).with(Right::ReadFootprint)), None);
             let id = DatabaseId(asked.0.into_bytes());
             let footprints = bound.retained_footprint(vec![footprint_query(asked), footprint_query(own)]).await.into_parts().0;
-            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version, final_at: None }]).await.into_parts().0;
+            let censuses = bound.logical_census(vec![CensusQuery { database: id, expected_head_version }]).await.into_parts().0;
             assert_eq!(footprints.len(), 2, "a refused database has its own entry");
             assert_eq!(matches!(footprints[0].outcome, Some(FootprintOutcome::Footprint(_))), answers, "{asked:?}");
             assert_eq!(matches!(censuses[0].outcome, Some(CensusOutcome::Census(_))), answers, "{asked:?}");

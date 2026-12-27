@@ -61,7 +61,6 @@
     "proof::sections_step::pin_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::table_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::group_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-    "proof::sections_step::counter_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::entry_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::is_base": "rust/crates/fold-persisted/src/sections/sections_step.rs",
     "proof::sections_step::names_shards": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -852,23 +851,6 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
           "function": "group_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c07_sections_counter_fields": {
-      "defect": "Says that the key of a counter is missing where its field is.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "find": "=> Err(CounterGap::Field)",
-          "replace": "=> Err(CounterGap::Key)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "function": "counter_fields",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19,7 +19,7 @@ use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_typed::read::AnswerWitness;
-use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
@@ -931,7 +931,6 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
 pub struct CensusQuery {
     pub database: DatabaseId,
     pub expected_head_version: Option<NonZeroU64>,
-    pub final_at: Option<Timestamp>,
 }
 
 /// The batch of a census as it is admitted before the right of the caller is judged. It says nothing about the ids.
@@ -977,7 +976,7 @@ impl TryFrom<CensusBatch<'_>> for DecodedCensusRequest {
             let database = measured(&query.database_id)?;
             let expected_head_version = query.expected_head_version.map(|version| NonZeroU64::new(version)
                 .ok_or_else(|| invalid_request_status("a logical census names a positive head version"))).transpose()?;
-            queries.push(CensusQuery { database, expected_head_version, final_at: query.final_at_micros.map(Timestamp) });
+            queries.push(CensusQuery { database, expected_head_version });
         }
         Ok(Self(queries))
     }
@@ -1551,7 +1550,7 @@ mod tests {
             databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
         };
         assert_eq!(DecodedFootprintRequest::try_from(&footprints).unwrap().0, [FootprintQuery::InvalidIdentity(zero.clone())]);
-        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: Some(1), final_at_micros: None }];
+        let census = [proto::LogicalCensusQuery { database_id: zero, expected_head_version: Some(1) }];
         assert_eq!(DecodedCensusRequest::try_from(CensusBatch(&census)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 

@@ -1621,12 +1621,12 @@ fn a_top_page_without_a_salt_is_neither_written_nor_opened() {
     assert_eq!(empty.top_digest(Lsn(0)).unwrap_err().code, crate::errors::CORRUPT_PAGE);
 }
 
-/// The digests of a root outlive its page. The page names the row that a census counter counts, so without its salt they
-/// would tell whether a guess of that key is right.
+/// The digests of a root outlive its page. The page names the places that a census group selects, so without its salt
+/// they would tell whether a guess of such a place is right.
 #[tokio::test]
-async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_key() {
+async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_group_place() {
     use crate::catalog::roots::{base_inventory, write_root};
-    use rtdb_value::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
+    use rtdb_value::{census::{CensusGroup, CensusRegister}, place::Selector};
 
     let units = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(units.writer());
@@ -1634,9 +1634,9 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_ke
     let cold = || PageCache::new(MemoryBudget::new(0));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
     // Everything else of the state is known to the one who guesses.
-    let state = |key: &[u8]| {
-        let counted = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
-            name: "balance".into(), table: table(), key: key.to_vec(), field: COUNTER_FIELD.into(),
+    let state = |place: &[u8]| {
+        let counted = CensusRegister::new(1, vec![CensusGroup {
+            name: "member".into(), table: table(), selector: Selector::Places([place.to_vec()].into()),
         }]).unwrap();
         empty.with_head_image_with(&DbHead::genesis([1; 16]).with_census_register(counted), &crate::BaseHead, &base_inventory()).unwrap()
     };
@@ -1661,7 +1661,7 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_ke
     assert!(confirms(salt), "the page gives the salt while it stands, so the guess is exact");
     let (_, mut other) = write_root(&state(b"bob@example.com"), &empty, through, &store).await.unwrap();
     other.root.salt = salt;
-    assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the counted key");
+    assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the selected place");
 
     units.retire(&root_key(&root, &names).unwrap()).await.unwrap();
     assert_eq!(page(root).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);

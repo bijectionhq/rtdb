@@ -28,14 +28,6 @@ pub(super) enum StoredTotals {
     NoIndexBytes,
 }
 
-/// The total of one stored counter, with its moment as it is stored.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum StoredCounter<M> {
-    Whole { value: i64, moment: M },
-    NoValue,
-    NoMoment,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -61,16 +53,6 @@ pub(super) open spec fn totals_stated(
             live_keys: live_keys->Some_0, key_bytes: key_bytes->Some_0,
             value_bytes: value_bytes->Some_0, index_bytes: index_bytes->Some_0,
         }
-    }
-}
-
-pub(super) open spec fn counter_stated<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {
-    match value {
-        None => StoredCounter::NoValue,
-        Some(value) => match moment {
-            None => StoredCounter::NoMoment,
-            Some(moment) => StoredCounter::Whole { value, moment },
-        },
     }
 }
 
@@ -133,20 +115,6 @@ pub(super) fn stored_totals(
     StoredTotals::Whole { live_keys, key_bytes, value_bytes, index_bytes }
 }
 
-/// The total of one stored counter. The value is asked first.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == counter_stated(value, moment),
-))]
-pub(super) fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {
-    match value {
-        None => StoredCounter::NoValue,
-        Some(value) => match moment {
-            None => StoredCounter::NoMoment,
-            Some(moment) => StoredCounter::Whole { value, moment },
-        },
-    }
-}
-
 /// How many totals an aggregate with `groups` groups has. None past the memory that an address reaches.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out { Some(owed) => owed == totals_owed(groups as int), None => totals_owed(groups as int) > usize::MAX },
@@ -155,13 +123,13 @@ pub(super) fn totals_due(groups: usize) -> Option<usize> {
     if groups == usize::MAX { None } else { Some(groups + 1) }
 }
 
-/// Whether an aggregate has the totals and the counters that its declaration asks for.
+/// Whether an aggregate has the totals that its declaration asks for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (totals == totals_owed(groups as int) && counters == declared),
+    ensures out <==> (totals == totals_owed(groups as int)),
 ))]
-pub(super) fn has_every_total(totals: usize, groups: usize, counters: usize, declared: usize) -> bool {
+pub(super) fn has_every_total(totals: usize, groups: usize) -> bool {
     match totals_due(groups) {
-        Some(due) => totals == due && counters == declared,
+        Some(due) => totals == due,
         None => false,
     }
 }

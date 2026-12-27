@@ -165,7 +165,7 @@ impl Schedule {
         let adapter::Mutation::Put { table, mut row } = put_value(id, value) else { unreachable!() };
         self.serial += 1;
         row.place = place.to_vec();
-        row.columns.insert(COUNTER_FIELD.into(), adapter::Term::Value(CellValue::Int64(self.serial)));
+        row.columns.insert(COUNT.into(), adapter::Term::Value(CellValue::Int64(self.serial)));
         (table, row)
     }
 

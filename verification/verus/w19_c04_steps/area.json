@@ -293,12 +293,12 @@
       ]
     },
     "erased_census_names_nothing": {
-      "defect": "Only counters are considered.",
+      "defect": "A declaration that names an erased place says that it names nothing.",
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-          "find": "    counters == 0 && groups == 0",
-          "replace": "    counters == 0"
+          "find": "    groups == 0",
+          "replace": "    true"
         }
       ],
       "expect": [

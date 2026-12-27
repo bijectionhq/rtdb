@@ -405,7 +405,7 @@ fn every_index() -> TableDef {
         }),
         index("by_spot", IndexKind::Spatial { column: "spot".into(), partition_fields: Vec::new() }),
         index("kept", IndexKind::Total {
-            group_by: Vec::new(), sums: vec![COUNTER_FIELD.into()], keeps_erased: true, overflow: Default::default(),
+            group_by: Vec::new(), sums: vec![COUNT.into()], keeps_erased: true, overflow: Default::default(),
             on_expire: OnExpire::Drop, bound: None,
         }),
     ]);
@@ -418,7 +418,7 @@ fn full_row(markers: &Markers, value: &str) -> adapter::Mutation {
     let adapter::Mutation::Put { table, mut row } = put_unit(&markers.bytes("row.key"), &markers.bytes(value), &unit) else { unreachable!() };
     let spot = CellValue::Point { lon: F64(markers.degrees("row.lon", 170.0)), lat: F64(markers.degrees("row.lat", 80.0)) };
     row.columns.extend([
-        (COUNTER_FIELD, CellValue::Int64(markers.amount())), ("blob", CellValue::Binary(markers.blob())),
+        (COUNT, CellValue::Int64(markers.amount())), ("blob", CellValue::Binary(markers.blob())),
         ("text", CellValue::Utf8(format!("the {} fox", markers.text("row.text")))),
         ("embedding", CellValue::Vector(markers.embedding().into_iter().map(F32).collect())), ("spot", spot),
     ].map(|(name, value)| (name.to_owned(), adapter::Term::Value(value))));
@@ -488,14 +488,14 @@ async fn write(schedule: Schedule) -> Written {
     };
     applied(&world, &mut root, epoch, 1, vec![
         // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
-        adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNTER_FIELD.to_owned()].into() },
+        adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNT.to_owned()].into() },
         adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
         adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: place },
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.
     let mut pair = put_unit(&markers.bytes("pair.key"), b"pair", &unit);
     let adapter::Mutation::Put { row, .. } = &mut pair else { unreachable!() };
-    row.columns.insert(COUNTER_FIELD.into(), adapter::Term::Value(CellValue::Int64(1_234_567)));
+    row.columns.insert(COUNT.into(), adapter::Term::Value(CellValue::Int64(1_234_567)));
     let first = applied(&world, &mut root, epoch, 2, vec![
         full_row(&markers, "row.value"), pair, put_unit(&markers.bytes("gone.key"), &markers.bytes("gone.value"), &unit),
         slice(&markers), sample(&markers), text_row(&markers, "one"), put_value(b"kept", &markers.bytes(KEPT)),

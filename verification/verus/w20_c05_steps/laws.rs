@@ -104,14 +104,6 @@ fn a_page_never_begins_at_the_last_key_again(last: Vec<u8>) {
     assert(forall|i: int| 0 <= i < before.len() ==> #[trigger] next@[i] == before[i]);
 }
 
-/// A whole-row erase needs a newer visible write even when the version mask is clear.
-fn a_counter_needs_an_unmasked_version(ended: named_rows::Ended, reflected: u64, version: u64, masked: Option<bool>) {
-    let shown = census_step::is_unheld(masked);
-    let live = named_rows::counted_row_stands(ended, reflected, version, shown);
-    let held = named_rows::retains_name(Some(live));
-    assert(!held <==> (masked == Some(false) && (ended is Whole ==> reflected < version)));
-}
-
 /// A prefix collision cannot discharge a group with several places.
 fn a_group_needs_an_unambiguous_place(places: usize, unique: Option<bool>, same: bool, masked: Option<bool>) {
     let alone = census_step::is_one_place(places);
@@ -157,5 +149,4 @@ proof fn a_longer_probe_reserves_no_less(probe: int, longer: int)
         score_step::within_length(score_step::scorer_size(probe)) <= score_step::within_length(score_step::scorer_size(longer)),
 {
 }
-
 }

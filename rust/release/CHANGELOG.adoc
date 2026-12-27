@@ -143,6 +143,16 @@ A key named twice is refused. An open audience, which was always refused, can no
 `ResolveFenceActorRequest.key` is a `CapabilityKey`.
 A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
 
+=== A census counts what is there, and no longer over time
+
+`LogicalCensus` answers the live keys and the logical bytes of each group at a cut, and nothing else.
+The first moments (`live_keys_moment` and the three others) are gone, and so are the counters of a census register, `LogicalCensusQuery.final_at_micros` and the outcome `not_final`.
+A caller that meters use over time reads the census at the times it chooses and adds up what it reads.
+A caller that read a counter through the census reads its row instead. A `BoundedAdd` column has not changed.
+
+An erase no longer waits for a census counter, only for a group that spells the place of an erased row.
+The stored census has a new form, so a database of an earlier build does not open and has to be made anew.
+
 === One interface for an embedded and a hosted database
 
 `rtdb-client-api` declares `Database`: submit, settle, read, follow changes, pin, raise the floor and retire a scope.
@@ -1068,16 +1078,15 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
-=== A logical census says up to when it is final
+=== A logical census says what its time covers
 
 `LogicalCensus` promised that every later batch is timed at or after `as_of_micros`.
 That did not hold for an awake database: the totals ended at the last root that its head names, and `as_of_micros` was the time of the read, so batches in between were in neither this census nor, by their time, the next one.
 Totals of an awake database now hold every batch that was acknowledged before the call, and `as_of_micros` is the time of the last one.
-Take a census of an awake database again if you billed by one.
+Take a census of an awake database again if you relied on one.
 On an imported database the check for a later erase compared a log position with a version, and could let totals out that an erase had overtaken. It now compares versions.
 
 * `expected_head_version` is optional. Leave it out for an awake database, and the answer is never `HeadChanged` only because the database went on. Name it for a database that you hold parked or suspended.
-* `final_at_micros` names the moment up to which the totals must be final, such as the end of a billing period. If a batch before it can still follow, the entry is the new outcome `not_final` without totals. Ask again a little later.
 * The cut of a census and of `HeadChanged` moved to a new field and is always a version. The position in the log, which the old field held, is in `log_cut` and `current_log_cut`, for a parked or suspended database only. The two differ on an imported database.
 
 A client of an earlier release finds no cut in the answer. Upgrade it before it asks this release for a census.
@@ -1085,7 +1094,7 @@ A client of an earlier release finds no cut in the answer. Upgrade it before it 
 A writer reads the time that a census of the parked database promised once, when it opens, and no longer before each append.
 It does not open while that record cannot be read.
 The error kind `ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED` (77), `ConflictKind::ReadFenceAdvanced`, is gone, because nothing raises it any more.
-While nodes of both releases run, a node of the earlier one can promise the time of its read for an awake database, and a writer of this release does not hold it. Ask for no census that you bill by until every node runs this release.
+While nodes of both releases run, a node of the earlier one can promise the time of its read for an awake database, and a writer of this release does not hold it. Rely on no census of an awake database until every node runs this release.
 
 === A read can say that it presents no witness
 

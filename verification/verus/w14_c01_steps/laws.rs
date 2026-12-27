@@ -168,25 +168,6 @@ proof fn a_later_moment_regresses_from_neither(at: i64, held: i64)
 {
 }
 
-/// Rows of one group hold their counter slots in order together or not at all.
-proof fn a_group_shares_the_order_of_its_slots(bucket: usize, slots: Seq<u8>, other: usize, others: Seq<u8>)
-    requires fold_step::grouped(bucket, slots, other, others),
-    ensures fold_step::ascending(slots) <==> fold_step::ascending(others),
-{
-}
-
-/// No row that stands in order counts one counter twice.
-proof fn ascending_slots_are_distinct(slots: Seq<u8>, i: int, j: int)
-    requires fold_step::ascending(slots), 0 <= i < slots.len(), 0 <= j < slots.len(), slots[i] == slots[j],
-    ensures i == j,
-{
-    if i < j {
-        assert(slots[i] < slots[j]);
-    } else if j < i {
-        assert(slots[j] < slots[i]);
-    }
-}
-
 /// Only a member without a root waits for one that owes nothing.
 proof fn a_root_that_owes_nothing_settles_the_wait(count: usize)
     ensures
@@ -217,5 +198,4 @@ proof fn a_ranked_hit_needs_a_component(ranks: Seq<Option<u32>>, components: nat
     let i = choose|i: int| 0 <= i < ranks.len() && #[trigger] ranks[i] is Some;
     assert(answer_step::placed(ranks[i], window));
 }
-
 }

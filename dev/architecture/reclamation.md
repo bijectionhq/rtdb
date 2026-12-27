@@ -902,24 +902,25 @@ The answers come from reading the source.
 
 Not read for this question: births of root objects by `Passthrough` beyond the rows above, and `custody.rs` beyond the head of its page.
 
-## Exact census and first moments
+## Exact census
 
-Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
+Each database keeps a versioned `CensusRegister` of at most 64 groups plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
 A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
-Clients declare groups and counters with the shared `rtdb_value::census::CensusRegister`.
+Clients declare groups with the shared `rtdb_value::census::CensusRegister`.
 The adapter encodes that validated register and the server applies the same validation on receipt.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
-For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend.
+The census holds what is there at a cut: live keys and the logical bytes of keys, values and index entries.
+It keeps no sum over time and no counter of its own, because metering and billing are a caller's concern: a caller reads the census when it wants to and adds up what it reads.
+A `BoundedAdd` column is an ordinary typed value, which a caller reads as it reads any row.
 
 `LogicalCensus` answers the totals at a cut and a moment `as_of`, and no batch after the cut is timed below `as_of`, neither by its census moment nor by its commit time.
 For an awake database the order of the log proves it: `RecordOrder::check` refuses a record whose census moment lies below its predecessor's, in the writer and in every replay.
 A restore marker, a register edit and an inherited erase are held to the same order.
 The census reads a copy of the database at the durable end of its log, and `as_of` is the moment of the last batch in it.
 A busy writer pays nothing for it: the node that answers replays the records since the newest root, and the writer neither waits nor holds a commit back.
-A quiet database is asked for one Beacon, and only where the caller names a moment (`final_at_micros`) that its last batch does not reach.
-The Beacon is ordered with nothing in flight, and `DbHead::census_floor` starts every later grant at its time.
-If no writer can be reached, or if it wrote less than a second ago, the answer is `NotFinal` without totals, and the caller asks again.
+A quiet database answers the moment of its last batch too, and no writer is asked for a Beacon.
+The caller judges whether `as_of` is late enough for it.
 For a parked or suspended database `as_of` is the keeper time of the read.
 Nothing in its log carries that time, so the census writes it as a durable fence that the next writer reads.
 The census first makes the fence durable and then looks at the head again, and it answers only if the head is still parked at the same version.

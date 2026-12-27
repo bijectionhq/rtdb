@@ -2498,12 +2498,6 @@ class ControlPlaneShellTests(ShellCase):
             "Ok(moved) if rtdb_row_deadlines::fences_publication(before.0, moved.version.0) => moved,", ("Ok(moved) => moved,",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
-            "counted_row_stands(ended, self.reflected_at, at.1, self.shown(table, iid, at))",
-            ("counted_row_stands(Ended::Versions, self.reflected_at, at.1, self.shown(table, iid, at))",
-             "counted_row_stands(ended, self.reflected_at, at.1, true)"),
-        )
-        self.check_rejected_replacements(
             "deadline-copies", "a counted row is live only in the present table and under no mask",
             "!predates_generation((self.generation)(table), Some(version))", ("true",),
         )
@@ -2513,24 +2507,12 @@ class ControlPlaneShellTests(ShellCase):
             ("Some(false)", "current.then_some(false)"),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
-            "versions.chain(whole)", ("whole", "versions"),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "an erase that names single versions of a counted row reaches its counter",
-            "combine_end(*prior, more)", ("more", "*prior"),
-        )
-        self.check_rejected_replacements(
-            "deadline-copies", "unknown counter reach stays distinct from a known empty ledger",
-            "counter_needed(reached)", ("counter_needed(Some(reached.unwrap_or_default()))",),
-        )
-        self.check_rejected_replacements(
             "deadline-copies", "a member retires its images only once no kept census declaration names an erased row",
             "&& let Some(held) = self.census_names_erased(", ("&& let Some(held) = self.no_census(",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a member retires its images only once no kept root holds a turn from before the erase",
-            "if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {",
+            "if kept.is_some() && let Some(held) = self.turns_before(member, images.reflected_at).await? {",
             ("if kept.is_some() && let Some(held) = self.turns_before(member, position).await? {",),
         )
         self.check_rejected_replacements(
@@ -2561,8 +2543,8 @@ class ControlPlaneShellTests(ShellCase):
             "self.reservations.range(..=through).next().is_some()", ("self.reservations.range(..through).next().is_some()",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "a review held by a census declaration says which entries to drop",
-            "CensusKey { entries: named }", ("CensusKey { entries: BTreeSet::new() }",),
+            "deadline-copies", "a review held by a census declaration says which groups to drop",
+            "CensusKey { groups: named }", ("CensusKey { groups: BTreeSet::new() }",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "the declaration of a filtered birth leaves below the floor",
@@ -4352,12 +4334,6 @@ class ControlPlaneShellTests(ShellCase):
             shell, "confirm scopes uses decoded identities and preserves batch order",
             ".buffered(32)\n        .collect::<Vec<Result<_, Status>>>()",
             (".buffer_unordered(32)\n        .collect::<Vec<Result<_, Status>>>()",),
-        )
-
-        self.check_rejected_replacements(
-            shell, "confirm scopes uses decoded identities and preserves batch order",
-            ".buffered(32)\n        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;",
-            (".buffer_unordered(32)\n        .collect::<Vec<_>>().await.into_iter().collect::<Result<Vec<_>, Status>>()?;",),
         )
 
     def test_a_due_report_never_falls_below_what_the_head_owes(self):

@@ -841,9 +841,6 @@ message LogicalCensusQuery {
   // HeadChanged if the database is at another one: a wake, a resume or an erase came in between.
   // Leave it out for an awake database. Its totals name their own cut, and its head may move on.
   optional uint64 expected_head_version = 2;
-  // The moment up to which the totals must be final, such as the end of a billing period.
-  // The entry is NotFinal, without totals, while a batch timed before it can still follow.
-  optional sint64 final_at_micros = 3;
 }
 
 enum CensusUnknown {
@@ -854,16 +851,11 @@ enum CensusUnknown {
 }
 
 message CensusTotals {
-  // Every number and every moment is required. A lost one is no zero.
+  // Every number is required. A lost one is no zero.
   optional uint64 live_keys = 1;
   optional uint64 logical_key_bytes = 2;
   optional uint64 logical_value_bytes = 3;
   optional uint64 index_bytes = 4;
-  // First moments (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian each.
-  bytes live_keys_moment = 5;
-  bytes logical_key_bytes_moment = 6;
-  bytes logical_value_bytes_moment = 7;
-  bytes index_bytes_moment = 8;
 }
 
 message LogicalCensus {
@@ -876,13 +868,6 @@ message LogicalCensus {
   message Groups {
     repeated Group groups = 1;
     CensusTotals ungrouped = 2;
-    repeated Counter counters = 3;
-  }
-  message Counter {
-    string name = 1;
-    optional sint64 value = 2;
-    // First moment (sum of deltaS * commit_ts, modulo 2^128), 16 bytes big-endian.
-    bytes moment = 3;
   }
   uint64 head_version = 1;
   // The version that the totals hold at. An awake database is read at the durable end of its log.
@@ -911,18 +896,10 @@ message LogicalCensusEntry {
     uint32 register_version = 4;
     bytes register_digest = 5;
   }
-  // A batch timed before final_at_micros can still follow cut. Ask again.
-  message NotFinal {
-    uint64 head_version = 1;
-    Cut cut = 2;
-    // Every batch after cut is timed at or after this moment.
-    sint64 as_of_micros = 3;
-  }
   oneof outcome {
     LogicalCensus census = 1;
     HeadChanged head_changed = 2;
     Refusal refusal = 3;
-    NotFinal not_final = 5;
   }
   bytes database_id = 4;
 }

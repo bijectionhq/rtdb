@@ -1089,7 +1089,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
     let reply = client.logical_census(directory_request("reader", proto::LogicalCensusRequest {
         databases: [id.clone(), absent].into_iter().map(|database_id| proto::LogicalCensusQuery {
-            database_id, expected_head_version: Some(current), final_at_micros: None,
+            database_id, expected_head_version: Some(current),
         }).collect(),
     })).await.unwrap().into_inner();
     let Some(proto::logical_census_reply::Outcome::Read(censuses)) = reply.outcome else { panic!("{reply:?}") };
@@ -1112,7 +1112,7 @@ async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
     let census = || proto::LogicalCensusRequest {
-        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: Some(0), final_at_micros: None }],
+        databases: vec![proto::LogicalCensusQuery { database_id: malformed.clone(), expected_head_version: Some(0) }],
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
     let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };

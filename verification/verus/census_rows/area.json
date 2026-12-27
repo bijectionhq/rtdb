@@ -27,14 +27,9 @@
     "proof::held::schedule": "rust/crates/fold-persisted/src/census/held.rs",
     "proof::held::forget": "rust/crates/fold-persisted/src/census/held.rs",
     "proof::held::hold": "rust/crates/fold-persisted/src/census/held.rs",
-    "proof::counter_slots::slots": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-    "proof::counter_slots::amount": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-    "proof::counter_slots::contribution": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-    "proof::laws::counter_membership": "verification/verus/census_rows/laws.rs",
     "proof::laws::an_ended_row_leaves_no_time": "verification/verus/census_rows/laws.rs",
     "proof::laws::a_replay_leaves_what_the_commit_left": "verification/verus/census_rows/laws.rs",
-    "proof::laws::a_restored_calendar_is_the_kept_one": "verification/verus/census_rows/laws.rs",
-    "proof::laws::a_restore_takes_the_slots_of_a_commit": "verification/verus/census_rows/laws.rs"
+    "proof::laws::a_restored_calendar_is_the_kept_one": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
     "exchange_restored_clocks": {
@@ -66,21 +61,6 @@
       "defect": "An accepted summary loses the independent moment when rewritten.",
       "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "let fields = crate::summary::write(t, m, a);", "replace": "let fields = crate::summary::write(t, t, a);"}],
       "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "summary_canonical", "category": "assertion failed"}]
-    },
-    "missing_amount_removes_the_slot": {
-      "defect": "A binary row loses its named counters in the absence of an integer amount.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/census/counter_slots.rs", "find": "if !binary { return None; }", "replace": "if !binary || value.is_none() { return None; }"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/census/counter_slots.rs", "function": "amount", "category": "postcondition not satisfied"}]
-    },
-    "unnamed_row_changes_the_total": {
-      "defect": "The stored amount survives despite an empty slot list.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/census/counter_slots.rs", "find": "if matched.is_empty() { 0 } else { n }", "replace": "n"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/census/counter_slots.rs", "function": "contribution", "category": "postcondition not satisfied"}]
-    },
-    "counter_membership_ignores_the_id": {
-      "defect": "A matching counter is reported for a nonbinary row.",
-      "mutate": [{"file": "verification/verus/census_rows/laws.rs", "find": "let projected = amount(binary, value);", "replace": "let projected = amount(true, value);"}],
-      "expect": [{"file": "verification/verus/census_rows/laws.rs", "function": "counter_membership", "category": "assertion failed"}]
     },
     "overflow_keeps_previous_total": {
       "defect": "Report success on overflow without counting the incoming row.",
@@ -128,23 +108,6 @@
           "file": "verification/verus/census_rows/laws.rs",
           "function": "a_restored_calendar_is_the_kept_one",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "the_last_slot_of_a_commit_is_left_out": {
-      "defect": "A restore reads the slots below the one that the commit named.",
-      "mutate": [
-        {
-          "file": "verification/verus/census_rows/laws.rs",
-          "find": "slots(count, |slot: usize|",
-          "replace": "slots(one, |slot: usize|"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/census_rows/laws.rs",
-          "function": "a_restore_takes_the_slots_of_a_commit",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -264,23 +227,6 @@
           "file": "rust/crates/fold-persisted/src/census/held.rs",
           "function": "hold",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_first_counter_is_left_out": {
-      "defect": "The first counter of the register never counts a row.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-          "find": "        if names(slot) {",
-          "replace": "        if slot > 0 && names(slot) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-          "function": "slots",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

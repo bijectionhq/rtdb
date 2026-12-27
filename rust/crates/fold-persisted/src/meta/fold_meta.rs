@@ -1478,7 +1478,7 @@ mod tests {
     }
 
     #[test]
-    fn advance_at_weights_due_transitions_by_commit_ts_and_refuses_moment_regression() -> Result<()> {
+    fn advance_at_ends_due_rows_at_a_standing_commit_time_and_refuses_moment_regression() -> Result<()> {
         use rtdb_value::{id::Iid, time::Interval};
 
         let mut meta = DbHead::genesis([1; 16]).advance_at(
@@ -1495,10 +1495,7 @@ mod tests {
         )?;
         assert_eq!(next.census_fold().time(), Timestamp(20));
         assert_eq!(next.census_fold().moment_time(), Timestamp(10));
-        let moments = next.census_aggregate().ungrouped_moments();
-        assert_eq!(moments.totals.live_keys, 0);
-        // Put at moment_time = 10 (+10) and expiry at moment_time = 10 (-10) cancel cleanly.
-        assert_eq!(moments.moments[0].value(), 0);
+        assert_eq!(next.census_aggregate().ungrouped(), crate::census::Totals::default());
 
         let regressed = next.advance_at(
             Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(21) },

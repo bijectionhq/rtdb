@@ -2536,9 +2536,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	dispat
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
 rust/crates/adapter-server/src/verbs/directory.rs	confirm_scope	shell	refuses a scope where confirm_region does, and otherwise passes it to release_scope
 rust/crates/adapter-server/src/verbs/directory.rs	contents_stand	shell	is_early and groups_stand decide; an unknown census has the one reason that is allowed
-rust/crates/adapter-server/src/verbs/directory.rs	counters_stand	shell	Feeds adjacent names to names_advance and the group search, value presence and wire moment size to counter_fits
 rust/crates/adapter-server/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was
-rust/crates/adapter-server/src/verbs/directory.rs	early_census	shell	head_stands, is_early and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	exact_floor	shell	calls exact_start before frame verification and opening_reaches on the decoded segment
 rust/crates/adapter-server/src/verbs/directory.rs	floor_base	shell	compares the database with the restored one
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_entry_stands	shell	maps each outcome to its check
@@ -2546,7 +2544,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	footprint_reply	shell	pairs ea
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
 rust/crates/adapter-server/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-server/src/verbs/directory.rs	genesis_floor	shell	computes the chain for a decoded id and passes its match to segment_named and genesis_fits
-rust/crates/adapter-server/src/verbs/directory.rs	groups_stand	shell	Checks the ungrouped totals through totals_stand and passes the bounded lists through entries_fit, group_fits, names_advance and counters_stand
+rust/crates/adapter-server/src/verbs/directory.rs	groups_stand	shell	Checks the ungrouped totals through totals_stand and passes the bounded list through groups_fit, group_fits and names_advance
 rust/crates/adapter-server/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
 rust/crates/adapter-server/src/verbs/directory.rs	head_birth	shell	projects verified birth and floor evidence into created_fits or forked_fits after checking the requested database and cell
 rust/crates/adapter-server/src/verbs/directory.rs	head_evidence	shell	pairs each answer with its query; head_answers decides
@@ -2585,7 +2583,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_c
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix and comparison origin, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
 rust/crates/adapter-server/src/verbs/directory.rs	suspension_stands	shell	Resolves the database through serving_scope_reply and passes the writer epoch and retry_key result to suspension_bound
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
-rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement
+rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	asks that each of the four wire values is there
 rust/crates/adapter-server/src/verbs/lifecycle.rs	attached	shell	verifies the child birth and hands its comparisons to receipt_step::names_child
 rust/crates/adapter-server/src/verbs/lifecycle.rs	birth_refused	shell	maps a refused birth seal to its status
 rust/crates/adapter-server/src/verbs/lifecycle.rs	cold_restore_marker	shell	opens the chosen source proof and marker seal, then hands the authenticated batch and version fields to marker_batch and marker_versions
@@ -5679,7 +5677,6 @@ rust/crates/cell/src/head_access.rs	advance_idle_owner_time	shell	idle_request g
 rust/crates/cell/src/head_access.rs	binding	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	cell	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
-rust/crates/cell/src/head_access.rs	class	shell	passes the call to the records; open callees: control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/head_access.rs	classify_judged_head	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	clear_family	shell	passes the basis of the head to clear_family of the handle, which decides
 rust/crates/cell/src/head_access.rs	committed_end	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -5810,7 +5807,6 @@ rust/crates/cell/src/head_access/logical_census.rs	census_quarantined	shell	read
 rust/crates/cell/src/head_access/logical_census.rs	changed_census_head	shell	stood_still decides; reads the head at most three times
 rust/crates/cell/src/head_access/logical_census.rs	ended_or_moved	shell	head_fate decides; the route names the new pool
 rust/crates/cell/src/head_access/logical_census.rs	head_changing	shell	names the refusal of a head that does not stand still
-rust/crates/cell/src/head_access/logical_census.rs	idle_mark	shell	asks the seat or the beacon for a mark and answers none where neither has one
 rust/crates/cell/src/head_access/logical_census.rs	incident_pending	shell	reads whether a quarantine is active
 rust/crates/cell/src/head_access/logical_census.rs	logical_census	shell	reads the head at most three times until it stands still
 rust/crates/cell/src/head_access/logical_census.rs	masks_changed	shell	names the refusal of a census below new masks
@@ -11723,21 +11719,17 @@ rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value 
 rust/crates/erasure/src/passes/erasure/census_names.rs	at_place	shell	Looks up the matching group and visible versions for identifies_place and shown with the bucket and prefix witnesses bound by deadline-copies
 rust/crates/erasure/src/passes/erasure/census_names.rs	census_names_erased	shell	reads the kept declarations and raises one incident for each name that without_live_row keeps
 rust/crates/erasure/src/passes/erasure/census_names.rs	current_root	shell	Opens the newest catalog before reading the lineage masks and builds the read head with those masks under deadline-copies
-rust/crates/erasure/src/passes/erasure/census_names.rs	ended_of	shell	Folds whole-row and individual-version sightings through combine_end by each matching iid
-rust/crates/erasure/src/passes/erasure/census_names.rs	erased_counters	shell	Projects each optional ledger count to counter_needed before collecting identifiers for its live-row check
 rust/crates/erasure/src/passes/erasure/census_names.rs	erased_groups	shell	Enumerates literal selector places and projects those matching the erased-place lookup with their table and name
 rust/crates/erasure/src/passes/erasure/census_names.rs	expiry_table_names	shell	reads an expiry table page by page and asks has_ended_row of the rows that may_reach admits
 rust/crates/erasure/src/passes/erasure/census_names.rs	expiry_tables_name	shell	asks each expiry table that may_reach admits
 rust/crates/erasure/src/passes/erasure/census_names.rs	has_ended_row	shell	Reads the shown ends per key for named_end and holds_erase and reports the exact selected row under deadline-copies
-rust/crates/erasure/src/passes/erasure/census_names.rs	has_row	shell	Looks up visible versions and passes each sighting to counted_row_stands
 rust/crates/erasure/src/passes/erasure/census_names.rs	judged	shell	constructs a LiveRows view with source masks and table generations and passes it to the supplied judge
 rust/crates/erasure/src/passes/erasure/census_names.rs	live_index_names	shell	groups the live entries by table and asks has_ended_row of each page
 rust/crates/erasure/src/passes/erasure/census_names.rs	names_ended_row	shell	asks the live index and then the expiry tables of the newest root
 rust/crates/erasure/src/passes/erasure/census_names.rs	shown	shell	Reads mask evidence only for a current generation and delegates to is_unheld
 rust/crates/erasure/src/passes/erasure/census_names.rs	shows_at	shell	reads the visible rows of a group for identifies_place and shown, under deadline-copies
 rust/crates/erasure/src/passes/erasure/census_names.rs	shows_none_of	shell	reads the shown ends per key for named_end and holds_erase and tells the held row, under deadline-copies
-rust/crates/erasure/src/passes/erasure/census_names.rs	subjects_of	shell	Reads each requested ledger position in order and propagates errors without turning missing input into an empty set
-rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects counter and group names selected by retains_name from optional row and place sightings
+rust/crates/erasure/src/passes/erasure/census_names.rs	without_live_row	shell	collects the group names selected by retains_name from optional place sightings
 rust/crates/erasure/src/passes/erasure/content.rs	audit	shell	Returns the routed pages or requires the precise routing error to permit a footer read and propagates that reading under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	emptied_versions	shell	Passes the selected trie to emptied_versions_of and propagates its result under page-successors
 rust/crates/erasure/src/passes/erasure/content.rs	held_versions	shell	passes the call to held_versions_of; open callees: held_versions_of (fold-persisted/src/persisted/page_reader.rs)
@@ -13400,31 +13392,22 @@ rust/crates/fold-persisted/src/catalog/roots.rs	witnessed_head	shell	carries a w
 rust/crates/fold-persisted/src/catalog/roots.rs	write_candidate	shell	writes the pages of a delta as `writing` says
 rust/crates/fold-persisted/src/catalog/roots.rs	write_root	shell	draws a salt and writes the root
 rust/crates/fold-persisted/src/catalog/roots.rs	write_salted	shell	passes each spent page name with the shift that `readback::retry` answers
-rust/crates/fold-persisted/src/census.rs	change	shell	multiplies the change of a number by its time, modulo 2^128
-rust/crates/fold-persisted/src/census.rs	counters	shell	pairs each counter with its total, in order
-rust/crates/fold-persisted/src/census.rs	empty	shell	one zero for each group, one for no group and one for each counter
+rust/crates/fold-persisted/src/census.rs	empty	shell	one zero for each group and one for no group
 rust/crates/fold-persisted/src/census.rs	four	shell	hands the four numbers on in their order
-rust/crates/fold-persisted/src/census.rs	group_moments	shell	pairs each group with its total, in order
-rust/crates/fold-persisted/src/census.rs	groups	shell	gives back what `group_moments` answers for its own arguments and fields
+rust/crates/fold-persisted/src/census.rs	groups	shell	pairs each group with its total, in order
 rust/crates/fold-persisted/src/census.rs	includes	shell	hands two comparisons to `counts_table`
 rust/crates/fold-persisted/src/census.rs	index_bytes	shell	sums each index by `entries_with`
 rust/crates/fold-persisted/src/census.rs	index_cells	shell	sums the cells by `weight_with`; `enters_index` says whether the index holds the row
 rust/crates/fold-persisted/src/census.rs	measure	shell	measures the key, the indexes and the document without its absent cells
-rust/crates/fold-persisted/src/census.rs	merge	shell	adds each number of a shard by `plus`, `counters_together` and `add`, and refuses another register
+rust/crates/fold-persisted/src/census.rs	merge	shell	adds each number of a shard by `plus`, and refuses another register
 rust/crates/fold-persisted/src/census.rs	of	shell	gives the four numbers of a sum their fields and names its refusal
 rust/crates/fold-persisted/src/census.rs	plus	shell	hands both totals to `sums::plus`
 rust/crates/fold-persisted/src/census.rs	register_mismatch	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/census.rs	replace	shell	hands two measured sizes to `replace_in` for the bucket of the register
-rust/crates/fold-persisted/src/census.rs	replace_in	shell	moves the totals by `without` and `plus` and each counter by `counter_after`, all or none
-rust/crates/fold-persisted/src/census.rs	reset_moments	shell	moves an empty aggregate to the present one
+rust/crates/fold-persisted/src/census.rs	replace_in	shell	moves the totals by `without` and `plus`, all or none
 rust/crates/fold-persisted/src/census.rs	row_id	shell	the binary value of the id as it stands, or what another value says of itself
-rust/crates/fold-persisted/src/census.rs	same_but_for_moments_of	shell	`agrees_or_excused` judges each pair of moments
-rust/crates/fold-persisted/src/census.rs	same_values	shell	compares every number but the moments
-rust/crates/fold-persisted/src/census.rs	transition	shell	one `change` for each number between the held total and the next one; both functions of the name
-rust/crates/fold-persisted/src/census.rs	transition_to	shell	one `transition` for each number
 rust/crates/fold-persisted/src/census.rs	try_from	shell	refuses what `fits_register` refuses
-rust/crates/fold-persisted/src/census.rs	ungrouped	shell	gives back what `ungrouped_moments` answers for its own arguments and fields
-rust/crates/fold-persisted/src/census.rs	ungrouped_moments	shell	reads the total past the groups
+rust/crates/fold-persisted/src/census.rs	ungrouped	shell	reads the total past the groups
 rust/crates/fold-persisted/src/census.rs	unmeasurable	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/census.rs	without	shell	hands both totals to `sums::without`
 rust/crates/fold-persisted/src/census/change.rs	counted	shell	projects table and current storage key equality per register slot, then forwards the slots and amount returned by contribution
@@ -13452,11 +13435,9 @@ rust/crates/fold-persisted/src/census/fold.rs	put	shell	Reads and writes the row
 rust/crates/fold-persisted/src/census/fold.rs	put_version	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	removes_visible_row	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	replace	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
-rust/crates/fold-persisted/src/census/fold.rs	restore_moments	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
-rust/crates/fold-persisted/src/census/fold.rs	same_but_for_moments	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
-rust/crates/fold-persisted/src/census/fold.rs	same_but_for_moments_of	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	serialize	shell	gives back what `serialize` answers for its own arguments and fields
-rust/crates/fold-persisted/src/census/fold.rs	start_moments	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
+rust/crates/fold-persisted/src/census/fold.rs	start_at	shell	sets the commit time of the census to the one given
+rust/crates/fold-persisted/src/census/fold.rs	succeed	shell	regresses judges the time given; refuses another register
 rust/crates/fold-persisted/src/census/fold.rs	update_index_bytes	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	visible_rows_in	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	visible_version	shell	copies three fields of the version that the timeline holds, or none if it holds none
@@ -13465,10 +13446,9 @@ rust/crates/fold-persisted/src/census/live.rs	default	shell	installs the genesis
 rust/crates/fold-persisted/src/census/live.rs	encode	shell	passes both clocks and the encoded aggregate through summary::write to the three matching protobuf fields
 rust/crates/fold-persisted/src/census/live.rs	eq	shell	compares both summaries directly, including the clocks and register aggregate
 rust/crates/fold-persisted/src/census/live.rs	try_decode	shell	maps each missing field from summary::read to INVALID_SNAPSHOT before opening the aggregate
-rust/crates/fold-persisted/src/census/register.rs	aggregate_from_proto	shell	reads the stored totals and counters; has_every_total decides whether they are all there
+rust/crates/fold-persisted/src/census/register.rs	aggregate_from_proto	shell	reads the stored totals; has_every_total decides whether they are all there
 rust/crates/fold-persisted/src/census/register.rs	aggregate_to_proto	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/census/register.rs	birth_from_proto	shell	reads a stored birth; entry_start decides whether it says where it starts
-rust/crates/fold-persisted/src/census/register.rs	counter_from_proto	shell	names the absent field that stored_counter found
 rust/crates/fold-persisted/src/census/register.rs	declaration_at	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/census/register.rs	declarations	shell	the oldest declaration and then each that replaced one
 rust/crates/fold-persisted/src/census/register.rs	declare	shell	gives back what `set` answers for its own arguments and fields
@@ -13480,14 +13460,12 @@ rust/crates/fold-persisted/src/census/register.rs	forget_below	shell	forgets bel
 rust/crates/fold-persisted/src/census/register.rs	group_from_proto	shell	reads one stored group; stored_totals decides whether it is whole
 rust/crates/fold-persisted/src/census/register.rs	invalid	shell	the refusal of a snapshot, with the given words
 rust/crates/fold-persisted/src/census/register.rs	late	shell	gives back what `register_mismatch` answers for its own arguments and fields
-rust/crates/fold-persisted/src/census/register.rs	moment_from_proto	shell	takes sixteen bytes for a moment and refuses any other number
 rust/crates/fold-persisted/src/census/register.rs	register_mismatch	shell	gives back what `register_mismatch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/census/register.rs	require_counted	shell	compares the declaration of the live rows with the one in force
 rust/crates/fold-persisted/src/census/register.rs	restore	shell	decodes the register and requires that the live rows are counted under it
 rust/crates/fold-persisted/src/census/register.rs	snapshot	shell	encodes the register once the live rows are counted under it
 rust/crates/fold-persisted/src/census/register.rs	stated_start	shell	names the absent field that entry_start found
 rust/crates/fold-persisted/src/census/register.rs	try_decode	shell	reads the stored history in order; entry_start and comes_after decide what each entry may be
-rust/crates/fold-persisted/src/census/register.rs	whole_totals	shell	names the absent field that stored_totals found
 rust/crates/fold-persisted/src/census/timeline.rs	add_boundaries	shell	inserts missing future segment starts with their existing contributions
 rust/crates/fold-persisted/src/census/timeline.rs	advance	shell	checks time order and takes the contribution through the last due change
 rust/crates/fold-persisted/src/census/timeline.rs	erase	shell	advances and then holds nothing
@@ -13496,7 +13474,6 @@ rust/crates/fold-persisted/src/census/timeline.rs	index_at	shell	looks up the fi
 rust/crates/fold-persisted/src/census/timeline.rs	mask	shell	applies the masking fold and stores the current and future contributions
 rust/crates/fold-persisted/src/census/timeline.rs	next_change	shell	reads the first change time from the ordered map
 rust/crates/fold-persisted/src/census/timeline.rs	reindex	shell	remeasures current and future contributions at index boundaries
-rust/crates/fold-persisted/src/census/timeline.rs	same_versions	shell	compares the current version and the changes, and leaves the time out
 rust/crates/fold-persisted/src/census/timeline.rs	set_changes	shell	writes its arguments into the field that it names
 rust/crates/fold-persisted/src/census/timeline.rs	value_at	shell	selects the latest change through the requested time or the current contribution
 rust/crates/fold-persisted/src/census/timeline.rs	versions	shell	iterates present contributions now and at future changes
@@ -13752,7 +13729,6 @@ rust/crates/fold-persisted/src/head.rs	catalog_event_sketches_and_declarations	s
 rust/crates/fold-persisted/src/head.rs	catalog_event_stats	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	catalog_event_view	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	census_at_restore	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
-rust/crates/fold-persisted/src/head.rs	census_despite_a_redefined_table	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	census_for_lineage_masks	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_answer_erasure	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	check_cold_archive	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -13789,7 +13765,6 @@ rust/crates/fold-persisted/src/head.rs	localize_fork_pages	shell	gives back what
 rust/crates/fold-persisted/src/head.rs	make_event_resident	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	make_resident	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	may_have_written_since	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
-rust/crates/fold-persisted/src/head.rs	naming_forgotten_drops	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	new	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	open_lineage_masks	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	over_live	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -14053,7 +14028,6 @@ rust/crates/fold-persisted/src/history/definitions.rs	ordered_declaration	shell	
 rust/crates/fold-persisted/src/history/definitions.rs	redefined_as_dropped	shell	definition_step::is_redefined finds the entry of each table
 rust/crates/fold-persisted/src/history/definitions.rs	shown_from	shell	line::shown_from decides, and definition_step::shown_since where there is no history
 rust/crates/fold-persisted/src/history/definitions.rs	tables	shell	definition_step::stands decides for each table
-rust/crates/fold-persisted/src/history/definitions.rs	with_forgotten_drops	shell	definition_step::lost_drop decides for each table
 rust/crates/fold-persisted/src/history/edits.rs	command	shell	one command for each kind of change
 rust/crates/fold-persisted/src/history/edits.rs	encode	shell	Projects definition and hold fields in stored order and serializes the corresponding protobuf message.
 rust/crates/fold-persisted/src/history/edits.rs	resolve	shell	Resolves retain addresses through the carrying catalog and copies release identities.
@@ -16038,9 +16012,7 @@ rust/crates/fold-persisted/src/scoped_hold.rs	id	shell	gives the id of either co
 rust/crates/fold-persisted/src/scoped_hold.rs	owner	shell	gives the owner of either command
 rust/crates/fold-persisted/src/sections.rs	account_of	shell	two_together of the verified sections_step decides
 rust/crates/fold-persisted/src/sections.rs	base_digest	shell	is_base of the verified sections_step decides
-rust/crates/fold-persisted/src/sections.rs	counter_from_proto	shell	counter_fields and table_fields of the verified sections_step decide
-rust/crates/fold-persisted/src/sections.rs	counter_lacks	shell	words the missing field that the verified sections_step names
-rust/crates/fold-persisted/src/sections.rs	declaration_from_proto	shell	reads each group and counter; with_counters judges the declaration
+rust/crates/fold-persisted/src/sections.rs	declaration_from_proto	shell	reads each group; CensusRegister::new judges the declaration
 rust/crates/fold-persisted/src/sections.rs	declaration_to_proto	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/sections.rs	encode	shell	puts each value in the field that names it; names_shards of the verified sections_step refuses an empty snapshot
 rust/crates/fold-persisted/src/sections.rs	entry_refused	shell	words the refusal that the verified sections_step names
@@ -40140,14 +40112,13 @@ rust/crates/value/src/cell.rs	unit_prefix	shell	the prefix of Home or the number
 rust/crates/value/src/census.rs	admits	shell	checks table identity and applies the selector to the decoded place
 rust/crates/value/src/census.rs	bucket	shell	selects the first matching group or the remainder bucket
 rust/crates/value/src/census.rs	check_names	shell	checks all fixed names against a shared uniqueness set
-rust/crates/value/src/census.rs	check_tables	shell	checks counter fields, table names and group selectors
+rust/crates/value/src/census.rs	check_tables	shell	checks table names and group selectors
 rust/crates/value/src/census.rs	digest	shell	streams the canonical register fields into the versioned digest
 rust/crates/value/src/census.rs	invalid	shell	maps the validation message to the register anomaly
 rust/crates/value/src/census.rs	new	shell	delegates a group-only register to the shared constructor
 rust/crates/value/src/census.rs	overlapping_groups	shell	checks selector intersections for each pair of groups
 rust/crates/value/src/census.rs	try_from	shell	passes the deserialized register through declaration validation
 rust/crates/value/src/census.rs	ungrouped	shell	constructs the initial empty register
-rust/crates/value/src/census.rs	with_counters	shell	orders declarations and applies size, name, table and overlap checks
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	finish_footprint	shell	claim-reads binds the precise and the coarse claims to claim_step::bounded after each was measured
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits

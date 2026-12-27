@@ -56,13 +56,9 @@
     "proof::fold_step::regresses": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::later": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::change_due": "rust/crates/fold-persisted/src/census/fold_step.rs",
-    "proof::fold_step::slots_ascend": "rust/crates/fold-persisted/src/census/fold_step.rs",
-    "proof::fold_step::same_slots": "rust/crates/fold-persisted/src/census/fold_step.rs",
-    "proof::fold_step::same_group": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::admits_put": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::earlier_table": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::counts_any": "rust/crates/fold-persisted/src/census/fold_step.rs",
-    "proof::fold_step::same_heads": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::images_step::owes_no_resolution": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::state_destroyed": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::asks_collection": "rust/crates/erasure/src/passes/erasure/images_step.rs",
@@ -99,8 +95,6 @@
     "proof::laws::earliest_fence_ignores_the_order": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_constant_has_constant_operands": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_later_moment_regresses_from_neither": "verification/verus/w14_c01_steps/laws.rs",
-    "proof::laws::a_group_shares_the_order_of_its_slots": "verification/verus/w14_c01_steps/laws.rs",
-    "proof::laws::ascending_slots_are_distinct": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_root_that_owes_nothing_settles_the_wait": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_drain_orders_every_two_databases": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::a_drain_order_is_transitive": "verification/verus/w14_c01_steps/laws.rs",
@@ -556,63 +550,12 @@
         }
       ]
     },
-    "w14_c01_census_fold_slots_ascend": {
-      "defect": "Accepts a counter slot that a row has twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "if slots[next - 1] >= slots[next] {\n            return false;",
-          "replace": "if slots[next - 1] >= slots[next] {\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "function": "slots_ascend",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c01_census_fold_same_slots": {
-      "defect": "Takes two rows of different counters for one group.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "        if left[next] != right[next] {\n            return false;",
-          "replace": "        if left[next] != right[next] {\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "function": "same_slots",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c01_census_fold_same_group": {
-      "defect": "Takes two rows of different buckets for one group.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "    bucket == other && same_slots(slots, others)",
-          "replace": "    same_slots(slots, others)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "function": "same_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c01_census_fold_admits_put": {
       "defect": "Lets a put move a row to another group.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "Some(same) => same, None",
+          "find": "Some(held) => held == bucket, None",
           "replace": "Some(_) => true, None"
         }
       ],
@@ -654,23 +597,6 @@
         {
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
           "function": "counts_any",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c01_census_fold_same_heads": {
-      "defect": "Takes folds of different moments for one.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "cut.0 == cut.1 && moment.0 == moment.1 && rows.0 == rows.1\n}",
-          "replace": "cut.0 == cut.1 && rows.0 == rows.1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "function": "same_heads",
           "category": "postcondition not satisfied"
         }
       ]

@@ -26,7 +26,7 @@ use super::{delta_page, walk};
 mod census_pages_step;
 use census_pages_step::{LeafEdit, Renaming, Revision};
 
-const SNAPSHOT_FORMAT: u32 = 3;
+const SNAPSHOT_FORMAT: u32 = 4;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CensusPages {

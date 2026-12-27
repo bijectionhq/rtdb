@@ -851,13 +851,12 @@ async fn row_is_visible(
 
 fn puts_typed_row(operation: &rtdb_format::event::StoredOperation) -> bool {
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::census::COUNTER_FIELD;
-    use rtdb_typed::model::{EXPIRES, PLACE};
+    use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
     let StoredOperation::Put(cells) = operation else { return false };
     row_deadlines_step::typed_row(
-        matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_))),
+        matches!(cells.get(COUNT), Some(Value::I64(_))),
         matches!(cells.get(PLACE), Some(Value::Binary(_))),
         matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
     )

@@ -3507,20 +3507,12 @@ async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_read
 async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
     use rtdb_fold_persisted::census::Aggregate;
 
-    async fn assert_restored_census(reader: &WriterCore, kept: &Aggregate, before: &Aggregate) {
+    async fn assert_restored_census(reader: &WriterCore, kept: &Aggregate) {
         let actual = reader.recorded_census(None).await.unwrap();
         assert_eq!(actual.register(), kept.register());
         assert_eq!(actual.ungrouped(), kept.ungrouped());
-        let at = reader.head().meta.last_restore_commit().unwrap().0 as u128;
-        let before = before.ungrouped_moments();
-        let previous_values = before.totals.values();
-        let kept_values = kept.ungrouped().values();
-        let moments = actual.ungrouped_moments().moments.map(|moment| moment.value());
-        let expected = std::array::from_fn(|index| {
-            let delta = u128::from(kept_values[index]).wrapping_sub(u128::from(previous_values[index]));
-            before.moments[index].value().wrapping_add(delta.wrapping_mul(at))
-        });
-        assert_eq!(moments, expected);
+        let head = reader.head();
+        assert_eq!(Some(head.meta.census_fold().moment_time()), head.meta.last_restore_commit());
     }
 
     // Cold restore: reading the exposed parked head reads no rows.
@@ -3532,14 +3524,13 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let expected = writer.head().meta.census_aggregate().clone();
     writer.flush_writer().flush().await.unwrap();
     writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
-    let before = writer.head().meta.census_aggregate().clone();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let predecessor = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let (cold_restored, _) = restorer.forks().restore_cold(&handle, first.system_time, predecessor.version).await.unwrap();
     let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, cold_restored).await.unwrap();
-    assert_restored_census(&reader, &expected, &before).await;
+    assert_restored_census(&reader, &expected).await;
     assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 
     // Sealing read: replaying an uncheckpointed Restored frame reads no rows.
@@ -3551,7 +3542,6 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     let expected = writer.head().meta.census_aggregate().clone();
     writer.flush_writer().flush().await.unwrap();
     writer.apply_transaction(&put(2, 2, "undone")).await.unwrap();
-    let before = writer.head().meta.census_aggregate().clone();
     let restored = writer.forks().restore_to(first.system_time).await.unwrap();
     let roots_prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&roots_prefix)).await.unwrap() {
@@ -3566,7 +3556,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
     assert!(sealing.value.recorded().0 > restored.at);
     let row_reads = cell.row_reads();
     let reader = cell.storage.recorded_reader_state_at_head(handle, sealing).await.unwrap();
-    assert_restored_census(&reader, &expected, &before).await;
+    assert_restored_census(&reader, &expected).await;
     assert_eq!(cell.row_reads(), row_reads, "the read opened no row unit");
 }
 
@@ -5444,7 +5434,7 @@ async fn n1_idle_floor_bounds_a_commit_after_home_failover() {
     assert!(successor.keeper_time().await.unwrap().upper() < witness);
     let receipt = successor.apply_transaction(&put(2, 2, "successor")).await.unwrap();
     assert!(receipt.system_time > witness);
-    assert!(successor.head().meta.census_fold().moment_time() >= witness, "a census that ends at the mark is final up to it");
+    assert!(successor.head().meta.census_fold().moment_time() >= witness, "the census carries the time of the mark");
 }
 
 #[tokio::test(start_paused = true)]

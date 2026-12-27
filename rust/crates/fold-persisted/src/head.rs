@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
 use rtdb_typed::bound;
@@ -626,7 +626,7 @@ impl HeadState {
                 if self.counts_ended_rows(buffers, &table).await? { gone += rows; }
             }
         }
-        census.start_moments(owed.moment_time());
+        census.start_at(owed.moment_time());
         Ok(Some(BirthCensus { census, gone }))
     }
 
@@ -745,41 +745,8 @@ impl HeadState {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
-        if let Err(mismatch) = BoundedCatalog::check_census_digest(&derived, digest) {
-            return self.census_despite_a_redefined_table(census, derived)?.ok_or_else(|| self.naming_forgotten_drops(mismatch));
-        }
+        BoundedCatalog::check_census_digest(&derived, digest)?;
         Ok(derived)
-    }
-
-    /// The `derived` census, where a table that one commit dropped and defined again explains all that the `recorded` one
-    /// differs in, and `None` otherwise. An earlier build kept counting the rows of the earlier table, and a later one ends
-    /// that count when it opens the database. So the two may weigh those rows for different times, and nothing else.
-    fn census_despite_a_redefined_table(
-        &self, mut recorded: crate::census::CensusFold, mut derived: crate::census::CensusFold,
-    ) -> Result<Option<crate::census::CensusFold>> {
-        let keys = self.snapshot().lineage_keys();
-        let redefined: BTreeMap<_, _> = self.meta.definitions().redefined_as_dropped()
-            .map(|(table, _)| (table, crate::census::table_id(keys, table))).collect();
-        if redefined.is_empty() { return Ok(None); }
-        recorded.end_earlier_tables(self.redefined_generations())?;
-        derived.end_earlier_tables(self.redefined_generations())?;
-        if !recorded.same_but_for_moments_of(&derived, &redefined) { return Ok(None); }
-        tracing::warn!(database = %uuid::Uuid::from_bytes(self.cut().basis.database_id()), tables = redefined.len(),
-            "A signed census weighs the rows of a table that one commit dropped and defined again for another time than this replay");
-        Ok(Some(derived))
-    }
-
-    /// `mismatch`, with what an operator can do where the history of a table no longer shows how its older drops were done.
-    /// Then nothing tells a census that an earlier build signed over such a table from a damaged one, so it stays refused.
-    fn naming_forgotten_drops(&self, mismatch: Anomaly) -> Anomaly {
-        let tables: Vec<_> = self.meta.definitions().with_forgotten_drops().map(ToString::to_string).collect();
-        if tables.is_empty() { return mismatch; }
-        Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, format!(
-            "The census root disagrees with the applied predecessor. The definition history of {} no longer holds every drop. If one \
-             commit dropped and defined such a table again, a build before 6bc7a2f5c2 can have signed this census by its own count. \
-             Then open the database with that build, or fork its parent anew. The release notes say what each of them keeps",
-            tables.join(", "),
-        ))
     }
 
     /// Each table that one commit dropped and defined again, by its census id, with the position of that commit.
@@ -813,7 +780,7 @@ impl HeadState {
         let cut = Cut { basis: Basis::new(self.cut().basis.database_id(), restore.position), system_time: restore.cap };
         let mut census = crate::persisted::rebuild_census(&restored, buffers, memory, cut, self.meta.census_register().clone()).await?;
         let before = self.meta.census_fold();
-        census.restore_moments(before, at)?;
+        census.succeed(before, at)?;
         Ok(census)
     }
 
@@ -826,7 +793,7 @@ impl HeadState {
         }
         let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
         let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
-        census.start_moments(at.max(self.meta.census_fold().moment_time()));
+        census.start_at(at.max(self.meta.census_fold().moment_time()));
         Ok(census)
     }
 

@@ -1651,7 +1651,6 @@ rule CensusCountsTheIndexHeadsLiveRows {
     -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
     -- A commit that drops a table takes all of its rows out of the census, also where it defines the table again.
     -- An earlier build kept those rows when one commit did both, and roots hold such a census. Every opening of a database takes out each version that was written before such a commit, where the definitions still show it.
-    -- What such a row weighed until then stays in the moments.
     when: CensusRecounted(fold, declaration)
     requires: declaration = fold.census_declared
 
@@ -1664,7 +1663,7 @@ rule CensusForgetsReplacedDeclarations {
     -- As the read floor rises, by a published root or by RaiseFloor, the head drops each declaration whose successor came before the floor. Every root it cuts does the same at its own floor.
     -- It is a function of the log alone, so writer, followers and roots agree on it, and no later edit is needed.
     -- An edit with the time of the floor keeps the declaration it replaced: a commit of the same time lies below the edit and is still readable.
-    -- So where the edit has the time of the fence of a standing suspension, the replaced declaration stays until the suspension ends, and an erase that reaches a key it names waits for that (erasure.allium PurgeWaitsForCensusKeys).
+    -- So where the edit has the time of the fence of a standing suspension, the replaced declaration stays until the suspension ends, and an erase that ends a row at a place it spells waits for that (erasure.allium PurgeWaitsForCensusKeys).
     -- The declaration a filtered birth was counted under goes when the floor passes the birth's cut. The birth's position stays.
     when: ReadFloorRose(fold, floor)
 
@@ -1677,16 +1676,9 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
     -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
     -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
-    -- One mismatch is no fault, and only where the definitions show a commit that dropped a table and defined it again.
-    -- An earlier build counted the rows of the earlier table on, and each later process ends that count when it opens the database, so two processes weigh those rows for different times.
-    -- A table keeps a bounded definition history, which can have lost that commit. Then the difference is refused like any other, and the refusal names the table and says what an operator can do.
-    -- Without those rows both must then be equal but for the moments of the groups and counters of such a table and of the ungrouped rows, and replay publishes the derived census.
-    -- Any other difference refuses, also where the definitions no longer hold that commit.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
     requires: fold.head = predecessor
-        and (derived.root_digest = entry.census_root_digest
-            or (fold.redefined_as_dropped.count > 0
-                and derived.but_for_moments_of(fold.redefined_as_dropped) = entry.census.but_for_moments_of(fold.redefined_as_dropped)))
+        and derived.root_digest = entry.census_root_digest
 
     ensures:
         fold.census_counted = fold.census_declared

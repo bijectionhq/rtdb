@@ -176,16 +176,12 @@ pub fn fork_inheritance_to_wire(
 
 /// Encode the same validated, canonical declaration that supplies the register digest.
 pub fn census_register_to_wire(register: &rtdb_value::census::CensusRegister) -> crate::cell::v1::CensusRegister {
-    use crate::cell::v1::{CensusCounter, CensusGroup, CensusRegister};
+    use crate::cell::v1::{CensusGroup, CensusRegister};
 
     let groups = register.groups().iter().map(|group| CensusGroup {
         name: group.name.clone(), table: Some(table_reference(&group.table)), selector: Some(place_selector(&group.selector)),
     }).collect();
-    let counters = register.counters().iter().map(|counter| CensusCounter {
-        name: counter.name.clone(), table: Some(table_reference(&counter.table)),
-        key: Bytes::copy_from_slice(&counter.key), field: counter.field.clone(),
-    }).collect();
-    CensusRegister { version: register.version(), groups, counters }
+    CensusRegister { version: register.version(), groups }
 }
 
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {

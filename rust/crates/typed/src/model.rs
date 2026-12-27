@@ -81,6 +81,8 @@ pub const EXPIRES: &str = "_expires";
 /// The one column that a table declares under a system name. It is a nullable `Binary` column, and a read or a guard that
 /// requires a value of it seeks the rows that hold the value at every place at once ([`crate::seek::sought_posting`]).
 pub const SPAN: &str = "_span";
+/// The column that holds the amount of a counter row.
+pub const COUNT: &str = "n";
 pub const VALID_FROM: &str = "_valid_from";
 pub const VALID_TO: &str = "_valid_to";
 

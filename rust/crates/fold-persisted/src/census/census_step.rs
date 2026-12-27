@@ -1,4 +1,4 @@
-//! The numbers of a census aggregate: its counters, its moments, and what a row weighs in its indexes.
+//! The numbers of a census aggregate: its totals, and what a row weighs in its indexes.
 //!
 //! `verification/verus/w17_c05_steps` mounts this file.
 
@@ -10,69 +10,18 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn counted(row: Option<i64>) -> int {
-    match row { Some(count) => count as int, None => 0 }
-}
-
-/// A counter after one row took the place of another.
-pub(crate) open spec fn moved(held: i64, before: Option<i64>, after: Option<i64>) -> int {
-    held + counted(after) - counted(before)
-}
-
-pub(crate) open spec fn is_count(value: int) -> bool { i64::MIN <= value <= i64::MAX }
-
-/// A sum of moments, which are numbers modulo 2^128.
-pub(crate) open spec fn wrapped(held: u128, delta: u128) -> int {
-    if held + delta <= u128::MAX { held + delta } else { held + delta - u128::MAX - 1 }
-}
-
 /// What the entries of an index weigh after a row whose cells weigh `cells` and whose key weighs `key`.
 pub(crate) open spec fn weighed(total: u64, cells: u64, key: u64, entered: bool) -> int {
     if entered { total + cells + key } else { total as int }
 }
 }
 
-/// Whether an aggregate has one total for each group and one for the rows of no group, and one value for each counter.
+/// Whether an aggregate has one total for each group and one for the rows of no group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (totals == groups + 1 && values == counters),
+    ensures out <==> (totals == groups + 1),
 ))]
-pub(crate) fn fits_register(totals: usize, groups: usize, values: usize, counters: usize) -> bool {
-    totals > 0 && totals - 1 == groups && values == counters
-}
-
-/// A counter after a row that counted `before` counts `after`. None where the counter has no room.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Some(next) ==> next == moved(held, before, after),
-        out is None ==> !is_count(moved(held, before, after)),
-))]
-pub(crate) fn counter_after(held: i64, before: Option<i64>, after: Option<i64>) -> Option<i64> {
-    let left = match before { Some(count) => count as i128, None => 0i128 };
-    let comes = match after { Some(count) => count as i128, None => 0i128 };
-    let next = held as i128 + comes - left;
-    if (i64::MIN as i128) <= next && next <= (i64::MAX as i128) { Some(next as i64) } else { None }
-}
-
-/// The counter of two shards together. None where the counter has no room.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out matches Some(sum) ==> sum == one + other,
-        out is None ==> !is_count(one + other),
-))]
-pub(crate) fn counters_together(one: i64, other: i64) -> Option<i64> {
-    counter_after(one, None, Some(other))
-}
-
-/// The sum of two moments modulo 2^128.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == wrapped(held, delta),
-))]
-pub(crate) fn moments_together(held: u128, delta: u128) -> u128 {
-    if delta <= u128::MAX - held {
-        held + delta
-    } else {
-        held - (u128::MAX - delta) - 1
-    }
+pub(crate) fn fits_register(totals: usize, groups: usize) -> bool {
+    totals > 0 && totals - 1 == groups
 }
 
 /// The weight of the cells of an entry after one more. None where the weight has no room.
@@ -126,12 +75,4 @@ pub(crate) fn key_weight(length: u64) -> u64 {
 ))]
 pub(crate) fn counts_table(time_map: bool, group_counts: bool) -> bool {
     !time_map && !group_counts
-}
-
-/// Whether two values pass for equal: they are, or they belong to a table whose moments may differ.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (excused || same),
-))]
-pub(crate) fn agrees_or_excused(excused: bool, same: bool) -> bool {
-    excused || same
 }

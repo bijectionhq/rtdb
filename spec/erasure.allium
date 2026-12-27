@@ -255,7 +255,7 @@ rule EraseByUnit {
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- Where several erases of one submit reach a row, a later one names it only for a version or a unit that none before it named. The record keeps every erase with its permit, and each has its own answer.
     -- The issuer and each descendant remove the named event contributions from their census timelines, including future valid-time slices of those events.
-    -- The totals of a group then count the rows that stay. Its moment, from which use over time is measured, keeps what the erased version used from its write to its erase, as it does for a deleted row (census GroupTotals.transition). The size of the version follows from that number and the two times, if no other row of the group changed. No value of a column follows, except that of a counter field, and the counter of an erased row holds the purge (PurgeWaitsForCensusKeys).
+    -- The totals of a group then count the rows that stay. The census keeps no sum over time, so nothing of an erased version stays in it.
     -- The unit index, marker and ledger use the same domain-separated digest, which suffices to seek a unit's rows without its plaintext.
     -- The erase ends unit index entries and records a change at each reached row's place, so guards conflict only there.
     -- The selected erase reads the existing valid-time slices at each generated sys.held destination at its deciding predecessor before replacing that slice.
@@ -393,7 +393,7 @@ rule LedgerEntryCreateOnly {
 
 rule RootDigestHidesItsPage {
     -- The digest of a catalog's top page outlives the page: in restore receipts, the restore list of the head, fork edges and pinned forks, erase progress, retirement records, the key-sweep cursor, the log and object names. The fold digest is taken from it.
-    -- The page names what no other erased record names: the keys of the rows that census counters count, the places of groups, and the footprints of turns.
+    -- The page names what no other erased record names: the places of census groups, and the footprints of turns.
     -- So every written top page holds 32 random bytes, drawn for that page from the source of the record salts. A page without them is refused. They are stored nowhere else, no later page repeats them, and they go with the page when its root is collected.
     -- From then on whoever holds every copy of the digest, RTDB's operator included, cannot test a guess of what the page held, even one who knows all the rest of it.
     -- It says nothing for one who kept the page or its salt: a backup outside RTDB, a reader that was given an audit proof with the page in it, or a node that still has the page in memory (plaintext_hold, CatalogPage). While the root is kept, the page itself is there to read.
@@ -1432,24 +1432,22 @@ rule PurgeWaitsForDeadlineCopies {
 }
 
 rule PurgeWaitsForCensusKeys {
-    -- A census counter names the key of the row it counts, a census group names the places it covers, and a declaration stays in the history of every kept root.
-    -- A declaration is the operator's configuration, so no pass edits it. An erase that reaches a counter's row, or ends a row at a place a group spells, keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the counter's or group's name, never the key or the place. The alert near the deadline (ImagesHeldLate) lists every such name, so it says which counter or group to drop.
+    -- A census group names the places it covers, and a declaration stays in the history of every kept root.
+    -- A declaration is the operator's configuration, so no pass edits it. An erase that ends a row at a place a group spells keeps its review owed (ImagesHeld::CensusKey) and raises rtdb_erasure_census_key_erased_total with the group's name, never the place. The alert near the deadline (ImagesHeldLate) lists every such name, so it says which group to drop.
     -- Places are compared by the keyed digests of the ledger entry (PurgeWaitsForDeadlineCopies). A family that is only the first part of a place does not spell it.
     -- A family name is therefore configuration, and must not hold personal data: a fixed name, never a person's identifier. Nothing refuses such a name, and no erase removes it.
-    -- The same holds of the name of a counter or a group. It is stored in every declaration and census head, and logs and alerts print it. No erase finds it, so the caller has to give fixed names. A declaration is refused where a name is not 1 to 64 lowercase ASCII letters, digits, '_' or '-'. That keeps out free text and addresses. An identifier of a person can have that form, and nothing refuses it.
-    -- Bijection does: it declares two groups whose names, tables and places are constants of its code, declares no counter and never edits the register.
-    -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
-    -- The operator replaces the register without the entry, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
+    -- The same holds of the name of a group. It is stored in every declaration and census head, and logs and alerts print it. No erase finds it, so the caller has to give fixed names. A declaration is refused where a name is not 1 to 64 lowercase ASCII letters, digits, '_' or '-'. That keeps out free text and addresses. An identifier of a person can have that form, and nothing refuses it.
+    -- Bijection does: it declares two groups whose names, tables and places are constants of its code, and never edits the register.
+    -- While the member has not resolved the erase, every place that a group spells is taken as reached.
+    -- The operator replaces the register without the group, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
     -- So whatever holds the read floor at or before the edit holds such an erase too: a pin, a wakeup lane with a pending wake, or the fence of a suspension from the time of the edit. A suspension holds an erase nowhere else. No RaiseFloor is admitted there, so the end of the suspension ends it.
-    -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
-    -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
-    -- A group's place has to have a live row, whenever it was written.
+    -- A place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
+    -- The place has to have a live row, whenever it was written.
     -- A row from before the present table of its name is not live, also where the census of a root by an earlier build still counts it.
     -- A review that took such a row for a live one before this rule has settled, and no pass opens it again.
     -- The census keeps a row's group and not its place. A group of one place proves the row's place, and so does the iid of a row of a placed table where no two places of the group share a prefix. Otherwise nothing proves it, and the erase waits until the operator splits the group.
     when: MemberImagesRetired(member, erase)
     ensures:
-        (for counter in member.kept_census_counters: not erase.reaches(counter.row) or counter.row.live_after(erase))
         (for group in member.kept_census_groups: (for place in group.spelled_places: not erase.ends_row_at(group.table, place) or place.has_live_row))
 }
 

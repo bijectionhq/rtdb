@@ -1759,7 +1759,7 @@ mod tests {
         let admission = initial.index().admitted().admissions(&inventory).unwrap().unwrap();
         let edit = crate::sections::CensusRegisterEdit {
             previous: 1,
-            declaration: rtdb_value::census::CensusRegister::with_counters(2, Vec::new(), Vec::new()).unwrap(),
+            declaration: rtdb_value::census::CensusRegister::new(2, Vec::new()).unwrap(),
         };
         let census = crate::sections::CensusSnapshot {
             entries: vec![crate::sections::PersistedCensus { shard: HOME_OWNER, digest: [7; 32] }],

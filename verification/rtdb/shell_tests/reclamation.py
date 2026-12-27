@@ -88,13 +88,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_inherited_census_requires_the_exact_predecessor_and_issuer_bounds(self):
         for law, original, mutant in (
-            ("only binary row ids and signed amounts enter the measured counter",
-             "counter_slots::amount(has_binary_id,", "counter_slots::amount(true,"),
-            ("only binary row ids and signed amounts enter the measured counter",
-             "Some(Value::I64(value)) => Some(*value),", "Some(Value::I64(_)) => Some(0),"),
-            ("the rebound key names every counter of the same table and selects its bucket",
-             "counter.table == *table && counter.key == self.key", "counter.key == self.key"),
-            ("the rebound key names every counter of the same table and selects its bucket",
+            ("a row is counted in the group of its own table and key",
              "register.bucket(table, &self.key)", "register.bucket(table, &[])"),
             ("a redacted operation deletes the version and only an erase removes its history",
              "StoredOperation::Redacted => Self::Delete,", "StoredOperation::Redacted => Self::Erase,"),
@@ -106,11 +100,7 @@ class ReclamationShellTests(ShellCase):
              "self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))",
              "self.meta.shared_ancestor_through(database)"),
             ("replay compares a derived root after opening the snapshot pages",
-             "?.ok_or_else(|| self.naming_forgotten_drops(mismatch));", "?.or(Ok(derived));"),
-            ("a mismatch passes only where a table was redefined in the commit of its drop",
-             "if redefined.is_empty() { return Ok(None); }", ""),
-            ("a mismatch passes only in the moments of a redefined table",
-             "if !recorded.same_but_for_moments_of(&derived, &redefined) { return Ok(None); }", ""),
+             "BoundedCatalog::check_census_digest(&derived, digest)?;", ""),
             ("one prepared census is bound to the exact predecessor and entry before application",
              "prepared.predecessor != self.head || prepared.sections != entry.sections",
              "prepared.predecessor != self.head"),

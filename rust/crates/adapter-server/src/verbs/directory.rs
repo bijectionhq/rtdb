@@ -295,34 +295,23 @@ fn log_cut_stands(request: &proto::LogicalCensusQuery, cut: Option<&proto::LogCu
 }
 
 fn totals_stand(totals: &proto::CensusTotals) -> bool {
-    directory_step::measurement(totals.live_keys.is_some(), totals.live_keys_moment.len())
-        && directory_step::measurement(totals.logical_key_bytes.is_some(), totals.logical_key_bytes_moment.len())
-        && directory_step::measurement(totals.logical_value_bytes.is_some(), totals.logical_value_bytes_moment.len())
-        && directory_step::measurement(totals.index_bytes.is_some(), totals.index_bytes_moment.len())
-}
-
-fn counters_stand(groups: &proto::logical_census::Groups) -> bool {
-    groups.counters.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
-        && groups.counters.iter().all(|counter| directory_step::counter_fits(
-            counter.name.len(), counter.value.is_some(), counter.moment.len(),
-            groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok(),
-        ))
+    totals.live_keys.is_some() && totals.logical_key_bytes.is_some()
+        && totals.logical_value_bytes.is_some() && totals.index_bytes.is_some()
 }
 
 fn groups_stand(groups: &proto::logical_census::Groups) -> bool {
     groups.ungrouped.as_ref().is_some_and(totals_stand)
-        && directory_step::entries_fit(groups.groups.len(), groups.counters.len(), rtdb_value::census::MAX_CENSUS_ENTRIES)
+        && directory_step::groups_fit(groups.groups.len(), rtdb_value::census::MAX_CENSUS_GROUPS)
         && groups.groups.iter().all(|group| census_step::group_fits(group.name.len(), group.totals.as_ref().is_some_and(totals_stand)))
         && groups.groups.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
-        && counters_stand(groups)
 }
 
-/// A census is unknown only behind a quarantined writer, and one with groups is as late as the caller waits for.
-fn contents_stand(request: &proto::LogicalCensusQuery, census: &proto::LogicalCensus) -> bool {
+/// A census is unknown only behind a quarantined writer.
+fn contents_stand(census: &proto::LogicalCensus) -> bool {
     use proto::logical_census::Contents;
     match census.contents.as_ref() {
         Some(Contents::Unknown(reason)) => *reason == i32::from(proto::CensusUnknown::WriterQuarantined),
-        Some(Contents::Groups(groups)) => !directory_step::is_early(request.final_at_micros, census.as_of_micros) && groups_stand(groups),
+        Some(Contents::Groups(groups)) => groups_stand(groups),
         None => false,
     }
 }
@@ -342,19 +331,12 @@ fn moved_head(request: &proto::LogicalCensusQuery, changed: &proto::logical_cens
     changed.held.as_ref().map(|held| suspension_stands(request, held)).transpose().map(drop)
 }
 
-fn early_census(request: &proto::LogicalCensusQuery, early: &proto::logical_census_entry::NotFinal) -> Result<(), Status> {
-    require_census(directory_step::head_stands(request.expected_head_version, early.head_version)
-        && directory_step::is_early(request.final_at_micros, early.as_of_micros))?;
-    outcome_cut(early.cut.as_ref(), &request.database_id)?;
-    require_census(early.cut.as_ref().is_some_and(valid_read_cut))
-}
-
 fn taken_census(request: &proto::LogicalCensusQuery, census: &proto::LogicalCensus) -> Result<(), Status> {
     require_census(directory_step::head_stands(request.expected_head_version, census.head_version)
         && directory_step::registered(census.register_version, census.register_digest.len()))?;
     outcome_cut(census.cut.as_ref(), &request.database_id)?;
     require_census(census.cut.as_ref().is_some_and(valid_read_cut) && log_cut_stands(request, census.log_cut.as_ref())
-        && contents_stand(request, census))
+        && contents_stand(census))
 }
 
 pub(crate) fn logical_census_reply(
@@ -363,7 +345,6 @@ pub(crate) fn logical_census_reply(
     use proto::logical_census_entry::Outcome;
     match outcome {
         Outcome::HeadChanged(changed) => moved_head(request, changed),
-        Outcome::NotFinal(early) => early_census(request, early),
         Outcome::Census(census) => taken_census(request, census),
         Outcome::Refusal(refusal) => require_census(refusal_told(refusal) && refusal.recorded_cut.is_none()),
     }

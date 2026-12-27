@@ -1331,11 +1331,11 @@ fn a_lost_number_of_a_request_is_refused_and_never_read_as_zero() {
 }
 
 #[test]
-fn census_register_preserves_canonical_order_selector_identity_and_binary_keys() {
-    use crate::cell::v1::{self as cell, selector::{Kind, Places}};
-    use rtdb_value::{census::{CensusCounter, CensusGroup, CensusRegister}, id::TableRef, place::Selector};
+fn census_register_preserves_canonical_order_and_selector_identity() {
+    use crate::cell::v1::selector::{Kind, Places};
+    use rtdb_value::{census::{CensusGroup, CensusRegister}, id::TableRef, place::Selector};
 
-    let register = CensusRegister::with_counters(7, vec![
+    let register = CensusRegister::new(7, vec![
         CensusGroup {
             name: "zones".into(), table: TableRef::new("app", "places"),
             selector: Selector::Places(BTreeSet::from([vec![255], vec![0, 7]])),
@@ -1344,10 +1344,7 @@ fn census_register_preserves_canonical_order_selector_identity_and_binary_keys()
             name: "families".into(), table: TableRef::new("app", "items"),
             selector: Selector::Family(b"north".to_vec()),
         },
-    ], vec![CensusCounter {
-        name: "balance".into(), table: TableRef::new("public", "accounts"),
-        key: vec![0, 128, 255], field: "n".into(),
-    }]).unwrap();
+    ]).unwrap();
     let wire = protobuf(census_register_to_wire(&register));
     assert_eq!(wire.version, 7);
     assert_eq!(wire.groups.len(), 2);
@@ -1359,8 +1356,4 @@ fn census_register_preserves_canonical_order_selector_identity_and_binary_keys()
     assert_eq!(wire.groups[1].selector.as_ref().unwrap().kind, Some(Kind::Places(Places {
         places: vec![Bytes::from_static(&[0, 7]), Bytes::from_static(&[255])],
     })));
-    assert_eq!(wire.counters, vec![cell::CensusCounter {
-        name: "balance".into(), table: Some(proto::Table { schema: "public".into(), name: "accounts".into() }),
-        key: Bytes::from_static(&[0, 128, 255]), field: "n".into(),
-    }]);
 }

@@ -8,8 +8,8 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn fits(groups: int, counters: int, limit: int) -> bool {
-    groups + counters <= limit
+pub open spec fn fits(groups: int, limit: int) -> bool {
+    groups <= limit
 }
 
 pub open spec fn bucket(found: Option<usize>, count: usize) -> usize {
@@ -29,10 +29,10 @@ pub(crate) fn valid_version(version: u32) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (fits(groups as int, counters as int, limit as int)),
+    ensures out <==> (fits(groups as int, limit as int)),
 ))]
-pub(crate) fn entries_fit(groups: usize, counters: usize, limit: usize) -> bool {
-    groups <= limit && counters <= limit - groups
+pub(crate) fn groups_fit(groups: usize, limit: usize) -> bool {
+    groups <= limit
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -84,13 +84,6 @@ pub(crate) fn names_table(schema: usize, table: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (correct_field && named),
-))]
-pub(crate) fn valid_counter(correct_field: bool, named: bool) -> bool {
-    correct_field && named
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_table && overlaps),
 ))]
 pub(crate) fn intersects(same_table: bool, overlaps: bool) -> bool {
@@ -102,11 +95,4 @@ pub(crate) fn intersects(same_table: bool, overlaps: bool) -> bool {
 ))]
 pub(crate) fn bucket_index(found: Option<usize>, count: usize) -> usize {
     match found { Some(index) => index, None => count }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (count != 0),
-))]
-pub(crate) fn hash_counters(count: usize) -> bool {
-    count != 0
 }

@@ -11,48 +11,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What an erase ended of one row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Ended {
-    /// Single versions, as an erase by unit does. Any other version of the row is outside the erase.
-    Versions,
-    /// Every version up to the erase.
-    Whole,
-}
-
-/// An unknown list of reached rows keeps every counter in the review.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == !(reached matches Some(count) && count == 0),
-))]
-// lean-link: erase_review = RTDB.Erase.Review.CounterNeeded
-pub(super) fn counter_needed(reached: Option<usize>) -> bool {
-    match reached { Some(count) => count != 0, None => true }
-}
-
-/// A whole-row erase dominates selected versions, in either journal order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Whole <==> (prior is Whole || more is Whole),
-))]
-pub(super) fn combine_end(prior: Ended, more: Ended) -> Ended {
-    match prior {
-        Ended::Whole => Ended::Whole,
-        Ended::Versions => more,
-    }
-}
-
-/// A version that the newest root has of a counted row.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-pub(super) struct RootVersion {
-    pub version: u64,
-    /// It is of the present table of that name, and no erase covers it.
-    pub shown: bool,
-    /// What the erase ended under the iid that this version is stored under. A row can have several.
-    pub reached: Reached,
-}
-
 /// An entry of an expiry index for a row that the erase reached.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) struct NamedEnd {
@@ -66,50 +24,14 @@ pub(super) struct NamedEnd {
     pub asked: bool,
 }
 
-/// What the erase under review ended under one iid.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[derive(Clone, Copy)]
-pub(super) enum Reached {
-    /// Single versions, each by its name. Any other version is outside the erase.
-    Versions,
-    /// Every version through this one, from which on the member's history reflects the erase.
-    Through(u64),
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// Whether the version stands after the erase.
-pub(super) open spec fn stands(of: RootVersion) -> bool {
-    of.shown && (of.reached matches Reached::Through(at) ==> of.version > at)
-}
 
 /// Whether a version that stands has the end that the entry names, or the entry is not asked.
 pub(super) open spec fn may_stay(entry: NamedEnd) -> bool {
     !entry.asked || entry.left@.contains(entry.at)
 }
 
-}
-
-/// Whether a version of a row that the erase reached is outside the erase.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stands(of)))]
-pub(super) fn is_standing(of: RootVersion) -> bool {
-    match of.reached {
-        Reached::Versions => of.shown,
-        Reached::Through(erase) => of.shown && of.version > erase,
-    }
-}
-
-/// A whole-row erase needs a strictly newer write. A selective erase relies on the version mask.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (shown && (ended is Whole ==> version > reflected_at)),
-))]
-pub(super) fn counted_row_stands(ended: Ended, reflected_at: u64, version: u64, shown: bool) -> bool {
-    let reached = match ended {
-        Ended::Versions => Reached::Versions,
-        Ended::Whole => Reached::Through(reflected_at),
-    };
-    is_standing(RootVersion { version, shown, reached })
 }
 
 /// In a group with several places, matching bytes count only for an unambiguous placement prefix.
@@ -164,7 +86,7 @@ pub(super) fn holds_erase(entries: &[NamedEnd]) -> Option<usize> {
     None
 }
 
-/// Only a positive sighting in the current root releases a counter or a group.
+/// Only a positive sighting in the current root releases a group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !(sighting matches Some(live) && live),
 ))]

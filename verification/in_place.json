@@ -4943,10 +4943,9 @@
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::covers_time": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::created_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::entries_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::groups_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::exact_cut": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::exact_start": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -4958,10 +4957,8 @@
         "rtdb_adapter_server::verbs::directory::directory_step::head_moved": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::head_numbers_stand": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::head_stands": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::is_early": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::is_new_pin": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::log_cut_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::measurement": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::none_there": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::opening_reaches": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::owner_advances": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -5518,12 +5515,6 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",
           "find": "after.is_none() && limit != 0",
           "replace": "limit != 0"
-        },
-        "counter_shadows_group": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::counter_fits",
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "name != 0 && !also_group && measurement(present, moment)",
-          "replace": "name != 0 && measurement(present, moment)"
         },
         "counter_restricted_reader": {
           "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_reader",
@@ -6322,12 +6313,6 @@
           "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
           "find": "now - named.since >= LASTING_SECONDS",
           "replace": "now - named.since < LASTING_SECONDS"
-        },
-        "truncated_census_moment": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::measurement",
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "    present && moment == 16",
-          "replace": "    present && moment <= 16"
         },
         "truncated_coordinates": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span",
@@ -7986,11 +7971,11 @@
           "find": "(None, Some(_)) => false,",
           "replace": "(None, Some(_)) => true,"
         },
-        "w18_c10_dir_entries_fit": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::entries_fit",
+        "w18_c10_dir_groups_fit": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::groups_fit",
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "groups <= most && counters <= most - groups",
-          "replace": "groups <= most && counters <= most"
+          "find": "    groups <= most\n",
+          "replace": "    groups < most\n"
         },
         "w18_c10_dir_exact_cut": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::exact_cut",
@@ -8015,12 +8000,6 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "=> head != 0 && version == head,",
           "replace": "=> head != 0,"
-        },
-        "w18_c10_dir_is_early": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::is_early",
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "=> as_of < at,",
-          "replace": "=> as_of <= at,"
         },
         "w18_c10_dir_is_new_pin": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::is_new_pin",
@@ -12665,11 +12644,8 @@
         "rtdb_cell::head_access::listed_deadlines::listed_deadlines_step::skip_fork": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
         "rtdb_cell::head_access::listed_deadlines::listed_deadlines_step::within_limit": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
         "rtdb_cell::head_access::listed_deadlines::listed_deadlines_step::wrong_pool": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-        "rtdb_cell::head_access::logical_census::logical_census_step::final_after_mark": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
         "rtdb_cell::head_access::logical_census::logical_census_step::head_fate": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
         "rtdb_cell::head_access::logical_census::logical_census_step::is_asked_head": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-        "rtdb_cell::head_access::logical_census::logical_census_step::is_final": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-        "rtdb_cell::head_access::logical_census::logical_census_step::needs_mark": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
         "rtdb_cell::head_access::logical_census::logical_census_step::read_time": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
         "rtdb_cell::head_access::logical_census::logical_census_step::stood_still": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
         "rtdb_cell::head_access::remote_idle_beacon::call_step::call_fault": "rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs",
@@ -16101,13 +16077,6 @@
           "find": "    if eligible <= most as usize { eligible } else { most as usize }\n",
           "replace": "    eligible\n"
         },
-        "w18_c06_census_final_after_mark": {
-          "function": "rtdb_cell::head_access::logical_census::logical_census_step::final_after_mark",
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "if cut >= marked && time > as_of {",
-          "replace": "if time > as_of {",
-          "defect": "Believes a mark that was made above the totals."
-        },
         "w18_c06_census_head_fate": {
           "function": "rtdb_cell::head_access::logical_census::logical_census_step::head_fate",
           "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
@@ -16121,20 +16090,6 @@
           "find": "        Some(asked) => asked == version,\n",
           "replace": "        Some(_) => true,\n",
           "defect": "Answers for another head than the one asked for."
-        },
-        "w18_c06_census_is_final": {
-          "function": "rtdb_cell::head_access::logical_census::logical_census_step::is_final",
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "        Some(at) => at <= as_of,\n        None => true,\n    }\n}\n\n/// Whether the writer",
-          "replace": "        Some(_) => true,\n        None => true,\n    }\n}\n\n/// Whether the writer",
-          "defect": "Gives totals that a batch can still change."
-        },
-        "w18_c06_census_needs_mark": {
-          "function": "rtdb_cell::head_access::logical_census::logical_census_step::needs_mark",
-          "file": "rust/crates/cell/src/head_access/logical_census/logical_census_step.rs",
-          "find": "as_of < at,",
-          "replace": "as_of <= at,",
-          "defect": "Asks the writer for a mark of totals that are final already."
         },
         "w18_c06_census_read_time": {
           "function": "rtdb_cell::head_access::logical_census::logical_census_step::read_time",
@@ -35339,13 +35294,9 @@
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "rtdb_erasure::passes::erasure::named_rows::combine_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "rtdb_erasure::passes::erasure::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "rtdb_erasure::passes::erasure::named_rows::counter_needed": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::has_its_version": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-        "rtdb_erasure::passes::erasure::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::named_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::pass_state::PassState::finish": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
@@ -36034,8 +35985,8 @@
         "erased_census_names_nothing": {
           "function": "rtdb_erasure::passes::erasure::census_names::census_step::names_nothing",
           "file": "rust/crates/erasure/src/passes/erasure/census_names/census_step.rs",
-          "find": "    counters == 0 && groups == 0",
-          "replace": "    counters == 0"
+          "find": "    groups == 0",
+          "replace": "    true"
         },
         "erased_census_tells_place": {
           "function": "rtdb_erasure::passes::erasure::census_names::census_step::tells_place",
@@ -36091,13 +36042,6 @@
           "file": "rust/crates/erasure/src/passes/collection/announcement.rs",
           "find": "    if newest == read_for { return same; }",
           "replace": "    if newest == read_for { return true; }"
-        },
-        "later_selective_erase_resurrects_a_row": {
-          "function": "rtdb_erasure::passes::erasure::named_rows::combine_end",
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "Ended::Whole => Ended::Whole,",
-          "replace": "Ended::Whole => more,",
-          "defect": "A later single-version erase drops a whole-row obligation."
         },
         "lost_idle_claim_gets_sweep": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::record_sweep",
@@ -36375,13 +36319,6 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "None => Ok(Relative::Unsearched)",
           "replace": "None => Ok(Relative::Searched)"
-        },
-        "unknown_rows_skip_a_counter": {
-          "function": "rtdb_erasure::passes::erasure::named_rows::counter_needed",
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "match reached { Some(count) => count != 0, None => true }",
-          "replace": "match reached { Some(count) => count != 0, None => false }",
-          "defect": "An unknown reach list is treated as empty."
         },
         "unreadable_units_only_count_at_exhaustion": {
           "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::leave_unread",
@@ -38158,12 +38095,6 @@
           "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
           "find": "    knew_roots && answered\n}",
           "replace": "    answered\n}"
-        },
-        "whole_row_erase_spares_the_counter": {
-          "function": "rtdb_erasure::passes::erasure::named_rows::counted_row_stands",
-          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
-          "find": "Ended::Whole => Reached::Through(reflected_at),",
-          "replace": "Ended::Whole => Reached::Versions,"
         },
         "youngest_age_reported": {
           "function": "rtdb_erasure::pending_retirements::late::oldest",
@@ -40913,33 +40844,22 @@
         "rtdb_fold_persisted::catalog::roots::roots_step::records_path": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::request": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::writing": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
-        "rtdb_fold_persisted::census::census_step::agrees_or_excused": "rust/crates/fold-persisted/src/census/census_step.rs",
-        "rtdb_fold_persisted::census::census_step::counter_after": "rust/crates/fold-persisted/src/census/census_step.rs",
-        "rtdb_fold_persisted::census::census_step::counters_together": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::counts_table": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::enters_index": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::entries_with": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::fits_register": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::key_weight": "rust/crates/fold-persisted/src/census/census_step.rs",
-        "rtdb_fold_persisted::census::census_step::moments_together": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::census_step::weight_with": "rust/crates/fold-persisted/src/census/census_step.rs",
         "rtdb_fold_persisted::census::counted::census_counts": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::newest_image": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::returned": "rust/crates/fold-persisted/src/census/counted.rs",
-        "rtdb_fold_persisted::census::counter_slots::amount": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-        "rtdb_fold_persisted::census::counter_slots::contribution": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-        "rtdb_fold_persisted::census::counter_slots::slots": "rust/crates/fold-persisted/src/census/counter_slots.rs",
         "rtdb_fold_persisted::census::fold::fold_step::admits_put": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::change_due": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::counts_any": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::earlier_table": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::later": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::regresses": "rust/crates/fold-persisted/src/census/fold_step.rs",
-        "rtdb_fold_persisted::census::fold::fold_step::same_group": "rust/crates/fold-persisted/src/census/fold_step.rs",
-        "rtdb_fold_persisted::census::fold::fold_step::same_heads": "rust/crates/fold-persisted/src/census/fold_step.rs",
-        "rtdb_fold_persisted::census::fold::fold_step::same_slots": "rust/crates/fold-persisted/src/census/fold_step.rs",
-        "rtdb_fold_persisted::census::fold::fold_step::slots_ascend": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::hidden::commit_version": "rust/crates/fold-persisted/src/census/hidden.rs",
         "rtdb_fold_persisted::census::hidden::hidden_by_drop": "rust/crates/fold-persisted/src/census/hidden.rs",
         "rtdb_fold_persisted::census::live::live_step::clocks": "rust/crates/fold-persisted/src/census/live_step.rs",
@@ -40957,7 +40877,6 @@
         "rtdb_fold_persisted::census::register::register_step::forgets_any": "rust/crates/fold-persisted/src/census/register_step.rs",
         "rtdb_fold_persisted::census::register::register_step::has_every_total": "rust/crates/fold-persisted/src/census/register_step.rs",
         "rtdb_fold_persisted::census::register::register_step::names_replaced": "rust/crates/fold-persisted/src/census/register_step.rs",
-        "rtdb_fold_persisted::census::register::register_step::stored_counter": "rust/crates/fold-persisted/src/census/register_step.rs",
         "rtdb_fold_persisted::census::register::register_step::stored_totals": "rust/crates/fold-persisted/src/census/register_step.rs",
         "rtdb_fold_persisted::census::register::register_step::totals_due": "rust/crates/fold-persisted/src/census/register_step.rs",
         "rtdb_fold_persisted::census::restated::masked": "rust/crates/fold-persisted/src/census/restated.rs",
@@ -41220,7 +41139,6 @@
         "rtdb_fold_persisted::history::definitions::definition_step::is_newest": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
         "rtdb_fold_persisted::history::definitions::definition_step::is_redefined": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
         "rtdb_fold_persisted::history::definitions::definition_step::knows_drop": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-        "rtdb_fold_persisted::history::definitions::definition_step::lost_drop": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
         "rtdb_fold_persisted::history::definitions::definition_step::shown_since": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
         "rtdb_fold_persisted::history::definitions::definition_step::since": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
         "rtdb_fold_persisted::history::definitions::definition_step::stands": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
@@ -42507,7 +42425,6 @@
         "rtdb_fold_persisted::sections::plain::RootCovered::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
         "rtdb_fold_persisted::sections::rows::rows_step::batch_fields": "rust/crates/fold-persisted/src/sections/rows_step.rs",
         "rtdb_fold_persisted::sections::rows::rows_step::framing": "rust/crates/fold-persisted/src/sections/rows_step.rs",
-        "rtdb_fold_persisted::sections::sections_step::counter_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::entry_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::group_fields": "rust/crates/fold-persisted/src/sections/sections_step.rs",
         "rtdb_fold_persisted::sections::sections_step::is_base": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -43620,12 +43537,6 @@
           "find": "if mark { Some(Action::Retire(())) } else { None }",
           "replace": "if !mark { Some(Action::Retire(())) } else { None }"
         },
-        "counter_forgets_a_single_match": {
-          "function": "rtdb_fold_persisted::census::counter_slots::contribution",
-          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-          "find": "if matched.is_empty() { 0 } else { n }",
-          "replace": "if matched.len() <= 1 { 0 } else { n }"
-        },
         "counter_owner_zero_disappears": {
           "function": "rtdb_fold_persisted::history::owner_counters::step::write_tenure",
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -43637,12 +43548,6 @@
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
           "find": "Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },\n        Action::Park(cause)",
           "replace": "Action::Retry { delay_micros, attempt: _ } => Action::Retry { delay_micros, attempt: 1 },\n        Action::Park(cause)"
-        },
-        "counter_without_a_binary_id": {
-          "function": "rtdb_fold_persisted::census::counter_slots::amount",
-          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
-          "find": "if !binary { return None; }",
-          "replace": "if binary { return None; }"
         },
         "decimal_shape_uses_a_smaller_precision": {
           "function": "rtdb_fold_persisted::typed_cell::layout::decimal_shape",
@@ -44888,7 +44793,7 @@
         "w14_c01_census_fold_admits_put": {
           "function": "rtdb_fold_persisted::census::fold::fold_step::admits_put",
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "Some(same) => same, None",
+          "find": "Some(held) => held == bucket, None",
           "replace": "Some(_) => true, None"
         },
         "w14_c01_census_fold_change_due": {
@@ -44920,30 +44825,6 @@
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
           "find": "pub(super) fn regresses(at: i64, held: i64) -> bool {\n    at < held",
           "replace": "pub(super) fn regresses(at: i64, held: i64) -> bool {\n    at <= held"
-        },
-        "w14_c01_census_fold_same_group": {
-          "function": "rtdb_fold_persisted::census::fold::fold_step::same_group",
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "    bucket == other && same_slots(slots, others)",
-          "replace": "    same_slots(slots, others)"
-        },
-        "w14_c01_census_fold_same_heads": {
-          "function": "rtdb_fold_persisted::census::fold::fold_step::same_heads",
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "cut.0 == cut.1 && moment.0 == moment.1 && rows.0 == rows.1\n}",
-          "replace": "cut.0 == cut.1 && rows.0 == rows.1\n}"
-        },
-        "w14_c01_census_fold_same_slots": {
-          "function": "rtdb_fold_persisted::census::fold::fold_step::same_slots",
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "        if left[next] != right[next] {\n            return false;",
-          "replace": "        if left[next] != right[next] {\n            return true;"
-        },
-        "w14_c01_census_fold_slots_ascend": {
-          "function": "rtdb_fold_persisted::census::fold::fold_step::slots_ascend",
-          "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "if slots[next - 1] >= slots[next] {\n            return false;",
-          "replace": "if slots[next - 1] >= slots[next] {\n            return true;"
         },
         "w14_c02_sql_step_asked_from": {
           "function": "rtdb_fold_persisted::index::sql::sql_step::asked_from",
@@ -45839,27 +45720,6 @@
           "find": "        Some(false) => Writing::Other,",
           "replace": "        Some(false) => Writing::Again,"
         },
-        "w17_c05_census_agrees_or_excused": {
-          "function": "rtdb_fold_persisted::census::census_step::agrees_or_excused",
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    excused || same\n",
-          "replace": "    same\n",
-          "defect": "Holds an excused moment to the other aggregate."
-        },
-        "w17_c05_census_counter_after": {
-          "function": "rtdb_fold_persisted::census::census_step::counter_after",
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    let next = held as i128 + comes - left;\n",
-          "replace": "    let next = held as i128 + comes + left;\n",
-          "defect": "Adds what the replaced row counted."
-        },
-        "w17_c05_census_counters_together": {
-          "function": "rtdb_fold_persisted::census::census_step::counters_together",
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    counter_after(one, None, Some(other))\n",
-          "replace": "    counter_after(one, None, None)\n",
-          "defect": "Leaves the counter of a shard out."
-        },
         "w17_c05_census_counts_table": {
           "function": "rtdb_fold_persisted::census::census_step::counts_table",
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
@@ -45884,9 +45744,9 @@
         "w17_c05_census_fits_register": {
           "function": "rtdb_fold_persisted::census::census_step::fits_register",
           "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "    totals > 0 && totals - 1 == groups && values == counters\n",
-          "replace": "    totals > 0 && totals - 1 == groups\n",
-          "defect": "Admits an aggregate with a counter too few."
+          "find": "    totals > 0 && totals - 1 == groups\n",
+          "replace": "    totals > 0 && totals - 1 <= groups\n",
+          "defect": "Admits an aggregate with a total too few."
         },
         "w17_c05_census_key_weight": {
           "function": "rtdb_fold_persisted::census::census_step::key_weight",
@@ -45894,13 +45754,6 @@
           "find": "{ length + 1 } else { length }\n",
           "replace": "{ length } else { length }\n",
           "defect": "Weighs a key without its kind."
-        },
-        "w17_c05_census_moments_together": {
-          "function": "rtdb_fold_persisted::census::census_step::moments_together",
-          "file": "rust/crates/fold-persisted/src/census/census_step.rs",
-          "find": "        held - (u128::MAX - delta) - 1\n",
-          "replace": "        held - (u128::MAX - delta)\n",
-          "defect": "Wraps a moment one too high."
         },
         "w17_c05_census_weight_with": {
           "function": "rtdb_fold_persisted::census::census_step::weight_with",
@@ -46028,12 +45881,6 @@
           "find": "{ Shape::Open } else { Shape::Refused }",
           "replace": "{ Shape::Open } else { Shape::Open }"
         },
-        "w17_c07_sections_counter_fields": {
-          "function": "rtdb_fold_persisted::sections::sections_step::counter_fields",
-          "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
-          "find": "=> Err(CounterGap::Field)",
-          "replace": "=> Err(CounterGap::Key)"
-        },
         "w17_c07_sections_entry_fields": {
           "function": "rtdb_fold_persisted::sections::sections_step::entry_fields",
           "file": "rust/crates/fold-persisted/src/sections/sections_step.rs",
@@ -46130,13 +45977,6 @@
           "find": "dropped || generation > 0",
           "replace": "dropped && generation > 0",
           "defect": "Misses an entry that follows a drop."
-        },
-        "w18_c02_definition_lost_drop": {
-          "function": "rtdb_fold_persisted::history::definitions::definition_step::lost_drop",
-          "file": "rust/crates/fold-persisted/src/history/definitions/definition_step.rs",
-          "find": "pub(super) fn lost_drop(oldest: Option<u64>) -> bool {\n    match oldest {\n        Some(generation) => generation > 0",
-          "replace": "pub(super) fn lost_drop(oldest: Option<u64>) -> bool {\n    match oldest {\n        Some(generation) => generation == 0",
-          "defect": "Finds a forgotten drop where none ever was."
         },
         "w18_c02_definition_shown_since": {
           "function": "rtdb_fold_persisted::history::definitions::definition_step::shown_since",
@@ -46720,20 +46560,14 @@
         "w20_c06_register_has_every_total": {
           "function": "rtdb_fold_persisted::census::register::register_step::has_every_total",
           "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "totals == due && counters == declared",
-          "replace": "totals == due"
+          "find": "totals == due",
+          "replace": "totals <= due"
         },
         "w20_c06_register_names_replaced": {
           "function": "rtdb_fold_persisted::census::register::register_step::names_replaced",
           "file": "rust/crates/fold-persisted/src/census/register_step.rs",
           "find": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous == newest",
           "replace": "fn names_replaced(previous: u32, newest: u32) -> bool {\n    previous <= newest"
-        },
-        "w20_c06_register_stored_counter": {
-          "function": "rtdb_fold_persisted::census::register::register_step::stored_counter",
-          "file": "rust/crates/fold-persisted/src/census/register_step.rs",
-          "find": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoMoment",
-          "replace": "fn stored_counter<M>(value: Option<i64>, moment: Option<M>) -> StoredCounter<M> {\n    match value {\n        None => StoredCounter::NoValue,\n        Some(value) => match moment {\n            None => StoredCounter::NoValue"
         },
         "w20_c06_register_stored_totals": {
           "function": "rtdb_fold_persisted::census::register::register_step::stored_totals",
@@ -47218,8 +47052,8 @@
         "w21_c19_timeline_unversioned": {
           "function": "rtdb_fold_persisted::census::timeline::timeline_step::unversioned",
           "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
-          "find": "    (0, system_from, 0, 0)\n",
-          "replace": "    (0, 0, 0, 0)\n"
+          "find": "    (system_from, 0, 0)\n",
+          "replace": "    (0, 0, 0)\n"
         },
         "w22_c01_aside_is_cut": {
           "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_cut",
@@ -129760,14 +129594,12 @@
         "rtdb_value::cell::routing::Cell::number": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::cell::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::census::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
-        "rtdb_value::census::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::fixed_name": "rust/crates/value/src/census_step.rs",
-        "rtdb_value::census::census_step::hash_counters": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::groups_fit": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::intersects": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::name_byte": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::name_length": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::names_table": "rust/crates/value/src/census_step.rs",
-        "rtdb_value::census::census_step::valid_counter": "rust/crates/value/src/census_step.rs",
         "rtdb_value::census::census_step::valid_version": "rust/crates/value/src/census_step.rs",
         "rtdb_value::claim::claim_step::at_capacity": "rust/crates/value/src/claim_step.rs",
         "rtdb_value::claim::claim_step::bad_range": "rust/crates/value/src/claim_step.rs",
@@ -134823,23 +134655,17 @@
           "find": "    match found { Some(index) => index, None => count }\n",
           "replace": "    match found { Some(index) => index, None => 0 }\n"
         },
-        "w21_c16_census_entries_fit": {
-          "function": "rtdb_value::census::census_step::entries_fit",
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    groups <= limit && counters <= limit - groups\n",
-          "replace": "    groups < limit && counters <= limit - groups\n"
-        },
         "w21_c16_census_fixed_name": {
           "function": "rtdb_value::census::census_step::fixed_name",
           "file": "rust/crates/value/src/census_step.rs",
           "find": "    while at < name.len() {",
           "replace": "    while at < name.len() - 1 {"
         },
-        "w21_c16_census_hash_counters": {
-          "function": "rtdb_value::census::census_step::hash_counters",
+        "w21_c16_census_groups_fit": {
+          "function": "rtdb_value::census::census_step::groups_fit",
           "file": "rust/crates/value/src/census_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
+          "find": "(groups: usize, limit: usize) -> bool {\n    groups <= limit\n",
+          "replace": "(groups: usize, limit: usize) -> bool {\n    groups < limit\n"
         },
         "w21_c16_census_intersects": {
           "function": "rtdb_value::census::census_step::intersects",
@@ -134864,12 +134690,6 @@
           "file": "rust/crates/value/src/census_step.rs",
           "find": "    schema != 0 && table != 0\n",
           "replace": "    schema != 0 || table != 0\n"
-        },
-        "w21_c16_census_valid_counter": {
-          "function": "rtdb_value::census::census_step::valid_counter",
-          "file": "rust/crates/value/src/census_step.rs",
-          "find": "    correct_field && named\n",
-          "replace": "    named\n"
         },
         "w21_c16_census_valid_version": {
           "function": "rtdb_value::census::census_step::valid_version",

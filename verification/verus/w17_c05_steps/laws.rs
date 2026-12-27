@@ -90,22 +90,6 @@ proof fn lists_count_in_any_order(entries: u64, one: usize, other: usize)
 {
 }
 
-/// A counter is back where it was once a row that came is gone.
-proof fn a_row_that_comes_and_goes_leaves_its_counter(held: i64, row: i64)
-    requires census_step::is_count(census_step::moved(held, None, Some(row))),
-    ensures census_step::moved(census_step::moved(held, None, Some(row)) as i64, Some(row), None) == held,
-{
-}
-
-/// Shards merge their moments to one sum in any order.
-proof fn moments_merge_in_any_order(one: u128, other: u128, third: u128)
-    ensures
-        census_step::wrapped(one, other) == census_step::wrapped(other, one),
-        census_step::wrapped(census_step::wrapped(one, other) as u128, third)
-            == census_step::wrapped(one, census_step::wrapped(other, third) as u128),
-{
-}
-
 /// The entry walk exposes both members and reads the key or field name before the value.
 fn pair_in_order<T: Copy>(first: T, second: T) -> (out: (usize, T, T))
     ensures out == (2usize, first, second),
@@ -131,5 +115,4 @@ proof fn a_hash_goes_on_from_its_beginning(state: u32, bytes: Seq<u8>, count: in
             == equality_step::fnv(equality_step::fnv_of(state, bytes, count - 1), bytes[count - 1]),
 {
 }
-
 }
