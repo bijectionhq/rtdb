@@ -29,6 +29,15 @@ theorem samples_iff_possible (chance : Nat) : samples chance ↔ ∃ draw, injec
 
 def reachable (cut running : Bool) : Prop := running = true ∧ cut = false
 
+def stillRunning (running lostPower : Bool) : Prop :=
+  running = true ∧ lostPower = false
+
+theorem power_loss_blocks_calls (running live cut : Bool)
+    (step : live = true ↔ stillRunning running true) : ¬ reachable cut live := by
+  intro connected
+  have kept := step.mp connected.1
+  simp [stillRunning] at kept
+
 def answered (requestLost answerLost : Bool) : Prop :=
   requestLost = false ∧ answerLost = false
 

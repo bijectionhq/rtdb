@@ -54,5 +54,12 @@
     "find": "value < i64::MIN { i64::MIN as int }",
     "replace": "value < i64::MIN { i64::MAX as int }",
     "theorem": "link_wall_range"
+  },
+  {
+    "name": "keep_powerless_session",
+    "file": "rust/crates/sim/src/trace.rs",
+    "find": "running && !lost_power",
+    "replace": "running",
+    "theorem": "link_survives_work"
   }
 ]

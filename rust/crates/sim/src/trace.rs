@@ -12,6 +12,11 @@ verus! {
 pub open spec fn end_mismatch(common: usize, left: usize, right: usize) -> Option<usize> {
     if common < left || common < right { Some(common) } else { None }
 }
+
+// lean-link: sim_values = RTDB.Serve.SimValues.stillRunning
+pub open spec fn survives_work(running: bool, lost_power: bool) -> bool {
+    running && !lost_power
+}
 }
 
 /// What a handle asked for.
@@ -72,6 +77,39 @@ pub struct Effect {
 ))]
 pub(crate) fn link_effect(cut: bool) -> EffectKind {
     if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed }
+}
+
+/// The session stops before the power loss is recorded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        final(running).is_some() <==> survives_work(old(running).is_some(), lost_power),
+        *final(running) == if lost_power { None } else { *old(running) },
+        out == if lost_power { Some(EffectKind::LostPower) } else { None },
+))]
+pub(crate) fn power_effect<T>(running: &mut Option<T>, lost_power: bool) -> Option<EffectKind> {
+    if lost_power {
+        *running = None;
+        Some(EffectKind::LostPower)
+    } else {
+        None
+    }
+}
+
+/// Only a successful reopen publishes a session and a restart event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match opened {
+        Ok(session) => *final(running) == Some(session) && out == Ok(EffectKind::Restarted),
+        Err(error) => *final(running) == *old(running) && out == Err(error),
+    },
+))]
+pub(crate) fn restart_effect<T, E>(running: &mut Option<T>, opened: Result<T, E>) -> Result<EffectKind, E> {
+    match opened {
+        Ok(session) => {
+            *running = Some(session);
+            Ok(EffectKind::Restarted)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// A pending look has no observable effect, regardless of how often the follower polls.
@@ -147,6 +185,19 @@ impl EffectTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_reopen_after_power_loss_keeps_the_session_down() {
+        let mut running = Some(7);
+        assert_eq!(power_effect(&mut running, false), None);
+        assert_eq!(running, Some(7));
+        assert_eq!(power_effect(&mut running, true), Some(EffectKind::LostPower));
+        assert_eq!(running, None);
+        assert_eq!(restart_effect(&mut running, Err(42)), Err(42));
+        assert_eq!(running, None);
+        assert_eq!(restart_effect(&mut running, Ok::<_, u8>(8)), Ok(EffectKind::Restarted));
+        assert_eq!(running, Some(8));
+    }
 
     #[test]
     fn only_a_completed_look_leaves_a_changes_event() {

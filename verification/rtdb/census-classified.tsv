@@ -31141,10 +31141,10 @@ rust/crates/sim/src/database.rs	heal_link	shell	Sends the heal command through t
 rust/crates/sim/src/database.rs	limit_disk	shell	Sets the simulated capacity and records the supplied limit.
 rust/crates/sim/src/database.rs	link	shell	Updates the cut flag under the machine lock, records trace::link_effect and wakes followers.
 rust/crates/sim/src/database.rs	new	shell	Binds the supplied seed to the calm profile, default epoch and one millisecond call duration.
-rust/crates/sim/src/database.rs	notice_power_loss	shell	Observes disk power while the session is live, detaches the stopped session and records LostPower.
+rust/crates/sim/src/database.rs	notice_power_loss	shell	Passes the disk power reading and session slot to trace::power_effect and records its event when present.
 rust/crates/sim/src/database.rs	open	shell	Wires seeded ports, virtual clock, memory disk and turn notifications, opening the embedded session with the requested absence policy before enabling faults.
 rust/crates/sim/src/database.rs	pass	shell	Holds the machine lock while forwarding the caller's wait to the clock.
-rust/crates/sim/src/database.rs	restart	shell	Detaches the old session, crashes a powerless disk, masks faults across reopen, restores the profile and publishes only a successful restart.
+rust/crates/sim/src/database.rs	restart	shell	Detaches the old session, crashes a powerless disk, masks faults during reopen and restores the profile before trace::restart_effect installs the result and selects the event.
 rust/crates/sim/src/database.rs	set_profile	shell	Installs the profile under the machine lock, applies DiskFaults::on_disk and records ProfileSet.
 rust/crates/sim/src/database.rs	skew_wall	shell	Forwards the wall offset to the atomic clock and records ClockSkewed.
 rust/crates/sim/src/database.rs	source	shell	Exposes the underlying I/O error only for the Failed variant.

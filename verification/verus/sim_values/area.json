@@ -35,7 +35,9 @@
     "proof::trace::link_effect": "rust/crates/sim/src/trace.rs",
     "proof::faults::DiskFaults::at_crash": "rust/crates/sim/src/faults.rs",
     "proof::trace::follow_effect": "rust/crates/sim/src/trace.rs",
-    "proof::link::missed": "rust/crates/sim/src/link.rs"
+    "proof::link::missed": "rust/crates/sim/src/link.rs",
+    "proof::trace::power_effect": "rust/crates/sim/src/trace.rs",
+    "proof::trace::restart_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
     "sim_new": {
@@ -527,6 +529,74 @@
         {
           "file": "rust/crates/sim/src/link.rs",
           "function": "observed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_power_effect": {
+      "defect": "Records power loss without stopping the session.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "*running = None;",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "power_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_power_silent": {
+      "defect": "Drops the event for a stopped session.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "        Some(EffectKind::LostPower)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "power_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_restart_effect": {
+      "defect": "Reports success without installing the reopened session.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "*running = Some(session);",
+          "replace": "*running = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "restart_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_restart_error": {
+      "defect": "Publishes a restart despite an open failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(error) => Ok(EffectKind::Restarted),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "restart_effect",
           "category": "postcondition not satisfied"
         }
       ]

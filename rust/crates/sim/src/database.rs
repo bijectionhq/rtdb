@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     clock::{SimClock, SimWall}, faults::{FaultProfile, PerMille}, handle::SimHandle, link::{self, Lost},
-    trace::{Call, Effect, EffectKind, EffectTrace, follow_effect, link_effect},
+    trace::{Call, Effect, EffectKind, EffectTrace, follow_effect, link_effect, power_effect, restart_effect},
 };
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
@@ -138,9 +138,8 @@ impl Machine {
 
     /// After work on a live session, the machine stops with its disk.
     fn notice_power_loss(&self, state: &mut State) {
-        if self.disk.lost_power() {
-            state.running = None;
-            self.record(state, EffectKind::LostPower);
+        if let Some(kind) = power_effect(&mut state.running, self.disk.lost_power()) {
+            self.record(state, kind);
         }
     }
 
@@ -334,8 +333,8 @@ impl FaultController {
         machine.disk.set_faults(DiskFaults::NONE);
         let opened = machine.open(WhenAbsent::Refuse);
         machine.disk.set_faults(state.faults.disk.on_disk());
-        state.running = Some(opened?);
-        machine.record(&mut state, EffectKind::Restarted);
+        let kind = restart_effect(&mut state.running, opened)?;
+        machine.record(&mut state, kind);
         machine.turned.send_replace(());
         Ok(())
     }

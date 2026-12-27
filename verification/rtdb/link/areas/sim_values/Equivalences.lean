@@ -37,4 +37,8 @@ theorem link_wall_range (value : Int) :
     wall_range value = wallRange value := by
   rfl
 
+theorem link_survives_work (running lostPower : Bool) :
+    survives_work running lostPower ↔ stillRunning running lostPower := by
+  cases running <;> cases lostPower <;> simp [survives_work, stillRunning]
+
 end RTDB.Link.sim_values
