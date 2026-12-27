@@ -8,7 +8,7 @@ mod envelope_step;
 
 use envelope_step::{self as step, Admission, GuardCharge, Recipes, Terminal};
 use super::order::{self, Lane};
-use super::{Condition, Guard, Mutation, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, reaction::ReactionMutation};
+use super::{Condition, Guard, Mutation, SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, SubmitEnvelope, reaction::ReactionMutation};
 
 pub use envelope_step::SubmissionPlan;
 
@@ -22,8 +22,8 @@ pub struct SubmitRecords {
 }
 
 impl SubmitRecords {
-    pub fn fits(self) -> bool {
-        step::records_fit(self.guards, self.mutations, SUBMIT_ENVELOPE.max_guards, SUBMIT_ENVELOPE.max_mutations)
+    pub fn within(self, envelope: SubmitEnvelope) -> bool {
+        step::records_fit(self.guards, self.mutations, envelope.max_guards, envelope.max_mutations)
     }
 }
 
@@ -121,8 +121,16 @@ impl Submit {
     /// The plan that the whole request leaves of `plan`, once each part of it fits.
     fn measured_plan(&self, plan: SubmissionPlan, recipes: Recipes, expects_epochs: bool) -> SubmissionPlan {
         let records = self.records();
-        let within = plan != SubmissionPlan::Inline || step::whole_fits(records.fits(), recipes.bytes, size(self), TOTAL_BYTES);
+        let whole = size(self);
+        let within = plan != SubmissionPlan::Inline
+            || step::whole_fits(records.within(SUBMIT_ENVELOPE), recipes.bytes, whole, TOTAL_BYTES);
         let plan = step::settled(plan, within, self.erases(), expects_epochs);
+        // Every host admits the same batch. The recipes keep the allowance of one read.
+        if recipes.bytes > TOTAL_BYTES
+            || !step::whole_fits(records.within(SUBMIT_BATCH), recipes.bytes, whole, SUBMIT_BATCH.max_bytes as usize)
+        {
+            return SubmissionPlan::Exceeded;
+        }
         // Staged recipes count against the whole operation. Only guard
         // conditions can be partitioned across publication parts.
         if plan == SubmissionPlan::Staged
@@ -249,5 +257,20 @@ mod tests {
         request.guards.push(Guard::Witnessed { sealed: vec![4] });
         assert_eq!(request.local_plan(false), SubmissionPlan::Staged);
         assert_eq!(request.local_plan(true), SubmissionPlan::Exceeded);
+    }
+
+    #[test]
+    fn a_batch_above_one_part_is_admitted_up_to_the_batch_limits() {
+        let mut request = batch();
+        let guard = Guard::Witnessed { sealed: vec![3] };
+        request.guards = vec![guard.clone(); SUBMIT_BATCH.max_guards as usize];
+        assert_eq!(request.local_plan(false), SubmissionPlan::Staged);
+        request.guards.push(guard);
+        assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
+        let wide = Guard::Witnessed { sealed: vec![3; SUBMIT_BATCH.max_bytes_per_operation as usize - 64] };
+        request.guards = vec![wide.clone(); 3];
+        assert_eq!(request.local_plan(false), SubmissionPlan::Staged);
+        request.guards = vec![wide; 5];
+        assert_eq!(request.local_plan(false), SubmissionPlan::Exceeded);
     }
 }

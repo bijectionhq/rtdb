@@ -62,6 +62,8 @@ message Capabilities {
   string logkeeper_revision = 7;
 }
 
+// What one Submit may hold. No caller divides a batch that fits. A part of a staged publication, the erases of one batch
+// and a batch with expect_epochs have a smaller limit: 2048 guards, 2048 mutations and 4 MiB.
 message AppendEnvelope {
   // Counts include both mutation arms and every member of an alternative
   // condition group. An asserting condition is a guard; an add is a mutation.

@@ -1,4 +1,6 @@
 //! Compile one typed decision into a stable sequence of staged requests.
+//! `Submit` takes every batch within `SUBMIT_BATCH` whole, so only a caller that still stages needs this. It goes with the
+//! staging calls.
 //! The caller supplies descriptions at one cut and an envelope measurement.
 //! Only a measured overflow permits subdivision. All measurement errors stop
 //! planning before the caller can send a prefix.

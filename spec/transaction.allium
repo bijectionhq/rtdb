@@ -1674,7 +1674,8 @@ entity TypedSubmit {
 -- The local profile charges the typed encoding and realizes staged work in one decision without a transport.
 -- The hosted profile measures encoded framing and decoded rows under a separate memory allowance.
 -- Exhausting that allowance is a resource refusal and cannot select a different publication route.
--- Data.AdmitPublicationPart takes one typed append envelope under an authenticated publication target.
+-- No batch that Submit admits needs a staged publication. A client sends the whole batch as one request of its Submit stream.
+-- Data.AdmitPublicationPart takes one part envelope under an authenticated publication target.
 -- A publication part pays for its full encoded request and each row named by either arm.
 -- A conditionless false arm is admitted only as a publication part and must contain mutations.
 -- Its acknowledgement carries the durable part digest and exact manifest.
@@ -1813,17 +1814,19 @@ entity AppendWithEpoch {
 
 rule RefuseSubmitOverItsEnvelope {
     -- One submit is one batch and one log append; its envelope is the AppendEnvelope that Capabilities publishes.
-    -- Counts: at most 2048 guards and 2048 mutations, half each of the 4096 records one Logkeeper append carries.
-    -- Hosted transaction binding checks that the portable envelope's combined count equals the log append limit.
+    -- Every host admits the same batch, and no caller divides one: the hosted writer decides it as one decision, as the local profile does.
+    -- Counts: at most 8192 guards and 8192 mutations.
+    -- A staged part, the erases of one batch and a batch under an epoch premise are never divided, so each has the smaller part envelope.
+    -- It is 2048 guards, 2048 mutations and 4 MiB. Hosted transaction binding checks that its combined count equals the log append limit.
     -- Both mutation arms count, and every member of an alternative condition group: an asserting condition is a guard and an add a mutation.
-    -- The encoded submit, excluding the contents of sealed answer recipes, plus the key and value bytes of the typed row each put of either arm names is at most 4 MiB.
+    -- The encoded submit, excluding the contents of sealed answer recipes, plus the key and value bytes of the typed row each put of either arm names is at most 8 MiB.
     -- Each put is charged for its row every time it names it (Row::charged_bytes).
     -- One sealed guard, mutation or other non-predicate condition member, with the row a put names, is at most 2 MiB after the same deduction.
     -- Predicate guards in either arm draw entirely from the whole append byte budget.
     -- Sealed answer recipes across ordinary and conditional guards share the 4 MiB Read and SealedRead budget.
     -- Their handles and protobuf field framing count toward the append.
-    -- So one submit carries at most about 2 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
-    -- The writer judges at most 2048 guard predicates at the ordered predecessor, each with at most 1024 filter terms.
+    -- So one submit carries at most about 4 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
+    -- The writer judges at most 8192 guard predicates at the ordered predecessor, each with at most 1024 filter terms.
     -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut in a 4 MiB request, each predicate at most 1024 filter terms, and each answer page at most 4096 rows.
     -- A submission over any bound is refused AppendEnvelopeExceeded before it is judged; it records nothing and its submit session stays open. The effect is MAY_HAVE_APPLIED, because a Publish may already have ordered the key.
     when: TypedSubmitJudged(submit)

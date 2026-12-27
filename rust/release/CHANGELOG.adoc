@@ -130,6 +130,15 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== One Submit takes a batch of up to 8 MiB
+
+`Submit` admits 8192 guards, 8192 mutations and 8 MiB in one request, in place of 2048, 2048 and 4 MiB, and `Capabilities.append_envelope` says so.
+The embedded database has the same limits. It had none for a batch above the former ones, so it now refuses a batch above the new ones, and answer recipes of more than 4 MiB together.
+The erases of one batch, a batch with `expect_epochs` and one part of a staged publication keep the former limits.
+A caller that staged a batch only for its size sends it with `Submit`.
+`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are unchanged, and go once no caller stages.
+A batch at the limit takes about 256 MiB of the node's execution memory while it is decided.
+
 === A durable wakeup is no longer called a duty
 
 `rtdb_typed::duty` and `rtdb_adapter_api::typed::duty` are `wakeup`, and `DutyAddress` is `WakeupAddress`.

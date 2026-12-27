@@ -132,7 +132,7 @@ impl MemoryDatabase {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
         if !submissions_step::guard_count_within_envelope(
-            submit.all_guards().count(), rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize,
+            submit.all_guards().count(), rtdb_typed::submit::SUBMIT_BATCH.max_guards as usize,
         ) {
             return Err(InvalidFootprint);
         }

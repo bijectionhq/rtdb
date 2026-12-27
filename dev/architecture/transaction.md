@@ -910,9 +910,13 @@ The ordered writer reads the slots named by its deadline seeks after a restore a
 On a fork it also omits a durable arming already ended at the head by an ancestor mask.
 The restored census excludes rows absent at the cap from deadline rewind, and the slot root excludes armings ended by a permanent mask.
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
-One submit is one batch and one log append, bounded by `rtdb_typed::submit::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`.
-At most 2048 guards and 2048 mutations count toward the append, including both arms and every condition member.
-The request's encoding plus the key and value bytes of every named typed row can cost up to 4 MiB.
+One submit is one batch and one log append, bounded by `rtdb_typed::submit::SUBMIT_BATCH`, published as `Capabilities.append_envelope`.
+At most 8192 guards and 8192 mutations count toward the append, including both arms and every condition member.
+The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
+The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
+The caller sends it as one request of the `Submit` stream. The message limit of 64 MiB is above the batch limit, which `rtdb_adapter_server::protocol` checks at compile time, so nothing above HTTP/2 divides a batch.
+`SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for one staged part, for the erases of one batch and for a batch with `expect_epochs`.
+The server charges a call 32 times the bytes of its request, so a batch at the limit needs about 256 MiB of the node's execution memory, which is 512 MiB by default. A node without that room refuses the call for its memory.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
 An exact-destination `PlaceSetUnion` in an `Absent` or `Unchanged` predicate is lowered to its distinct literal places and residual before any guard seek.
@@ -921,9 +925,9 @@ With `typed.place-set-indexed-guard`, an indexed guard resolves registry members
 `Unchanged` opens membership at `since` and judges the signed registry intervals together with the ordinary row predicate at those destinations.
 An empty membership selection supplies no data seek.
 Each put pays for the row it names through `Row::charged_bytes`.
-With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
+With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead, in both hosts.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
-The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
+The hosted transaction adapter checks at compile time that the combined guard and mutation count of `SUBMIT_ENVELOPE` equals Logkeeper's append record limit.
 `rtdb-adapter-api::typed::append` owns the framing and decoded-row accounting shared by client measurement, Submit and publication-part admission.
 The server checks framing before decoding rows and charges each referenced row before lowering.
 Exceeding either bound refuses `AppendEnvelopeExceeded` with `MAY_HAVE_APPLIED`, because the key's receipt is not read yet, and sets `appended_nothing`.
@@ -934,7 +938,7 @@ The refusal ends that submit alone: no other write of the burst is withdrawn and
 A submit that puts samples of an instant series is refused with `LIMIT_KIND_SERIES_BYTES` where the series would take more than `MAX_INSTANT_SERIES_BYTES` (64 MiB) of the next root.
 `InstantSeriesManifest::require_room` decides that in the staging that the author and the replay share, for the author alone, over an upper bound of the encoded size (`root_bytes`).
 Removals and erases of samples pass above the limit, and an erase makes the database smaller there. A removed sample keeps its place in the root until its unit is erased.
-A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
+A submit reads its guards at the ordered predecessor, with at most 8192 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place.
 `Absent` seeks the whole table and `Unchanged` the whole `changes` index, each as one range.
@@ -986,7 +990,8 @@ Erasure redaction always takes precedence over comparing a retained body.
 
 The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.
 Each request names the database and publication key under the authenticated principal.
-Stage accepts the same bounded typed mutation and guard envelope as Submit, with a named Home cell or a half-open numeric cell span.
+No batch that `Submit` admits needs these calls. They stay only until no caller stages, as [the boundary to Bijection](bijection-boundary-endgame.md#one-submit-for-every-batch) says.
+Stage accepts one bounded typed mutation and guard envelope, `SUBMIT_ENVELOPE`, with a named Home cell or a half-open numeric cell span.
 A part can carry both its local condition adds and false-arm mutations.
 A part whose condition lives elsewhere in the manifest can supply its false-arm mutations in an Alternative with no condition.
 A staged SetGlobal belongs to a Home part and remains inert until Publish.

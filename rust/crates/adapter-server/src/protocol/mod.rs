@@ -40,15 +40,21 @@ pub mod seal_evidence;
 pub mod status;
 pub mod watch;
 
-use rtdb_typed::submit::SUBMIT_ENVELOPE;
+use rtdb_typed::submit::SUBMIT_BATCH;
 
+/// What one Submit may hold, whatever a transport or the log makes of it.
 pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
-    max_guards: SUBMIT_ENVELOPE.max_guards,
-    max_mutations: SUBMIT_ENVELOPE.max_mutations,
-    max_bytes: SUBMIT_ENVELOPE.max_bytes,
-    max_bytes_per_operation: SUBMIT_ENVELOPE.max_bytes_per_operation,
+    max_guards: SUBMIT_BATCH.max_guards,
+    max_mutations: SUBMIT_BATCH.max_mutations,
+    max_bytes: SUBMIT_BATCH.max_bytes,
+    max_bytes_per_operation: SUBMIT_BATCH.max_bytes_per_operation,
     max_answer_recipe_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
 };
+
+// One message carries every batch that is admitted, its recipes included, so no caller divides one.
+const _: () = assert!(
+    SUBMIT_BATCH.max_bytes as usize + rtdb_index::read_token::READ_ENVELOPE_BYTES < change_feed::MAX_GRPC_MESSAGE_BYTES
+);
 
 pub use rtdb_adapter_api::status::anomaly_refusal;
 pub use database::gone;

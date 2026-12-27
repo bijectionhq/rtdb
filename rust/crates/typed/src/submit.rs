@@ -1040,7 +1040,7 @@ pub struct Alternative {
     pub on_false: Vec<Mutation>,
 }
 
-/// The per-submit byte, mutation and guard limits owned by the write path.
+/// Byte, mutation and guard limits owned by the write path.
 /// The history window is not counted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SubmitEnvelope {
@@ -1052,11 +1052,21 @@ pub struct SubmitEnvelope {
 
 const MAX_SUBMIT_RECORDS: u32 = 4096;
 
+/// The limits of a piece that is never divided: one staged part, the erases of one batch, and a batch under an epoch premise.
 pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_guards: MAX_SUBMIT_RECORDS / 2,
     max_mutations: MAX_SUBMIT_RECORDS - MAX_SUBMIT_RECORDS / 2,
     max_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
     max_bytes_per_operation: 2 * 1024 * 1024,
+};
+
+/// The limits of one logical batch, the same in every host. Its one decision is one log record, whatever its size.
+/// A host charges the memory of a call for a multiple of these bytes, so a higher limit needs a larger budget there.
+pub const SUBMIT_BATCH: SubmitEnvelope = SubmitEnvelope {
+    max_guards: 4 * SUBMIT_ENVELOPE.max_guards,
+    max_mutations: 4 * SUBMIT_ENVELOPE.max_mutations,
+    max_bytes: 2 * SUBMIT_ENVELOPE.max_bytes,
+    max_bytes_per_operation: SUBMIT_ENVELOPE.max_bytes_per_operation,
 };
 
 /// Physical storage addresses in either mutation arm and the primary condition's adds.

@@ -1,4 +1,4 @@
-//! Shared measurement of Data submit and publication-part append envelopes.
+//! Shared measurement of a Data submit and of one publication part, each against its own envelope.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -9,7 +9,7 @@ use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::{
     erase::binding::{BindingIntent, BindingRef, BoundUnit},
     model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
-    submit::{SUBMIT_ENVELOPE, SubmitRecords},
+    submit::{SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
 use tonic::Status;
@@ -280,6 +280,26 @@ pub enum AppendMode {
     PublicationPart,
 }
 
+impl AppendMode {
+    /// What the whole request may hold. A part is never divided, and neither is a batch under an epoch premise.
+    fn envelope(self, request: &proto::SubmitRequest) -> SubmitEnvelope {
+        match self {
+            Self::Submission if request.expect_epochs.is_none() => SUBMIT_BATCH,
+            Self::Submission | Self::PublicationPart => SUBMIT_ENVELOPE,
+        }
+    }
+}
+
+/// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
+fn erases_fit(request: &proto::SubmitRequest) -> bool {
+    let on_false = request.alternative.iter().flat_map(|arm| &arm.on_false);
+    let (mutations, bytes) = request.mutations.iter().chain(on_false)
+        .filter(|mutation| matches!(mutation.op, Some(proto::mutation::Op::Erase(_))))
+        .fold((0usize, 0usize), |(count, bytes), erase| (count + 1, bytes.saturating_add(erase.encoded_len())));
+    SubmitRecords { guards: 0, mutations }.within(SUBMIT_ENVELOPE)
+        && append_step::operation_fits(bytes, SUBMIT_ENVELOPE.max_bytes as usize)
+}
+
 fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
     if matches!(&guard.guard, Some(proto::guard::Guard::Answer(_))) {
         guard.answer_recipe.len()
@@ -359,14 +379,18 @@ pub fn framing(
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
-    if !records.fits() {
+    let envelope = source.envelope(request);
+    if !records.within(envelope) {
+        return Err(AppendEnvelopeError::EnvelopeExceeded);
+    }
+    if !erases_fit(request) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
     let append_bytes = match source {
         AppendMode::Submission => submit_append_bytes(request, wire_bytes)?,
         AppendMode::PublicationPart => wire_bytes.max(request.encoded_len()),
     };
-    if append_bytes > SUBMIT_ENVELOPE.max_bytes as usize {
+    if append_bytes > envelope.max_bytes as usize {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
     rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
@@ -553,7 +577,7 @@ pub fn measure(
     memory: &Arc<MemoryBudget>,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     let framing = framing(request, wire_bytes, mode)?;
-    let (_, bytes) = decode_rows_columnar(request, framing.bytes, memory)?;
+    let (_, bytes) = decode_rows_columnar(request, framing.bytes, mode, memory)?;
     Ok(AppendUsage { bytes, ..framing })
 }
 
@@ -561,9 +585,10 @@ pub fn measure(
 pub fn decode_rows(
     request: &proto::SubmitRequest,
     append_bytes: usize,
+    mode: AppendMode,
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
-    let charged = charge_named_rows(request, &rows, append_bytes)?;
+    let charged = charge_named_rows(request, &rows, append_bytes, mode.envelope(request))?;
     Ok((rows, charged))
 }
 
@@ -571,10 +596,11 @@ pub fn decode_rows(
 pub fn decode_rows_columnar(
     request: &proto::SubmitRequest,
     append_bytes: usize,
+    mode: AppendMode,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
     let rows = submit_rows_columnar(&request.rows, memory)?;
-    let charged = charge_named_rows_columnar(request, &rows, append_bytes)?;
+    let charged = charge_named_rows_columnar(request, &rows, append_bytes, mode.envelope(request))?;
     Ok((rows, charged))
 }
 
@@ -601,8 +627,9 @@ fn charge_named_rows(
     request: &proto::SubmitRequest,
     rows: &BTreeMap<TableName, Vec<SubmitRow>>,
     append_bytes: usize,
+    envelope: SubmitEnvelope,
 ) -> Result<usize, AppendEnvelopeError> {
-    charge_named_rows_with(request, append_bytes, |table, ordinal| {
+    charge_named_rows_with(request, append_bytes, envelope, |table, ordinal| {
         rows.get(table)
             .and_then(|rows| rows.get(ordinal))
             .map(|row| row.image().charged_bytes())
@@ -613,8 +640,9 @@ fn charge_named_rows_columnar(
     request: &proto::SubmitRequest,
     rows: &BTreeMap<TableName, SubmitBatch>,
     append_bytes: usize,
+    envelope: SubmitEnvelope,
 ) -> Result<usize, AppendEnvelopeError> {
-    charge_named_rows_with(request, append_bytes, |table, ordinal| {
+    charge_named_rows_with(request, append_bytes, envelope, |table, ordinal| {
         rows.get(table).and_then(|batch| batch.row_charged_bytes(ordinal))
     })
 }
@@ -622,11 +650,11 @@ fn charge_named_rows_columnar(
 fn charge_named_rows_with(
     request: &proto::SubmitRequest,
     append_bytes: usize,
+    envelope: SubmitEnvelope,
     row_bytes_for: impl Fn(&TableName, usize) -> Option<usize>,
 ) -> Result<usize, AppendEnvelopeError> {
     use proto::mutation::Op;
 
-    let envelope = SUBMIT_ENVELOPE;
     let arms = request.mutations.iter().chain(
         request
             .alternative
@@ -768,11 +796,30 @@ mod tests {
         };
         let limit = SUBMIT_ENVELOPE.max_bytes as usize;
         let framing = limit - row * 2;
-        let total = |base, bytes| charge_named_rows_with(&request, base, |_, ordinal| (ordinal == 0).then_some(bytes));
+        let total = |base, bytes| charge_named_rows_with(&request, base, SUBMIT_ENVELOPE, |_, ordinal| (ordinal == 0).then_some(bytes));
         assert_eq!(total(framing, row).unwrap(), limit);
         assert!(matches!(total(framing + 1, row), Err(AppendEnvelopeError::EnvelopeExceeded)));
         assert!(matches!(total(0, row + 1), Err(AppendEnvelopeError::EnvelopeExceeded)));
         assert!(matches!(total(0, usize::MAX), Err(AppendEnvelopeError::EnvelopeExceeded)));
+    }
+
+    #[test]
+    fn a_whole_submit_exceeds_one_part_unless_it_expects_epochs() {
+        let request = proto::SubmitRequest {
+            incarnation: Some(proto::submit_request::Incarnation::of(None)),
+            ..Default::default()
+        };
+        let part = SUBMIT_ENVELOPE.max_bytes as usize;
+        let batch = SUBMIT_BATCH.max_bytes as usize;
+        let exceeded = |request: &proto::SubmitRequest, bytes, mode|
+            matches!(framing(request, bytes, mode), Err(AppendEnvelopeError::EnvelopeExceeded));
+        assert_eq!(framing(&request, batch, AppendMode::Submission).unwrap().bytes, batch);
+        assert!(exceeded(&request, batch + 1, AppendMode::Submission));
+        assert!(!exceeded(&request, part, AppendMode::PublicationPart));
+        assert!(exceeded(&request, part + 1, AppendMode::PublicationPart));
+        let bound = proto::SubmitRequest { expect_epochs: Some(Default::default()), ..request };
+        assert!(!exceeded(&bound, part, AppendMode::Submission));
+        assert!(exceeded(&bound, part + 1, AppendMode::Submission));
     }
 
     #[test]

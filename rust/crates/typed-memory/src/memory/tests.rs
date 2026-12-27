@@ -4137,6 +4137,37 @@ fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
 }
 
 #[test]
+fn a_conflicted_batch_above_one_part_keeps_its_reservation_footprint() {
+    use rtdb_typed::{filter::{Column, Compare, Filter}, submit::SUBMIT_ENVELOPE};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(2, "taken", b"fixture/selected")]);
+    let absent = |id| Guard::Absent {
+        predicate: Predicate {
+            table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![id]) }),
+        }
+    };
+    let mut guards = vec![absent(1); SUBMIT_ENVELOPE.max_guards as usize];
+    guards.push(absent(2));
+    let request = Submit {
+        fence_lineage: None, blinding: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: perpetual_key(3),
+        guards,
+        ops: vec![put(5, "wide", b"fixture/primary")],
+        alternative: None,
+        within: None,
+    };
+    let order = reservation::Order::default();
+    let SubmitOrder::Conflict { previous, .. } =
+        db.submit_ordered(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3), &order)
+        else { panic!("the last guard conflicts") };
+    assert!(previous.footprint().is_ok());
+}
+
+#[test]
 fn arm_observations_follow_the_late_unique_selection() {
     use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition};
 

@@ -2519,7 +2519,7 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
     assert!(crate::protocol::lower_data_submit(&writer, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
     assert!(append::framing(&request, request.encoded_len(), AppendMode::PublicationPart).is_ok());
     request.alternative = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide; 3] })),
         on_false: Vec::new(),
     });
     assert!(crate::protocol::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
@@ -2544,7 +2544,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     request.guards = vec![answer(Bytes::from(recipe))];
     request.conditions = 1;
     let wire = request.encoded_len();
-    assert!(wire > APPEND_ENVELOPE.max_bytes as usize);
+    assert!(wire > rtdb_typed::submit::SUBMIT_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
     assert!(matches!(append::framing(&request, wire, AppendMode::PublicationPart), Err(AppendEnvelopeError::EnvelopeExceeded)));
@@ -2621,7 +2621,7 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
     assert_eq!((usage.guards, usage.mutations), (0, 2));
     assert!(usage.bytes >= request.encoded_len() + (2 << 20));
 
-    request.mutations = vec![app_items_put(0); 3];
+    request.mutations = vec![app_items_put(0); 7];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize, "the wire bytes alone fit");
     assert!(matches!(append::measure(&request, request.encoded_len(), AppendMode::Submission, &rtdb_budget::memory::MemoryBudget::new(1 << 26)),
         Err(AppendEnvelopeError::EnvelopeExceeded)));
@@ -2633,7 +2633,7 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
     request.mutations = vec![app_items_put(0)];
     request.alternative = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
-        on_false: vec![app_items_put(0); 2],
+        on_false: vec![app_items_put(0); 6],
     });
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)),

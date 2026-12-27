@@ -330,6 +330,7 @@ message HistoryWindow {
   }
 }
 
+// One whole batch, up to Capabilities.append_envelope. A large batch is one request too, never several.
 message SubmitRequest {
   bytes database_id = 1;
   reserved 2;
@@ -426,6 +427,8 @@ message SubmitRequest {
   bool require_keeper_quorum = 41;
 }
 
+// The staged publication: AdmitPublicationPart, Publish, PublishPages and Abandon. Submit takes every batch within
+// Capabilities.append_envelope whole, so a new caller has no use for these calls. They go with their last caller.
 message PublicationTarget {
   string database = 1;
   bytes database_id = 2;

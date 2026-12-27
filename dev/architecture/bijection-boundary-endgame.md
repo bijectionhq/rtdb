@@ -1,7 +1,7 @@
 # Where RTDB ends and Bijection begins
 
 This is the plan for the last cut between RTDB and Bijection.
-Its first step is built, as [the order of the cut](#the-order-of-the-cut) says. The rest is a proposal.
+Its first step and [one Submit for every batch](#one-submit-for-every-batch) are built and unverified, as [the order of the cut](#the-order-of-the-cut) says. The rest is a proposal.
 
 ## The rule
 
@@ -49,7 +49,7 @@ No primitive names a pool, a member, a shard or a route.
 
 | Today | Endgame |
 | --- | --- |
-| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | Commit. A large batch arrives in parts on the same stream. |
+| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
 | `Read`, `PlanJoinOrder`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. A join order is a planner's matter and leaves the wire. |
 | `ReadFences`, `ListFenceEnrollments`, `ReadGlobalGenerations`, `OwnerCounterPage`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
@@ -102,6 +102,27 @@ Today it grants pools, and the ingress checks the named pool against it before i
 Once no caller names a pool, the certificate has to grant databases or feed-key intervals, or the ingress has to check the pool that it resolved itself.
 The second keeps the present authority and is the one to build.
 
+## One Submit for every batch
+
+`Submit` admits every batch up to `rtdb_typed::submit::SUBMIT_BATCH`, and the embedded database admits the same.
+The caller sends the batch once, repeats the same request after a lost answer, and gets one receipt.
+It holds no part, manifest, lease or cleanup.
+
+The four staging calls never served the message size.
+A gRPC message may have 64 MiB, and HTTP/2 divides it on the connection.
+The calls went around the admission limit of `Submit`, which was 4 MiB, while `Publish` joined the parts into one decision and one log record again.
+So the limit moved, and no second framing was added to the stream: it would need rules for order, loss and memory that the message has already.
+
+A batch still has to fit one log record, which is 4 MiB as stored and 64 MiB before compression.
+A larger decision is refused `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`, staged or not.
+
+What is left:
+
+- **`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are still served.** Bijection's `store_hosted` calls them. They go, with the staging directory of the writer and `rtdb_adapter_api::typed::publication`, once it has stopped.
+- **A staged publication can still be larger than a batch**: its parts together have no limit but the staging stock and the log record. A batch above `SUBMIT_BATCH` has to become two.
+- **An erase beside other edits** is executed last in the embedded database. The hosted `Submit` executes it where it stands.
+- **`rtdb-client` has not landed.** It needs nothing for a large batch except to send it.
+
 ## What the names hide
 
 Not every word that sounds like Bijection is Bijection's. These stay.
@@ -121,6 +142,7 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-value`.
    The ingress reads membership through `PoolRouter`.
    `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
+   Beside it, `Submit` takes every batch, and the staging calls wait for their last caller.
 2. **The router resolves a database.**
    The ingress takes the database id, and `PoolTarget` goes.
    The seven topology calls move to the peer plane once Bijection has stopped reading them.
@@ -138,7 +160,12 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    `rtdb_typed::wakeup` composes a row, a payload row and a deadline from public types.
    Bijection's store port already declares its own table for it, and can own the rest, with its proofs.
 
-## What Bijection has to change for step 1
+## What Bijection has to change
+
+For `Submit`, `store_hosted` sends every batch that `AppendMeter::inline` admits, which now measures against the batch limit, and deletes `client/publication.rs` with its modules `plan`, `cleanup`, `inquiry`, `leases` and `policy`.
+A Publish that is unanswered when it moves has to be settled first, or its database reset.
+
+For step 1:
 
 Bijection pins an RTDB revision, so nothing breaks until it moves the pin.
 Then the `duty` module of its store port takes `rtdb_typed::wakeup::{self, WakeupAddress}`.
