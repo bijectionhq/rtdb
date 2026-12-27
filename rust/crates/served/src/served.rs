@@ -68,6 +68,8 @@ mod breaks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod served_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod served_w45_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod settle_step;
 
 /// What bounds the waits for a former writer of a node's own log to fall silent, as the cell is configured.
@@ -545,7 +547,14 @@ impl<D: ClaimDomain> Revocations<D> {
 
 /// The incidents of a replayed ledger that the ledger before it does not hold.
 fn untold<'a>(told: &'a ServedLedger, replayed: &'a ServedLedger) -> impl Iterator<Item = &'a RevocationIncident> {
-    replayed.incidents().iter().filter(|incident| !told.incidents().contains(incident))
+    let identity = |incident: &RevocationIncident| {
+        let RevocationIncident { db, segment, claim: ServedClaim { position }, frontier } = incident;
+        (db.0, segment.0, position.0, frontier.0)
+    };
+    replayed.incidents().iter().filter(move |incident| {
+        let candidate = identity(incident);
+        told.incidents().iter().all(|previous| served_w45_step::differs(identity(previous), candidate))
+    })
 }
 
 /// The one place an incident is reported: when the record that raises it is in the served log. A process reports each once.
@@ -1004,6 +1013,9 @@ mod tests {
         let before = ServedLedger::replay(&[claimed]);
         let replayed = ServedLedger::replay(&[claimed, lost]);
         assert_eq!(untold(&before, &replayed).count(), 1);
+        let other_frontier = ServedRecord::Revoked { db, segment: SegmentId(5), frontier: Lsn(2) };
+        let other = ServedLedger::replay(&[claimed, other_frontier]);
+        assert_eq!(untold(&other, &replayed).copied().collect::<Vec<_>>(), replayed.incidents());
         assert_eq!(untold(&replayed, &replayed).count(), 0, "a later replay of the same process tells nothing again");
         assert_eq!(untold(&ServedLedger::default(), &replayed).count(), 1, "a new process tells it, because the old one may not have");
     }

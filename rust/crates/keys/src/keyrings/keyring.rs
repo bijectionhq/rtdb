@@ -617,39 +617,57 @@ impl Keyrings {
     /// An error leaves the closure owed, and repeating it finishes one that landed. A keyring that other writers keep
     /// changing refuses [`Error::Busy`].
     pub(super) async fn close_swaps(&self, lineage: LineageId, name: &KeyringName, through: NonZeroU64) -> Result<SwapClosure> {
-        let path = path(lineage, name);
-        let mut stored = match self.lineages.home().read(&path).await {
+        let stored = match self.lineages.home().read(&path(lineage, name)).await {
             Ok(Some(stored)) => Some(stored),
             Ok(None) => return Err(Error::NotFound(name.as_str().to_owned())),
-            // The tombstone may stand in one region only, so the commit below follows it.
+            // The tombstone may stand in one region only, so the commit that follows brings it to both.
             Err(Error::Punctured) => None,
             Err(error) => return Err(error),
         };
+        self.close_from(lineage, name, stored, through).await
+    }
+
+    /// Offers `stored` with its floor raised to `through`, or the copy as it stands where the floor covers that already or no
+    /// copy is left, and answers what both regions then hold. `None` where the keyring is gone.
+    async fn offer_floor<'a>(
+        &'a self, lineage: LineageId, name: &KeyringName, stored: Option<&keyhome::StoredKey<'a>>, through: NonZeroU64,
+    ) -> Result<Option<keyhome::StoredKey<'a>>> {
+        let path = path(lineage, name);
+        let raised = match stored {
+            None => None,
+            Some(stored) => match self.open(lineage, name, stored.payload()).await {
+                Ok(keyring) => self.sealed_floor(lineage, name, keyring.closing(through.get())).await?,
+                Err(error) => return if self.family_gone(lineage, &error).await? { Ok(None) } else { Err(error) },
+            },
+        };
+        let change = match (stored, &raised) {
+            (Some(base), Some(payload)) => Change::Replace { base, payload },
+            _ => Change::Keep,
+        };
+        let held = self.lineages.home().commit(&path, change).await?.held;
+        match held {
+            Held::Retired => Ok(None),
+            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+            Held::Live(latest) => Ok(Some(latest)),
+        }
+    }
+
+    async fn sealed_floor(&self, lineage: LineageId, name: &KeyringName, raised: Option<Keyring>) -> Result<Option<Vec<u8>>> {
+        match raised {
+            Some(raised) => Ok(Some(self.seal(lineage, name, &raised).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The attempts of [`Self::close_swaps`], each on the copy that the one before it lost to.
+    async fn close_from<'a>(
+        &'a self, lineage: LineageId, name: &KeyringName, mut stored: Option<keyhome::StoredKey<'a>>, through: NonZeroU64,
+    ) -> Result<SwapClosure> {
         for attempt in 0..RETRIES {
-            let raised = match &stored {
-                None => None,
-                Some(stored) => match self.open(lineage, name, stored.payload()).await {
-                    Ok(keyring) => match keyring.closing(through.get()) {
-                        Some(closed) => Some(self.seal(lineage, name, &closed).await?),
-                        None => None,
-                    },
-                    Err(error) => return if self.family_gone(lineage, &error).await? { Ok(SwapClosure::Gone) } else { Err(error) },
-                },
-            };
-            let change = match (&stored, &raised) {
-                (Some(base), Some(payload)) => Change::Replace { base, payload },
-                _ => Change::Keep,
-            };
-            let held = self.lineages.home().commit(&path, change).await?.held;
-            match held {
-                Held::Retired => return Ok(SwapClosure::Gone),
-                Held::Absent => return Err(Error::NotFound(name.as_str().to_owned())),
-                Held::Live(latest) => {
-                    let floor = self.open(lineage, name, latest.payload()).await?.closed_through;
-                    if commit_step::swap_closed(Some(through.get()), floor) { return Ok(SwapClosure::Floor(floor)); }
-                    stored = Some(latest);
-                }
-            }
+            let Some(latest) = self.offer_floor(lineage, name, stored.as_ref(), through).await? else { return Ok(SwapClosure::Gone) };
+            let floor = self.open(lineage, name, latest.payload()).await?.closed_through;
+            if commit_step::swap_closed(Some(through.get()), floor) { return Ok(SwapClosure::Floor(floor)); }
+            stored = Some(latest);
             if commit_step::wait_before_retry(attempt, RETRIES) { self.back_off(attempt).await?; }
         }
         Err(Error::Busy("other writers keep changing the keyring whose swaps are to be closed".into()))

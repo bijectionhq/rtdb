@@ -18,6 +18,7 @@ use crate::{
     seek::{self as index, Posting},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_charge;
 pub use page_bytes::AnswerCharge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

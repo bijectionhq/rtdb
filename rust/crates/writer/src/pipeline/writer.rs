@@ -3071,31 +3071,33 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
     }
 }
 
+async fn finish_segments(
+    flush: &mut super::flush::FlushWriter<'_>, epoch: AppendAuthority, evidence: Box<SegmentEvidence>,
+    successor: Option<AbortOnDropHandle<Result<UploadedCut>>>,
+) -> Result<CutStep> {
+    flush.drop_prepared_segments(epoch, *evidence).await?;
+    Ok(successor.map_or(CutStep::Retire, |task| CutStep::Handoff(CutTask::Files { epoch, task })))
+}
+
 /// Takes the step after a finished cut step. A checkpoint step follows its files or another checkpoint step
 /// (`Advance`); a successor's files follow only a finished segment drop, a checkpoint step (`Handoff`).
 async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<CutStep> {
     let (epoch, phase) = ready?;
     let mut flush = database.settled_flush(epoch)?;
-    let (work, attempt) = match phase {
+    let next = match phase {
         CutReady::Files(uploaded) => {
             let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(CutStep::Retire) };
             let task = rtdb_effects::task::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
             return Ok(CutStep::Advance(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
         }
-        CutReady::Tables(prepared) => {
-            let Some(cut) = flush.commit_tables(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
-            (CutWork::Image(cut), 0)
-        }
-        CutReady::Image(image, attempt) => (CutWork::Retention(image), attempt),
-        CutReady::Checkpoint(prepared, attempt) => {
-            let Some(retry) = flush.commit_cut(epoch, *prepared).await? else { return Ok(CutStep::Retire) };
-            (retry, writer_w31_step::next_attempt(attempt))
-        }
-        CutReady::Segments(evidence, successor) => {
-            flush.drop_prepared_segments(epoch, *evidence).await?;
-            return Ok(successor.map_or(CutStep::Retire, |task| CutStep::Handoff(CutTask::Files { epoch, task })));
-        }
+        CutReady::Tables(prepared) => flush.commit_tables(epoch, *prepared).await?
+            .map(|cut| (CutWork::Image(cut), 0)),
+        CutReady::Image(image, attempt) => Some((CutWork::Retention(image), attempt)),
+        CutReady::Checkpoint(prepared, attempt) => flush.commit_cut(epoch, *prepared).await?
+            .map(|retry| (retry, writer_w31_step::next_attempt(attempt))),
+        CutReady::Segments(evidence, successor) => return finish_segments(&mut flush, epoch, evidence, successor).await,
     };
+    let Some((work, attempt)) = next else { return Ok(CutStep::Retire) };
     CutTask::checkpoint(database, epoch, work, attempt, continuation).await.map(CutStep::advance)
 }
 

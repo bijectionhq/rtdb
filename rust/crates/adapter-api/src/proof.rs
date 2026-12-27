@@ -2,6 +2,9 @@
 use rtdb_history::proof;
 use crate::{cell::v1::GenesisStart, data::v1::{CommitProof, HistoryProof, SealEvidence}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod proof_w45_step;
+
 impl CommitProof {
     pub fn batch(id: &[u8], genesis: &[u8], seal: &[u8]) -> Self {
         Self { kind: proof::BATCH_V1, bytes: proof::encode([id, genesis, seal]).into() }
@@ -9,7 +12,7 @@ impl CommitProof {
 
     pub fn batch_fields(&self) -> Option<[&[u8]; 3]> {
         let [id, genesis, seal] = proof::fields(self.kind, proof::BATCH_V1, &self.bytes)?;
-        (id.len() == 16 && !genesis.is_empty() && genesis.len() <= rtdb_frame_evidence::certificate::MAX_GENESIS_BYTES)
+        proof_w45_step::batch_fits(id.len(), genesis.len(), rtdb_frame_evidence::certificate::MAX_GENESIS_BYTES)
             .then_some([id, genesis, seal])
     }
 }
@@ -31,7 +34,7 @@ impl GenesisStart {
             None => Some([&[], &[]]),
             Some(p) => {
                 let [id, chain] = proof::fields(p.kind, proof::START_V1, &p.bytes)?;
-                (id.len() == 16 && chain.len() == 32).then_some([id, chain])
+                proof_w45_step::start_fits(id.len(), chain.len()).then_some([id, chain])
             }
         }
     }

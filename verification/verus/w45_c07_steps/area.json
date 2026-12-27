@@ -1,0 +1,56 @@
+{
+  "summary": "Batch and start proofs open only at whole segment ids, whole chain digests and a genesis within the limit.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/proof.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::proof_w45_step::batch_fits": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+    "proof::proof_w45_step::start_fits": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+    "proof::laws::batch_and_start_ids_have_one_size": "verification/verus/w45_c07_steps/laws.rs",
+    "proof::laws::a_higher_limit_keeps_every_batch": "verification/verus/w45_c07_steps/laws.rs",
+    "proof::laws::no_limit_admits_an_empty_genesis": "verification/verus/w45_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w45-c07-batch-empty-genesis": {
+      "defect": "Admits a batch proof whose genesis is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "find": "genesis > 0 && genesis <= max_genesis",
+          "replace": "genesis <= max_genesis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "function": "batch_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c07-start-chain-width": {
+      "defect": "Admits a start proof whose chain digest has any size.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "find": "id == 16 && chain == 32",
+          "replace": "id == 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "function": "start_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

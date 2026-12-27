@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use crate::unborn::UnbornFenceReceipt;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_w45_step;
+
 /// A terminal log or a reservation whose birth was fenced.
 ///
 /// ```compile_fail
@@ -18,15 +21,9 @@ impl EndedIssuer {
     /// Drop, succession and loss policy remain with the log owner.
     pub fn from_head(database: Uuid, head: &Head) -> Option<Self> {
         let Head::Ended { cause, .. } = head else { return None };
-        if let EndCause::Closed { last: Some(last), .. } = cause
-            && last.log_ref.log.0 != database.as_u128()
-        {
-            return None;
-        }
-        if head.checkpoint().is_some_and(|point| point.log_ref.log.0 != database.as_u128()) {
-            return None;
-        }
-        Some(Self(database))
+        let last = if let EndCause::Closed { last: Some(last), .. } = cause { Some(last.log_ref.log.0) } else { None };
+        let checkpoint = head.checkpoint().map(|point| point.log_ref.log.0);
+        ended_w45_step::is_end_of(database.as_u128(), last, checkpoint).then_some(Self(database))
     }
 
     pub fn from_unborn(receipt: &UnbornFenceReceipt) -> Self { Self(receipt.child.db) }

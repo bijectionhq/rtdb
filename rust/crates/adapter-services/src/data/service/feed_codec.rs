@@ -12,8 +12,9 @@ use tonic_prost::ProstEncoder;
 use super::{MAX_MESSAGE_BYTES, RelayWitness, Request, Response, Status, Stream, Streaming, checked_codec, data_paths, proto, relay_read_deadline};
 use proto::{ChangesCommand, ChangesReply};
 
-const PREFIX: u32 = 0x0043_4847;
-const PREFIX_BYTES: usize = 4 + 3 * 8;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_codec_w45_step;
+use feed_codec_w45_step::{PREFIX, holds_prefix, opens_delivery, prefix_bytes};
 
 #[derive(Debug)]
 pub(crate) struct Delivery {
@@ -28,7 +29,7 @@ impl Delivery {
     }
 
     pub(super) fn encoded_len(&self) -> usize {
-        self.reply.encoded_len() + if self.witness.is_some() { PREFIX_BYTES } else { 0 }
+        self.reply.encoded_len() + prefix_bytes(self.witness.is_some())
     }
 }
 
@@ -40,7 +41,7 @@ fn write_prefix(out: &mut impl BufMut, witness: RelayWitness) {
 }
 
 fn read_prefix(input: &mut impl Buf) -> Result<RelayWitness, Status> {
-    if input.remaining() < PREFIX_BYTES || input.get_u32() != PREFIX { return Err(relay_read_deadline()); }
+    if !holds_prefix(input.remaining()) || !opens_delivery(input.get_u32()) { return Err(relay_read_deadline()); }
     Ok(RelayWitness { floor_us: input.get_i64(), ceiling_us: input.get_i64(), deadline_us: input.get_i64() })
 }
 
@@ -109,7 +110,7 @@ pub(crate) async fn peer_changes(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, feed_codec_w45_step::PREFIX_BYTES};
 
     #[test]
     fn only_a_peer_frame_has_a_complete_delivery_prefix() {
@@ -124,6 +125,8 @@ mod tests {
         let mut bytes = frame.as_slice();
         assert_eq!(read_prefix(&mut bytes).unwrap(), witness);
         assert_eq!(bytes, reply.encode_to_vec());
+        assert_eq!(Delivery { reply: reply.clone(), witness: Some(witness) }.encoded_len(), frame.len());
+        assert_eq!(Delivery { reply: reply.clone(), witness: None }.encoded_len(), frame.len() - PREFIX_BYTES);
         assert!(read_prefix(&mut bytes).is_err());
         assert!(Delivery { reply, witness: Some(witness) }.public().is_err());
     }

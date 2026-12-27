@@ -8,6 +8,9 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{PublicKey, SignatureAlgorithm, Signer, sign_step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod signing_key_w45_step;
+
 /// An Ed25519 or P-256 key pair and its public key.
 /// Every signature draws what it needs inside the library, so signing takes no source of randomness.
 pub struct SigningKey {
@@ -28,7 +31,8 @@ impl SigningKey {
 
         let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
         // Reject values outside the scalar range. Bound retries if the entropy source is faulty.
-        for _ in 0..4 {
+        let mut rejected = 0;
+        while let Some(draw) = signing_key_w45_step::next_draw(rejected) {
             entropy.fill_bytes(&mut *bytes).map_err(|_| Anomaly::from_code(crate::errors::KEY_ENTROPY, "Could not draw a process signing key"))?;
             if let Ok(key) = p256::SecretKey::from_slice(bytes.as_slice()) {
                 let der = key.to_pkcs8_der().map_err(|_| {
@@ -36,6 +40,7 @@ impl SigningKey {
                 })?;
                 return Ok(zeroize::Zeroizing::new(der.as_bytes().to_vec()));
             }
+            rejected = draw;
         }
         Err(Anomaly::from_code(crate::errors::KEY_ENTROPY, "Could not draw a process signing key"))
     }
@@ -109,15 +114,20 @@ mod tests {
 
 #[test]
 fn failed_and_exhausted_draws_report_key_entropy() {
-    struct Draw(bool);
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Draw { fails: bool, calls: AtomicUsize }
     impl logkeeper_effects::Entropy for Draw {
         fn fill_bytes(&self, bytes: &mut [u8]) -> std::result::Result<(), logkeeper_effects::EntropyFailed> {
-            if self.0 { return Err(logkeeper_effects::EntropyFailed); }
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            if self.fails { return Err(logkeeper_effects::EntropyFailed); }
             bytes.fill(0);
             Ok(())
         }
     }
-    for draw in [Draw(true), Draw(false)] {
+    for (fails, expected) in [(true, 1), (false, 4)] {
+        let draw = Draw { fails, calls: AtomicUsize::new(0) };
         assert_eq!(SigningKey::generate_p256_pkcs8(&draw).unwrap_err().code, crate::errors::KEY_ENTROPY);
+        assert_eq!(draw.calls.load(Ordering::Relaxed), expected);
     }
 }

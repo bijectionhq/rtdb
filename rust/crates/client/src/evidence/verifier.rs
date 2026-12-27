@@ -21,6 +21,8 @@ use super::{CellTrustAnchors, PoolKey, unproven};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verifier_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verifier_w45_step;
 use verifier_w40_step::Takeover;
 
 /// Judges kept evidence of one cell under what the caller believes about the cell.
@@ -44,9 +46,9 @@ impl EvidenceVerifier {
     ) -> Result<(VerifiedCut, proto::ReadPage), Anomaly> {
         let bytes = proof::open(proof::HOSTED_CUT_V1, proof.as_bytes()).ok_or_else(malformed)?;
         let page: proto::ReadPage = read(&bytes)?;
-        if page.encode_to_vec() != bytes { return Err(malformed()); }
+        if !verifier_w45_step::canonical(&page.encode_to_vec(), &bytes) { return Err(malformed()); }
         let cut = crate::answers::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
-        if cut.basis.version() != version { return Err(malformed()); }
+        if !verifier_w45_step::at_version(cut.basis.version().0, version.0) { return Err(malformed()); }
         let verifier = self.anchors.replies(database);
         let record = super::record_of(verifier.page_record(&page).map_err(unproven)?);
         let _committed = verifier.read_page(&page).and_then(|signed| signed.committed()).map_err(unproven)?;
@@ -60,7 +62,7 @@ impl EvidenceVerifier {
     ) -> Result<CommitReceipt, Anomaly> {
         let bytes = proof::open(proof::DECISION_V1, proof.as_bytes()).ok_or_else(malformed)?;
         let reply: proto::SubmitReply = read(&bytes)?;
-        if reply.encode_to_vec() != bytes { return Err(malformed()); }
+        if !verifier_w45_step::canonical(&reply.encode_to_vec(), &bytes) { return Err(malformed()); }
         crate::answers::from_database(database, &reply.database_id)?;
         let mut message = rtdb_adapter_api::typed::submit_to_wire(submit, database, "", None, None).map_err(|_| malformed())?;
         message.require_keeper_quorum = require_keeper_quorum;

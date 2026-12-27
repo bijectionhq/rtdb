@@ -155,6 +155,7 @@ pub fn held_key_bytes(position: &RankedPosition) -> u64 {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RankedPosition {
     pub table: Option<TableName>,
     pub score: F64,
@@ -182,6 +183,7 @@ impl RankedPosition {
 /// What a hit ranks by before its identity: its score, then the leaf cell of a spatial region's hit.
 /// Every hit of a region scores zero, so its cells keep the order of the index the region is read from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Rank {
     pub score: F64,
     pub cell: u64,
@@ -193,6 +195,7 @@ impl From<F64> for Rank {
 
 /// A position bound to the ranked query and the admitted cut.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RankedCursor {
     pub cut: Cut,
     pub generation: [u8; 32],
@@ -222,6 +225,7 @@ pub fn page_ended() -> Anomaly {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub table: TableName,
     pub places: BTreeSet<Vec<u8>>,
@@ -252,12 +256,14 @@ impl From<&Predicate> for ReadFootprint {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Nearness {
     Exact,
     Approximate { recall: F64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum VectorRoute {
     /// No physical observation, e.g. a scorer used independently of a page source.
     Unknown,
@@ -268,6 +274,7 @@ pub enum VectorRoute {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VectorServed {
     pub route: VectorRoute,
     pub mode: Nearness,
@@ -321,6 +328,7 @@ impl VectorServed {
 /// Scope-safe baseline corpus metadata for an exact pattern-free text read on an
 /// unrestricted, non-scope-labeled, atemporal, non-expiring, committed table.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TextServed {
     pub statistics: TextStatistics,
     pub mode: TextCorpusMode,
@@ -335,12 +343,14 @@ pub struct TextServed {
 /// bitemporal/expiring tables, staged overlays, indexed place-set reads, and
 /// pattern text queries so protected or hidden corpus metadata is never disclosed.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RankedPageMeta {
     pub index_version: RankedIndexVersion,
     pub text_served: Option<TextServed>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RankedPage<R, D = rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>> {
     pub rows: Vec<(R, F64)>,
     pub resume: Option<RankedCursor>,
@@ -407,6 +417,7 @@ type RankKey<'a> = (Rank, Option<&'a TableName>, &'a [u8], &'a [u8]);
 /// The part of a hit visible after projection. Physical versions, ordinals and leaf cells
 /// are available only on the cursor and in the engine's own window.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RankedHitKey<'a> {
     pub score: F64,
     pub table: Option<&'a TableName>,

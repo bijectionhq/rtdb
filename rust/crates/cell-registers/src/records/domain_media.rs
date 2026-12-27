@@ -8,12 +8,15 @@
 #[path = "domain_media_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_media_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_media_w45_step;
 use domain_media_step as step;
+use domain_media_w45_step::{MoveStep, move_step};
 
 use logkeeper_effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
-use rtdb_store::{removable_family, register::{Domain, RemovableRegister, Tagged}};
+use rtdb_store::{removable_family, register::{Domain, RemovableRegister}};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{ControlRecords, MemberCensusRequest, Pool, bind_once};
@@ -69,6 +72,24 @@ impl ControlRecords {
         }).await
     }
 
+    /// Takes the record of the media of `from` away, and answers whether the domain has the media of `to` already.
+    /// A record that could not be deleted is bound again, and the move is refused.
+    async fn release_media(&self, from: &StorageBinding, to: &StorageBinding) -> Result<bool> {
+        let domain = &from.domain;
+        let medias = self.domain_medias();
+        let held = medias.read(&MediaNames::key(domain)?).await?;
+        match move_step(held.map(|held| (held.value == to.media, held.value == from.media, held))) {
+            MoveStep::Complete => Ok(true),
+            MoveStep::Resume => Ok(false),
+            MoveStep::Refuse(held) => Err(refused(format!("Storage domain {domain} has {}, not {}", held.value, from.media))),
+            MoveStep::Release(held) => {
+                let Some(reason) = kept_media(medias.delete_tagged(&held.tag).await) else { return Ok(false) };
+                self.bind_media(from).await?;
+                Err(refused(format!("Storage domain {domain} keeps {}, whose record could not be deleted: {reason}", from.media)))
+            }
+        }
+    }
+
     /// Gives a storage domain the media of `to` in place of those of `from`. The operator has stopped every process of every
     /// pool of the domain and copied each object and key under its own name before.
     ///
@@ -80,25 +101,7 @@ impl ControlRecords {
         if *domain != to.domain {
             return Err(refused(format!("The media of {domain} cannot become those of {}", to.domain)));
         }
-        let medias = self.domain_medias();
-        let key = MediaNames::key(domain)?;
-        match medias.read(&key).await? {
-            Some(Tagged { value, .. }) if value == to.media => return Ok(()),
-            Some(Tagged { value, tag }) if value == from.media => {
-                let kept = match medias.delete_tagged(&tag).await {
-                    Ok(DeleteOutcome::Deleted | DeleteOutcome::Missing) => None,
-                    Ok(DeleteOutcome::Conflict) => Some("it changed meanwhile".to_owned()),
-                    // The answer may be lost and the record gone all the same, so it is bound again below.
-                    Err(error) => Some(format!("on AWS that needs allow_domain_rebind: {error}")),
-                };
-                if let Some(reason) = kept {
-                    self.bind_media(from).await?;
-                    return Err(refused(format!("Storage domain {domain} keeps {}, whose record could not be deleted: {reason}", from.media)));
-                }
-            }
-            Some(Tagged { value, .. }) => return Err(refused(format!("Storage domain {domain} has {value}, not {}", from.media))),
-            None => {}
-        }
+        if self.release_media(from, to).await? { return Ok(()); }
         for pool in self.bound_pools(domain).await? {
             if let Err(running) = self.require_stopped(&pool, clock).await {
                 self.bind_media(from).await?;
@@ -131,6 +134,16 @@ impl ControlRecords {
                 "Process {} of pool {pool} may still use the old media. Stop it, or state its end with settle_member", node,
             ))),
         }
+    }
+}
+
+/// Why a deletion may have left the record of the old media in place, or `None` once it is gone.
+fn kept_media(deleted: Result<DeleteOutcome>) -> Option<String> {
+    match deleted {
+        Ok(DeleteOutcome::Deleted | DeleteOutcome::Missing) => None,
+        Ok(DeleteOutcome::Conflict) => Some("it changed meanwhile".to_owned()),
+        // The answer may be lost and the record gone all the same, so the caller binds it again.
+        Err(error) => Some(format!("on AWS that needs allow_domain_rebind: {error}")),
     }
 }
 

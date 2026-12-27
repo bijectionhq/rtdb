@@ -1,0 +1,62 @@
+//! Proof payload admission and the bounded walk over a commit path's links.
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+pub(super) enum LinkStep {
+    Read,
+    Full,
+    Done,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn matching_payload(actual: u32, expected: u32, size: usize) -> bool {
+    actual == expected && size > 0
+}
+
+pub(super) open spec fn next_link(remaining: usize, count: usize, limit: usize) -> LinkStep {
+    if remaining == 0 {
+        LinkStep::Done
+    } else if count < limit {
+        LinkStep::Read
+    } else {
+        LinkStep::Full
+    }
+}
+
+pub(super) open spec fn evidenced(successor: usize, votes: usize, links: usize) -> bool {
+    successor > 0 || votes > 0 || links > 0
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == matching_payload(actual, expected, size),
+))]
+pub(super) fn payload_matches(actual: u32, expected: u32, size: usize) -> bool {
+    actual == expected && size != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == next_link(remaining, count, limit),
+))]
+pub(super) fn link_step(remaining: usize, count: usize, limit: usize) -> LinkStep {
+    if remaining == 0 {
+        LinkStep::Done
+    } else if count >= limit {
+        LinkStep::Full
+    } else {
+        LinkStep::Read
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == evidenced(successor, votes, links),
+))]
+pub(super) fn has_evidence(successor: usize, votes: usize, links: usize) -> bool {
+    !(successor == 0 && votes == 0 && links == 0)
+}

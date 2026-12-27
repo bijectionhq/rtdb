@@ -4,6 +4,11 @@
 
 use prost::Message;
 
+#[path = "proof_w45_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod proof_w45_step;
+use proof_w45_step::{LinkStep, has_evidence, link_step, payload_matches};
+
 // Private spelling of the two-field CommitProof protobuf for transport-free implementations.
 #[derive(Clone, PartialEq, Message)]
 struct Envelope {
@@ -23,7 +28,8 @@ pub fn wrap(kind: u32, bytes: Vec<u8>) -> Vec<u8> {
 
 pub fn open(kind: u32, bytes: &[u8]) -> Option<Vec<u8>> {
     let envelope = Envelope::decode(bytes).ok()?;
-    (envelope.kind == kind && !envelope.bytes.is_empty() && envelope.encode_to_vec() == bytes).then_some(envelope.bytes)
+    if !payload_matches(envelope.kind, kind, envelope.bytes.len()) { return None; }
+    (envelope.encode_to_vec() == bytes).then_some(envelope.bytes)
 }
 
 pub const BATCH_V1: u32 = 1;
@@ -63,22 +69,50 @@ pub struct Path<'a> {
 }
 
 pub fn path(kind: u32, mut bytes: &[u8], max_links: usize) -> Option<Path<'_>> {
-    if kind != COMMIT_PATH_V1 { return None; }
+    if !payload_matches(kind, COMMIT_PATH_V1, bytes.len()) { return None; }
     let successor = next(&mut bytes)?;
     let seal = next(&mut bytes)?;
     let votes = next(&mut bytes)?;
     let mut links = Vec::new();
-    while !bytes.is_empty() {
-        if links.len() >= max_links { return None; }
-        links.push(next(&mut bytes)?);
+    loop {
+        match link_step(bytes.len(), links.len(), max_links) {
+            LinkStep::Read => links.push(next(&mut bytes)?),
+            LinkStep::Full => return None,
+            LinkStep::Done => break,
+        }
     }
-    if successor.is_empty() && votes.is_empty() && links.is_empty() { return None; }
-    Some(Path { successor, seal, votes, links })
+    has_evidence(successor.len(), votes.len(), links.len()).then_some(Path { successor, seal, votes, links })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn envelopes_require_the_right_kind_nonempty_content_and_canonical_bytes() {
+        let mut bytes = wrap(DECISION_V1, vec![1]);
+        assert_eq!(open(DECISION_V1, &bytes), Some(vec![1]));
+        assert_eq!(open(HOSTED_CUT_V1, &bytes), None);
+        assert_eq!(open(DECISION_V1, &wrap(DECISION_V1, vec![])), None);
+        bytes.extend_from_slice(&[0x18, 1]); // Unknown protobuf field.
+        assert_eq!(open(DECISION_V1, &bytes), None);
+    }
+
+    #[test]
+    fn a_path_needs_evidence_and_never_reads_beyond_its_link_limit() {
+        let seal_only = encode([b"".as_slice(), b"seal", b""]);
+        assert!(path(COMMIT_PATH_V1, &seal_only, 0).is_none());
+        for parts in [[b"s".as_slice(), b"", b""], [b"".as_slice(), b"", b"v"]] {
+            let bytes = encode(parts);
+            assert!(path(COMMIT_PATH_V1, &bytes, 0).unwrap().links.is_empty());
+            assert!(path(BATCH_V1, &bytes, 0).is_none());
+        }
+        let mut linked = encode([b"".as_slice(), b"seal", b"", b""]);
+        assert!(path(COMMIT_PATH_V1, &linked, 0).is_none());
+        assert_eq!(path(COMMIT_PATH_V1, &linked, 1).unwrap().links, [b"".as_slice()]);
+        linked.push(0);
+        assert!(path(COMMIT_PATH_V1, &linked, 2).is_none());
+    }
 
     #[test]
     fn proofs_are_closed_and_bound_to_their_purpose() {

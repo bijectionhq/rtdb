@@ -19,6 +19,7 @@ use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use self::database_w40_step::Judge;
+use self::database_w45_step::Submission;
 use crate::{
     Capabilities, DatabaseSession, EffectiveCapabilities, answers::{self, malformed}, connections::{Connections, Lane},
     credentials::{self, Credentials}, evidence::HandleEvidence, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
@@ -27,6 +28,8 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_w45_step;
 mod evidenced;
 
 /// Feeds between two calls of their followers.
@@ -290,26 +293,26 @@ impl HostedDatabase {
     pub async fn submit_phased(
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
     ) -> Result<Decision, SubmitError> {
-        self.send_submission(request, basis, progress, false, false).await
+        self.send_submission(request, basis, progress, Submission::Phased).await
     }
 
     /// Requires independently verified keeper votes even for a replay.
     pub async fn submit_quorum(&self, request: &Submit) -> Result<Decision, SubmitError> {
-        if self.config.evidence.is_none() {
-            return Err(SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")));
-        }
-        self.send_submission(request, None, &mut |_| {}, true, false).await
+        self.send_submission(request, None, &mut |_| {}, Submission::Quorum).await
     }
 
     /// Spend a bounded copy budget on slow keyed writes. Both sends carry the same request and retry identity.
     pub async fn submit_hedged(&self, request: &Submit) -> Result<Decision, SubmitError> {
-        self.send_submission(request, None, &mut |_| {}, false, !request.ops.is_empty()).await
+        self.send_submission(request, None, &mut |_| {}, Submission::Hedged).await
     }
 
     async fn send_submission(
         &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
-        require_keeper_quorum: bool, hedge: bool,
+        submission: Submission,
     ) -> Result<Decision, SubmitError> {
+        let require_keeper_quorum = database_w45_step::keeper_quorum(submission, self.config.evidence.is_some())
+            .ok_or_else(|| SubmitError::NotApplied(answers::invalid("Quorum verification requires cell trust anchors")))?;
+        let hedge = database_w45_step::hedge(submission, request.ops.len());
         require_log(self.config.id, request)?;
         let mut message = typed::submit_to_wire(
             request, self.config.id, &self.config.name, self.config.binding.writer_epoch, basis.map(|basis| basis.generation),
@@ -324,16 +327,7 @@ impl HostedDatabase {
         let _place = self.session.turn(Footprint::of(request)).await;
         let (mut sends, mut told) = (Sends::new(), Told::default());
         loop {
-            let lane = self.connections.turn();
-            let answer = if hedge {
-                let sent = &sent;
-                self.connections.submit_hedges.submit(&*self.connections.effects.clock, |copy| async move {
-                    let lane = if copy == Copied::First { lane } else { lane.beside() };
-                    self.submit_once(sent, lane, &mut |_| {}).await
-                }).await
-            } else {
-                self.submit_once(&sent, lane, progress).await
-            };
+            let answer = self.submission_attempt(&sent, hedge, progress).await;
             let error = match told.hear(answer) {
                 Next::Return(answer) => return answer,
                 Next::SendAgain(error) => error,
@@ -343,6 +337,17 @@ impl HostedDatabase {
             let Some(pause) = sends.pause(error.anomaly(), &*effects.entropy) else { return Err(error) };
             effects.clock.sleep(pause).await;
         }
+    }
+
+    async fn submission_attempt(
+        &self, sent: &Sent<'_>, hedge: bool, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+    ) -> Result<Decision, SubmitError> {
+        let lane = self.connections.turn();
+        if !hedge { return self.submit_once(sent, lane, progress).await; }
+        self.connections.submit_hedges.submit(&*self.connections.effects.clock, |copy| async move {
+            let lane = if copy == Copied::First { lane } else { lane.beside() };
+            self.submit_once(sent, lane, &mut |_| {}).await
+        }).await
     }
 
     /// Opens a feed that is registered at the cursor of `follow`, or says what ended it before that.

@@ -25,6 +25,9 @@ mod call_step;
 mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
+#[path = "service_w45_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_w45_step;
 mod directory;
 use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, reads_parked};
 use index_step::{Asked, Named, Served, serve};
@@ -381,6 +384,15 @@ fn over_status(admitted: &Admitted, effect: RefusalEffect) -> Status {
     if admitted.ends_by_node_time() { read_time_status(effect) } else { deadline_exceeded_status(effect) }
 }
 
+fn check_opening(admitted: &Admitted, monotonic: &dyn Monotonic, cutoff: Tick, effect: RefusalEffect) -> Result<(), Status> {
+    let in_time = call_step::time_left(cutoff.checked_duration_since(monotonic.now()).map(|left| left.as_nanos()));
+    match call_step::opening(admitted.cancellation().is_cancelled(), in_time) {
+        call_step::Opening::Runs => Ok(()),
+        call_step::Opening::Cancelled => Err(cancelled_status(effect)),
+        call_step::Opening::Over => Err(over_status(admitted, effect)),
+    }
+}
+
 /// Runs `work` until the call is cancelled or its deadline comes.
 async fn run_until<T>(
     admitted: &Admitted,
@@ -392,12 +404,7 @@ async fn run_until<T>(
     let Some(cutoff) = deadline else {
         return run(admitted, work, effect).await;
     };
-    let in_time = call_step::time_left(cutoff.checked_duration_since(monotonic.now()).map(|left| left.as_nanos()));
-    match call_step::opening(admitted.cancellation().is_cancelled(), in_time) {
-        call_step::Opening::Runs => {}
-        call_step::Opening::Cancelled => return Err(cancelled_status(effect)),
-        call_step::Opening::Over => return Err(over_status(admitted, effect)),
-    }
+    check_opening(admitted, monotonic, cutoff, effect)?;
     tokio::select! {
         biased;
         _ = admitted.cancellation().cancelled() => Err(cancelled_status(effect)),
@@ -1160,10 +1167,42 @@ impl DataService {
         }
     }
 
+    async fn system_lookup(
+        &self, request: Request<proto::ReadRequest>, query: proto::SystemQuery,
+    ) -> Result<Response<proto::lookup_rows::Rows>, Status> {
+        use proto::{lookup_rows::Rows, system_query::Keys};
+
+        let keys = query.keys.filter(|keys| query.table == keys.table())
+            .ok_or_else(|| invalid_request_status("Expected the system table matching these keys"))?;
+        Ok(match keys {
+            Keys::ErasureStatus(keys) => self.erase_status(request.map(|_| keys)).await?.map(Rows::ErasureStatus),
+            Keys::RecoveryCertificate(keys) => self.read_recovery_certificate(request.map(|_| keys)).await?.map(Rows::RecoveryCertificate),
+            Keys::RetainedFootprint(keys) => self.retained_footprint(request.map(|_| keys)).await?.map(Rows::RetainedFootprint),
+            Keys::RestorableFloors(keys) => self.restorable_floors(request.map(|_| keys)).await?.map(Rows::RestorableFloors),
+            Keys::RetainedFloor(keys) => self.retained_floor(request.map(|_| keys)).await?.map(Rows::RetainedFloor),
+            Keys::TableStorageTotals(keys) => self.table_storage_totals(request.map(|_| keys)).await?.map(Rows::TableStorageTotals),
+        })
+    }
+
+    fn lookup_result(rows: &proto::lookup_rows::Rows) -> service_w45_step::LookupResult<bytes::Bytes> {
+        use proto::lookup_rows::Rows;
+        use service_w45_step::LookupResult;
+
+        match rows {
+            Rows::Indexed(index) => LookupResult::Indexed(index.database_id.clone()),
+            Rows::ErasureStatus(status) => LookupResult::ErasureStatus(status.database_id.clone()),
+            Rows::RetainedFloor(floor) => LookupResult::RetainedFloor(floor.database_id.clone()),
+            Rows::RestorableFloors(floors) => LookupResult::RestorableFloors(floors.database_id.clone()),
+            Rows::RecoveryCertificate(_) => LookupResult::RecoveryCertificate,
+            Rows::RetainedFootprint(_) => LookupResult::RetainedFootprint,
+            Rows::TableStorageTotals(_) => LookupResult::TableStorageTotals,
+        }
+    }
+
     async fn lookup(
         &self, request: Request<proto::ReadRequest>, lookup: proto::read_request::Lookup,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        use proto::{lookup_rows::Rows, read_request::Lookup, system_query::Keys};
+        use proto::{lookup_rows::Rows, read_request::Lookup};
 
         // An inspection has its own authority and cut. Never silently discard a constraint from a row read.
         if request.get_ref() != &proto::ReadRequest::default() {
@@ -1171,33 +1210,13 @@ impl DataService {
         }
         let mut response = match lookup {
             Lookup::Indexed(query) => self.certify_index(request.map(|_| query)).await?.map(Rows::Indexed),
-            Lookup::System(query) => {
-                let keys = query.keys.filter(|keys| query.table == keys.table())
-                    .ok_or_else(|| invalid_request_status("Expected the system table matching these keys"))?;
-                match keys {
-                    Keys::ErasureStatus(keys) => self.erase_status(request.map(|_| keys)).await?.map(Rows::ErasureStatus),
-                    Keys::RecoveryCertificate(keys) => self.read_recovery_certificate(request.map(|_| keys)).await?.map(Rows::RecoveryCertificate),
-                    Keys::RetainedFootprint(keys) => self.retained_footprint(request.map(|_| keys)).await?.map(Rows::RetainedFootprint),
-                    Keys::RestorableFloors(keys) => self.restorable_floors(request.map(|_| keys)).await?.map(Rows::RestorableFloors),
-                    Keys::RetainedFloor(keys) => self.retained_floor(request.map(|_| keys)).await?.map(Rows::RetainedFloor),
-                    Keys::TableStorageTotals(keys) => self.table_storage_totals(request.map(|_| keys)).await?.map(Rows::TableStorageTotals),
-                }
-            }
+            Lookup::System(query) => self.system_lookup(request, query).await?,
         };
-        let database_id = match response.get_ref() {
-            Rows::Indexed(index) => index.database_id.clone(),
-            Rows::ErasureStatus(status) => status.database_id.clone(),
-            Rows::RetainedFloor(floor) => floor.database_id.clone(),
-            Rows::RestorableFloors(floors) => floors.database_id.clone(),
-            Rows::RecoveryCertificate(_) | Rows::RetainedFootprint(_) | Rows::TableStorageTotals(_) => Default::default(),
-        };
-        match response.get_ref() {
-            Rows::Indexed(_) | Rows::RecoveryCertificate(_) => {}
-            Rows::ErasureStatus(_) | Rows::RetainedFloor(_) | Rows::RestorableFloors(_)
-            | Rows::RetainedFootprint(_) | Rows::TableStorageTotals(_) => {
-                response.metadata_mut().insert(SYSTEM_RESULT, tonic::metadata::MetadataValue::from_static("operational"));
-            }
+        let result = Self::lookup_result(response.get_ref());
+        if service_w45_step::operational(&result) {
+            response.metadata_mut().insert(SYSTEM_RESULT, tonic::metadata::MetadataValue::from_static("operational"));
         }
+        let database_id = service_w45_step::database_id(result).unwrap_or_default();
         Ok(response.map(|rows| {
             let lookup = proto::LookupRows { rows: Some(rows) };
             let reply = proto::ReadReply { database_id, outcome: Some(proto::read_reply::Outcome::Lookup(lookup)) };
@@ -2323,6 +2342,25 @@ mod tests {
         assert_eq!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), Some(CertifiedCut { basis, signed_cut: Some(signed) }));
         metadata.append_bin(READ_INDEX_HEADER, value);
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
+    }
+
+    #[test]
+    fn lookup_rows_select_the_database_and_operational_marker_independently() {
+        use proto::lookup_rows::Rows;
+        let id = to_wire(rtdb_value::coord::DatabaseId([7; 16]));
+        for (rows, marked, database) in [
+            (Rows::Indexed(proto::CertifiedIndex { database_id: id.clone(), ..Default::default() }), false, Some(&id)),
+            (Rows::ErasureStatus(proto::EraseStatusReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
+            (Rows::RetainedFloor(proto::RetainedFloorReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
+            (Rows::RestorableFloors(proto::RestorableFloorsReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
+            (Rows::RecoveryCertificate(Default::default()), false, None),
+            (Rows::RetainedFootprint(Default::default()), true, None),
+            (Rows::TableStorageTotals(Default::default()), true, None),
+        ] {
+            let result = DataService::lookup_result(&rows);
+            assert_eq!(service_w45_step::operational(&result), marked);
+            assert_eq!(service_w45_step::database_id(result).as_ref(), database);
+        }
     }
 
     #[tokio::test]

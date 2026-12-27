@@ -1,0 +1,77 @@
+{
+  "summary": "Pure decisions for the issuer of an ended head and the form and version of a terminal receipt.",
+  "caller_sources": [
+    "rust/crates/frame-evidence/src/ended.rs",
+    "rust/crates/adapter-api/src/evidence/reply.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ended_w45_step::is_end_of": "rust/crates/frame-evidence/src/ended/ended_w45_step.rs",
+    "proof::reply_w45_step::terminal_form": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+    "proof::reply_w45_step::opens_named": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+    "proof::laws::an_addressed_end_has_one_issuer": "verification/verus/w45_c02_steps/laws.rs",
+    "proof::laws::a_mixed_end_has_no_issuer": "verification/verus/w45_c02_steps/laws.rs",
+    "proof::laws::a_foreign_receipt_stays_foreign": "verification/verus/w45_c02_steps/laws.rs",
+    "proof::laws::a_nonempty_end_is_signed": "verification/verus/w45_c02_steps/laws.rs",
+    "proof::laws::an_empty_end_agrees_on_both_sides": "verification/verus/w45_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w45-c02-ended-is-end-of": {
+      "defect": "Takes a head for the end of a database whose checkpoint is of another log.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/ended/ended_w45_step.rs",
+          "find": "    recorded && kept\n",
+          "replace": "    recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/ended/ended_w45_step.rs",
+          "function": "is_end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c02-reply-terminal-form": {
+      "defect": "Takes the version of a nonempty database without a signed frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+          "find": "        Some(at) if at == 0 && bare => Terminal::Empty,\n",
+          "replace": "        Some(_) if bare => Terminal::Empty,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+          "function": "terminal_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c02-reply-opens-named": {
+      "defect": "Takes a frame of a later version for the one that the receipt names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+          "find": "        Some(position) => position == opened,\n",
+          "replace": "        Some(position) => position <= opened,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/reply/reply_w45_step.rs",
+          "function": "opens_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

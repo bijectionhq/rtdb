@@ -150,6 +150,57 @@ fn anchors(media: &MemoryMedia) -> Result<CellTrustAnchors> {
     CellTrustAnchors::from_pem(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, &pem)
 }
 
+async fn start_control(media: &MemoryMedia, auth: &AuthConfig) -> Result<Process> {
+    let mut spec = media.embedded_control_spec();
+    let Role::Control(settings) = &mut spec.role else { return Err(invalid("Expected Control")) };
+    settings.configured_access = auth.clone();
+    let (host, driver) = assemble(spec, media.control_providers().await?).await?;
+    Ok(Process { host, driver: tokio::spawn(driver.run()), _cache: None })
+}
+
+/// Starts the serving node whose local listener is `address`.
+async fn start_node(media: &MemoryMedia, auth: &AuthConfig, address: SocketAddr) -> Result<Process> {
+    let cache = tempfile::tempdir().map_err(|e| unavailable(&e.to_string()))?;
+    let mut spec = media.embedded_node_spec(cache.path(), 512 << 20, std::time::UNIX_EPOCH)?;
+    let Role::Node(node) = &mut spec.role else { return Err(invalid("Expected serving node")) };
+    node.local = Some(LocalListener::new(None, Some(address))?);
+    node.configuration.grpc = Some(rtdb_host::config::GrpcSettings { flight_sql: None, ..Default::default() });
+    node.configuration.auth = auth.clone();
+    node.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse("data")?);
+    let (host, driver) = assemble(spec, media.providers(POOL).await?).await?;
+    Ok(Process { host, driver: tokio::spawn(driver.run()), _cache: Some(cache) })
+}
+
+/// Waits until `process` serves and `control` can place a database in its pool.
+async fn placeable(control: &Process, process: &Process, effects: &rtdb_effects::Effects) -> Result<()> {
+    process.serving().await?;
+    let pool = process.host.pool().ok_or_else(|| unavailable("Node has no pool"))?;
+    tokio::time::timeout(WITHIN, control.host.wait_for_pool_capacity(pool, &**effects.wall())).await
+        .map_err(|_| unavailable("No placement capacity"))
+}
+
+fn endpoint(
+    media: &MemoryMedia, anchors: &CellTrustAnchors, effects: &rtdb_effects::Effects, consultation: &Consultation, address: SocketAddr,
+) -> Result<Endpoint> {
+    let evidence = HandleEvidence::account(anchors.clone(), ROOT_USERNAME, rtdb_auth::AccountIncarnation::ROOT.as_bytes());
+    let client = ProcessIdentity::new(format!("client-{address}"));
+    let network = Arc::new(Faulty::new(media.network(), consultation.clone(), client.clone()));
+    let origin = Origin::loopback(network, address)?;
+    let connections = Arc::new(Connections::new(&origin, Effects {
+        clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
+    }));
+    Ok(Endpoint {
+        connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
+        evidence, client, consultation: consultation.clone(),
+    })
+}
+
+/// Drains every node before the control process that places on them.
+async fn drain_all(processes: &mut [(SocketAddr, Process)], control: &mut Process) -> Result<()> {
+    for (_, process) in processes { process.drain().await?; }
+    control.drain().await
+}
+
 /// Run one scenario on a fresh cell. The runtime belongs to this call, so do not nest it inside Tokio.
 pub fn run<T>(
     seed: u64, nodes: NonZeroU16, scenario: impl AsyncFnOnce(&Cluster) -> Result<T>,
@@ -160,53 +211,25 @@ pub fn run<T>(
     runtime.block_on(async move {
         let media = MemoryMedia::simulated(effects.clone(), logkeeper_contract::ClockBounds::DEFAULT)?;
         let anchors = anchors(&media)?;
-        let mut spec = media.embedded_control_spec();
-        let Role::Control(settings) = &mut spec.role else { return Err(invalid("Expected Control")) };
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
-        settings.configured_access = auth.clone();
-        let (host, driver) = assemble(spec, media.control_providers().await?).await?;
-        let mut control = Process { host, driver: tokio::spawn(driver.run()), _cache: None };
+        let mut control = start_control(&media, &auth).await?;
         let mut processes = Vec::new();
         for index in 0..nodes.get() {
-            let cache = tempfile::tempdir().map_err(|e| unavailable(&e.to_string()))?;
-            let mut spec = media.embedded_node_spec(cache.path(), 512 << 20, std::time::UNIX_EPOCH)?;
-            let Role::Node(node) = &mut spec.role else { return Err(invalid("Expected serving node")) };
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, index + 1));
-            node.local = Some(LocalListener::new(None, Some(address))?);
-            node.configuration.grpc = Some(rtdb_host::config::GrpcSettings { flight_sql: None, ..Default::default() });
-            node.configuration.auth = auth.clone();
-            node.pool_class = Some(rtdb_cell_registers::pool_class::PoolClass::parse("data")?);
-            let (host, driver) = assemble(spec, media.providers(POOL).await?).await?;
-            processes.push((address, Process { host, driver: tokio::spawn(driver.run()), _cache: Some(cache) }));
+            processes.push((address, start_node(&media, &auth, address).await?));
         }
         control.serving().await?;
         let mut endpoints = Vec::new();
         for (address, process) in &processes {
-            process.serving().await?;
-            let pool = process.host.pool().ok_or_else(|| unavailable("Node has no pool"))?;
-            tokio::time::timeout(WITHIN, control.host.wait_for_pool_capacity(pool, &**effects.wall())).await
-                .map_err(|_| unavailable("No placement capacity"))?;
-            let evidence = HandleEvidence::account(anchors.clone(), ROOT_USERNAME, rtdb_auth::AccountIncarnation::ROOT.as_bytes());
-            let client = ProcessIdentity::new(format!("client-{address}"));
-            let network = Arc::new(Faulty::new(media.network(), consultation.clone(), client.clone()));
-            let origin = Origin::loopback(network, *address)?;
-            let connections = Arc::new(Connections::new(&origin, Effects {
-                clock: effects.monotonic().clone(), entropy: effects.entropy().clone(),
-            }));
-            endpoints.push(Endpoint {
-                connections, entry: PoolName::try_from(POOL.to_owned())?, login: Login::password(ROOT_USERNAME, PASSWORD)?,
-                evidence, client, consultation: consultation.clone(),
-            });
+            placeable(&control, process, &effects).await?;
+            endpoints.push(endpoint(&media, &anchors, &effects, &consultation, *address)?);
         }
         let mut cluster = Cluster { media, endpoints };
         let result = scenario(&cluster).await;
         for endpoint in cluster.endpoints() { endpoint.heal(); }
         cluster.endpoints.clear();
         cluster.fail_disk_writes(false);
-        let drained = async {
-            for (_, process) in &mut processes { process.drain().await?; }
-            control.drain().await
-        }.await;
+        let drained = drain_all(&mut processes, &mut control).await;
         result.and_then(|value| drained.map(|()| value))
     })
 }

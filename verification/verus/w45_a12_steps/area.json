@@ -1,0 +1,20 @@
+{
+  "summary": "Refusal names preserve their leaf, route or overload dimension, and only the recorded public detail matches.",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::error_w45_step::has_detail": "rust/crates/value/src/error_w45_step.rs",
+    "proof::error_w45_step::wire_name": "rust/crates/value/src/error_w45_step.rs",
+    "proof::laws::overload_keeps_its_wire_name": "verification/verus/w45_a12_steps/laws.rs",
+    "proof::laws::one_detail_identifies_one_refinement": "verification/verus/w45_a12_steps/laws.rs"
+  },
+  "controls": {}
+}

@@ -138,11 +138,9 @@ impl<E> Schemas<E> {
                 Err(Outside::Extension) => return Err(Fault::Extension),
                 Err(Outside::NoField) => return Err(Fault::NoField { message: &schema.name, number: tag }),
             };
-            let memory = field.memory;
-            let too_many = record_limit(&mut entries, tag, field.most);
-            walked = fields_rule::merge_walks(walked, Walked { memory: memory.each, too_many });
+            walked = charge_field(walked, &mut entries, tag, field);
             match fields_rule::field_route(wire == WireType::LengthDelimited, field.child, depth) {
-                FieldRoute::Skip => skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?,
+                FieldRoute::Skip => skip_value(wire, tag, &mut fields, field.memory, &mut walked.memory)?,
                 FieldRoute::TooDeep => return Err(Fault::TooDeep),
                 FieldRoute::Descend { index, remaining } => {
                     let length = decode_varint(&mut fields).map_err(Fault::Malformed)?;
@@ -171,6 +169,12 @@ fn collect_descriptor(messages: &mut BTreeMap<String, DescriptorProto>, descript
             collect(messages, &package, message);
         }
     }
+}
+
+/// Charges one occurrence of `field` and counts it against the most entries that its rule permits.
+fn charge_field(walked: Walked, entries: &mut BTreeMap<u32, usize>, tag: u32, field: &FieldSchema) -> Walked {
+    let too_many = record_limit(entries, tag, field.most);
+    fields_rule::merge_walks(walked, Walked { memory: field.memory.each, too_many })
 }
 
 fn record_limit(entries: &mut BTreeMap<u32, usize>, tag: u32, most: Option<usize>) -> bool {

@@ -1,0 +1,55 @@
+{
+  "summary": "Lookup rows determine the database identity and operational marker on a read reply.",
+  "caller_sources": [
+    "rust/crates/adapter-services/src/data/service.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::service_w45_step::database_id": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+    "proof::service_w45_step::operational": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+    "proof::laws::unmarked_lookup_identifies_only_an_index": "verification/verus/w45_a13_steps/laws.rs",
+    "proof::laws::unnamed_operational_lookup_is_an_aggregate": "verification/verus/w45_a13_steps/laws.rs"
+  },
+  "controls": {
+    "w45-a13-database-id": {
+      "defect": "Drops the database identity from an indexed answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "find": "LookupResult::Indexed(database) => Some(database),",
+          "replace": "LookupResult::Indexed(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "function": "database_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a13-operational": {
+      "defect": "Labels a recovery certificate as an operational answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "find": "LookupResult::Indexed(_) | LookupResult::RecoveryCertificate => false,",
+          "replace": "LookupResult::Indexed(_) => false,\n        LookupResult::RecoveryCertificate => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service_w45_step.rs",
+          "function": "operational",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

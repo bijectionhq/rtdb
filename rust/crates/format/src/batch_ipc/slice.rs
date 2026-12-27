@@ -1,6 +1,9 @@
 #[path = "slice_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slice_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod slice_w45_step;
+use slice_w45_step::starts_at_zero;
 
 use std::{mem::{size_of, size_of_val}, ops::Range, sync::Arc};
 
@@ -142,27 +145,43 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     // Arrow IPC 58.4.1 writes dense union buffers as supplied, including when a list encloses the union (#242).
     reserve(work, LEG_TABLES)?;
     let (starts, ends) = leg_spans(tags, offsets)?;
-    let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
-        let tag = usize::try_from(tag).ok()?;
-        slice(child, *starts.get(tag)?..*ends.get(tag)?, work, depth)
-    }).collect::<Option<Vec<_>>>()?;
+    let children = union_legs(data, fields, &starts, &ends, work, depth)?;
     let start = data.offset() + rows.start;
     let [tag_values, offset_values, ..] = data.buffers() else { return None };
     let tags_buffer = tag_values.slice_with_length(start, rows.len());
-    let offsets_buffer = if starts.iter().all(|&start| start == 0) {
-        offset_values.slice_with_length(start * size_of::<i32>(), size_of_val(offsets))
-    } else {
-        reserve(work, size_of_val(offsets))?;
-        let moved = tags.iter().zip(offsets).map(|(&tag, &offset)| {
-            i32::try_from(moved_offset(usize::try_from(offset).ok()?, *starts.get(tag as usize)?, 0)?).ok()
-        });
-        Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?)
-    };
+    let offsets_buffer = union_offsets(offset_values, start, tags, offsets, &starts, work)?;
+    build_union(builder.add_buffer(tags_buffer).add_buffer(offsets_buffer).child_data(children), fields, work)
+}
+
+/// The rows of each leg that the slice names.
+fn union_legs(data: &ArrayData, fields: &UnionFields, starts: &[usize], ends: &[usize],
+    work: &mut MemoryReservation, depth: usize) -> Option<Vec<ArrayData>> {
+    fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
+        let tag = usize::try_from(tag).ok()?;
+        slice(child, *starts.get(tag)?..*ends.get(tag)?, work, depth)
+    }).collect()
+}
+
+/// The offsets of the slice, borrowed where no leg moves.
+fn union_offsets(values: &Buffer, start: usize, tags: &[i8], offsets: &[i32], starts: &[usize],
+    work: &mut MemoryReservation) -> Option<Buffer> {
+    if starts_at_zero(starts) {
+        return Some(values.slice_with_length(start * size_of::<i32>(), size_of_val(offsets)));
+    }
+    reserve(work, size_of_val(offsets))?;
+    let moved = tags.iter().zip(offsets).map(|(&tag, &offset)| {
+        i32::try_from(moved_offset(usize::try_from(offset).ok()?, *starts.get(tag as usize)?, 0)?).ok()
+    });
+    Some(Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?))
+}
+
+/// Builds the union under the charge of the tables that Arrow keeps for its legs, and gives back what only the build takes.
+fn build_union(builder: ArrayDataBuilder, fields: &UnionFields, work: &mut MemoryReservation) -> Option<ArrayData> {
     let id_slots = fields.iter().map(|(tag, _)| tag as usize + 1).max().unwrap_or(1);
     reserve(work, id_slots * size_of::<Option<ArrayRef>>())?;
     let retained = work.bytes().checked_sub(LEG_TABLES)?;
     reserve(work, 128 * size_of::<Option<usize>>())?;
-    let result = builder.add_buffer(tags_buffer).add_buffer(offsets_buffer).child_data(children).build();
+    let result = builder.build();
     work.settle_to(retained).ok()?;
     result.ok()
 }

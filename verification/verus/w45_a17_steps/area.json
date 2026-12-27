@@ -1,0 +1,93 @@
+{
+  "summary": "Kept pages bind the proof bytes and requested version, and hedged submissions retain the strongest reply.",
+  "caller_sources": [
+    "rust/crates/client/src/evidence/verifier.rs",
+    "rust/crates/client/src/hedge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::verifier_w45_step::at_version": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+    "proof::verifier_w45_step::canonical": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+    "proof::hedge_w45_step::settles": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+    "proof::hedge_w45_step::take_late": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+    "proof::laws::a_kept_page_has_one_encoding_and_cut": "verification/verus/w45_a17_steps/laws.rs",
+    "proof::laws::a_settlement_survives_either_arrival_order": "verification/verus/w45_a17_steps/laws.rs",
+    "proof::laws::waiting_preserves_the_strongest_evidence": "verification/verus/w45_a17_steps/laws.rs"
+  },
+  "controls": {
+    "w45-a17-verifier-version": {
+      "defect": "Accepts a cut older than the one requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+          "find": "    actual == requested\n}",
+          "replace": "    actual <= requested\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+          "function": "at_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a17-verifier-encoding": {
+      "defect": "Accepts a proof that changes when re-encoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+          "find": "    same\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/evidence/verifier/verifier_w45_step.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a17-hedge-settles": {
+      "defect": "Ends a race on an unsettled decision and waits after settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+          "find": "Reply::Decision(decided) => decided,",
+          "replace": "Reply::Decision(decided) => !decided,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a17-hedge-unknown": {
+      "defect": "A refusal of one send masks the unknown outcome of the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+          "find": "Reply::Unknown => matches!(early, Reply::Decision(_) | Reply::NotApplied),",
+          "replace": "Reply::Unknown => matches!(early, Reply::Decision(_)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/hedge/hedge_w45_step.rs",
+          "function": "take_late",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

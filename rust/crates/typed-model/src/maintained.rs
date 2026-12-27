@@ -4,6 +4,9 @@ pub mod coverage;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod decimal_sum;
+#[path = "maintained_w45_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod maintained_w45_step;
 pub mod relational;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod shown;
@@ -16,6 +19,7 @@ pub use relational::{JoinKeyMode, JoinKeyPair, JoinStepSpec};
 pub use text_top_k::{TextAnalyzerKind, TextCandidate, TextCorpusMode, TextQuery, TextStatistics};
 pub use top_k::RankedIndexVersion;
 
+use maintained_w45_step::Live;
 use crate::model::{F64, Value};
 use crate::shown_sum::{self, Exact, Shown};
 
@@ -44,19 +48,20 @@ impl DecimalGroup {
     }
 
     pub fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
-        if self.contributors() == 0 {
-            return Ok(Cell::Null);
+        let total = maintained_w45_step::needs_total(self.contributors())
+            .then(|| self.shown().map(|(unscaled, _)| unscaled));
+        match maintained_w45_step::live_total(total) {
+            Live::Empty => Ok(Cell::Null),
+            Live::Decimal(unscaled) => Ok(Cell::Decimal { scale: self.scale(), unscaled }),
+            Live::Overflow => Err(Refusal::Overflow),
         }
-        let (unscaled, _) = self.shown().ok_or(Refusal::Overflow)?;
-        Ok(Cell::Decimal { scale: self.scale(), unscaled })
     }
 
     /// Snapshot narrowing: `Value::Null` when empty or outside 38-digit decimal range.
     pub(crate) fn answer_value(&self) -> Value {
-        if self.contributors() == 0 {
-            return Value::Null;
-        }
-        self.shown().map_or(Value::Null, |(_, value)| value)
+        let total = maintained_w45_step::needs_total(self.contributors())
+            .then(|| self.shown().map(|(_, value)| value));
+        maintained_w45_step::snapshot_total(total, Value::Null)
     }
 
     /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
@@ -88,5 +93,21 @@ fn decimal_group_restores_the_finest_remaining_scale() -> Result<(), Refusal> {
     assert_eq!(group, before);
     group.change_widening(3, 125, -1)?;
     assert_eq!(group.answer::<()>(), Ok(Cell::Decimal { scale: 1, unscaled: 15 }));
+    Ok(())
+}
+
+#[test]
+fn an_empty_decimal_group_and_an_overflow_differ_only_in_live_answers() -> Result<(), Refusal> {
+    let mut group = DecimalGroup::new(0);
+    assert_eq!(group.answer::<()>(), Ok(Cell::Null));
+    assert_eq!(group.answer_value(), Value::Null);
+    let largest = 10_i128.pow(38) - 1;
+    group.change(0, largest, 1)?;
+    group.change(0, 1, 1)?;
+    assert_eq!(group.answer::<()>(), Err(Refusal::Overflow));
+    assert_eq!(group.answer_value(), Value::Null);
+    group.change(0, largest, -1)?;
+    assert_eq!(group.answer::<()>(), Ok(Cell::Decimal { scale: 0, unscaled: 1 }));
+    assert_eq!(group.answer_value(), Value::Decimal { scale: 0, unscaled: 1 });
     Ok(())
 }

@@ -1177,13 +1177,34 @@ fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remain
     Ok(page)
 }
 
+/// Refuses a join page whose charged bytes no longer fit its ceiling.
+fn check_join_bytes(bytes: &AnswerCharge, max_page_bytes: Option<u64>) -> Result<()> {
+    if bytes.fits() { return Ok(()); }
+    Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)))
+}
+
+/// The right page of one left fact that was given `remaining` pairs of the join's `limit`. A fact without a probe reads nothing.
+#[allow(clippy::too_many_arguments)]
+async fn spatial_right_read<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, probe: Option<&Query>,
+    predicate: &Predicate, (remaining, limit): (usize, u32), cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64,
+    clock: Option<WorkClock<'_>>, report: &ReadReport, remaining_bytes: Option<u64>, max_page_bytes: Option<u64>,
+    parts: &mut Vec<QueryWork>,
+) -> Result<RankedPage<AdapterRow>> {
+    let Some(probe) = probe else {
+        return Ok(RankedPage { rows: Vec::new(), resume: None, footprint: predicate.into(), meta: None });
+    };
+    let side = join_side(
+        captured, admission, definitions, probe, cut, scope, erasures, incarnation, clock, report, remaining_bytes, max_page_bytes, parts,
+    ).await?;
+    spatial_right_page(side, probe, cut, remaining, limit)
+}
+
 fn charge_spatial_pairs(
     bytes: &mut AnswerCharge, page: &RankedPage<AdapterRow>, remaining: usize, max_page_bytes: Option<u64>,
 ) -> Result<usize> {
     bytes.ranked_page(page);
-    if !bytes.fits() {
-        return Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
-    }
+    check_join_bytes(bytes, max_page_bytes)?;
     select_step::pairs_left(remaining, page.rows.len())
         .ok_or_else(|| invalid_predicate("A spatial join exceeded its pair budget"))
 }
@@ -1221,15 +1242,10 @@ async fn join_answer<S: SectionSource>(
         let probe = query.join_right(&row.0, column, right_after.take(), remaining as u32)?;
         let projected = project.apply(row.0);
         if max_page_bytes.is_some() { bytes.hold(rtdb_typed_model::query::checked_row_page_bytes(&projected)); }
-        let right_page = match probe {
-            Some(probe) => {
-                let side = join_side(
-                    captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, bytes.remaining(), max_page_bytes, &mut parts,
-                ).await?;
-                spatial_right_page(side, &probe, cut, remaining, *limit)?
-            }
-            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
-        };
+        let right_page = spatial_right_read(
+            captured, admission, definitions, probe.as_ref(), &right.predicate, (remaining, *limit), cut, scope, erasures, incarnation,
+            clock, report, bytes.remaining(), max_page_bytes, &mut parts,
+        ).await?;
         remaining = charge_spatial_pairs(&mut bytes, &right_page, remaining, max_page_bytes)?;
         let dense = right_page.resume.clone();
         kept.push(((projected, row.1), score));
@@ -1245,9 +1261,7 @@ async fn join_answer<S: SectionSource>(
     }
     let resume = cursors.resume(stopped, after.as_ref(), page.resume.take())?;
     bytes.join(resume.as_ref());
-    if !bytes.fits() {
-        return Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
-    }
+    check_join_bytes(&bytes, max_page_bytes)?;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;

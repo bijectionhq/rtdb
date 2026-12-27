@@ -1,0 +1,55 @@
+{
+  "summary": "Keeper quorum admission and eligibility for a second copy of a hosted submission.",
+  "caller_sources": [
+    "rust/crates/client/src/database.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_w45_step::hedge": "rust/crates/client/src/database/database_w45_step.rs",
+    "proof::database_w45_step::keeper_quorum": "rust/crates/client/src/database/database_w45_step.rs",
+    "proof::laws::copies_preserve_the_wire_flag": "verification/verus/w45_a06_steps/laws.rs",
+    "proof::laws::quorum_never_falls_back": "verification/verus/w45_a06_steps/laws.rs"
+  },
+  "controls": {
+    "w45-a06-database-hedge": {
+      "defect": "Copies a hedged submission even when it has no operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w45_step.rs",
+          "find": "Submission::Hedged => operations != 0,",
+          "replace": "Submission::Hedged => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w45_step.rs",
+          "function": "hedge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a06-database-keeper-quorum": {
+      "defect": "Accepts a quorum submission without trust anchors.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/database/database_w45_step.rs",
+          "find": "Submission::Quorum => if anchored { Some(true) } else { None },",
+          "replace": "Submission::Quorum => if anchored { Some(true) } else { Some(false) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/database/database_w45_step.rs",
+          "function": "keeper_quorum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

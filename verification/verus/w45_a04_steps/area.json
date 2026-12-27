@@ -1,0 +1,74 @@
+{
+  "summary": "History proof payload admission, bounded commit path links and evidence.",
+  "caller_sources": [
+    "rust/crates/history/src/proof.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::laws::a_linkless_path_needs_direct_evidence": "verification/verus/w45_a04_steps/laws.rs",
+    "proof::laws::the_last_link_completes_the_evidence": "verification/verus/w45_a04_steps/laws.rs",
+    "proof::laws::a_full_path_rejects_any_suffix": "verification/verus/w45_a04_steps/laws.rs",
+    "proof::proof_w45_step::payload_matches": "rust/crates/history/src/proof_w45_step.rs",
+    "proof::proof_w45_step::link_step": "rust/crates/history/src/proof_w45_step.rs",
+    "proof::proof_w45_step::has_evidence": "rust/crates/history/src/proof_w45_step.rs"
+  },
+  "controls": {
+    "w45-a04-payload-matches": {
+      "defect": "Accepts a nonempty payload for another purpose.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "    actual == expected && size != 0",
+          "replace": "    size != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "payload_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a04-link-step": {
+      "defect": "Reads another link at the configured limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "    } else if count >= limit {",
+          "replace": "    } else if count > limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "link_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-a04-has-evidence": {
+      "defect": "Rejects a path whose only evidence is a link.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "    !(successor == 0 && votes == 0 && links == 0)",
+          "replace": "    !(successor == 0 && votes == 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "has_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

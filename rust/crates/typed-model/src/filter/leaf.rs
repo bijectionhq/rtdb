@@ -6,6 +6,10 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeMap, sync::Onc
 use crate::{model::{Row, Value}, query::{SpatialArea, SpatialRowScorer, tuple_expr::compare_values}};
 use super::{Filter, Predicate, meaning};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod leaf_w45_step;
+use leaf_w45_step::RowRoute;
+
 pub(super) fn field(column: &str) -> super::Column { super::Column::Field(column.to_owned()) }
 
 /// What a reader returns for a column.
@@ -65,21 +69,25 @@ impl<'a> SpatialTests<'a> {
 
     pub fn matches(&self, row: &Row) -> bool {
         let predicate = self.predicate;
-        if self.scorers.is_empty() { return predicate.matches(row); }
-        if self.refusal.get().is_some() || !predicate.admits_place(&row.place) || !predicate.valid.admits(&row.valid) {
-            return false;
+        match leaf_w45_step::route(!self.scorers.is_empty(), self.refusal.get().is_some()) {
+            RowRoute::Direct => return predicate.matches(row),
+            RowRoute::Refused => return false,
+            RowRoute::Score => {}
         }
-        let read = |column: &super::Column| {
-            let (field, value) = match column {
-                super::Column::Field(name) => match row.columns.get_key_value(name) {
-                    Some((name, value)) => (Some(name.as_str()), Cow::Borrowed(value)),
-                    None => (None, Cow::Owned(Value::Null)),
-                },
-                _ => (None, column.read(row)),
-            };
-            Scored { field, value, row, tests: self }
+        if !predicate.admits_place(&row.place) || !predicate.valid.admits(&row.valid) { return false; }
+        let matched = self.terms.iter().all(|term| meaning::decided(term, &|column| self.scored(row, column), true));
+        leaf_w45_step::selected(matched, self.refusal.get().is_some())
+    }
+
+    fn scored<'r>(&'r self, row: &'r Row, column: &super::Column) -> Scored<'r, 'a> {
+        let (field, value) = match column {
+            super::Column::Field(name) => match row.columns.get_key_value(name) {
+                Some((name, value)) => (Some(name.as_str()), Cow::Borrowed(value)),
+                None => (None, Cow::Owned(Value::Null)),
+            },
+            _ => (None, column.read(row)),
         };
-        self.terms.iter().all(|term| meaning::decided(term, &read, true)) && self.refusal.get().is_none()
+        Scored { field, value, row, tests: self }
     }
 
     /// Check a single row before the caller can stop or publish a partial page.

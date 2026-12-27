@@ -16,6 +16,9 @@ pub(crate) use crate::hedge_step::Copied;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hedge_w38_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hedge_w45_step;
+use hedge_w45_step::Reply;
 
 const FLOOR_NANOS: u64 = 1_000_000;
 const CEILING_NANOS: u64 = 25_000_000;
@@ -106,26 +109,30 @@ impl Hedges {
     where F: Future<Output = Result<Decision, SubmitError>> {
         let start = clock.now();
         let mut first = pin!(send(Copied::First));
-        let answer = async {
-            tokio::select! {
-                biased;
-                result = &mut first => return result,
-                () = clock.sleep(self.delay()) => {}
-            }
-            let Some(_permit) = self.permit() else { return first.await };
-            let mut second = pin!(send(Copied::Second));
-            let (early, pending) = tokio::select! {
-                result = &mut first => (result, second),
-                result = &mut second => (result, first),
-            };
-            if early.as_ref().is_ok_and(|d| d.settles_the_key()) { return early; }
-            combine(early, pending.await)
-        }.await;
-        if answer.as_ref().is_ok_and(|d| d.settles_the_key()) {
+        let answer = tokio::select! {
+            biased;
+            result = &mut first => result,
+            () = clock.sleep(self.delay()) => self.submit_copy(first, &send).await,
+        };
+        if hedge_w45_step::settles(submission_reply(&answer)) {
             let now = clock.now();
             self.finished(now, now.saturating_duration_since(start));
         }
         answer
+    }
+
+    async fn submit_copy<F>(
+        &self, mut first: Pin<&mut F>, send: &impl Fn(Copied) -> F,
+    ) -> Result<Decision, SubmitError>
+    where F: Future<Output = Result<Decision, SubmitError>> {
+        let Some(_permit) = self.permit() else { return first.await };
+        let mut second = pin!(send(Copied::Second));
+        let (early, pending) = tokio::select! {
+            result = &mut first => (result, second),
+            result = &mut second => (result, first),
+        };
+        if hedge_w45_step::settles(submission_reply(&early)) { return early; }
+        combine(early, pending.await)
     }
 
     /// Asks once, and a second time if the answer is late and the budget allows it. The first answer wins, and dropping the
@@ -299,15 +306,17 @@ mod tests {
     }
 }
 
-fn combine(early: Result<Decision, SubmitError>, late: Result<Decision, SubmitError>) -> Result<Decision, SubmitError> {
-    use SubmitError::{Forgotten, Unknown};
-    if late.as_ref().is_ok_and(|d| d.settles_the_key()) { return late; }
-    match (early, late) {
-        (Err(Forgotten(e)), _) | (_, Err(Forgotten(e))) => Err(Forgotten(e)),
-        (Err(Unknown(e)), _) | (_, Err(Unknown(e))) => Err(Unknown(e)),
-        (Ok(d), _) => Ok(d),
-        (_, result) => result,
+fn submission_reply(answer: &Result<Decision, SubmitError>) -> Reply {
+    match answer {
+        Ok(decision) => Reply::Decision(decision.settles_the_key()),
+        Err(SubmitError::Forgotten(_)) => Reply::Forgotten,
+        Err(SubmitError::Unknown(_)) => Reply::Unknown,
+        Err(SubmitError::NotApplied(_)) => Reply::NotApplied,
     }
+}
+
+fn combine(early: Result<Decision, SubmitError>, late: Result<Decision, SubmitError>) -> Result<Decision, SubmitError> {
+    if hedge_w45_step::take_late(submission_reply(&early), submission_reply(&late)) { late } else { early }
 }
 
 #[test]
@@ -317,4 +326,21 @@ fn an_unanswered_submission_is_still_open_after_a_refused_copy() {
     let refused = Err(NotApplied(crate::answers::invalid("refused")));
     assert_eq!(combine(lost.clone(), refused.clone()), lost);
     assert_eq!(combine(refused, lost.clone()), lost);
+}
+
+#[test]
+fn forgotten_beats_unknown_and_keeps_the_first_cause() {
+    use SubmitError::{Forgotten, Unknown};
+    let forgotten = Err(Forgotten(crate::answers::invalid("first")));
+    let unknown = Err(Unknown(crate::answers::unanswered()));
+    assert_eq!(combine(unknown.clone(), forgotten.clone()), forgotten);
+    assert_eq!(combine(forgotten.clone(), unknown), forgotten);
+    assert_eq!(combine(forgotten.clone(), Err(Forgotten(crate::answers::invalid("second")))), forgotten);
+}
+
+#[test]
+fn two_unapplied_copies_keep_the_later_refusal() {
+    let first = Err(SubmitError::NotApplied(crate::answers::invalid("first")));
+    let second = Err(SubmitError::NotApplied(crate::answers::invalid("second")));
+    assert_eq!(combine(first, second.clone()), second);
 }

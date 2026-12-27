@@ -19,6 +19,10 @@ use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reply_w45_step;
+use reply_w45_step::Terminal;
+
 const _: () = assert!(
     proto::refusal::Effect::NotApplied as i32 == step::NOT_APPLIED
         && proto::refusal::Effect::MayHaveApplied as i32 == step::MAY_HAVE_APPLIED
@@ -341,15 +345,19 @@ impl<'a> ReplyVerifier<'a> {
     pub fn terminal_version(&self, receipt: &cell::TerminalSealed) -> Result<()> {
         use rtdb_frame_evidence::frame_facts::FrameFacts;
         let cut = required(&receipt.r#final)?;
-        if cut.database_id.as_ref() != self.database || receipt.database_id != cut.database_id {
-            return Err(Invalid::Identity.anomaly());
+        match reply_w45_step::terminal_form(
+            step::same_database(&cut.database_id, &self.database), step::same_database(&receipt.database_id, &self.database),
+            cut.position, receipt.sealed.is_some(), receipt.frame.is_some(),
+        ) {
+            Terminal::Foreign => return Err(Invalid::Identity.anomaly()),
+            Terminal::Empty => return Ok(()),
+            Terminal::Signed => {}
         }
-        if cut.position == Some(0) && receipt.sealed.is_none() && receipt.frame.is_none() { return Ok(()); }
         let frame = super::certificate::sealed_frame(required(&receipt.sealed)?, required(&receipt.frame)?)?;
         self.admit_writer(&frame)?;
         let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
-        if Some(AlignedFacts.home_version(&opened)?.0) != cut.position { return Err(Invalid::Identity.anomaly()); }
-        Ok(())
+        reply_w45_step::opens_named(AlignedFacts.home_version(&opened)?.0, cut.position)
+            .then_some(()).ok_or_else(|| Invalid::Identity.anomaly())
     }
 
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {

@@ -2,7 +2,7 @@
 //! It hands each accepted connection to the same pgwire and gRPC services the front, the peer relay and the cell ingress
 //! reach; no other deployment binds one.
 
-use std::sync::Arc;
+use std::{net::SocketAddr, num::NonZeroUsize, sync::Arc};
 
 use futures::future::BoxFuture;
 use logkeeper_effects::Monotonic;
@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::NodeConfiguration;
 use rtdb_observe::registry::MetricRegistration;
 use crate::runtime::ServerHandle;
-use crate::spec::LocalListener;
+use crate::spec::{IngressTopology, LocalListener};
 
 /// The bound sockets of a [`LocalListener`], before the node's supervision runs their accept loops.
 pub(crate) struct BoundLocal {
@@ -44,17 +44,7 @@ pub(crate) async fn bind(
 ) -> Result<BoundLocal> {
     #[cfg(feature = "pgwire")]
     let pgwire = match local.pgwire() {
-        Some(address) => {
-            let service = server.pgwire().cloned().ok_or_else(|| unserved("pgwire"))?;
-            let listener = network.bind(address.into()).await?;
-            let bound = listener.local_addr();
-            config.require_bound_local_root_loopback(bound.as_tcp())?;
-            // The service serves as many again that are starting up or bring a CancelRequest.
-            let connections = config.pgwire.as_ref().map_or(1, |settings| settings.connections.saturating_mul(2));
-            let metrics = Arc::new(AcceptMetrics::default());
-            let _registration = server.metric_registry().register_accept("local_pgwire", Arc::clone(&metrics))?;
-            Some(Bound { listener, address: bound, service, connections, metrics, _registration })
-        }
+        Some(address) => Some(bind_pgwire(address, server, network, config).await?),
         None => None,
     };
     #[cfg(not(feature = "pgwire"))]
@@ -62,36 +52,8 @@ pub(crate) async fn bind(
         return Err(unserved("pgwire"));
     }
     let grpc = match (local.grpc(), local.grpc_topology) {
-        (Some(address), crate::spec::IngressTopology::ThreadPerCore(count)) => {
-            let router = server.grpc_router.clone().ok_or_else(|| unserved("gRPC"))?;
-            let metrics = Arc::new(AcceptMetrics::default());
-            let registration = server.metric_registry().register_accept("local_grpc", metrics.clone())?;
-            let network = network.clone();
-            let workers = crate::reactors::Reactors::bind(address, count, move |index, address, stop| {
-                let max_connections = crate::reactors::quota(AcceptConfig::default().max_connections, count, index)?;
-                let listener = network.bind_reuse_port(address)?;
-                let bound = listener.local_addr().as_tcp().ok_or_else(|| unserved("TCP"))?;
-                let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections, ..Default::default() },
-                    metrics.clone(), network.monotonic().clone(), stop.clone());
-                let (handle, driver) = rtdb_grpc::server::ServerDriver::new(stop);
-                let router = router.as_ref().clone();
-                Ok((bound, async move {
-                    tokio::try_join!(handle.listen(accept), driver.run(router))?;
-                    Ok(())
-                }))
-            }).await?;
-            config.require_bound_local_root_loopback(Some(workers.address))?;
-            Some(Grpc::Dedicated(workers, registration))
-        }
-        (Some(address), crate::spec::IngressTopology::Shared) => {
-            let service = server.grpc().cloned().ok_or_else(|| unserved("gRPC"))?;
-            let listener = network.bind(address.into()).await?;
-            let bound = listener.local_addr();
-            config.require_bound_local_root_loopback(bound.as_tcp())?;
-            let metrics = Arc::new(AcceptMetrics::default());
-            let _registration = server.metric_registry().register_accept("local_grpc", Arc::clone(&metrics))?;
-            Some(Grpc::Shared(Bound { listener, address: bound, service, connections: AcceptConfig::default().max_connections, metrics, _registration }))
-        }
+        (Some(address), IngressTopology::ThreadPerCore(count)) => Some(bind_dedicated(address, count, server, network, config).await?),
+        (Some(address), IngressTopology::Shared) => Some(bind_shared(address, server, network, config).await?),
         (None, _) => None,
     };
     Ok(BoundLocal {
@@ -100,6 +62,60 @@ pub(crate) async fn bind(
         grpc,
         monotonic: Arc::clone(monotonic),
     })
+}
+
+#[cfg(feature = "pgwire")]
+async fn bind_pgwire(
+    address: SocketAddr, server: &ServerHandle, network: &Arc<dyn Network>, config: &NodeConfiguration,
+) -> Result<Bound<rtdb_pgwire::ServerHandle>> {
+    let service = server.pgwire().cloned().ok_or_else(|| unserved("pgwire"))?;
+    let listener = network.bind(address.into()).await?;
+    let bound = listener.local_addr();
+    config.require_bound_local_root_loopback(bound.as_tcp())?;
+    // The service serves as many again that are starting up or bring a CancelRequest.
+    let connections = config.pgwire.as_ref().map_or(1, |settings| settings.connections.saturating_mul(2));
+    let metrics = Arc::new(AcceptMetrics::default());
+    let _registration = server.metric_registry().register_accept("local_pgwire", Arc::clone(&metrics))?;
+    Ok(Bound { listener, address: bound, service, connections, metrics, _registration })
+}
+
+/// Binds one reactor for each of `count` threads, all on the same address.
+async fn bind_dedicated(
+    address: SocketAddr, count: NonZeroUsize, server: &ServerHandle, network: &Arc<dyn Network>, config: &NodeConfiguration,
+) -> Result<Grpc> {
+    let router = server.grpc_router.clone().ok_or_else(|| unserved("gRPC"))?;
+    let metrics = Arc::new(AcceptMetrics::default());
+    let registration = server.metric_registry().register_accept("local_grpc", metrics.clone())?;
+    let network = network.clone();
+    let workers = crate::reactors::Reactors::bind(address, count, move |index, address, stop| {
+        let max_connections = crate::reactors::quota(AcceptConfig::default().max_connections, count, index)?;
+        let listener = network.bind_reuse_port(address)?;
+        let bound = listener.local_addr().as_tcp().ok_or_else(|| unserved("TCP"))?;
+        let accept = Listening::new(listener, ListenerMode::Plain, AcceptConfig { max_connections, ..Default::default() },
+            metrics.clone(), network.monotonic().clone(), stop.clone());
+        let (handle, driver) = rtdb_grpc::server::ServerDriver::new(stop);
+        let router = router.as_ref().clone();
+        Ok((bound, async move {
+            tokio::try_join!(handle.listen(accept), driver.run(router))?;
+            Ok(())
+        }))
+    }).await?;
+    config.require_bound_local_root_loopback(Some(workers.address))?;
+    Ok(Grpc::Dedicated(workers, registration))
+}
+
+async fn bind_shared(
+    address: SocketAddr, server: &ServerHandle, network: &Arc<dyn Network>, config: &NodeConfiguration,
+) -> Result<Grpc> {
+    let service = server.grpc().cloned().ok_or_else(|| unserved("gRPC"))?;
+    let listener = network.bind(address.into()).await?;
+    let bound = listener.local_addr();
+    config.require_bound_local_root_loopback(bound.as_tcp())?;
+    let metrics = Arc::new(AcceptMetrics::default());
+    let _registration = server.metric_registry().register_accept("local_grpc", Arc::clone(&metrics))?;
+    Ok(Grpc::Shared(Bound {
+        listener, address: bound, service, connections: AcceptConfig::default().max_connections, metrics, _registration,
+    }))
 }
 
 impl BoundLocal {

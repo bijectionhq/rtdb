@@ -1,0 +1,94 @@
+{
+  "summary": "The record that a media move finds, the newest index declaration and the one that defines an artefact.",
+  "caller_sources": [
+    "rust/crates/cell-registers/src/records/domain_media.rs",
+    "rust/crates/query/src/catalog_relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::domain_media_w45_step::move_step": "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs",
+    "proof::catalog_relation_w45_step::supersedes": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+    "proof::catalog_relation_w45_step::shown_generation": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+    "proof::catalog_relation_w45_step::defines": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+    "proof::laws::a_finished_move_stays_finished": "verification/verus/w45_c10_steps/laws.rs",
+    "proof::laws::a_shown_generation_joins_its_artefact": "verification/verus/w45_c10_steps/laws.rs",
+    "proof::laws::only_the_old_record_is_released": "verification/verus/w45_c10_steps/laws.rs",
+    "proof::laws::the_newest_declaration_stays": "verification/verus/w45_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w45-c10-domain-media-move-step": {
+      "defect": "Refuses to release the old media that the move names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs",
+          "find": "Some((false, true, record)) => MoveStep::Release(record),",
+          "replace": "Some((false, true, record)) => MoveStep::Refuse(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs",
+          "function": "move_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c10-catalog-supersedes": {
+      "defect": "Replaces a declaration by another of the same generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "find": "    next > held\n",
+          "replace": "    next >= held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "function": "supersedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c10-catalog-shown-generation": {
+      "defect": "Shows a generation beyond the column as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "find": "{ generation as i64 } else { i64::MAX }",
+          "replace": "{ generation as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "function": "shown_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c10-catalog-defines": {
+      "defect": "Names an artefact after an index of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "find": "    same_kind && generation <= i64::MAX as u64 &&",
+          "replace": "    generation <= i64::MAX as u64 &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs",
+          "function": "defines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,6 +5,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod catalog_relation_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod catalog_relation_w45_step;
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
@@ -23,7 +25,7 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_schema_vocab::{Addressability, SystemColumn};
+use rtdb_schema_vocab::{Addressability, SystemColumn, index_declaration::IndexDeclaration};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -34,9 +36,9 @@ use rtdb_plan::{
     Scan, TableBinding, SystemCatalog,
     SystemRelationId, system_instant_type,
 };
-use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::{LogicalType, ScalarType}}};
+use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields}};
 
-use crate::{context::QueryContext, invalid, owned_charge};
+use crate::{context::{DatabaseSnapshot, QueryContext}, invalid, owned_charge};
 
 type TagsBuilder = MapBuilder<StringBuilder, StringBuilder>;
 
@@ -436,263 +438,457 @@ impl BatchCursor for CatalogRelationCursor {
     }
 }
 
+type Pages<'a> = BoxStream<'a, Result<ColumnBatch>>;
+
+/// What the relations of one system scan read.
+struct CatalogListing<'a> {
+    context: &'a QueryContext,
+    scan: &'a Scan,
+    /// The tables that the reader may name, for a relation that lists tables.
+    names: &'a [TableRef],
+    metrics: Option<CatalogRows<CatalogMetric>>,
+    system_catalog: SystemCatalog,
+}
+
+impl<'a> CatalogListing<'a> {
+    fn database(&self) -> &'a str { &self.scan.table.name.database }
+
+    fn tables(&'a self) -> impl Iterator<Item = &'a TableRef> + Clone + Send {
+        self.names.iter().filter(move |name| visible_table(&self.system_catalog, name))
+    }
+
+    fn physical_tables(&'a self) -> impl Iterator<Item = &'a TableRef> + Clone + Send {
+        self.names.iter().filter(move |name| self.system_catalog.lookup(name).is_none())
+    }
+
+    fn projects(&self, name: &str) -> bool { self.scan.columns.iter().any(|column| column.name == name) }
+
+    fn output(&self) -> CatalogPages<'a> { CatalogPages { context: self.context, scan: self.scan, page: None } }
+}
+
 fn catalog_pages(
     scan: Scan,
     kind: SystemRelationId,
     context: Arc<QueryContext>,
 ) -> impl futures::Stream<Item = Result<ColumnBatch>> + Send {
     async_stream::try_stream! {
-        let database = &scan.table.name.database;
-        let metrics = match kind {
-            // A restricted reader's metric relations keep their schema and admit no sample.
-            SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters
-                if !context.catalog.samples_metrics() => Some(CatalogRows::new(Vec::new(), Arc::new(()))),
-            SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters => {
-                let provider = context.catalog.system_providers.metrics.as_ref().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::CATALOG_RUNTIME_UNAVAILABLE, "Metrics provider was not supplied")
-                })?;
-                Some(provider.sample().await?)
-            }
-            _ => None,
-        };
+        let metrics = metric_rows(&context, kind).await?;
         context.check_cancelled()?;
-
-        let names = match kind {
-            SystemRelationId::Tables
-            | SystemRelationId::Columns
-            | SystemRelationId::PgTables
-            | SystemRelationId::PgClass
-            | SystemRelationId::PgAttribute
-            | SystemRelationId::PgStatUserTables
-            | SystemRelationId::Schemata
-            | SystemRelationId::PgNamespace
-            | SystemRelationId::LiveTables
-            | SystemRelationId::LiveColumns
-            | SystemRelationId::TrieStats
-            | SystemRelationId::LiveTrieArtefacts => {
-                let names = context.catalog.table_names_reserved(database, &context.memory)?;
-                for (index, table) in names.rows().iter().enumerate() {
-                    context.check_cancelled_at(index)?;
-                    context.catalog.catalog_table_oid(database, table)?;
-                }
-                Some(names)
-            }
-            _ => None,
+        let names = catalog_names(&context, &scan.table.name.database, kind)?;
+        let listing = CatalogListing {
+            context: &context,
+            scan: &scan,
+            names: names.as_ref().map_or(&[][..], CatalogRows::rows),
+            metrics,
+            system_catalog: SystemCatalog::rtdb(),
         };
-        let names = names.as_ref().map_or(&[][..], CatalogRows::rows);
-        let system_catalog = SystemCatalog::rtdb();
-        let tables = || names.iter().filter(|name| visible_table(&system_catalog, name));
-        let physical_tables = || names.iter().filter(|name| system_catalog.lookup(name).is_none());
-        let projected = |name: &str| scan.columns.iter().any(|column| column.name == name);
-        let mut output = CatalogPages { context: &context, scan: &scan, page: None };
+        let mut pages = relation_pages(&listing, kind)?;
+        let state_bytes = std::mem::size_of_val(&*pages);
+        let _state = context.memory.reserve(state_bytes)?;
+        while let Some(page) = pages.next().await {
+            let page = page?;
+            yield page;
+        }
+    }
+}
 
+/// The sample that a metric relation shows. A restricted reader's metric relations keep their schema and admit no sample.
+async fn metric_rows(context: &QueryContext, kind: SystemRelationId) -> Result<Option<CatalogRows<CatalogMetric>>> {
+    if !matches!(kind, SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters) {
+        return Ok(None);
+    }
+    if !context.catalog.samples_metrics() {
+        return Ok(Some(CatalogRows::new(Vec::new(), Arc::new(()))));
+    }
+    let provider = context.catalog.system_providers.metrics.as_ref().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::CATALOG_RUNTIME_UNAVAILABLE, "Metrics provider was not supplied")
+    })?;
+    Ok(Some(provider.sample().await?))
+}
+
+/// The names that a relation of tables lists, once each has the one id that every partition gives it.
+fn catalog_names(context: &QueryContext, database: &str, kind: SystemRelationId) -> Result<Option<CatalogRows<TableRef>>> {
+    let lists_tables = matches!(kind, SystemRelationId::Tables
+        | SystemRelationId::Columns
+        | SystemRelationId::PgTables
+        | SystemRelationId::PgClass
+        | SystemRelationId::PgAttribute
+        | SystemRelationId::PgStatUserTables
+        | SystemRelationId::Schemata
+        | SystemRelationId::PgNamespace
+        | SystemRelationId::LiveTables
+        | SystemRelationId::LiveColumns
+        | SystemRelationId::TrieStats
+        | SystemRelationId::LiveTrieArtefacts);
+    if !lists_tables { return Ok(None); }
+    let names = context.catalog.table_names_reserved(database, &context.memory)?;
+    for (index, table) in names.rows().iter().enumerate() {
+        context.check_cancelled_at(index)?;
+        context.catalog.catalog_table_oid(database, table)?;
+    }
+    Ok(Some(names))
+}
+
+/// The pages of one relation. This match names every relation, so a new one has its rows or its refusal stated here.
+fn relation_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Result<Pages<'a>> {
+    match kind {
+        SystemRelationId::Tables | SystemRelationId::PgTables | SystemRelationId::PgClass | SystemRelationId::PgStatUserTables
+        | SystemRelationId::Schemata | SystemRelationId::PgNamespace
+        | SystemRelationId::Columns | SystemRelationId::PgAttribute => return name_pages(listing, kind),
+        SystemRelationId::PgType | SystemRelationId::PgProc | SystemRelationId::PgDatabase
+        | SystemRelationId::PgSettings | SystemRelationId::PgRange | SystemRelationId::PgAm => return built_in_pages(listing, kind),
+        SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges
+        | SystemRelationId::MetricsCounters => return Ok(metric_pages(listing, kind)),
+        SystemRelationId::Indexes => return index_pages(listing),
+        SystemRelationId::LiveTrieArtefacts | SystemRelationId::LiveTables | SystemRelationId::LiveColumns
+        | SystemRelationId::TrieStats => return inventory_pages(listing, kind),
+        SystemRelationId::PgUser | SystemRelationId::PgRoles => return Err(crate::context::authorization_catalog_unavailable()),
+        SystemRelationId::TableConstraints | SystemRelationId::KeyColumnUsage | SystemRelationId::ConstraintColumnUsage
+        | SystemRelationId::PgDescription | SystemRelationId::PgViews | SystemRelationId::PgMatviews
+        | SystemRelationId::PgDepend | SystemRelationId::PgEnum | SystemRelationId::PgConstraint
+        | SystemRelationId::PgExtension | SystemRelationId::PgAttrdef | SystemRelationId::PgSequence
+        | SystemRelationId::PgCollation | SystemRelationId::PgOpclass | SystemRelationId::PgIndex
+        | SystemRelationId::PgAuthMembers => {}
+    }
+    Ok(futures::stream::empty().boxed())
+}
+
+/// One record for each of `rows`, built as the pages are asked for.
+fn record_pages<'a, T: Send + 'a>(
+    listing: &'a CatalogListing<'a>,
+    rows: impl Iterator<Item = T> + Send + 'a,
+    mut record: impl FnMut(&mut CatalogPages<'a>, T) -> Result<Option<ColumnBatch>> + Send + 'a,
+) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let mut output = listing.output();
+        for row in rows {
+            if let Some(page) = record(&mut output, row)? { yield page; }
+        }
+        if let Some(page) = output.finish()? { yield page; }
+    })
+}
+
+/// The relations of the tables, schemas and columns that the reader may name.
+fn name_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Result<Pages<'a>> {
+    match kind {
+        SystemRelationId::Tables | SystemRelationId::PgTables | SystemRelationId::PgClass
+        | SystemRelationId::PgStatUserTables => {
+            Ok(record_pages(listing, listing.tables(), move |output, table| table_record(output, listing, kind, table)))
+        }
+        SystemRelationId::Schemata | SystemRelationId::PgNamespace => {
+            let schemas = namespaces(&listing.system_catalog, listing.tables());
+            Ok(record_pages(listing, schemas.into_iter(), move |output, schema| namespace_record(output, listing, kind, schema)))
+        }
+        SystemRelationId::Columns | SystemRelationId::PgAttribute => Ok(column_pages(listing, kind)),
+        _ => Err(catalog_layout()),
+    }
+}
+
+fn table_record(
+    output: &mut CatalogPages<'_>, listing: &CatalogListing<'_>, kind: SystemRelationId, table: &TableRef,
+) -> Result<Option<ColumnBatch>> {
+    let (context, database) = (listing.context, listing.database());
+    match kind {
+        SystemRelationId::Tables => record!(output, [
+            ("table_catalog", Cell::Str(database)),
+            ("table_schema", Cell::Str(&table.schema)),
+            ("table_name", Cell::Str(&table.table)),
+            ("table_type", Cell::Str(if listing.system_catalog.lookup(table).is_some() { "VIEW" } else { "BASE TABLE" })),
+        ]),
+        SystemRelationId::PgTables => record!(output, [
+            ("schemaname", Cell::Str(&table.schema)),
+            ("tablename", Cell::Str(&table.table)),
+            ("tableowner", Cell::Str("rtdb")),
+            ("tablespace", Cell::Null),
+        ]),
+        SystemRelationId::PgClass => class_record(output, context, database, table),
+        SystemRelationId::PgStatUserTables => record!(output, [
+            ("relid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
+            ("schemaname", Cell::Str(&table.schema)),
+            ("relname", Cell::Str(&table.table)),
+            ("n_live_tup", Cell::I64(0)),
+        ]),
+        _ => Err(catalog_layout()),
+    }
+}
+
+fn class_record(
+    output: &mut CatalogPages<'_>, context: &QueryContext, database: &str, table: &TableRef,
+) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
+        ("relname", Cell::Str(&table.table)),
+        ("relnamespace", Cell::I32(context.catalog.catalog_schema_oid(database, &table.schema)?)),
+        ("relowner", Cell::I32(name_oid("rtdb"))),
+        ("relkind", Cell::Str("r")),
+        ("relam", Cell::I32(2)),
+        ("relchecks", Cell::I32(0)),
+        ("relhasindex", Cell::Bool(true)),
+        ("relhasrules", Cell::Bool(false)),
+        ("relhastriggers", Cell::Bool(false)),
+        ("relrowsecurity", Cell::Bool(false)),
+        ("relforcerowsecurity", Cell::Bool(false)),
+        ("relispartition", Cell::Bool(false)),
+        ("reltablespace", Cell::I32(0)),
+        ("reloftype", Cell::I32(0)),
+        ("relpersistence", Cell::Str("p")),
+        ("relreplident", Cell::Str("d")),
+        ("reltoastrelid", Cell::I32(0)),
+    ])
+}
+
+fn namespace_record(
+    output: &mut CatalogPages<'_>, listing: &CatalogListing<'_>, kind: SystemRelationId, schema: &str,
+) -> Result<Option<ColumnBatch>> {
+    let (context, database) = (listing.context, listing.database());
+    match kind {
+        SystemRelationId::Schemata => record!(output, [
+            ("catalog_name", Cell::Str(database)),
+            ("schema_name", Cell::Str(schema)),
+            ("schema_owner", Cell::Str("rtdb")),
+        ]),
+        SystemRelationId::PgNamespace => record!(output, [
+            ("oid", Cell::I32(context.catalog.catalog_schema_oid(database, schema)?)),
+            ("nspname", Cell::Str(schema)),
+            ("nspowner", Cell::I32(name_oid("rtdb"))),
+            ("nspacl", Cell::Null),
+        ]),
+        _ => Err(catalog_layout()),
+    }
+}
+
+/// One column as a relation of columns shows it.
+struct ShownColumn<'a> {
+    binding: &'a TableBinding,
+    name: &'a str,
+    ty: &'a LogicalType,
+    ordinal: i32,
+    pg: PgType,
+}
+
+/// The columns of every listed table. Each column is checked before the first page is built.
+fn column_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let context = listing.context;
+        let bindings = column_bindings(context, listing.database(), listing.tables())?;
+        let pg_projected = projects_pg_type(listing, kind);
+        let _defaults = context.memory.reserve(512)?;
+        let defaults = temporal_defaults();
+        validate_columns(listing, kind, bindings.rows(), &defaults)?;
+        let mut output = listing.output();
+        for binding in bindings.rows() {
+            context.check_cancelled()?;
+            let order = column_order(binding, &context.memory)?;
+            for (index, (name, ty)) in ordered_columns(binding, &defaults, order.as_ref()).enumerate() {
+                let ordinal = ordinal(index)?;
+                let pg = shown_pg_type(context, ty, pg_projected)?;
+                let column = ShownColumn { binding, name, ty, ordinal, pg };
+                if let Some(page) = column_record(&mut output, listing.database(), kind, &column)? { yield page; }
+            }
+        }
+        if let Some(page) = output.finish()? { yield page; }
+    })
+}
+
+fn projects_pg_type(listing: &CatalogListing<'_>, kind: SystemRelationId) -> bool {
+    let shown: &[&str] = if kind == SystemRelationId::Columns {
+        &["data_type", "udt_name", "numeric_precision", "numeric_precision_radix", "numeric_scale"]
+    } else {
+        &["atttypid", "attlen"]
+    };
+    shown.iter().any(|name| listing.projects(name))
+}
+
+fn validate_columns(
+    listing: &CatalogListing<'_>, kind: SystemRelationId, bindings: &[TableBinding], defaults: &[(&'static str, LogicalType); 4],
+) -> Result<()> {
+    let context = listing.context;
+    let xt_type_projected = kind == SystemRelationId::Columns && listing.projects("xt_type");
+    for binding in bindings {
+        context.check_cancelled()?;
+        let order = column_order(binding, &context.memory)?;
+        for (index, (_, ty)) in ordered_columns(binding, defaults, order.as_ref()).enumerate() {
+            context.check_cancelled_at(index)?;
+            ordinal(index)?;
+            validate_pg_type(ty)?;
+            if xt_type_projected { ty.validate_type_form()?; }
+        }
+    }
+    Ok(())
+}
+
+/// The PostgreSQL type of `ty`, or `text` where no projected column shows it.
+fn shown_pg_type(context: &QueryContext, ty: &LogicalType, projected: bool) -> Result<PgType> {
+    if !projected { return Ok(PgType::Text); }
+    let _scratch = context.memory.reserve(type_scratch_bound(ty)?)?;
+    column_pg_type(ty)
+}
+
+fn column_record(
+    output: &mut CatalogPages<'_>, database: &str, kind: SystemRelationId, column: &ShownColumn<'_>,
+) -> Result<Option<ColumnBatch>> {
+    match kind {
+        SystemRelationId::Columns => schema_column_record(output, database, column),
+        SystemRelationId::PgAttribute => attribute_record(output, column),
+        _ => Err(catalog_layout()),
+    }
+}
+
+fn numeric_precision(pg: PgType) -> Option<i32> {
+    match pg {
+        PgType::Int2 => Some(16),
+        PgType::Int4 => Some(32),
+        PgType::Int8 => Some(64),
+        PgType::Float4 => Some(24),
+        PgType::Float8 => Some(53),
+        _ => None,
+    }
+}
+
+fn numeric_scale(pg: PgType) -> Option<i32> {
+    matches!(pg, PgType::Int2 | PgType::Int4 | PgType::Int8).then_some(0)
+}
+
+fn optional_i32(value: Option<i32>) -> Cell<'static> { value.map_or(Cell::Null, Cell::I32) }
+
+fn schema_column_record(output: &mut CatalogPages<'_>, database: &str, column: &ShownColumn<'_>) -> Result<Option<ColumnBatch>> {
+    let &ShownColumn { binding, name, ty, ordinal, pg } = column;
+    let precision = numeric_precision(pg);
+    record!(output, [
+        ("table_catalog", Cell::Str(database)),
+        ("table_schema", Cell::Str(&binding.name.table.schema)),
+        ("table_name", Cell::Str(&binding.name.table.table)),
+        ("column_name", Cell::Str(name)),
+        ("data_type", Cell::Str(pg.data_type())),
+        ("udt_schema", Cell::Str("pg_catalog")),
+        ("udt_name", Cell::Str(pg.descriptor().name)),
+        ("ordinal_position", Cell::I32(ordinal)),
+        ("column_default", Cell::Null),
+        ("is_nullable", Cell::Str(if column_nullable(ty) { "YES" } else { "NO" })),
+        ("is_identity", Cell::Str("NO")),
+        ("is_generated", Cell::Str("NEVER")),
+        ("numeric_precision", optional_i32(precision)),
+        ("numeric_precision_radix", optional_i32(precision.map(|_| 2))),
+        ("numeric_scale", optional_i32(numeric_scale(pg))),
+        ("xt_type", Cell::Type(ty)),
+    ])
+}
+
+fn attribute_record(output: &mut CatalogPages<'_>, column: &ShownColumn<'_>) -> Result<Option<ColumnBatch>> {
+    let descriptor = column.pg.descriptor();
+    record!(output, [
+        ("attrelid", Cell::I32(table_oid(column.binding.oid, &column.binding.name.table))),
+        ("attname", Cell::Str(column.name)),
+        ("atttypid", Cell::I32(descriptor.oid)),
+        ("attlen", Cell::I32(i32::from(descriptor.length))),
+        ("attnum", Cell::I32(column.ordinal)),
+        ("attisdropped", Cell::Bool(false)),
+        ("attnotnull", Cell::Bool(false)),
+        ("atttypmod", Cell::I32(-1)),
+        ("attidentity", Cell::Str("")),
+        ("attgenerated", Cell::Str("")),
+        ("attcompression", Cell::Str("")),
+    ])
+}
+
+/// The access methods of `pg_am`: oid, name, handler and type.
+const ACCESS_METHODS: [(i32, &str, &str, &str); 3] = [
+    (2, "heap", "heap_tableam_handler", "t"),
+    (403, "btree", "bthandler", "i"),
+    (405, "hash", "hashhandler", "i"),
+];
+
+/// The relations whose rows no table of the reader decides.
+fn built_in_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Result<Pages<'a>> {
+    Ok(match kind {
+        SystemRelationId::PgType => record_pages(listing, PgType::ALL.iter().copied(), type_record),
+        SystemRelationId::PgProc => record_pages(listing, rtdb_lang::pg_catalog::PROCEDURES.iter().copied(), procedure_record),
+        SystemRelationId::PgDatabase => record_pages(listing, listing.context.catalog.database_names(), database_record),
+        SystemRelationId::PgSettings => record_pages(listing, std::iter::once(("max_index_keys", "32")), setting_record),
+        SystemRelationId::PgRange => record_pages(listing, std::iter::once(()), |output, ()| range_record(output)),
+        SystemRelationId::PgAm => record_pages(listing, ACCESS_METHODS.into_iter(), access_method_record),
+        _ => return Err(catalog_layout()),
+    })
+}
+
+/// PostgreSQL writes the absence of a related type as oid zero.
+fn oid_or_zero(oid: Option<i32>) -> Cell<'static> { Cell::I32(oid.unwrap_or(0)) }
+
+fn text_or_empty(text: Option<&'static str>) -> Cell<'static> { Cell::Str(text.unwrap_or("")) }
+
+fn type_record(output: &mut CatalogPages<'_>, ty: PgType) -> Result<Option<ColumnBatch>> {
+    let descriptor = ty.descriptor();
+    record!(output, [
+        ("oid", Cell::I32(descriptor.oid)),
+        ("typname", Cell::Str(descriptor.name)),
+        ("typnamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
+        ("typowner", Cell::I32(name_oid("rtdb"))),
+        ("typtype", Cell::Str("b")),
+        ("typcategory", Cell::Char(descriptor.category)),
+        ("typbasetype", Cell::I32(0)),
+        ("typnotnull", Cell::Bool(false)),
+        ("typtypmod", Cell::I32(-1)),
+        ("typrelid", Cell::I32(0)),
+        ("typelem", oid_or_zero(descriptor.element_oid)),
+        ("typarray", oid_or_zero(descriptor.array_oid)),
+        ("typsend", Cell::Str(descriptor.send)),
+        ("typreceive", Cell::Str(descriptor.receive)),
+        ("typinput", text_or_empty(descriptor.input)),
+        ("typoutput", text_or_empty(descriptor.output)),
+    ])
+}
+
+fn procedure_record(output: &mut CatalogPages<'_>, name: &str) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("oid", Cell::I32(name_oid(name))),
+        ("proname", Cell::Str(name)),
+        ("pronamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
+    ])
+}
+
+fn database_record(output: &mut CatalogPages<'_>, database: &str) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("oid", Cell::I32(name_oid(database))),
+        ("datname", Cell::Str(database)),
+        ("datallowconn", Cell::Bool(true)),
+        ("datistemplate", Cell::Bool(false)),
+        ("datcollate", Cell::Str("C")),
+    ])
+}
+
+fn setting_record(output: &mut CatalogPages<'_>, (name, setting): (&str, &str)) -> Result<Option<ColumnBatch>> {
+    record!(output, [("name", Cell::Str(name)), ("setting", Cell::Str(setting))])
+}
+
+fn range_record(output: &mut CatalogPages<'_>) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("rngtypid", Cell::I32(3910)),
+        ("rngsubtype", Cell::I32(1184)),
+        ("rngmultitypid", Cell::I32(4534)),
+        ("rngcollation", Cell::I32(0)),
+        ("rngsubopc", Cell::I32(3127)),
+        ("rngcanonical", Cell::Str("")),
+        ("rngsubdiff", Cell::Str("tstzrange_subdiff")),
+    ])
+}
+
+fn access_method_record(
+    output: &mut CatalogPages<'_>, (oid, name, handler, ty): (i32, &str, &str, &str),
+) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("oid", Cell::I32(oid)),
+        ("amname", Cell::Str(name)),
+        ("amhandler", Cell::Str(handler)),
+        ("amtype", Cell::Str(ty)),
+    ])
+}
+
+/// The sampled series that carry no tag of another database.
+fn metric_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let CatalogListing { context, metrics, .. } = listing;
+        let mut output = listing.output();
         match kind {
-            SystemRelationId::Tables => for table in tables() {
-                if let Some(page) = record!(output, [
-                    ("table_catalog", Cell::Str(database)),
-                    ("table_schema", Cell::Str(&table.schema)),
-                    ("table_name", Cell::Str(&table.table)),
-                    ("table_type", Cell::Str(if system_catalog.lookup(table).is_some() { "VIEW" } else { "BASE TABLE" })),
-                ])? { yield page; }
-            },
-            SystemRelationId::Schemata => for schema in namespaces(&system_catalog, tables()) {
-                if let Some(page) = record!(output, [
-                    ("catalog_name", Cell::Str(database)),
-                    ("schema_name", Cell::Str(schema)),
-                    ("schema_owner", Cell::Str("rtdb")),
-                ])? { yield page; }
-            },
-            SystemRelationId::Columns | SystemRelationId::PgAttribute => {
-                let bindings = column_bindings(&context, database, tables())?;
-                let information_schema = kind == SystemRelationId::Columns;
-                let pg_projected = if information_schema {
-                    ["data_type", "udt_name", "numeric_precision", "numeric_precision_radix", "numeric_scale"].into_iter().any(projected)
-                } else {
-                    ["atttypid", "attlen"].into_iter().any(projected)
-                };
-                let xt_type_projected = information_schema && projected("xt_type");
-                let _defaults = context.memory.reserve(512)?;
-                let defaults = temporal_defaults();
-                for binding in bindings.rows() {
-                    context.check_cancelled()?;
-                    let order = column_order(binding, &context.memory)?;
-                    for (index, (_, ty)) in ordered_columns(binding, &defaults, order.as_ref()).enumerate() {
-                        context.check_cancelled_at(index)?;
-                        ordinal(index)?;
-                        validate_pg_type(ty)?;
-                        if xt_type_projected { ty.validate_type_form()?; }
-                    }
-                }
-
-                for binding in bindings.rows() {
-                    context.check_cancelled()?;
-                    let order = column_order(binding, &context.memory)?;
-                    for (index, (name, ty)) in ordered_columns(binding, &defaults, order.as_ref()).enumerate() {
-                        let ordinal = ordinal(index)?;
-                        let pg = if pg_projected {
-                            let _scratch = context.memory.reserve(type_scratch_bound(ty)?)?;
-                            column_pg_type(ty)?
-                        } else {
-                            PgType::Text
-                        };
-                        let page = if information_schema {
-                            let precision = match pg {
-                                PgType::Int2 => Some(16),
-                                PgType::Int4 => Some(32),
-                                PgType::Int8 => Some(64),
-                                PgType::Float4 => Some(24),
-                                PgType::Float8 => Some(53),
-                                _ => None,
-                            };
-                            record!(output, [
-                                ("table_catalog", Cell::Str(database)),
-                                ("table_schema", Cell::Str(&binding.name.table.schema)),
-                                ("table_name", Cell::Str(&binding.name.table.table)),
-                                ("column_name", Cell::Str(name)),
-                                ("data_type", Cell::Str(pg.data_type())),
-                                ("udt_schema", Cell::Str("pg_catalog")),
-                                ("udt_name", Cell::Str(pg.descriptor().name)),
-                                ("ordinal_position", Cell::I32(ordinal)),
-                                ("column_default", Cell::Null),
-                                ("is_nullable", Cell::Str(if column_nullable(ty) { "YES" } else { "NO" })),
-                                ("is_identity", Cell::Str("NO")),
-                                ("is_generated", Cell::Str("NEVER")),
-                                ("numeric_precision", precision.map(Cell::I32).unwrap_or(Cell::Null)),
-                                ("numeric_precision_radix", precision.map(|_| Cell::I32(2)).unwrap_or(Cell::Null)),
-                                ("numeric_scale", if matches!(pg, PgType::Int2 | PgType::Int4 | PgType::Int8) { Cell::I32(0) } else { Cell::Null }),
-                                ("xt_type", Cell::Type(ty)),
-                            ])?
-                        } else {
-                            let descriptor = pg.descriptor();
-                            record!(output, [
-                                ("attrelid", Cell::I32(table_oid(binding.oid, &binding.name.table))),
-                                ("attname", Cell::Str(name)),
-                                ("atttypid", Cell::I32(descriptor.oid)),
-                                ("attlen", Cell::I32(i32::from(descriptor.length))),
-                                ("attnum", Cell::I32(ordinal)),
-                                ("attisdropped", Cell::Bool(false)),
-                                ("attnotnull", Cell::Bool(false)),
-                                ("atttypmod", Cell::I32(-1)),
-                                ("attidentity", Cell::Str("")),
-                                ("attgenerated", Cell::Str("")),
-                                ("attcompression", Cell::Str("")),
-                            ])?
-                        };
-                        if let Some(page) = page { yield page; }
-                    }
-                }
-            }
-            SystemRelationId::PgTables => for table in tables() {
-                if let Some(page) = record!(output, [
-                    ("schemaname", Cell::Str(&table.schema)),
-                    ("tablename", Cell::Str(&table.table)),
-                    ("tableowner", Cell::Str("rtdb")),
-                    ("tablespace", Cell::Null),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgClass => for table in tables() {
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
-                    ("relname", Cell::Str(&table.table)),
-                    ("relnamespace", Cell::I32(context.catalog.catalog_schema_oid(database, &table.schema)?)),
-                    ("relowner", Cell::I32(name_oid("rtdb"))),
-                    ("relkind", Cell::Str("r")),
-                    ("relam", Cell::I32(2)),
-                    ("relchecks", Cell::I32(0)),
-                    ("relhasindex", Cell::Bool(true)),
-                    ("relhasrules", Cell::Bool(false)),
-                    ("relhastriggers", Cell::Bool(false)),
-                    ("relrowsecurity", Cell::Bool(false)),
-                    ("relforcerowsecurity", Cell::Bool(false)),
-                    ("relispartition", Cell::Bool(false)),
-                    ("reltablespace", Cell::I32(0)),
-                    ("reloftype", Cell::I32(0)),
-                    ("relpersistence", Cell::Str("p")),
-                    ("relreplident", Cell::Str("d")),
-                    ("reltoastrelid", Cell::I32(0)),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgType => for ty in PgType::ALL {
-                let descriptor = ty.descriptor();
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(descriptor.oid)),
-                    ("typname", Cell::Str(descriptor.name)),
-                    ("typnamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
-                    ("typowner", Cell::I32(name_oid("rtdb"))),
-                    ("typtype", Cell::Str("b")),
-                    ("typcategory", Cell::Char(descriptor.category)),
-                    ("typbasetype", Cell::I32(0)),
-                    ("typnotnull", Cell::Bool(false)),
-                    ("typtypmod", Cell::I32(-1)),
-                    ("typrelid", Cell::I32(0)),
-                    ("typelem", Cell::I32(descriptor.element_oid.unwrap_or(0))),
-                    ("typarray", Cell::I32(descriptor.array_oid.unwrap_or(0))),
-                    ("typsend", Cell::Str(descriptor.send)),
-                    ("typreceive", Cell::Str(descriptor.receive)),
-                    ("typinput", Cell::Str(descriptor.input.unwrap_or(""))),
-                    ("typoutput", Cell::Str(descriptor.output.unwrap_or(""))),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgNamespace => for namespace in namespaces(&system_catalog, tables()) {
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(context.catalog.catalog_schema_oid(database, namespace)?)),
-                    ("nspname", Cell::Str(namespace)),
-                    ("nspowner", Cell::I32(name_oid("rtdb"))),
-                    ("nspacl", Cell::Null),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgProc => for &name in rtdb_lang::pg_catalog::PROCEDURES {
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(name_oid(name))),
-                    ("proname", Cell::Str(name)),
-                    ("pronamespace", Cell::I32(BuiltInSchema::PgCatalog.oid() as i32)),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgDatabase => for database in context.catalog.database_names() {
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(name_oid(database))),
-                    ("datname", Cell::Str(database)),
-                    ("datallowconn", Cell::Bool(true)),
-                    ("datistemplate", Cell::Bool(false)),
-                    ("datcollate", Cell::Str("C")),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgStatUserTables => for table in tables() {
-                if let Some(page) = record!(output, [
-                    ("relid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
-                    ("schemaname", Cell::Str(&table.schema)),
-                    ("relname", Cell::Str(&table.table)),
-                    ("n_live_tup", Cell::I64(0)),
-                ])? { yield page; }
-            },
-            SystemRelationId::PgSettings => {
-                if let Some(page) = record!(output, [("name", Cell::Str("max_index_keys")), ("setting", Cell::Str("32"))])? {
-                    yield page;
-                }
-            }
-            SystemRelationId::PgRange => {
-                if let Some(page) = record!(output, [
-                    ("rngtypid", Cell::I32(3910)),
-                    ("rngsubtype", Cell::I32(1184)),
-                    ("rngmultitypid", Cell::I32(4534)),
-                    ("rngcollation", Cell::I32(0)),
-                    ("rngsubopc", Cell::I32(3127)),
-                    ("rngcanonical", Cell::Str("")),
-                    ("rngsubdiff", Cell::Str("tstzrange_subdiff")),
-                ])? { yield page; }
-            }
-            SystemRelationId::PgAm => for (oid, name, handler, ty) in [
-                (2, "heap", "heap_tableam_handler", "t"),
-                (403, "btree", "bthandler", "i"),
-                (405, "hash", "hashhandler", "i"),
-            ] {
-                if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(oid)),
-                    ("amname", Cell::Str(name)),
-                    ("amhandler", Cell::Str(handler)),
-                    ("amtype", Cell::Str(ty)),
-                ])? { yield page; }
-            },
             SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters => {
                 let metrics = metrics.as_ref().ok_or_else(|| invalid(crate::errors::CATALOG_RUNTIME, "Telemetry snapshot is absent"))?;
                 for (index, metric) in metrics.rows().iter().enumerate() {
@@ -703,167 +899,216 @@ fn catalog_pages(
                     if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }
                 }
             }
-            SystemRelationId::Indexes => {
-                let mut declarations = BTreeMap::new();
-                for declaration in context.catalog.database(database)?.index_declarations() {
-                    if !context.catalog.discloses_table(database, &declaration.table)? { continue; }
-                    let key = (declaration.table.clone(), declaration.name.clone());
-                    let existing = declarations.entry(key).or_insert_with(|| declaration.clone());
-                    if declaration.generation > existing.generation { *existing = declaration; }
-                }
-                for (index, declaration) in declarations.values().enumerate() {
-                    context.check_cancelled_at(index)?;
-                    let options = match context.side_indexes().spec(&declaration.kind) {
-                        Some(codec) => codec.render(&declaration.spec)?,
-                        None => BTreeMap::new(),
-                    };
-                    let table_name = declaration.table.schema_and_table();
-                    let generation = i64::try_from(declaration.generation).unwrap_or(i64::MAX);
-                    if let Some(page) = record!(output, [
-                        ("table", Cell::Str(&table_name)),
-                        ("name", Cell::Str(&declaration.name)),
-                        ("kind", Cell::Str(declaration.kind.as_str())),
-                        ("columns", Cell::Strings(&declaration.columns)),
-                        ("partition_columns", Cell::Strings(&declaration.partition_columns)),
-                        ("generation", Cell::I64(generation)),
-                        ("options", Cell::Tags(&options)),
-                    ])? { yield page; }
-                }
-            }
-            SystemRelationId::LiveTrieArtefacts => {
-                let snapshots = context.catalog.database(database)?.snapshots();
-                let (files, _inventory) = artefact_inventory(&context, snapshots.clone(), physical_tables())?;
-                for ((table, object), (historical, owner, artefact)) in files {
-                    let definition = snapshots.clone().find_map(|snapshot| {
-                        snapshot
-                            .table_catalog()
-                            .table_index_declarations(&table)
-                            .find(|declaration| {
-                                declaration.kind.as_str() == artefact.kind()
-                                    && i64::try_from(declaration.generation).ok()
-                                        == Some(artefact.definition_version())
-                            })
-                            .map(|declaration| declaration.name.clone())
-                    });
-                    if let Some(page) = record!(output, [
-                        ("schema_name", Cell::Str(&table.schema)),
-                        ("table_name", Cell::Str(&table.table)),
-                        ("object_key", Cell::Str(&object)),
-                        ("owner", Cell::Str(&owner)),
-                        ("kind", Cell::Str(artefact.kind())),
-                        ("definition_name", definition.as_deref().map_or(Cell::Null, Cell::Str)),
-                        ("generation", Cell::I64(artefact.definition_version())),
-                        ("format", Cell::Str(artefact.encoding())),
-                        ("historical", Cell::Bool(historical)),
-                        ("file_size", artefact.file_size.map(Cell::I64).unwrap_or(Cell::Null)),
-                    ])? { yield page; }
-                }
-            }
-            SystemRelationId::LiveTables => {
-                let snapshot = context.catalog.database(database)?;
-                let groups: Vec<Vec<&Snapshot>> = if snapshot.is_shared() {
-                    vec![snapshot.listed_partitions()]
-                } else {
-                    snapshot.snapshots().map(|partition| vec![partition]).collect()
-                };
-                for group in groups {
-                    for (index, table) in physical_tables().enumerate() {
-                        context.check_cancelled_at(index)?;
-                        let count: i64 = group
-                            .iter()
-                            .copied()
-                            .flat_map(|partition| partition.iter_segments(table))
-                            .map(|segment| i64::from(segment.row_count()))
-                            .sum();
-                        if count != 0 {
-                            if let Some(page) = record!(output, [
-                                ("schema_name", Cell::Str(&table.schema)),
-                                ("table_name", Cell::Str(&table.table)),
-                                ("row_count", Cell::I64(count)),
-                            ])? { yield page; }
-                        }
-                    }
-                }
-            }
-            SystemRelationId::LiveColumns => {
-                let snapshots = context.catalog.database(database)?.listed_partitions();
-                if projected("col_type") {
-                    for snapshot in snapshots.iter().copied() {
-                        for (index, table) in physical_tables().enumerate() {
-                            context.check_cancelled_at(index)?;
-                            for segment in snapshot.iter_segments(table).filter(|segment| segment.row_count() > 0) {
-                                for (index, ty) in segment.column_types().values().enumerate() {
-                                    context.check_cancelled_at(index)?;
-                                    ty.validate_type_form()?;
-                                }
-                            }
-                        }
-                    }
-                }
-                for snapshot in snapshots.iter().copied() {
-                    for (index, table) in physical_tables().enumerate() {
-                        context.check_cancelled_at(index)?;
-                        for segment in snapshot.iter_segments(table).filter(|segment| segment.row_count() > 0) {
-                            for (column, ty) in segment.column_types() {
-                                if let Some(page) = record!(output, [
-                                    ("schema_name", Cell::Str(&table.schema)),
-                                    ("table_name", Cell::Str(&table.table)),
-                                    ("col_name", Cell::Str(column)),
-                                    ("col_type", Cell::Type(ty)),
-                                ])? { yield page; }
-                            }
-                        }
-                    }
-                }
-            }
-            SystemRelationId::TrieStats => {
-                let snapshots = context.catalog.database(database)?.snapshots();
-                if projected("level") {
-                    for snapshot in snapshots.clone() {
-                        for (index, table) in physical_tables().enumerate() {
-                            context.check_cancelled_at(index)?;
-                            for (index, trie) in snapshot.trie_catalog().iter_tries(table).enumerate() {
-                                context.check_cancelled_at(index)?;
-                                trie_level(trie)?;
-                            }
-                        }
-                    }
-                }
-                for snapshot in snapshots {
-                    for (index, table) in physical_tables().enumerate() {
-                        context.check_cancelled_at(index)?;
-                        let catalog = snapshot.trie_catalog();
-                        let count = catalog.iter_tries(table).count();
-                        if count == 0 { continue; }
-                        let _inventory = context.memory.reserve(checked(256, scale(count, 4 * std::mem::size_of::<&CatalogTrie>())?)?)?;
-                        for trie in catalog.current_tries(table) {
-                            if let Some(page) = trie_record(&mut output, table, trie)? { yield page; }
-                        }
-                    }
-                }
-            }
-            SystemRelationId::TableConstraints
-            | SystemRelationId::KeyColumnUsage
-            | SystemRelationId::ConstraintColumnUsage
-            | SystemRelationId::PgDescription
-            | SystemRelationId::PgViews
-            | SystemRelationId::PgMatviews
-            | SystemRelationId::PgDepend
-            | SystemRelationId::PgEnum
-            | SystemRelationId::PgConstraint
-            | SystemRelationId::PgExtension
-            | SystemRelationId::PgAttrdef
-            | SystemRelationId::PgSequence
-            | SystemRelationId::PgCollation
-            | SystemRelationId::PgOpclass
-            | SystemRelationId::PgIndex
-            | SystemRelationId::PgAuthMembers => {}
-            SystemRelationId::PgUser
-            | SystemRelationId::PgRoles => Err(crate::context::authorization_catalog_unavailable())?,
+            _ => Err(catalog_layout())?,
         }
-
         if let Some(page) = output.finish()? { yield page; }
+    })
+}
+
+fn index_pages<'a>(listing: &'a CatalogListing<'a>) -> Result<Pages<'a>> {
+    let context = listing.context;
+    let declarations = newest_declarations(context, listing.database())?;
+    Ok(record_pages(listing, declarations.into_values().enumerate(), move |output, (index, declaration)| {
+        context.check_cancelled_at(index)?;
+        index_record(output, context, &declaration)
+    }))
+}
+
+/// The newest declaration of each index on a table that the reader may name, by table and index name.
+fn newest_declarations(context: &QueryContext, database: &str) -> Result<BTreeMap<(TableRef, String), IndexDeclaration>> {
+    let mut declarations = BTreeMap::new();
+    for declaration in context.catalog.database(database)?.index_declarations() {
+        if !context.catalog.discloses_table(database, &declaration.table)? { continue; }
+        let key = (declaration.table.clone(), declaration.name.clone());
+        let existing: &mut IndexDeclaration = declarations.entry(key).or_insert_with(|| declaration.clone());
+        if catalog_relation_w45_step::supersedes(existing.generation, declaration.generation) { *existing = declaration; }
     }
+    Ok(declarations)
+}
+
+fn index_record(output: &mut CatalogPages<'_>, context: &QueryContext, declaration: &IndexDeclaration) -> Result<Option<ColumnBatch>> {
+    let options = match context.side_indexes().spec(&declaration.kind) {
+        Some(codec) => codec.render(&declaration.spec)?,
+        None => BTreeMap::new(),
+    };
+    let table_name = declaration.table.schema_and_table();
+    record!(output, [
+        ("table", Cell::Str(&table_name)),
+        ("name", Cell::Str(&declaration.name)),
+        ("kind", Cell::Str(declaration.kind.as_str())),
+        ("columns", Cell::Strings(&declaration.columns)),
+        ("partition_columns", Cell::Strings(&declaration.partition_columns)),
+        ("generation", Cell::I64(catalog_relation_w45_step::shown_generation(declaration.generation))),
+        ("options", Cell::Tags(&options)),
+    ])
+}
+
+/// The relations that read what the partitions store.
+fn inventory_pages<'a>(listing: &'a CatalogListing<'a>, kind: SystemRelationId) -> Result<Pages<'a>> {
+    match kind {
+        SystemRelationId::LiveTrieArtefacts => artefact_pages(listing),
+        SystemRelationId::LiveTables => Ok(live_table_pages(listing)),
+        SystemRelationId::LiveColumns => Ok(live_column_pages(listing)),
+        SystemRelationId::TrieStats => Ok(trie_pages(listing)),
+        _ => Err(catalog_layout()),
+    }
+}
+
+fn artefact_pages<'a>(listing: &'a CatalogListing<'a>) -> Result<Pages<'a>> {
+    let database = listing.context.catalog.database(listing.database())?;
+    let (files, inventory) = artefact_inventory(listing.context, database.snapshots(), listing.physical_tables())?;
+    Ok(record_pages(listing, files.into_iter(), move |output, file| {
+        let _charged = &inventory;
+        artefact_record(output, database, file)
+    }))
+}
+
+fn artefact_record(
+    output: &mut CatalogPages<'_>, database: &DatabaseSnapshot, ((table, object), (historical, owner, artefact)): ArtefactFile<'_>,
+) -> Result<Option<ColumnBatch>> {
+    let definition = definition_name(database, table, artefact);
+    record!(output, [
+        ("schema_name", Cell::Str(&table.schema)),
+        ("table_name", Cell::Str(&table.table)),
+        ("object_key", Cell::Str(&object)),
+        ("owner", Cell::Str(&owner)),
+        ("kind", Cell::Str(artefact.kind())),
+        ("definition_name", definition.as_deref().map_or(Cell::Null, Cell::Str)),
+        ("generation", Cell::I64(artefact.definition_version())),
+        ("format", Cell::Str(artefact.encoding())),
+        ("historical", Cell::Bool(historical)),
+        ("file_size", artefact.file_size.map_or(Cell::Null, Cell::I64)),
+    ])
+}
+
+/// The name of the index whose declaration defines `artefact`.
+fn definition_name(database: &DatabaseSnapshot, table: &TableRef, artefact: &ArtefactRecord) -> Option<String> {
+    database.snapshots().find_map(|snapshot| {
+        snapshot.table_catalog().table_index_declarations(table)
+            .find(|declaration| catalog_relation_w45_step::defines(
+                declaration.kind.as_str() == artefact.kind(), declaration.generation, artefact.definition_version(),
+            ))
+            .map(|declaration| declaration.name.clone())
+    })
+}
+
+/// The partitions whose rows count together: all shares of a shared database, and each partition of another one alone.
+fn live_groups(database: &DatabaseSnapshot) -> Vec<Vec<&Snapshot>> {
+    if database.is_shared() {
+        vec![database.listed_partitions()]
+    } else {
+        database.snapshots().map(|partition| vec![partition]).collect()
+    }
+}
+
+fn live_rows(group: &[&Snapshot], table: &TableRef) -> i64 {
+    group.iter().copied().flat_map(|partition| partition.iter_segments(table)).map(|segment| i64::from(segment.row_count())).sum()
+}
+
+fn live_table_pages<'a>(listing: &'a CatalogListing<'a>) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let database = listing.context.catalog.database(listing.database())?;
+        let mut output = listing.output();
+        for group in live_groups(database) {
+            for (index, table) in listing.physical_tables().enumerate() {
+                listing.context.check_cancelled_at(index)?;
+                let count = live_rows(&group, table);
+                if count == 0 { continue; }
+                if let Some(page) = record!(output, [
+                    ("schema_name", Cell::Str(&table.schema)),
+                    ("table_name", Cell::Str(&table.table)),
+                    ("row_count", Cell::I64(count)),
+                ])? { yield page; }
+            }
+        }
+        if let Some(page) = output.finish()? { yield page; }
+    })
+}
+
+/// The column types of each live segment of `table` that has rows.
+fn live_column_types<'a>(snapshot: &'a Snapshot, table: &'a TableRef) -> impl Iterator<Item = &'a StructFields<LogicalType>> + Send {
+    snapshot.iter_segments(table).filter(|segment| segment.row_count() > 0).map(|segment| segment.column_types())
+}
+
+fn validate_live_types(listing: &CatalogListing<'_>, snapshots: &[&Snapshot]) -> Result<()> {
+    if !listing.projects("col_type") { return Ok(()); }
+    for snapshot in snapshots.iter().copied() {
+        for (index, table) in listing.physical_tables().enumerate() {
+            listing.context.check_cancelled_at(index)?;
+            for types in live_column_types(snapshot, table) {
+                for (index, ty) in types.values().enumerate() {
+                    listing.context.check_cancelled_at(index)?;
+                    ty.validate_type_form()?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The columns of the live segments. Every shown type is checked before the first page is built.
+fn live_column_pages<'a>(listing: &'a CatalogListing<'a>) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let snapshots = listing.context.catalog.database(listing.database())?.listed_partitions();
+        validate_live_types(listing, &snapshots)?;
+        let mut output = listing.output();
+        for snapshot in snapshots.iter().copied() {
+            for (index, table) in listing.physical_tables().enumerate() {
+                listing.context.check_cancelled_at(index)?;
+                for types in live_column_types(snapshot, table) {
+                    for (column, ty) in types {
+                        if let Some(page) = live_column_record(&mut output, table, column, ty)? { yield page; }
+                    }
+                }
+            }
+        }
+        if let Some(page) = output.finish()? { yield page; }
+    })
+}
+
+fn live_column_record(output: &mut CatalogPages<'_>, table: &TableRef, column: &str, ty: &LogicalType) -> Result<Option<ColumnBatch>> {
+    record!(output, [
+        ("schema_name", Cell::Str(&table.schema)),
+        ("table_name", Cell::Str(&table.table)),
+        ("col_name", Cell::Str(column)),
+        ("col_type", Cell::Type(ty)),
+    ])
+}
+
+fn validate_trie_levels(listing: &CatalogListing<'_>, database: &DatabaseSnapshot) -> Result<()> {
+    if !listing.projects("level") { return Ok(()); }
+    for snapshot in database.snapshots() {
+        for (index, table) in listing.physical_tables().enumerate() {
+            listing.context.check_cancelled_at(index)?;
+            for (index, trie) in snapshot.trie_catalog().iter_tries(table).enumerate() {
+                listing.context.check_cancelled_at(index)?;
+                trie_level(trie)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The files that hold each table's rows. Every shown level is checked before the first page is built.
+fn trie_pages<'a>(listing: &'a CatalogListing<'a>) -> Pages<'a> {
+    Box::pin(async_stream::try_stream! {
+        let database = listing.context.catalog.database(listing.database())?;
+        validate_trie_levels(listing, database)?;
+        let mut output = listing.output();
+        for snapshot in database.snapshots() {
+            for (index, table) in listing.physical_tables().enumerate() {
+                listing.context.check_cancelled_at(index)?;
+                let catalog = snapshot.trie_catalog();
+                let count = catalog.iter_tries(table).count();
+                if count == 0 { continue; }
+                let _inventory = listing.context.memory.reserve(checked(256, scale(count, 4 * std::mem::size_of::<&CatalogTrie>())?)?)?;
+                for trie in catalog.current_tries(table) {
+                    if let Some(page) = trie_record(&mut output, table, trie)? { yield page; }
+                }
+            }
+        }
+        if let Some(page) = output.finish()? { yield page; }
+    })
 }
 
 /// The schemas that a listing shows: those of the system catalog, `public`, and the schema of each of `tables`, the tables
@@ -1030,6 +1275,8 @@ fn validate_pg_type(ty: &LogicalType) -> Result<()> {
 }
 
 type ArtefactFiles<'a> = BTreeMap<(&'a TableRef, String), (bool, String, &'a ArtefactRecord)>;
+/// One entry of [`ArtefactFiles`].
+type ArtefactFile<'a> = ((&'a TableRef, String), (bool, String, &'a ArtefactRecord));
 
 fn record_artefact<'a>(files: &mut ArtefactFiles<'a>, inventory: &mut Arc<MemoryReservation>, table: &'a TableRef,
     object: String, owner: String, historical: bool, artefact: &'a ArtefactRecord) -> Result<()> {

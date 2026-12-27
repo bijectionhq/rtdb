@@ -1,0 +1,95 @@
+{
+  "summary": "The delivery prefix of a peer frame and the union slices that keep their offsets.",
+  "caller_sources": [
+    "rust/crates/adapter-services/src/data/service/feed_codec.rs",
+    "rust/crates/format/src/batch_ipc/slice.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::feed_codec_w45_step::prefix_bytes": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+    "proof::feed_codec_w45_step::holds_prefix": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+    "proof::feed_codec_w45_step::opens_delivery": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+    "proof::slice_w45_step::starts_at_zero": "rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs",
+    "proof::laws::a_counted_prefix_is_there_to_read": "verification/verus/w45_c04_steps/laws.rs",
+    "proof::laws::a_delivery_opens_with_a_zero_byte": "verification/verus/w45_c04_steps/laws.rs",
+    "proof::laws::a_tag_with_another_first_byte_opens_no_delivery": "verification/verus/w45_c04_steps/laws.rs",
+    "proof::laws::one_moved_leg_moves_the_offsets": "verification/verus/w45_c04_steps/laws.rs",
+    "proof::laws::legs_at_zero_stay_so_in_front": "verification/verus/w45_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w45-c04-prefix-bytes": {
+      "defect": "Counts a prefix for a reply without a witness and none for a peer frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "find": "if carried { PREFIX_BYTES } else { 0 }",
+          "replace": "if carried { 0 } else { PREFIX_BYTES }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "function": "prefix_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c04-holds-prefix": {
+      "defect": "Reads a prefix from a frame that ends inside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "find": "remaining >= PREFIX_BYTES",
+          "replace": "remaining > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "function": "holds_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c04-opens-delivery": {
+      "defect": "Takes a bare message for a delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "find": "    tag == PREFIX\n",
+          "replace": "    tag != PREFIX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs",
+          "function": "opens_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w45-c04-starts-at-zero": {
+      "defect": "Keeps the offsets of a slice whose leg begins past its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs",
+          "find": "if starts[leg] != 0 { return false; }",
+          "replace": "if starts[leg] != 0 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs",
+          "function": "starts_at_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

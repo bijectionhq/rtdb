@@ -5,7 +5,7 @@
 #[cfg(feature = "servers")]
 use std::sync::Arc;
 
-use rtdb_identity::ProcessKind;
+use rtdb_identity::{NodeIdentity, ProcessKind};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::driver::{HostDriver, Supervision};
@@ -121,19 +121,18 @@ fn mismatched(role: &Role, providers: &Providers) -> Anomaly {
     Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {process} does not match {supplied} providers"))
 }
 
-/// A process runs as what its certificate names it, never as what its configuration asks: a read follower's
-/// certificate starts only a follower, an analytical reader's only a stateless analytical node (and such a node runs
-/// under nothing else), and the dedicated ingress identity serves only client ingress.
-fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
-    let identity = match providers {
+fn identity_of(providers: &Providers) -> &NodeIdentity {
+    match providers {
         Providers::Node(providers) => &providers.identity,
         Providers::Worker(providers) => &providers.identity,
         Providers::Control(providers) => &providers.identity,
         Providers::Follower(providers) => &providers.identity,
         Providers::Ingress(providers) => &providers.identity,
-    };
-    let certified = identity.role();
-    let process = match (role, providers) {
+    }
+}
+
+fn started_as(role: &Role, providers: &Providers) -> Result<ProcessKind> {
+    Ok(match (role, providers) {
         (Role::Node(sections), Providers::Node(_)) if sections.configuration.is_stateless_analytical_reader() => ProcessKind::AnalyticalReader,
         (Role::Node(_), Providers::Node(_)) => ProcessKind::Node,
         (Role::Worker(_), Providers::Worker(_)) => ProcessKind::Worker,
@@ -141,7 +140,16 @@ fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
         (Role::Control(_), Providers::Control(_)) => ProcessKind::Control,
         (Role::Ingress(_), Providers::Ingress(_)) => ProcessKind::Ingress,
         (role, providers) => return Err(mismatched(role, providers)),
-    };
+    })
+}
+
+/// A process runs as what its certificate names it, never as what its configuration asks: a read follower's
+/// certificate starts only a follower, an analytical reader's only a stateless analytical node (and such a node runs
+/// under nothing else), and the dedicated ingress identity serves only client ingress.
+fn certified_as(role: &Role, providers: &Providers) -> Result<()> {
+    let identity = identity_of(providers);
+    let certified = identity.role();
+    let process = started_as(role, providers)?;
     if !certified.runs(process) {
         return Err(Anomaly::from_code(
             rtdb_cell::errors::CERTIFICATE_ROLE,
