@@ -1813,6 +1813,8 @@ class HistoryShellTests(ShellCase):
              "for (owner, through, digest) in retained.fork_pins"),
             ("cold restore prepares its frontier and resolves time through the registry check",
              "        self.checked_restore_root(db, head).await?;\n", ""),
+            ("a historical fork takes its child stamp and state from the admitted parent cut",
+             "self.fork_locked(id, at, token_key, retained, family, now)?", "self.fork_locked(id, at, token_key, &self.state, family, now)?"),
             ("embedded fork and restore use admitted history entries",
              "let retained = basis.into_coverage();",
              "let retained = &self.state;"),

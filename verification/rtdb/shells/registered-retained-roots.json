@@ -196,11 +196,17 @@
       }
     },
     {
+      "paths": ["rust/crates/typed-memory/src/memory/family.rs"],
+      "require": {
+        "a historical fork takes its child stamp and state from the admitted parent cut": "let basis = self\\.open_retained\\(rtdb_history::basis::BasisSelector::Exact\\(rtdb_value::coord::Version\\(at\\)\\)\\)\\?;\\s+let retained = basis\\.into_coverage\\(\\);\\s+let inherited = retained\\.as_ref\\(\\)\\.time;\\s+let stamp = retention_step::child_stamp\\(inherited\\.map\\(\\|time\\| time\\.0\\), self\\.state\\.time\\.map\\(\\|time\\| time\\.0\\)\\)\\s+\\.map\\(Timestamp\\)\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth time exhausted\"\\)\\)\\?;\\s+let position = rtdb_history::basis::line_start\\(1, Some\\(self\\.head\\)\\)\\s+\\.ok_or_else\\(\\|\\| invalid\\(\"Child birth position exhausted\"\\)\\)\\?;\\s+let mut child = self\\.fork_locked\\(id, at, token_key, retained, family, now\\)\\?;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "embedded fork and restore use admitted history entries": "fn open_retained\\([\\s\\S]*?history\\.open_basis\\(selector, &restores, \\|cut\\| \\{\\s*let entry = self\\.history\\.get\\(&cut\\.position\\(\\)\\)\\.ok_or_else\\(basis_ahead\\)\\?;[\\s\\S]*?pub fn fork\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\?;\\s*let at = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\);[\\s\\S]*?pub fn restore\\([\\s\\S]*?let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(cap\\)\\)\\)\\?;\\s*let cap = basis\\.cut\\(\\)\\.position\\(\\);\\s*let retained = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
+        "embedded fork and restore use admitted history entries": "fn open_retained\\(&self, selector: BasisSelector\\) -> Result<OpenedBasis<&Arc<State>>> \\{\\s+self\\.require_live\\(\\)\\?;\\s+let at = match selector \\{ BasisSelector::Head => self\\.head, BasisSelector::Exact\\(version\\) => version\\.0 \\};\\s+self\\.basis_history\\(at\\)\\.open_basis\\(selector, &self\\.basis_restores\\(\\), \\|cut\\| \\{\\s+let entry = self\\.history\\.get\\(&cut\\.position\\(\\)\\)\\.ok_or_else\\(basis_ahead\\)\\?;\\s+Ok\\(\\(entry\\.state\\.time, &entry\\.state\\)\\)[\\s\\S]*?pub fn fork\\(&self, id: \\[u8; 16\\], at: u64, token_key: \\[u8; 32\\]\\) -> Result<Self> \\{\\s+self\\.require_detached_lifecycle\\(\\)\\?;\\s+if family_step::fork_needs_birth\\(at, self\\.head\\) \\{ return self\\.fork_with_birth\\(id, at, token_key\\); \\}\\s+let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\?;\\s+let at = basis\\.cut\\(\\)\\.position\\(\\);\\s+let retained = basis\\.into_coverage\\(\\);\\s+let mut family = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s+self\\.fork_locked\\(id, at, token_key, retained, &mut family, None\\)[\\s\\S]*?pub fn restore\\(&mut self, cap: u64, time: Timestamp\\) -> Result<TimedCut> \\{\\s+self\\.require_detached_lifecycle\\(\\)\\?;\\s+self\\.restore_member\\(cap, time\\)[\\s\\S]*?fn restore_member\\(&mut self, cap: u64, time: Timestamp\\) -> Result<TimedCut> \\{\\s+let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(cap\\)\\)\\)\\?;\\s+let cap = basis\\.cut\\(\\)\\.position\\(\\);\\s+let retained = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);\\s+let selected = family::transition::FamilyCut \\{ database: self\\.id, position: cap, time: retained\\.time \\};\\s+let rewind = self\\.rewinds\\(selected\\)\\?;"
       }
     },
     {
