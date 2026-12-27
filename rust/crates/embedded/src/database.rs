@@ -1,8 +1,6 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use logkeeper::NodePorts;
-use logkeeper_local::InstallationId;
 use rtdb_history::{
     certificate::SealedFrame,
     decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip},
@@ -28,10 +26,11 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{
-    client::{Client, ClockReading}, log::{self, Opened}, own_installation, replica,
-    site::{self, AlreadyOpen, Site},
+use rtdb_local_log::{
+    AlreadyOpen, Client, ClockReading, InstallationId, NodePorts, log::{self, Opened}, own_installation, site::{self, Site},
 };
+
+use crate::replica;
 
 mod database_w33_step;
 use database_w33_step::Opening;

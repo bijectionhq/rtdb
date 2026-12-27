@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the roots and retirement of embedded images, the parts of a family erase, and the heads that a speculative decision stands on.",
   "caller_sources": [
-    "rust/crates/embedded/src/images.rs",
+    "rust/crates/local-log/src/images.rs",
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
     "rust/crates/writer/src/speculation.rs"
   ],
@@ -13,16 +13,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::images_step::names_log": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::manifest_bytes": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::manifest_fields": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::is_left": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::filed": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::is_digit": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::is_hexadecimal": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::names_checkpoint": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::roots_first": "rust/crates/embedded/src/images/images_step.rs",
-    "proof::images_step::owes_removal": "rust/crates/embedded/src/images/images_step.rs",
+    "proof::images_step::names_log": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::manifest_bytes": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::manifest_fields": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::is_left": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::filed": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::is_digit": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::is_hexadecimal": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::names_checkpoint": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::roots_first": "rust/crates/local-log/src/images/images_step.rs",
+    "proof::images_step::owes_removal": "rust/crates/local-log/src/images/images_step.rs",
     "proof::erasure_w33_step::version_charge": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
     "proof::erasure_w33_step::reads_singly": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
     "proof::erasure_w33_step::counts_slices": "rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs",
@@ -42,14 +42,14 @@
       "defect": "Takes a marked incarnation for an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    if incarnation[at] != 0 { return true; }\n",
           "replace": "    if incarnation[at] != 0 { return false; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "names_log",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "Leaves the digest of the image out of its root.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    plain.extend_from_slice(digest.as_slice());\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(plain@ =~= manifest(incarnation@, sequence@, version@, ordinal@, digest@)); }\n    plain\n",
           "replace": "    plain\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "manifest_bytes",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Reads a root that names no log.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    if !names_log(incarnation) { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "manifest_fields",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Retires the image of the root that is kept.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    !kept_root && !kept_image\n",
           "replace": "    !kept_root\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "is_left",
           "category": "postcondition not satisfied"
         }
@@ -110,14 +110,14 @@
       "defect": "Takes a root for an image.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "pub(super) fn filed<T>(root: Option<T>, image: Option<T>) -> Option<(T, Filed)> {\n    match root {\n        Some(id) => Some((id, Filed::Root)),\n",
           "replace": "pub(super) fn filed<T>(root: Option<T>, image: Option<T>) -> Option<(T, Filed)> {\n    match root {\n        Some(id) => Some((id, Filed::Image)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "filed",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "Takes every small letter for a digit.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "(97 <= byte && byte <= 102)\n",
           "replace": "(97 <= byte && byte <= 122)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "is_digit",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Takes a name with another letter.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    if !is_digit(name[at]) { return false; }\n",
           "replace": "    if !is_digit(name[at]) { return true; }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "is_hexadecimal",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "Takes a name of any length.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "(name.len() == 64 && is_hexadecimal(name))\n",
           "replace": "is_hexadecimal(name)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "names_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "Removes the images before their roots.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    let mut names = roots;\n    let mut rest = images;\n",
           "replace": "    let mut names = images;\n    let mut rest = roots;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "roots_first",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "Leaves the last file behind.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "find": "    names != 0\n",
           "replace": "    names > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/images/images_step.rs",
+          "file": "rust/crates/local-log/src/images/images_step.rs",
           "function": "owes_removal",
           "category": "postcondition not satisfied"
         }

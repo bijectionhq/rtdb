@@ -1316,7 +1316,7 @@ no such authority.
 The fresh `RTDBIDX6` image admits at most 4096 routes of up to
 16 KiB within 8 MiB including reserved room for progress and settlement.
 
-The [simulated journal medium](../../rust/crates/embedded/src/sim_fs.rs) owns
+The [simulated journal medium](../../rust/crates/local-log/src/sim_fs.rs) owns
 inodes, torn WAL tails, rename and directory barriers and handle revocation.
 A host can supply a writer lease and deterministic incarnation source to
 the same journal used by standalone RTDB. Snapshot recording is test support.

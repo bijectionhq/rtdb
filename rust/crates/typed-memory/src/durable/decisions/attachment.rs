@@ -205,7 +205,7 @@ impl AttachmentJournal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_embedded::Directory;
+    use rtdb_local_log::Directory;
 
     #[test]
     fn attachment_excludes_a_second_writer_and_replays_only_uncovered_turns() -> io::Result<()> {

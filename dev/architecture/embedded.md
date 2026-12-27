@@ -16,7 +16,7 @@ Work that the host does on the database itself, such as a sweep or a checkpoint,
 
 A handle with an unrestricted scope also lends its [archive](client.md#archives-and-replication): it holds the database while the custodian of a copy publishes.
 `DirectoryJournal` keeps the private image of one derived copy in a directory of its own, sealed under its own key.
-[`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
+[`Simulation::stepped`](../../rust/crates/local-log/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
 
 ## The decision log
 
@@ -88,7 +88,7 @@ The database and log coordinate these parts.
 A missing session lock cannot let a successor take over during delivery. Keep the image lock file in place and use a filesystem that honors shared and exclusive locks.
 An existing directory without its log or its images never opens as an empty database.
 Only the creator calls `LocalLog::create`. Reopen requires the recorded keeper incarnation and a Hot head.
-The [image codec](../../rust/crates/embedded/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
+The [image codec](../../rust/crates/local-log/src/images.rs) authenticates the database, that incarnation and the birth or checkpoint purpose in both the root and image.
 The birth installs the digest of the first root in the annex of the head, and every seal keeps it.
 The predecessor of the first segment is empty and names no root, so an opening before the first checkpoint compares `birth.root` with that digest.
 A checkpointed log compares its root with the digest that the checkpoint signs.

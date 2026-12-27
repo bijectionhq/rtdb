@@ -115,3 +115,18 @@ fn an_erase_that_loses_power_ends_at_the_next_opening() {
         assert!(!simulation.holds(b"a secret"), "seed {seed}");
     }
 }
+
+#[test]
+fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
+    let simulation = Simulation::over(LocalMemory::new(1, SimDiskFaults::calm()));
+    let outer = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
+    assert!(config.effects.monotonic.parallel());
+    drop(outer);
+    let mut database = EmbeddedDatabase::open_memory(&simulation, config.clone()).unwrap();
+    database.checkpoint().unwrap();
+    let cut = database.cut().unwrap();
+    drop(database);
+    let reopened = EmbeddedDatabase::open_memory(&simulation, config).unwrap();
+    assert_eq!(reopened.cut().unwrap(), cut);
+}

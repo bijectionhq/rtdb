@@ -106,7 +106,7 @@ pub(crate) enum Medium {
 }
 
 /// One site, held by this opening.
-pub(crate) struct Site {
+pub struct Site {
     pub(crate) session: Session,
     /// Hold from before any creation or takeover until all recovery cleanup ends.
     pub(crate) image_turn: Session,
@@ -200,7 +200,8 @@ fn layout(path: &Path) -> io::Result<Layout> {
     Ok(if conflicts { Layout::Foreign } else { found })
 }
 
-pub(crate) fn present(path: &Path) -> io::Result<bool> {
+/// Whether a database was published at `path`.
+pub fn present(path: &Path) -> io::Result<bool> {
     let state = layout(path)?;
     Ok(site_step::may_hold(!matches!(state, Layout::Vacant), matches!(state, Layout::Creating(_))))
 }
@@ -322,7 +323,7 @@ pub(crate) fn open_journal(path: &Path, kind: Kind, exclusive: bool) -> io::Resu
 }
 
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
-pub(crate) fn create(path: &Path) -> io::Result<Site> {
+pub fn create(path: &Path) -> io::Result<Site> {
     let claim = Claim::acquire(path, Profile::Standalone)?;
     let path = claim.path.clone();
     let session = lock(&path.join(LOCK))?;
@@ -333,7 +334,8 @@ pub(crate) fn create(path: &Path) -> io::Result<Site> {
     Ok(directory(path, session, image_turn, Creation::Directory(claim)))
 }
 
-pub(crate) fn open(path: &Path) -> io::Result<Site> {
+/// Holds the published site for one session.
+pub fn open(path: &Path) -> io::Result<Site> {
     let path = path.canonicalize()?;
     require_ready(&path, Profile::Standalone)?;
     // The host checks both parts of the site. Logkeeper validates the log's contents.

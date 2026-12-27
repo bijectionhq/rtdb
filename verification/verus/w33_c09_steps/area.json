@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
   "caller_sources": [
-    "rust/crates/embedded/src/simulation.rs",
+    "rust/crates/local-log/src/simulation.rs",
     "rust/crates/typed/src/replication.rs",
     "rust/crates/cell-records/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
@@ -16,7 +16,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::simulation_step::is_published": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::is_published": "rust/crates/local-log/src/simulation/simulation_step.rs",
     "proof::replication_w33_step::times_no_cut": "rust/crates/typed/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::ending": "rust/crates/typed/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::owns": "rust/crates/typed/src/replication/replication_w33_step.rs",
@@ -50,14 +50,14 @@
       "defect": "Opens a database whose creation was interrupted.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "file": "rust/crates/local-log/src/simulation/simulation_step.rs",
           "find": "files > 0 && !creating\n",
           "replace": "files > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "file": "rust/crates/local-log/src/simulation/simulation_step.rs",
           "function": "is_published",
           "category": "postcondition not satisfied"
         }

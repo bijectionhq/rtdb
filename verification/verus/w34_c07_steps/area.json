@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-due/src/due_queue.rs",
     "rust/crates/catalog/src/publish.rs",
-    "rust/crates/embedded/src/journal.rs",
+    "rust/crates/local-log/src/journal.rs",
     "rust/crates/typed/src/query/fuse.rs"
   ],
   "flags": [
@@ -19,7 +19,7 @@
     "proof::publish_w34_step::course": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::after_edit": "rust/crates/catalog/src/publish/publish_w34_step.rs",
-    "proof::journal_w34_step::replays_whole": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+    "proof::journal_w34_step::replays_whole": "rust/crates/local-log/src/journal/journal_w34_step.rs",
     "proof::fuse_w34_step::ranks_rows": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
     "proof::fuse_w34_step::summed": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
     "proof::fuse_w34_step::charged": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs"
@@ -114,14 +114,14 @@
       "defect": "Takes a replay that stops before the end for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+          "file": "rust/crates/local-log/src/journal/journal_w34_step.rs",
           "find": "    previous == end\n",
           "replace": "    previous <= end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+          "file": "rust/crates/local-log/src/journal/journal_w34_step.rs",
           "function": "replays_whole",
           "category": "postcondition not satisfied"
         }

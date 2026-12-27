@@ -2,7 +2,7 @@
   "summary": "Pure decisions for retained releases, embedded clocks and checkpoint room.",
   "caller_sources": [
     "rust/crates/typed/src/replication.rs",
-    "rust/crates/embedded/src/client.rs",
+    "rust/crates/local-log/src/client.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs"
   ],
   "flags": [

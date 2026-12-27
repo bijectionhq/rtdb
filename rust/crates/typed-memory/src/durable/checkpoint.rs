@@ -448,7 +448,7 @@ mod tests {
     fn a_replacement_names_its_own_prefix_even_when_the_suffix_advances() -> io::Result<()> {
         use rtdb_value::lapse::WitnessedLower;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let dir = || rtdb_embedded::Directory::new(&path);
+        let dir = || rtdb_local_log::Directory::new(&path);
         let installation = Installation::create(dir(), [1; 16], [2; 32], [3; 32], &[])?;
         let (mut writer, ()) = installation.recover::<()>(|_, _, _| Ok(()), || Timestamp(1))?;
         writer.witness(WitnessedLower::from_persisted_widened(Timestamp(17)))?;

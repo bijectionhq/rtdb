@@ -807,7 +807,7 @@ mod tests {
     fn exact_decisions_settle_across_reopen_and_expire_only_through_the_checkpoint() -> io::Result<()> {
         use rtdb_effects::journal::{CommitError, Held, JournalDirectory, Kind, Position, Settlement, Write};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let dir = || rtdb_embedded::Directory::new(&path);
+        let dir = || rtdb_local_log::Directory::new(&path);
         let mut keeper = JournalDirectory::create(dir(), Kind::Installation, ID, KEY, b"initial")?;
         let first = Write { position: Position::Decision(1), bytes: b"first" };
         let second = Write { position: Position::Decision(2), bytes: b"second" };
@@ -828,7 +828,7 @@ mod tests {
         other.installation[0] ^= 1;
         assert!(keeper.settle(other).is_err());
         let separate = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut independent = JournalDirectory::create(rtdb_embedded::Directory::new(&separate), Kind::Installation, ID, KEY, b"initial")?;
+        let mut independent = JournalDirectory::create(rtdb_local_log::Directory::new(&separate), Kind::Installation, ID, KEY, b"initial")?;
         assert_eq!(independent.settle(one).unwrap_err().kind(), io::ErrorKind::InvalidInput);
         let Held(another) = independent.commit(first).map_err(io::Error::other)?;
         assert_eq!(one.installation, another.installation);
@@ -895,7 +895,7 @@ mod tests {
         }
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let dir = || rtdb_embedded::Directory::new(&path);
+        let dir = || rtdb_local_log::Directory::new(&path);
         let database = MemoryDatabase::create(ID, KEY);
         let image = snapshot_bytes(FORMAT, &database, 0)?;
         let keeper = JournalDirectory::create(dir(), Kind::Installation, ID, KEY, &image)?;
@@ -941,7 +941,7 @@ mod tests {
         let success: Reply = Ok(Ok(7));
         let recorded: Reply = Ok(Err(true));
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let writer = session(&mut local);
         let before = writer.database().cut();
         assert!(writer.begin_group());
@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(second.release(same)?, success);
         drop(local);
 
-        let mut local = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut local = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         let writer = session(&mut local);
         assert_eq!(writer.sequence(), 1);
         assert_eq!(writer.database().cut(), before);
@@ -999,8 +999,8 @@ mod tests {
     fn equal_database_and_cut_do_not_authorize_another_sessions_reply() -> io::Result<()> {
         let left_path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let right_path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut left = LocalDatabase::create(rtdb_embedded::Directory::new(&left_path), ID, KEY)?;
-        let mut right = LocalDatabase::create(rtdb_embedded::Directory::new(&right_path), ID, KEY)?;
+        let mut left = LocalDatabase::create(rtdb_local_log::Directory::new(&left_path), ID, KEY)?;
+        let mut right = LocalDatabase::create(rtdb_local_log::Directory::new(&right_path), ID, KEY)?;
         assert_eq!(left.database().cut(), right.database().cut());
         assert!(session(&mut left).begin_group());
         assert!(session(&mut right).begin_group());
@@ -1021,7 +1021,7 @@ mod tests {
         use crate::memory::ForkShare;
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let branch = |db: &MemoryDatabase| db.fork([2; 16], db.cut().basis.position(), [7; 32], ForkShare::Branch(None));
         assert!(branch(local.database()).is_err());
         let _ = submit(&mut local);
@@ -1030,7 +1030,7 @@ mod tests {
         let _child = branch(&snapshot).map_err(io::Error::other)?;
         local.checkpoint(|| Timestamp(3))?;
         drop(local);
-        let reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(4))?;
+        let reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(4))?;
         assert!(branch(reopened.database()).is_err());
         assert_eq!(reopened.database().cut(), snapshot.cut());
         drop(reopened);
@@ -1060,7 +1060,7 @@ mod tests {
         use rtdb_typed::{model::PLACE, submit::PutRow};
         use rtdb_value::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let dir = || rtdb_embedded::Directory::new(&path);
+        let dir = || rtdb_local_log::Directory::new(&path);
         let mut family = LocalFamily::create(dir(), ID, &[9; 32], || Timestamp(1))?;
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
@@ -1129,8 +1129,8 @@ mod tests {
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         fs::create_dir(&path)?;
-        let source_dir = || rtdb_embedded::Directory::new(path.join("source"));
-        let view_dir = || rtdb_embedded::Directory::new(path.join("view"));
+        let source_dir = || rtdb_local_log::Directory::new(path.join("source"));
+        let view_dir = || rtdb_local_log::Directory::new(path.join("view"));
         let mut db = LocalDatabase::create(source_dir(), ID, KEY)?;
         let mut journal = AttachmentJournal::create(view_dir(), [31; 16], [41; 32], &[])?;
         let mut schema = request();
@@ -1188,7 +1188,7 @@ mod tests {
         use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
         use rtdb_value::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut schema = request();
         let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
         let name = def.table.clone();
@@ -1212,7 +1212,7 @@ mod tests {
             assert!(matches!(db.submit(&body, [4; 32], &scope, Timestamp(tag.into()))?, Ok(Evidence::Applied { .. })));
         }
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(4))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(4))?;
         let mut wrong = tip.clone();
         wrong.digest = [0; 32];
         assert!(complete(source::suffix(&db, &wrong, 3)).is_err());
@@ -1239,7 +1239,7 @@ mod tests {
         other.writer[0] ^= 1;
         assert!(matches!(complete(source::resume(&db, &other, 3)), Ok(source::Continuation::Replaced)));
         let private = path.with_extension("view");
-        let dir = || rtdb_embedded::Directory::new(&private);
+        let dir = || rtdb_local_log::Directory::new(&private);
         let mut journal = AttachmentJournal::create(dir(), [31; 16], [41; 32], &[])?;
         use rtdb_typed::replication::{Continuation, observation::{Observation, Request}};
         let mut loan = derivation::guard_journal(&db, &mut journal).unwrap();
@@ -1273,7 +1273,7 @@ mod tests {
             }
         }
         drop(db);
-        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(6))?;
+        let db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(6))?;
         assert!(matches!(complete(source::resume(&db, &last, 5)),
             Ok(source::Continuation::Invalidated { closed }) if closed == last.dependencies));
         let mut journal = AttachmentJournal::open(dir(), [31; 16], [41; 32])?;
@@ -1293,7 +1293,7 @@ mod tests {
     fn one_expiry_turn_survives_wal_and_checkpoint_and_skips_a_renewal() -> io::Result<()> {
         use rtdb_typed::{model::Value, submit::{Instant, PutRow, Term, SWEEP_PAGE_SIZE}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut schema = request();
         let [Mutation::Define(table)] = schema.ops.as_mut_slice() else { unreachable!() };
         table.expires = true;
@@ -1322,11 +1322,11 @@ mod tests {
         assert!(first.cut.is_some());
         assert_eq!(first.next, Some(Timestamp(10)));
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert_eq!(db.sweep_expired(Timestamp(10), [5; 24])?.unwrap().next, Some(Timestamp(20)));
         db.checkpoint(|| Timestamp(100))?;
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert_eq!(db.snapshot()?.next_expiry(), Some(Timestamp(20)));
         assert!(db.sweep_expired(Timestamp(19), [6; 24])?.unwrap().cut.is_none());
         assert_eq!(db.sweep_expired(Timestamp(20), [7; 24])?.unwrap().next, None);
@@ -1338,7 +1338,7 @@ mod tests {
     fn mixed_retry_compares_the_terminal_suffix_after_reopen() -> io::Result<()> {
         use rtdb_typed::submit::{EraseUnits, HistoryWindow, WindowSide};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut input = request();
         input.within = Some(HistoryWindow::Before(Timestamp(10)));
         input.ops.insert(0, Mutation::Erase(EraseUnits {
@@ -1351,12 +1351,12 @@ mod tests {
         assert_eq!(issue(&mut db, &input)?, decided);
         let cut = db.snapshot()?.cut();
         drop(db);
-        let mut reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         input.ops.swap(0, 1);
         assert_eq!(issue(&mut reopened, &input)?, decided);
         reopened.checkpoint(|| Timestamp(100))?;
         drop(reopened);
-        let mut reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert_eq!(issue(&mut reopened, &input)?, decided);
         input.ops.pop();
         assert_eq!(issue(&mut reopened, &input)?, Err(Refusal::KeyConflict));
@@ -1368,10 +1368,10 @@ mod tests {
     #[test]
     fn memory_wal_and_checkpoint_retain_the_same_cut_and_retry() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
-        assert!(LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY).is_err());
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
+        assert!(LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
         let mut memory = LocalDatabase::memory(ID, KEY);
         let _ = submit(&mut memory);
         let _ = submit(&mut db);
@@ -1379,9 +1379,9 @@ mod tests {
         assert_eq!(cut.basis.version(), Version(1));
         assert_eq!(db.snapshot()?.cut(), cut);
         drop(db);
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), [2; 16], KEY, || Timestamp(100)).is_err());
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, [8; 32], || Timestamp(100)).is_err());
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), [2; 16], KEY, || Timestamp(100)).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, [8; 32], || Timestamp(100)).is_err());
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert!(!suffix(&mut db)?.is_empty());
         assert_eq!(db.snapshot()?.cut(), cut);
         let raised = db.reclaim(Version(1))?.unwrap();
@@ -1389,12 +1389,12 @@ mod tests {
         assert!(raised.clamp.is_none());
         db.checkpoint(|| Timestamp(100))?;
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert!(suffix(&mut db)?.is_empty());
         let _ = submit(&mut db);
         assert_eq!(db.snapshot()?.cut(), cut);
         drop(db);
-        assert_eq!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?.snapshot()?.cut(), cut);
+        assert_eq!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?.snapshot()?.cut(), cut);
         fs::remove_dir_all(path)
     }
 
@@ -1429,7 +1429,7 @@ mod tests {
         }
 
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let before = local.database().cut();
         let request = request();
         let visibility = DecisionScope::unrestricted();
@@ -1470,7 +1470,7 @@ mod tests {
         drop(local);
 
         let mut seen = Seen { steps: Vec::new() };
-        let log = OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let log = OpenLog::open(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let reopened = recover(log, ID, KEY, &mut seen, || Ok(Timestamp(100)))?;
         assert_eq!(reopened.sequence(), 2);
         assert_eq!(seen.steps, vec![(applied.transition, Some(kind)), (retry.transition, None)]);
@@ -1481,7 +1481,7 @@ mod tests {
     #[test]
     fn replay_preparation_never_admits_a_fresh_slot_and_the_host_cannot_publish_half_a_turn() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut local = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut local = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let original = local.database().cut();
         let request = request();
         let visibility = DecisionScope::unrestricted();
@@ -1521,7 +1521,7 @@ mod tests {
         assert_eq!(local.database().cut(), original);
         let applied = submit(&mut local);
         drop(local);
-        let mut reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert_eq!(submit(&mut reopened), applied);
         assert_eq!(session(&mut reopened).sequence(), 1);
         drop(reopened);
@@ -1531,7 +1531,7 @@ mod tests {
     #[test]
     fn a_clock_entry_keeps_no_row_image_and_retries_with_no_change_do_not_write() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         let complete = suffix(&mut db)?;
         let _ = submit(&mut db);
@@ -1546,7 +1546,7 @@ mod tests {
         let snapshot = db.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?;
         assert!(witness.len() < snapshot.len());
         drop(db);
-        let reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert_eq!(reopened.snapshot()?.export_full_snapshot_bytes().map_err(io::Error::other)?, snapshot);
         drop(reopened);
         fs::remove_dir_all(path)
@@ -1555,16 +1555,16 @@ mod tests {
     fn replace_session(path: &std::path::Path) -> io::Result<LocalDatabase> {
         // Without the session lock the head register alone says who the writer is.
         fs::remove_file(path.join("session.lock"))?;
-        LocalDatabase::open(rtdb_embedded::Directory::new(path), ID, KEY, || Timestamp(0))
+        LocalDatabase::open(rtdb_local_log::Directory::new(path), ID, KEY, || Timestamp(0))
     }
 
     #[test]
     fn takeover_during_a_stationary_register_fences_its_reply_and_cached_cut() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut first = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let cut = first.snapshot()?.cut();
         assert_eq!(first.current_cut()?, cut);
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0)).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(0)).is_err());
         assert_eq!(first.current_cut()?, cut);
         let mut second = None;
         let reply = first.register(|db| {
@@ -1584,7 +1584,7 @@ mod tests {
     #[test]
     fn a_witnessed_retry_never_inherits_a_previous_barrier() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut writer = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut writer = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let submit = |writer: &mut LocalDatabase| {
             writer.submit_witnessed(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1))
         };
@@ -1612,7 +1612,7 @@ mod tests {
     #[test]
     fn takeover_after_publication_withholds_the_reply_and_preserves_the_receipt() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut first = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut replacement = None;
         let reply = first.submission(|writer| {
             let order = writer.order(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1), None, None)?;
@@ -1632,7 +1632,7 @@ mod tests {
     #[test]
     fn a_failed_stationary_barrier_fences_the_writer_and_its_handles() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         session(&mut db).simulate_sync(1, true);
         assert!(db.witness_time(Timestamp(10)).is_err());
@@ -1644,7 +1644,7 @@ mod tests {
         assert!(db.witness_time(Timestamp(11)).is_err());
         assert!(db.checkpoint(|| Timestamp(100)).is_err());
         drop(db);
-        let mut reopened = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut reopened = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         reopened.witness_time(Timestamp(11))?;
         assert_eq!(reopened.snapshot()?.storage_witness(), Some(Timestamp(11)));
         drop(reopened);
@@ -1657,7 +1657,7 @@ mod tests {
         use rtdb_history::history_pin::{FloorClamp, FloorHolder};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let policy = RetentionPolicy::Window { micros: 10, pace: CollectionPace::Through };
-        for mut db in [LocalDatabase::memory(ID, KEY), LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?] {
+        for mut db in [LocalDatabase::memory(ID, KEY), LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?] {
             db.witness_time(Timestamp(0))?;
             let _ = submit(&mut db);
             let cursor = ChangeCursor::Commit(Version(1));
@@ -1670,12 +1670,12 @@ mod tests {
             assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: 1 }));
             assert_eq!(db.snapshot()?.retention_target(policy), pin.enrollment());
         }
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(0))?;
         assert_eq!(db.snapshot()?.retained_floor(), Version(1));
         assert_eq!(db.snapshot()?.storage_witness(), Some(Timestamp(12)));
         db.checkpoint(|| Timestamp(12))?;
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(0))?;
         assert_eq!(db.reclaim_window(policy)?.unwrap().clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: 1 }));
         drop(db);
         fs::remove_dir_all(path)
@@ -1685,7 +1685,7 @@ mod tests {
     fn cursor_clamp_survives_reopen_until_the_same_enrollment_is_released() -> io::Result<()> {
         use rtdb_history::history_pin::{FloorClamp, FloorHolder};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         let cursor = ChangeCursor::Commit(Version(1));
         let pin = db.enroll_cursor(cursor, 3, b"reader", Timestamp(2), None)?.unwrap();
@@ -1694,7 +1694,7 @@ mod tests {
         assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, expected);
         db.checkpoint(|| Timestamp(100))?;
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         let mut replay = db.enroll_cursor(cursor, 3, b"reader", Timestamp(3), None)?.unwrap();
         assert_eq!(replay.enrollment(), enrolled);
         assert!(db.advance_cursor_pin(&mut replay, ChangeCursor::Commit(Version(0)), Timestamp(3))?.is_err());
@@ -1729,7 +1729,7 @@ mod tests {
         }];
         for checkpoint in [false, true] {
             let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-            let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+            let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
             assert!(matches!(submit(&mut db), Evidence::Applied { .. }));
             db.checkpoint(|| Timestamp(100))?;
             let scope = ScopeFilter::Unrestricted;
@@ -1752,7 +1752,7 @@ mod tests {
             assert!(suffix(&mut db)?.len() > 0);
             if checkpoint { db.checkpoint(|| Timestamp(100))?; }
             drop(db);
-            let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+            let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
             assert_eq!(db.snapshot()?.cut(), page.cut);
             let guarded = Submit {
                 retry_key: retry_key(2), guards: vec![answer.guard()],
@@ -1782,7 +1782,7 @@ mod tests {
         use rtdb_history::row_deadline::{Edit, RowRange};
         use rtdb_typed::{model::Value, submit::{Key, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         let table = TableName::new("app", "items").unwrap();
         let reference = table.table_ref();
@@ -1812,7 +1812,7 @@ mod tests {
         db.checkpoint(|| Timestamp(100))?;
         db.fire_due_deadlines(Timestamp(4))?.unwrap();
         drop(db);
-        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         let read = db.snapshot()?;
         assert_eq!(read.cut(), cut);
         let rows = RowRange { table: Some(&reference), start: &[], end: None };
@@ -1827,7 +1827,7 @@ mod tests {
     fn purge_waits_for_keeper_retirement_even_after_replay() -> io::Result<()> {
         use rtdb_typed::{model::Value, purge::ErasureState, submit::{EraseUnits, PutRow, Term}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         let units = std::collections::BTreeSet::from([b"unit/person".to_vec()]);
         let put = Mutation::Put {
@@ -1851,7 +1851,7 @@ mod tests {
         assert!(matches!(db.snapshot()?.erase_status(id).unwrap(), ErasureState::Purged { .. }));
         assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100))?;
         assert!(matches!(db.erase_status(id)?.unwrap(), ErasureState::Pending { .. }));
         db.checkpoint(|| Timestamp(100))?;
         let published = db.erase_status(id)?.unwrap();
@@ -1859,7 +1859,7 @@ mod tests {
         assert_eq!(*observed, Timestamp(100));
         assert_eq!(evidence.record_at(), Some(Timestamp(100)));
         drop(db);
-        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || panic!("the WAL already dated the barrier"))?;
+        let db = LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || panic!("the WAL already dated the barrier"))?;
         assert_eq!(db.erase_status(id)?.unwrap(), published);
         // Reinstall the undated root in an isolated keeper to model interruption
         // after prefix retirement but before the stationary receipt.
@@ -1869,14 +1869,14 @@ mod tests {
         let replica = path.join("interrupted");
         let initial = snapshot_bytes(FORMAT, &restored.database, 0)?;
         let tip = Tip::birth(restored.database.cut().basis.version());
-        drop(CreateLog::create(rtdb_embedded::Directory::new(&replica), ID, KEY, tip, &initial)?);
+        drop(CreateLog::create(rtdb_local_log::Directory::new(&replica), ID, KEY, tip, &initial)?);
         drop(db);
-        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&replica), ID, KEY, || Timestamp(200))?;
+        let mut db = LocalDatabase::open(rtdb_local_log::Directory::new(&replica), ID, KEY, || Timestamp(200))?;
         let repaired = db.erase_status(id)?.unwrap();
         assert!(matches!(&repaired, ErasureState::Purged { observed: Timestamp(200), .. }));
         db.checkpoint(|| panic!("an older receipt must not be redated"))?;
         drop(db);
-        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&replica), ID, KEY, || panic!("the checkpoint retained the original date"))?;
+        let db = LocalDatabase::open(rtdb_local_log::Directory::new(&replica), ID, KEY, || panic!("the checkpoint retained the original date"))?;
         assert_eq!(db.erase_status(id)?.unwrap(), repaired);
         drop(db);
         fs::remove_dir_all(path)
@@ -1885,19 +1885,19 @@ mod tests {
     #[test]
     fn corrupt_frames_and_missing_files_are_never_reset() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
-        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         drop(db);
-        let reopen = || OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY)?.replay(&mut |_| Ok(()))?.activate();
+        let reopen = || OpenLog::open(rtdb_local_log::Directory::new(&path), ID, KEY)?.replay(&mut |_| Ok(()))?.activate();
         let mut log = reopen()?;
         let tip = log.tip();
         log.append(Decision::new(tip, DecisionKind::Submit, Version(tip.version.0 + 1), b"invalid typed frame").unwrap()).unwrap();
         assert!(matches!(log.barrier(), Settled::Held(held) if held.sequence == 2));
         drop(log);
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
         assert_eq!(reopen()?.tip().sequence, 2);
         fs::remove_dir_all(path.join("log"))?;
-        assert!(LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
+        assert!(LocalDatabase::open(rtdb_local_log::Directory::new(&path), ID, KEY, || Timestamp(100)).is_err());
         fs::remove_dir_all(path)
     }
 }

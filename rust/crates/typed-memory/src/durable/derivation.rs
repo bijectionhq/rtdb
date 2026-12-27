@@ -339,7 +339,7 @@ impl Publisher<'_> {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<()> {
-    use rtdb_embedded::Directory;
+    use rtdb_local_log::Directory;
     use super::{LocalDatabase, Position};
     let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&root)?;
@@ -370,7 +370,7 @@ fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<
 #[cfg(test)]
 #[test]
 fn staged_objects_stay_owed_until_exact_cleanup_or_selection() -> io::Result<()> {
-    use rtdb_embedded::Directory;
+    use rtdb_local_log::Directory;
     use super::LocalDatabase;
     let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&root)?;

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/embedded/src/record/record_step.rs"]
+#[path = "../../../rust/crates/local-log/src/record/record_step.rs"]
 mod record_step;
 
 mod laws;

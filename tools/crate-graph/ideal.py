@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'client-api pg-codec wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof trust',
-    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
+    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -53,8 +53,12 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
-    'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
+    'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-local-log', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
+}
+# The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
+LOCAL_LOG_USES = {
+    'rtdb-effects', 'rtdb-history', 'rtdb-value',
+    'bijection-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
@@ -233,7 +237,7 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
 LOGKEEPER_INTERFACE = {'logkeeper', 'logkeeper-contract'}
 LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
-} - {'rtdb-writer', 'rtdb-embedded'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-principal'}
+} - {'rtdb-writer'} | {'rtdb-auth', 'rtdb-cell-due', 'rtdb-cell-membership', 'rtdb-principal'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
 # The custody of derived copies belongs to the consumer that holds them, and moves to Bijection's `crates/custody`. Until then
@@ -249,11 +253,14 @@ def points_upward(src, dst):
 
 
 def permits(src_crate, dst_crate, kind):
-    # Only the embedded composition opens a local Logkeeper installation. It joins the typed writer to that log, so it takes
-    # the writer and what the two share. The keeper itself stays behind `logkeeper-local`, and tests reach its simulated disk.
+    # Only the local log opens a local Logkeeper installation. The keeper itself stays behind `logkeeper-local`, and tests
+    # reach its simulated disk. The embedded composition joins the typed writer to that log, so it takes the writer and the log.
+    if src_crate == 'rtdb-local-log':
+        return (kind == 'normal' and dst_crate in LOCAL_LOG_USES
+                or kind == 'dev' and dst_crate == 'logkeeper-keeper')
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate == 'logkeeper-keeper')
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'logkeeper-contract', 'logkeeper-keeper'})
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -262,10 +269,12 @@ def permits(src_crate, dst_crate, kind):
         return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
     if dst == 'ffi':
         return False  # A C library is a leaf, for tests as well.
+    if dst == 'local-log':
+        return src == 'typed-memory' and kind == 'dev'  # The passive writer takes the ports, and its tests a real store.
     if dst == 'embedded':
         # The C ABI is the one artifact that ships the embedded composition. The other two are for tests.
         return (src in {'conformance', 'ffi', 'sim'} and kind == 'normal'
-                or src in {'typed-memory', 'host'} and kind == 'dev')
+                or src == 'host' and kind == 'dev')
     if src == 'ffi' and kind != 'dev':
         return target in PASSIVE or dst in FFI_USES
     if src == 'sim' and kind != 'dev':
@@ -326,7 +335,7 @@ def inversions(packages):
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
                 or dep['name'] == 'logkeeper-local'
-                or src == 'rtdb-embedded' and from_logkeeper(dep))
+                or src in {'rtdb-embedded', 'rtdb-local-log'} and from_logkeeper(dep))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
 

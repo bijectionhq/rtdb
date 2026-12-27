@@ -307,3 +307,43 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     decide(&mut database, &request(3, vec![delete]));
     assert_eq!(texts(&database), [] as [String; 0]);
 }
+
+#[test]
+fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
+    use logkeeper_effects::{Monotonic, Pause, Tick};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Clock(std::sync::Arc<dyn Monotonic>, AtomicUsize);
+    impl Monotonic for Clock {
+        fn now(&self) -> Tick {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.now()
+        }
+        fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.0.sleep_until(deadline) }
+        fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
+        fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
+        fn through_suspend(&self) -> Option<std::time::Duration> { self.0.through_suspend() }
+    }
+    let parent = tempfile::tempdir().unwrap();
+    let timeline = std::sync::Arc::new(Clock(rtdb_effects::system::monotonic(), AtomicUsize::new(0)));
+    let mut config = EmbeddedConfig::new([1; 16], [2; 32]);
+    config.effects.monotonic = timeline.clone();
+    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config).unwrap();
+    assert!(timeline.1.load(Ordering::Relaxed) > 0);
+    drop(database);
+}
+
+#[test]
+fn keeper_work_outlives_the_runtime_that_created_the_config() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let outer = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
+    assert!(config.effects.monotonic.parallel());
+    drop(outer);
+    let mut database = EmbeddedDatabase::open_local(&path, config.clone()).unwrap();
+    database.checkpoint().unwrap();
+    let cut = database.cut().unwrap();
+    drop(database);
+    let reopened = EmbeddedDatabase::open_local(&path, config).unwrap();
+    assert_eq!(reopened.cut().unwrap(), cut);
+}

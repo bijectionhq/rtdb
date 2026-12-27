@@ -2,7 +2,7 @@
 //! The fixed identity and key belong to this disposable example only.
 use std::{collections::BTreeMap, fs, io};
 
-use rtdb_embedded::Directory;
+use rtdb_local_log::Directory;
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
     interest::PlaceFamilyRows,

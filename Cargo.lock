@@ -4363,17 +4363,14 @@ dependencies = [
  "arrow-array",
  "async-trait",
  "bijection-effects",
- "bytes",
  "futures",
- "logkeeper",
  "logkeeper-contract",
- "logkeeper-durable",
  "logkeeper-keeper",
- "logkeeper-local",
  "parking_lot",
  "rtdb-client-api",
  "rtdb-effects",
  "rtdb-history",
+ "rtdb-local-log",
  "rtdb-typed",
  "rtdb-typed-memory",
  "rtdb-value",
@@ -5167,6 +5164,27 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-local-log"
+version = "0.1.0"
+dependencies = [
+ "bijection-effects",
+ "bytes",
+ "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-durable",
+ "logkeeper-keeper",
+ "logkeeper-local",
+ "parking_lot",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-value",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -6097,12 +6115,12 @@ dependencies = [
  "rtdb-derivation",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-embedded",
  "rtdb-format",
  "rtdb-geometry",
  "rtdb-history",
  "rtdb-index",
  "rtdb-index-witness",
+ "rtdb-local-log",
  "rtdb-typed",
  "rtdb-value",
  "serde",

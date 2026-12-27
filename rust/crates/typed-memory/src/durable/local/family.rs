@@ -1014,12 +1014,12 @@ mod tests {
         assert!(Families::from_full_snapshot_bytes(&keys, &bytes).is_err());
         assert!(ManagedFamilies::from_full_snapshot_bytes(&keys, &bytes).is_ok());
         let mut owner = ManagedFamilyDirectory::create(
-            rtdb_embedded::Directory::new(&path), root, &key, &families, [(root, &db)], &FamilyMetadata::default(), || Timestamp(0),
+            rtdb_local_log::Directory::new(&path), root, &key, &families, [(root, &db)], &FamilyMetadata::default(), || Timestamp(0),
         )?;
         owner.checkpoint()?;
         drop(owner);
-        assert!(FamilyDirectory::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(1)).is_err());
-        let (owner, state) = ManagedFamilyDirectory::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(2))?;
+        assert!(FamilyDirectory::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(1)).is_err());
+        let (owner, state) = ManagedFamilyDirectory::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(2))?;
         let (opened, members, _, _) = state.into_parts();
         assert!(opened.check_member(&members[&root]).is_ok());
         drop(owner);
@@ -1041,7 +1041,7 @@ mod tests {
         let lower = |value| WitnessedLower::from_persisted_widened(Timestamp(value));
         let copy = |n| KeptCopy { id: [n; 16], token_key: [n; 32] };
         let hold = TerminalRetention::new(Timestamp(10), std::time::Duration::from_micros(20), 20).unwrap();
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(0))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(0))?;
         db.transaction(|| Timestamp(10), |state| {
             state.create_root(root, [3; 32])?;
             state.fork(root, 0, copy(4), ForkShare::Continue)?;
@@ -1050,7 +1050,7 @@ mod tests {
             Ok(())
         })?;
         drop(db);
-        let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(29))?;
+        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(29))?;
         db.transaction(|| Timestamp(29), |state| {
             let parent = state.member(root).unwrap();
             let seal = parent.terminal().unwrap();
@@ -1065,7 +1065,7 @@ mod tests {
         })?;
         db.checkpoint()?;
         drop(db);
-        let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(30))?;
+        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(30))?;
         db.transaction(|| Timestamp(30), |state| {
             let parent = state.member(root).unwrap();
             assert_eq!(parent.fork_cut(0, Timestamp(30)), ForkCut::HoldEnded);
@@ -1080,7 +1080,7 @@ mod tests {
             Ok(())
         })?;
         drop(db);
-        let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(29))?;
+        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(29))?;
         db.transaction(|| Timestamp(29), |state| {
             let parent = state.member(root).unwrap();
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::HoldEnded);
@@ -1098,7 +1098,7 @@ mod tests {
         let (root, key) = ([1; 16], [2; 32]);
         let lower = |value| WitnessedLower::from_persisted_widened(Timestamp(value));
         let due = rtdb_value::birth::reservation_end(1) * 1_000;
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(0))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(0))?;
         db.transaction(|| Timestamp(1_000), |state| {
             state.create_root(root, [3; 32])?;
             for n in 4..=6 {
@@ -1120,7 +1120,7 @@ mod tests {
         })?;
         db.checkpoint()?;
         drop(db);
-        let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(due - 1))?;
+        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(due - 1))?;
         assert_eq!(db.next_reservation()?, Some(Timestamp(due)));
         let sequence = db.sequence();
         assert!(db.expire_reservations(|| Timestamp(due - 1), lower(due - 1), 2)?.is_empty());
@@ -1128,7 +1128,7 @@ mod tests {
         assert!(db.transaction(|| Timestamp(due), |state| state.attach([4; 16], lower(due))).is_err());
         assert_eq!(db.expire_reservations(|| Timestamp(due), lower(due), 1)?, vec![[4; 16]]);
         drop(db);
-        let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), root, &key, || Timestamp(due))?;
+        let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), root, &key, || Timestamp(due))?;
         assert_eq!(db.expire_reservations(|| Timestamp(due), lower(due), 4)?, vec![[6; 16]]);
         assert_eq!(db.next_reservation()?, None);
         db.observe(|state| {
@@ -1152,7 +1152,7 @@ mod tests {
     fn discarded_reservation_survives_an_empty_family_journal_and_compaction() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key, child) = ([1; 16], [2; 32], [3; 16]);
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         db.transaction(|| Timestamp(2), |state| {
             let Discard::Closed(closed) = state.discard_fork(child)? else { panic!("missing retirement") };
             assert!(closed.birth.is_none() && closed.expired_at().is_none());
@@ -1160,7 +1160,7 @@ mod tests {
         })?;
         drop(db);
         for compact in [true, false] {
-            let mut db = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+            let mut db = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
             let mut state = db.snapshot()?;
             assert!(state.metadata.is_empty());
             let closed = state.fork_closure(child).unwrap();
@@ -1177,7 +1177,7 @@ mod tests {
     fn small_turns_append_then_compact_without_advancing_the_generation() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         db.transaction(|| Timestamp(2), |state| {
             state.create_root(scope, [3; 32])?;
             state.metadata = vec![3; 1024 * 128];
@@ -1202,7 +1202,7 @@ mod tests {
         assert_eq!(db.sequence(), seq);
         assert_eq!(db.owner.journal.suffix_bytes(), 0);
         drop(db);
-        let db = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(5))?;
+        let db = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(5))?;
         assert_eq!(db.sequence(), seq);
         assert_eq!(db.snapshot()?.metadata[4096], 9);
         drop(db);
@@ -1213,7 +1213,7 @@ mod tests {
     fn compaction_replaces_the_root_after_sixty_four_turns() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         let initial = db.sequence();
         for turn in 1..=65u8 {
             db.transaction(|| Timestamp(2), |state| {
@@ -1223,7 +1223,7 @@ mod tests {
             assert_eq!(db.owner.journal.suffix_bytes() == 0, turn == 65);
         }
         drop(db);
-        let db = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+        let db = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
         assert_eq!(db.sequence(), initial + 65);
         assert_eq!(db.snapshot()?.metadata, vec![65]);
         drop(db);
@@ -1236,7 +1236,7 @@ mod tests {
         for lost in [Position::Decision(2), Position::Checkpoint(2)] {
             let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
             let (scope, key) = ([1; 16], [2; 32]);
-            let dir = || rtdb_embedded::Directory::new(&path);
+            let dir = || rtdb_local_log::Directory::new(&path);
             let mut store = LocalFamily::create(dir(), scope, &key, || Timestamp(1))?;
             store.transaction(|| Timestamp(2), |state| state.create_root(scope, [3; 32]))?;
             let next = store.sequence() + 1;
@@ -1273,10 +1273,10 @@ mod tests {
     fn wrong_generation_stops_replay_even_when_the_keeper_accepted_the_bytes() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
-        let mut db = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut db = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         db.owner.journal.append_wrong_generation()?;
         drop(db);
-        assert!(LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(2)).is_err());
+        assert!(LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(2)).is_err());
         fs::remove_dir_all(path)
     }
 
@@ -1289,7 +1289,7 @@ mod tests {
             let mut families = Families::default();
             families.register_root(&db, None).map_err(io::Error::other)?;
             let empty = FamilyMetadata::changes(&families, vec![], BTreeMap::new());
-            let mut writer = FamilyDirectory::create(rtdb_embedded::Directory::new(&path), scope, &key, &families, [(scope, &db)], &empty, || Timestamp(1))?;
+            let mut writer = FamilyDirectory::create(rtdb_local_log::Directory::new(&path), scope, &key, &families, [(scope, &db)], &empty, || Timestamp(1))?;
             let old = families.clone();
             let detached = db.fork_snapshot();
             let old_metadata = FamilyMetadata::changes(&families, vec![], BTreeMap::new());
@@ -1305,14 +1305,14 @@ mod tests {
                 "projection" => writer.publish(&families, [(scope, &db)], &old_metadata, || Timestamp(3)),
                 _ => {
                     drop(writer);
-                    (writer, _) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+                    (writer, _) = FamilyDirectory::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
                     writer.publish(&families, [(scope, &db)], &projection, || Timestamp(4))
                 }
             };
             assert!(rejected.is_err(), "{stale}");
             assert!(writer.stopped());
             drop(writer);
-            let (owner, state) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(5))?;
+            let (owner, state) = FamilyDirectory::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(5))?;
             assert_eq!(owner.sequence(), sequence);
             let (_, _, directory, timeline) = state.into_parts();
             assert_eq!(directory, [1]);
@@ -1330,7 +1330,7 @@ mod tests {
         let db = MemoryDatabase::create(scope, [3; 32]);
         let mut directory = Families::default();
         directory.register_root(&db, None).map_err(io::Error::other)?;
-        let mut owner = FamilyDirectory::create(rtdb_embedded::Directory::new(&path), scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
+        let mut owner = FamilyDirectory::create(rtdb_local_log::Directory::new(&path), scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
         let (_other, copies) = directory.fork_members([&db]).map_err(io::Error::other)?;
         let same_generation = copies.get(&scope).unwrap();
         assert_eq!(same_generation.cut(), db.cut());
@@ -1338,11 +1338,11 @@ mod tests {
         assert!(owner.publish(&directory, [([8; 16], &db)], &FamilyMetadata::changes(&directory, vec![], BTreeMap::new()), || Timestamp(2)).is_err());
         assert!(owner.stopped());
         drop(owner);
-        let (mut owner, _) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+        let (mut owner, _) = FamilyDirectory::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
         assert!(owner.publish(&Families::default(), [], &FamilyMetadata::default(), || Timestamp(4)).is_err());
         assert!(owner.stopped());
         drop(owner);
-        let (_, state) = FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(5))?;
+        let (_, state) = FamilyDirectory::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(5))?;
         assert!(state.member(scope).is_some());
         fs::remove_dir_all(path)
     }
@@ -1351,14 +1351,14 @@ mod tests {
     fn takeover_excludes_live_observations_but_preserves_delivered_copies() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
-        let mut old = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut old = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         old.transaction(|| Timestamp(2), |state| {
             state.metadata = b"first".to_vec();
             Ok(())
         })?;
         let copy = old.snapshot()?;
         assert_eq!(old.observe(|state| state.metadata.clone())?, b"first");
-        let mut next = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(3))?;
+        let mut next = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(3))?;
         assert!(old.observe::<()>(|_| panic!("stale callback")).is_err());
         assert!(old.snapshot().is_err());
         next.transaction(|| Timestamp(4), |state| {
@@ -1375,10 +1375,10 @@ mod tests {
     fn takeover_during_a_candidate_turn_excludes_the_sleeping_writer() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
-        let mut old = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(1))?;
+        let mut old = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(1))?;
         let outcome = old.transaction(|| Timestamp(2), |candidate| {
             candidate.metadata = b"stale".to_vec();
-            let mut successor = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(2))?;
+            let mut successor = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(2))?;
             successor.transaction(|| Timestamp(3), |fresh| {
                 fresh.metadata = b"current".to_vec();
                 Ok(())
@@ -1388,7 +1388,7 @@ mod tests {
         });
         assert!(outcome.is_err());
         assert!(old.owner.stopped());
-        let reopened = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(4))?;
+        let reopened = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(4))?;
         assert_eq!(reopened.sequence(), old.sequence() + 1);
         assert_eq!(reopened.snapshot()?.metadata, b"current");
         fs::remove_dir_all(path)
@@ -1399,9 +1399,9 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
         let (root, child) = ([3; 16], [4; 16]);
-        let mut stale = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+        let mut stale = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
         let first = stale.sequence();
-        let mut store = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+        let mut store = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
         assert_eq!(store.sequence(), first);
         assert!(stale.snapshot().is_err());
         assert!(stale.checkpoint().is_err());
@@ -1428,7 +1428,7 @@ mod tests {
         let birth = store.observe_source(child, |source| source.incarnation())?.unwrap();
         assert_ne!(store.observe_source(root, |source| source.incarnation())?, Some(birth));
         let inventory_path = path.with_extension("routes");
-        let routes = || rtdb_embedded::Directory::new(&inventory_path);
+        let routes = || rtdb_local_log::Directory::new(&inventory_path);
         use crate::durable::{decisions::AttachmentJournal, derivation::{Destination, Registry}};
         let mut registry = Registry::from_journal(AttachmentJournal::create(routes(), [7; 16], [8; 32], &[])?)?;
         let candidate = |n, revision| Destination::external(rtdb_derivation::custody::ExternalBirth([n; 32]), revision, [n; 32]);
@@ -1456,16 +1456,16 @@ mod tests {
         store.checkpoint()?;
         let generation = store.sequence();
         drop(store);
-        assert!(LocalFamily::open(rtdb_embedded::Directory::new(&path), [9; 16], &key, || Timestamp(100)).is_err());
-        assert!(LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &[9; 32], || Timestamp(100)).is_err());
-        assert!(FamilyDirectory::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100)).is_err());
-        let mut store = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+        assert!(LocalFamily::open(rtdb_local_log::Directory::new(&path), [9; 16], &key, || Timestamp(100)).is_err());
+        assert!(LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &[9; 32], || Timestamp(100)).is_err());
+        assert!(FamilyDirectory::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100)).is_err());
+        let mut store = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
         assert_eq!(store.sequence(), generation);
         let snapshot = store.snapshot()?;
         assert_eq!(snapshot.members[&child].cut(), applied);
         assert_eq!(snapshot.metadata, b"receipt");
         assert_eq!(store.observe(|state| state.member(child).unwrap().cut())?, applied);
-        let next = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+        let next = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
         assert!(store.snapshot().is_err());
         assert_eq!(next.sequence(), generation);
         assert!(store.observe_source::<()>(child, |_| panic!("lost generation")).is_err());
@@ -1515,7 +1515,7 @@ mod tests {
 fn the_last_retirement_keeps_its_receipt_and_fences_reused_ids() -> io::Result<()> {
     let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     let (scope, key) = ([1; 16], [2; 32]);
-    let mut store = LocalFamily::create(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+    let mut store = LocalFamily::create(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
     store.transaction(|| Timestamp(100), |state| state.create_root(scope, [3; 32]))?;
     store.transaction(|| Timestamp(100), |state| {
         state.retire(scope)?;
@@ -1523,7 +1523,7 @@ fn the_last_retirement_keeps_its_receipt_and_fences_reused_ids() -> io::Result<(
         Ok(())
     })?;
     drop(store);
-    let mut reopened = LocalFamily::open(rtdb_embedded::Directory::new(&path), scope, &key, || Timestamp(100))?;
+    let mut reopened = LocalFamily::open(rtdb_local_log::Directory::new(&path), scope, &key, || Timestamp(100))?;
     assert!(reopened.snapshot()?.members.is_empty());
     assert_eq!(reopened.snapshot()?.metadata, b"ended");
     assert!(reopened.transaction(|| Timestamp(100), |state| state.create_root(scope, [4; 32])).is_err());

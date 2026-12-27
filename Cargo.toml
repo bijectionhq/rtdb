@@ -30,6 +30,7 @@ default-members = [
     "rust/crates/deploy",
     "rust/crates/derivation",
     "rust/crates/domain",
+    "rust/crates/dr-recovery",
     "rust/crates/effects",
     "rust/crates/embedded",
     "rust/crates/engine",
@@ -57,6 +58,7 @@ default-members = [
     "rust/crates/lang",
     "rust/crates/layout",
     "rust/crates/lineage",
+    "rust/crates/local-log",
     "rust/crates/log",
     "rust/crates/log-release",
     "rust/crates/maintenance",
@@ -75,6 +77,7 @@ default-members = [
     "rust/crates/read-tiers",
     "rust/crates/reclaim",
     "rust/crates/reclaim-ledger",
+    "rust/crates/recovery-proof",
     "rust/crates/resolve",
     "rust/crates/row-deadlines",
     "rust/crates/s3",
@@ -187,6 +190,7 @@ rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
 rtdb-collection = { path = "rust/crates/collection" }
 rtdb-erasure = { path = "rust/crates/erasure" }
+rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-log-release = { path = "rust/crates/log-release" }
 rtdb-session = { path = "rust/crates/session" }

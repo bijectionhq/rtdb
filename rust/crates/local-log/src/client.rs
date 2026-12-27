@@ -100,21 +100,22 @@ pub struct ClockReading {
 }
 
 /// Counts on from one reading without asking the log again.
-pub(crate) struct Stopwatch {
+pub struct Stopwatch {
     from: Timestamp,
     started: Tick,
     monotonic: Arc<dyn Monotonic>,
 }
 
 impl Stopwatch {
-    pub(crate) fn now(&self) -> Timestamp {
+    pub fn now(&self) -> Timestamp {
         let elapsed = self.monotonic.now().saturating_duration_since(self.started);
         Timestamp(counted_on(self.from.0, elapsed.as_micros()))
     }
 }
 
+/// Calls the local log from a thread of the caller.
 #[derive(Clone)]
-pub(crate) struct Client {
+pub struct Client {
     pub(crate) log: LocalLog,
     monotonic: Arc<dyn Monotonic>,
     // Drop the keeper and its watcher before shutting down their executor.
@@ -179,7 +180,7 @@ impl Client {
 
     pub(crate) fn monotonic(&self) -> Arc<dyn Monotonic> { self.monotonic.clone() }
 
-    pub(crate) fn clock(&self) -> io::Result<ClockReading> {
+    pub fn clock(&self) -> io::Result<ClockReading> {
         let (signed, withheld) = self.run(|log| async move {
             let signed = log.witness(log.group_ref()).await;
             (signed, log.withheld_clock())
@@ -188,12 +189,12 @@ impl Client {
         Ok(ClockReading { now: Timestamp(time.lo), withheld: withheld.map(|at| Timestamp(at.as_micros())) })
     }
 
-    pub(crate) fn stopwatch(&self) -> io::Result<Stopwatch> {
+    pub fn stopwatch(&self) -> io::Result<Stopwatch> {
         let started = self.monotonic.now();
         Ok(Stopwatch { from: self.clock()?.now, started, monotonic: self.monotonic.clone() })
     }
 
-    pub(crate) fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
+    pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let at = WallTime::from_micros(about.0);
         self.run(move |log| async move { log.confirm_clock(at).await })?
             .map_err(|error| io::Error::other(format!("the log could not confirm the clock: {error:?}")))
@@ -220,61 +221,6 @@ fn group() -> io::Result<GroupRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        struct Clock(Arc<dyn Monotonic>, AtomicUsize);
-        impl Monotonic for Clock {
-            fn now(&self) -> Tick {
-                self.1.fetch_add(1, Ordering::Relaxed);
-                self.0.now()
-            }
-            fn sleep_until(&self, deadline: Tick) -> Pause<'_> { self.0.sleep_until(deadline) }
-            fn yield_now(&self) -> Pause<'_> { self.0.yield_now() }
-            fn cooperate(&self) -> Pause<'_> { self.0.cooperate() }
-            fn through_suspend(&self) -> Option<std::time::Duration> { self.0.through_suspend() }
-        }
-        let parent = tempfile::tempdir().unwrap();
-        let timeline = Arc::new(Clock(rtdb_effects::system::monotonic(), AtomicUsize::new(0)));
-        let mut config = crate::EmbeddedConfig::new([1; 16], [2; 32]);
-        config.effects.monotonic = timeline.clone();
-        let database = crate::EmbeddedDatabase::open_local(parent.path().join("db"), config).unwrap();
-        assert!(timeline.1.load(Ordering::Relaxed) > 0);
-        drop(database);
-    }
-
-    #[test]
-    fn keeper_work_outlives_the_runtime_that_created_the_config() {
-        let parent = tempfile::tempdir().unwrap();
-        let path = parent.path().join("db");
-        let outer = Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let config = outer.block_on(async { crate::EmbeddedConfig::new([1; 16], [2; 32]) });
-        assert!(config.effects.monotonic.parallel());
-        drop(outer);
-        let mut database = crate::EmbeddedDatabase::open_local(&path, config.clone()).unwrap();
-        database.checkpoint().unwrap();
-        let cut = database.cut().unwrap();
-        drop(database);
-        let reopened = crate::EmbeddedDatabase::open_local(&path, config).unwrap();
-        assert_eq!(reopened.cut().unwrap(), cut);
-    }
-
-    #[cfg(feature = "sim")]
-    #[test]
-    fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
-        let simulation = crate::Simulation::over(crate::LocalMemory::new(1, logkeeper_keeper::SimDiskFaults::calm()));
-        let outer = Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let config = outer.block_on(async { crate::EmbeddedConfig::new([1; 16], [2; 32]) });
-        assert!(config.effects.monotonic.parallel());
-        drop(outer);
-        let mut database = crate::EmbeddedDatabase::open_memory(&simulation, config.clone()).unwrap();
-        database.checkpoint().unwrap();
-        let cut = database.cut().unwrap();
-        drop(database);
-        let reopened = crate::EmbeddedDatabase::open_memory(&simulation, config).unwrap();
-        assert_eq!(reopened.cut().unwrap(), cut);
-    }
 
     #[test]
     fn a_call_ends_on_the_callers_thread_also_inside_a_runtime() {

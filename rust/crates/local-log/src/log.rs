@@ -80,7 +80,8 @@ struct Tenure {
     shown: Shown,
 }
 
-pub(crate) struct EmbeddedLog {
+/// The typed decisions of one database.
+pub struct EmbeddedLog {
     /// Gone once an outcome is unknown, or the log refused an append.
     tenure: Option<Tenure>,
     unsettled: Option<Box<Claim>>,
@@ -112,14 +113,14 @@ struct Found {
     root: Basis,
 }
 
-pub(crate) struct Opened {
-    pub(crate) log: EmbeddedLog,
-    pub(crate) client: Client,
+pub struct Opened {
+    pub log: EmbeddedLog,
+    pub client: Client,
 }
 
 /// The selected root and the head that selected it. Keep the exclusive
 /// image turn through replay, publication and any interrupted retirement.
-pub(crate) struct Prepared {
+pub struct Prepared {
     log: EmbeddedLog,
     found: Found,
     site: Site,
@@ -127,7 +128,7 @@ pub(crate) struct Prepared {
 
 /// The successor is still empty. Drop its writer before closing the client
 /// if the database rejects the recovered projection.
-pub(crate) struct Replayed {
+pub struct Replayed {
     writer: Box<dyn Writer>,
     log: EmbeddedLog,
     basis: Basis,
@@ -135,7 +136,7 @@ pub(crate) struct Replayed {
 }
 
 /// Creates the log over `image` at `tip`.
-pub(crate) fn create(
+pub fn create(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, tip: Tip, image: &[u8],
 ) -> io::Result<Opened> {
     let client = connect(&site, id, key, installation, effects.clone(), Opening::Create)?;
@@ -153,7 +154,8 @@ pub(crate) fn create(
     Ok(Opened { log, client })
 }
 
-pub(crate) fn open(
+/// Finds the root and the segments of an existing log. Nothing is fenced before [`ReplayLog::replay`].
+pub fn open(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
 ) -> io::Result<Prepared> {
     let client = connect(&site, id, key, installation, effects.clone(), Opening::Existing)?;
@@ -327,7 +329,7 @@ impl Prepared {
         Ok(Self { log, found, site })
     }
 
-    pub(crate) fn client(&self) -> &Client { &self.log.client }
+    pub fn client(&self) -> &Client { &self.log.client }
 }
 
 impl ReplayLog for Prepared {
@@ -672,24 +674,23 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_typed_image_does_not_fence_the_head() -> io::Result<()> {
+    fn a_host_that_rejects_the_image_does_not_fence_the_head() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("db");
         let log = new_log(&path)?;
         let segment = log.tenure.as_ref().unwrap().writer.segment().id;
         drop(log);
-        assert!(crate::EmbeddedDatabase::open_local(&path, crate::EmbeddedConfig::new(ID, KEY)).is_err());
+        drop(open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?);
         let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
         assert_eq!(prepared.found.segments.first().unwrap().id, segment);
         Ok(())
     }
 
     #[test]
-    fn a_rejected_typed_decision_leaves_an_empty_successor_and_all_images() -> io::Result<()> {
+    fn a_host_that_rejects_a_decision_leaves_an_empty_successor_and_all_images() -> io::Result<()> {
         let parent = tempfile::tempdir()?;
         let path = parent.path().join("db");
-        let config = crate::EmbeddedConfig::new(ID, KEY);
-        drop(crate::EmbeddedDatabase::open_local(&path, config.clone()).unwrap());
+        drop(new_log(&path)?);
         let mut log = reopen(&path)?;
         let decision = Decision::new(log.tip(), DecisionKind::Submit, Version(1), b"invalid typed frame").unwrap();
         log.append(decision).unwrap();
@@ -698,7 +699,8 @@ mod tests {
         let (segment, next) = (prior.writer.segment().id, prior.next);
         log.images.write(&log.root, log.tip(), b"abandoned")?;
         drop(log);
-        assert!(crate::EmbeddedDatabase::open_local(&path, config).is_err());
+        let rejecting = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        assert!(rejecting.replay(&mut |_| Err(io::ErrorKind::InvalidData.into())).is_err());
         let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
         assert_eq!(prepared.site.files.names()?.len(), 4);
         let successor = prepared.found.segments.first().unwrap();

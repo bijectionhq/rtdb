@@ -2,7 +2,7 @@
 //! Example keys are fixed for readability. Supply independent random
 //! member keys and keep the directory secret outside the directory.
 use std::{fs, io};
-use rtdb_embedded::Directory;
+use rtdb_local_log::Directory;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_typed_memory::{
     durable::LocalFamily,

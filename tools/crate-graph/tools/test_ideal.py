@@ -145,33 +145,41 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', None), ('history', None), ('typed', None), ('typed-memory', None), ('value', None), ('log', None),
+            ('effects', None), ('history', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
+            ('log', None),
             ('typed-memory', 'dev'),
         ])
+        packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-local', kind=None))
+        packages['rtdb-local-log'] = package([('effects', None), ('history', None), ('value', None), ('typed-memory', None)])
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
-            packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
-        packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
+            packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
+        for src in ('rtdb-embedded', 'rtdb-local-log'):
+            packages[src]['dependencies'].append(dict(name='logkeeper-keeper', kind='dev'))
         for name in ('bijection-effects', 'keyhome', 'bijection-primitives', 'tokio'):
-            packages['rtdb-embedded']['dependencies'].append(dict(name=name, kind=None))
-        packages['rtdb-embedded']['dependencies'].append(dict(
+            packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
+        packages['rtdb-local-log']['dependencies'].append(dict(
             name='unlisted', kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0'))
         packages['rtdb-conformance'] = package([('embedded', None)])
         packages['rtdb-ffi'] = package([('embedded', None), ('embedded', 'dev'), ('deploy', None)])
         packages['rtdb-cli'] = package([('embedded', None)])
         packages['rtdb-host'] = package([('embedded', 'dev'), ('embedded', 'build')])
-        packages['rtdb-typed-memory'] = package([('embedded', 'dev'), ('embedded', None)])
+        packages['rtdb-typed-memory'] = package([('local-log', 'dev'), ('local-log', None), ('embedded', 'dev')])
         packages['rtdb-typed-memory']['dependencies'].append(dict(name='logkeeper-local', kind='dev'))
         self.assertEqual(ideal.inversions(packages), {
             ('normal', 'rtdb-embedded', 'rtdb-log'),
             ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
-            ('normal', 'rtdb-embedded', 'logkeeper-keeper'),
-            ('normal', 'rtdb-embedded', 'bijection-primitives'),
-            ('normal', 'rtdb-embedded', 'unlisted'),
+            ('normal', 'rtdb-embedded', 'logkeeper-local'),
+            ('normal', 'rtdb-local-log', 'rtdb-typed-memory'),
+            ('normal', 'rtdb-local-log', 'logkeeper-keeper'),
+            ('normal', 'rtdb-local-log', 'keyhome'),
+            ('normal', 'rtdb-local-log', 'bijection-primitives'),
+            ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
             ('normal', 'rtdb-ffi', 'rtdb-deploy'),
             ('normal', 'rtdb-cli', 'rtdb-embedded'),
-            ('normal', 'rtdb-typed-memory', 'rtdb-embedded'),
+            ('normal', 'rtdb-typed-memory', 'rtdb-local-log'),
+            ('dev', 'rtdb-typed-memory', 'rtdb-embedded'),
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
 

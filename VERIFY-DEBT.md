@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(local-log,embedded,typed-memory)!: the store of an embedded database is a crate below the typed writer (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-local-log`, `rtdb-embedded` and `rtdb-typed-memory`, the first two also with `--features sim` and with `--features test-support`, of `rtdb-ffi`, `rtdb-conformance` and `rtdb-sim`, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
+  Owes the Verus areas `w32_c04`, `w32_c05`, `w32_c07`, `w32_c08`, `w32_c09`, `w33_c02`, `w33_c06`, `w33_c08`, `w33_c09`, `w34_c07` and `w37_c02`, whose source paths moved, and the regenerated census, inventory and trace.
 - refactor(engine-memory,engine,host,crypto)!: the database in memory is a crate, and no harness feature reaches a bare build (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi`, `rtdb-crypto`, `rtdb-seal`, `rtdb-host` and `rtdb-sim`, `cargo build --locked` at the root, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
   Owes `cargo test --locked -p rtdb-sim --features dst-fast-crypto`, because `rtdb-crypto/dst-fast-crypto` now turns `test-support` on, and `cargo check --locked -p rtdb-host --features sim` without `test-support`.

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/embedded/src/journal/journal_step.rs"]
+#[path = "../../../rust/crates/local-log/src/journal/journal_step.rs"]
 mod journal_step;
 #[path = "../../../rust/crates/typed/src/replication/population/population_step.rs"]
 mod population_step;

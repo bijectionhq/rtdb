@@ -41,14 +41,14 @@ impl Simulation {
     /// Whether the keeper's disk or an image has `bytes` in it, also in space that a crash could bring back.
     pub fn holds(&self, bytes: &[u8]) -> bool { self.memory.disk().scan_all_files_for(bytes).is_some() }
 
-    pub(crate) fn present(&self) -> io::Result<bool> {
+    pub fn present(&self) -> io::Result<bool> {
         let names = self.memory.disk().companions()?;
         Ok(simulation_step::is_published(names.len(), names.iter().any(|name| name == CREATING)))
     }
 
     pub(crate) fn created(&self) -> io::Result<()> { self.memory.finish_creation() }
 
-    pub(crate) fn create(&self) -> io::Result<Site> {
+    pub fn create(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
         let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
         let names = disk.companions()?;
@@ -61,7 +61,7 @@ impl Simulation {
         creator.site(session)
     }
 
-    pub(crate) fn open(&self) -> io::Result<Site> {
+    pub fn open(&self) -> io::Result<Site> {
         let disk = self.memory.disk();
         let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
         let recovered = self.opened(self.memory.recover_publication(&session, CREATING)?);

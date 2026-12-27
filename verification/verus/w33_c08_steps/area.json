@@ -1,7 +1,7 @@
 {
   "summary": "Elapsed time on the embedded database stopwatch.",
   "caller_sources": [
-    "rust/crates/embedded/src/client.rs"
+    "rust/crates/local-log/src/client.rs"
   ],
   "flags": [
     "--edition",
@@ -11,7 +11,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::client_w33_step::counted_on": "rust/crates/embedded/src/client/client_w33_step.rs",
+    "proof::client_w33_step::counted_on": "rust/crates/local-log/src/client/client_w33_step.rs",
     "proof::laws::counting_on_twice_is_counting_on_once": "verification/verus/w33_c08_steps/laws.rs",
     "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w33_c08_steps/laws.rs",
     "proof::laws::a_later_start_never_reads_earlier": "verification/verus/w33_c08_steps/laws.rs"
@@ -21,14 +21,14 @@
       "defect": "Starts the time again where it leaves its range.",
       "mutate": [
         {
-          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "file": "rust/crates/local-log/src/client/client_w33_step.rs",
           "find": "} else { i64::MAX }\n",
           "replace": "} else { from }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/embedded/src/client/client_w33_step.rs",
+          "file": "rust/crates/local-log/src/client/client_w33_step.rs",
           "function": "counted_on",
           "category": "postcondition not satisfied"
         }

@@ -8,22 +8,17 @@ publish.workspace = true
 
 [features]
 # The same database over Logkeeper's simulated disk.
-sim = ["logkeeper-local/sim"]
+sim = ["rtdb-local-log/sim"]
 # Interrupted writes of the opaque journal.
-test-support = ["logkeeper-local/test-support", "rtdb-typed-memory/test-support"]
+test-support = ["rtdb-local-log/test-support", "rtdb-typed-memory/test-support"]
 
 [dependencies]
 async-trait.workspace = true
-logkeeper-effects.workspace = true
-bytes.workspace = true
-logkeeper.workspace = true
-logkeeper-contract.workspace = true
-logkeeper-durable.workspace = true
-logkeeper-local.workspace = true
 parking_lot.workspace = true
 rtdb-client-api.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
+rtdb-local-log.workspace = true
 rtdb-typed.workspace = true
 rtdb-typed-memory.workspace = true
 rtdb-value.workspace = true
@@ -34,6 +29,8 @@ zeroize.workspace = true
 [dev-dependencies]
 arrow-array.workspace = true
 futures.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-effects.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 tempfile.workspace = true
 
