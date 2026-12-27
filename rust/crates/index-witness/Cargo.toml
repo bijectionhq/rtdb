@@ -14,7 +14,7 @@ verus = ["rtdb-index/verus", "rtdb-text/verus", "rtdb-text-epochs/verus", "rtdb-
 
 [dependencies]
 arrow-buffer.workspace = true
-bincode = "1"
+bincode.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true
 rtdb-text.workspace = true

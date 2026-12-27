@@ -30,7 +30,7 @@ verus = [
 [dependencies]
 rtdb-journal.workspace = true
 rtdb-buggify.workspace = true
-bincode = "1"
+bincode.workspace = true
 imbl.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true

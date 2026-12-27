@@ -381,7 +381,7 @@ fn covers_keep_cells_met_on_both_sides_of_the_antimeridian() -> anyhow::Result<(
 #[test]
 fn country_covers_hold_their_points_at_every_budget() -> anyhow::Result<()> {
     let set: serde_json::Value = serde_json::from_str(include_str!(
-        "ne-50m-admin0.json"
+        "../tests/fixtures/ne-50m-admin0.json"
     ))?;
     let declaration = crate::GeometryDeclaration {
         space: GeometrySpace::wgs84_xy(),

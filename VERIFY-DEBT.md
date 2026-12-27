@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- build: inherit bincode pins and isolate geometry test assets (unverified)
+  Run the geometry admission and cell fixture tests with `cargo test --locked -p rtdb-geometry`, then check locked dependency resolution for index-witness, text-epochs, typed-engine, typed-memory and typed-model.
+
 - refactor(value): share exact decimal totals across series and maintained groups (unverified)
   Run `cargo test --locked -p rtdb-value decimal`, `cargo test --locked -p rtdb-typed-model decimal` and `cargo test --locked -p rtdb-typed-engine decimal`. Remount and reprove decimal_sum, decimal_total and number_sum against DecimalGroup and the shared fixed-scale arithmetic.
 

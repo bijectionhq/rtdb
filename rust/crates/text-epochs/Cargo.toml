@@ -23,7 +23,7 @@ serde.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
-bincode = "1"
+bincode.workspace = true
 
 [lints]
 workspace = true

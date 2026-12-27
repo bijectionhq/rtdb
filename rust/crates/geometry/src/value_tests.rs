@@ -583,7 +583,7 @@ fn union_binding_reduces_admitted_values_to_one_canonical_collection() {
 
 #[test]
 fn admission_matches_exact_ring_topology() -> anyhow::Result<()> {
-    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("admission.cases.json"))?;
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("../tests/fixtures/admission.cases.json"))?;
     assert!(!cases.is_empty());
     for case in cases {
         let admitted = crate::admit_geometry(
