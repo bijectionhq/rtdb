@@ -441,8 +441,14 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let kept = client.query(&format!("SELECT n, late FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{second}'")).await;
     assert_eq!(kept.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "the table of that time stored the same type");
     assert_eq!(rows(&client.query(&past("n")).await), [[Some(1)], [Some(2)], [Some(3)]]);
-    let info = client.info(&past("n, late"), None).await;
-    assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
+    for sql in [
+        past("n, late"),
+        format!("{} LIMIT 0", past("n, late")),
+        format!("SELECT n, late FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}' LIMIT 0"),
+    ] {
+        let info = client.info(&sql, None).await;
+        assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
+    }
 
     let database: String = before.basis.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
     client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.basis.version().0).parse().unwrap());

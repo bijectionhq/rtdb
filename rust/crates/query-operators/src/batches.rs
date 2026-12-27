@@ -31,10 +31,6 @@ pub struct BatchLimit {
 }
 
 impl BatchLimit {
-    pub fn empty(context: Arc<dyn BatchWork + Send>) -> Self {
-        Self { input: None, slice: RowSlice::new(0, Some(0)), context }
-    }
-
     pub fn new(input: BoxBatchCursor, offset: u64, remaining: Option<u64>, context: Arc<dyn BatchWork + Send>) -> Self {
         Self { input: Some(input), slice: RowSlice::new(offset, remaining), context }
     }

@@ -407,20 +407,29 @@ impl ClaimProvider for SpatialClaimProvider {
     fn kind(&self) -> KindId { SPATIAL_KIND }
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
+        if context.points { return Vec::new(); }
         let mut claims = Vec::new();
         for declaration in declarations(context, SPATIAL_KIND) {
             let order = order_claim(context, declaration);
             let mut narrow = None;
             let mut unrestricted = None;
-            let mut radius = None;
+            let mut capped: Option<SpatialClaimPayload> = None;
             for expr in conjuncts(context.predicates) {
                 let Some(payload) = SpatialClaimPayload::of(expr, declaration, context) else { continue; };
                 if let Fixed::Literal(SpatialLiteral::Text(name)) = &payload.operation {
                     if name == "within_distance" && payload.radius.is_some()
-                        && order.as_ref().is_some_and(|(_, probe)| *probe == payload.region)
+                        && order.as_ref().is_none_or(|(_, probe)| *probe == payload.region)
                     {
-                        radius = payload.radius;
-                        break;
+                        // Only literal bounds on the same target are comparable at plan time.
+                        // Retain a parameter when no finite nonnegative literal is available.
+                        let bound = |claim: &SpatialClaimPayload| match &claim.radius {
+                            Some(Fixed::Literal(SpatialLiteral::Number(r))) if r.is_finite() && *r >= 0.0 => *r,
+                            _ => f64::INFINITY,
+                        };
+                        if capped.as_ref().is_none_or(|old| old.region == payload.region && bound(&payload) < bound(old)) {
+                            capped = Some(payload);
+                        }
+                        continue;
                     }
                     if matches!(name.as_str(), "disjoint" | "all") {
                         unrestricted.get_or_insert(payload);
@@ -431,10 +440,11 @@ impl ClaimProvider for SpatialClaimProvider {
             }
             // A same-probe radius bounds the ordered stream. For any other
             // spatial restriction, sort the bounded candidates exactly.
-            let (shape, cost, mut payload) = if let Some((shape, region)) = order.filter(|_| radius.is_some() || narrow.is_none()) {
+            let (shape, cost, mut payload) = if let Some((shape, region)) = order.filter(|_| capped.is_some() || narrow.is_none()) {
+                let radius = capped.and_then(|claim| claim.radius);
                 let operation = Fixed::Literal(SpatialLiteral::Text("nearest".into()));
                 (shape, 15, SpatialClaimPayload { region, operation, radius, filters: Vec::new() })
-            } else if let Some(payload) = narrow.or(unrestricted) {
+            } else if let Some(payload) = capped.or(narrow).or(unrestricted) {
                 (ClaimShape::Narrow, 25, payload)
             } else {
                 continue;
@@ -742,7 +752,7 @@ mod tests {
             ]).unwrap());
             let claims = SpatialClaimProvider.propose(&ClaimContext {
                 table: &table, columns: &columns, predicates: &predicates, order_by: None, bounded_sort: false, top_k: None,
-                declarations: std::slice::from_ref(&declaration),
+                points: false, declarations: std::slice::from_ref(&declaration),
             });
             let [claim] = claims.as_slice() else { panic!("expected one spatial claim") };
             let payload = SpatialClaimPayload::decode(&claim.payload, 2).unwrap();
@@ -803,7 +813,7 @@ mod tests {
             SpatialClaimProvider.propose(&ClaimContext {
                 table: &table, columns: &columns, predicates, order_by, bounded_sort,
                 top_k: if bounded_sort && predicates.is_empty() { Some(3) } else { None },
-                declarations: std::slice::from_ref(&declaration),
+                points: false, declarations: std::slice::from_ref(&declaration),
             })
         };
         let parameter = |index, ty| Expr::Parameter { index, data_type: LogicalType::Scalar(ty) };
@@ -851,6 +861,22 @@ mod tests {
         }];
         for target in [&probe, &wrapped] {
             let order = distance(target);
+            let within = |radius| Expr::call(ScalarId::StDWithin, vec![column.clone(), target.clone(), radius]).unwrap();
+            for (a, b) in [(100_000, 50), (50, 100_000)] {
+                let both = Expr::binary(BinaryOp::And, within(Expr::Literal(Value::I64(a))), within(Expr::Literal(Value::I64(b))));
+                for ordered in [false, true] {
+                    let proposed = claims(&[within(radius.clone()), both.clone()], ordered.then_some(&order[..]), ordered);
+                    let [claim] = proposed.as_slice() else { panic!("expected a distance bound") };
+                    assert_eq!(claim.shape, if ordered { ordered_shape(&order[0]) } else { ClaimShape::Narrow });
+                    let payload = SpatialClaimPayload::decode(&claim.payload, 1).unwrap();
+                    assert_eq!(payload.radius, Some(Fixed::Literal(SpatialLiteral::Number(50.))));
+                    assert!(SpatialClaimProvider.propose(&ClaimContext {
+                        table: &table, columns: &columns, predicates: &[both.clone()],
+                        order_by: ordered.then_some(&order[..]), bounded_sort: ordered,
+                        top_k: None, points: true, declarations: std::slice::from_ref(&declaration),
+                    }).is_empty());
+                }
+            }
             let area = Expr::call(ScalarId::StWithin, vec![column.clone(), other.clone()]).unwrap();
             for pred in [
                 Expr::call(ScalarId::StDWithin, vec![target.clone(), column.clone(), radius.clone()]).unwrap(),

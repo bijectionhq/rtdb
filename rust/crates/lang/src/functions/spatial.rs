@@ -223,82 +223,144 @@ fn envelope_area([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
 /// A pole has no preferred longitude. A path ending there occupies only
 /// the meridian of its other endpoint, even though its index box spans a turn.
 fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<[f64; 4]>> {
-    let bounds = work.scoped(|work| arcs::geometries_bounds(std::slice::from_ref(geometry), work))
-        .map_err(geometry_error)?;
-    let Some([west, south, _, north]) = bounds else { return Ok(None); };
-    if south > -90.0 && north < 90.0 { return Ok(bounds); }
-
     let count = geometry.position_count();
+    if count == 0 { return Ok(None); }
     work.charge(count).map_err(geometry_error)?;
+    let mut south = 90.0_f64;
+    let mut north = -90.0_f64;
+    let mut pole_x = 0.0;
     work.allocate(2 * count * size_of::<(f64, f64)>()).map_err(geometry_error)?;
     let mut spans = Vec::with_capacity(2 * count);
     geometry.for_each(|&[x, y]| {
-        if y.abs() < 90.0 { spans.push((x, x)); }
+        south = south.min(y);
+        north = north.max(y);
+        if y.abs() < 90.0 { spans.push((x, x)); } else { pole_x = longitude(x); }
     });
     let polygons = geometry.polygons();
+    let mut full_turn = false;
     for rings in &polygons {
-        let Some(shell) = rings.first() else { continue; };
-        let polar_interior = work.scoped(|work| {
-            let ring = arcs::Ring::new(shell, work)?;
-            let n = ring.locate([0., 90.], work)?;
-            let s = ring.locate([0., -90.], work)?;
-            Ok::<_, rtdb_geometry::GeometryRefusal>(n == rtdb_geometry::Rel::Inside || s == rtdb_geometry::Rel::Inside)
-        }).map_err(geometry_error)?;
-        if polar_interior { return Ok(bounds); }
+        if rings.is_empty() { continue; }
+        // Geographic rings put polygon material on their left. A pole must
+        // be inside the shell and on the material side of every hole.
+        let (mut n, mut s) = (true, true);
+        for positions in rings.iter() {
+            (n, s) = work.scoped(|work| {
+                let ring = arcs::Ring::new(positions, work)?;
+                Ok::<_, rtdb_geometry::GeometryRefusal>((
+                    n && ring.locate([0., 90.], work)? == rtdb_geometry::Rel::Inside,
+                    s && ring.locate([0., -90.], work)? == rtdb_geometry::Rel::Inside,
+                ))
+            }).map_err(geometry_error)?;
+            if !n && !s { break; }
+        }
+        if n { north = 90.0; }
+        if s { south = -90.0; }
+        full_turn |= n || s;
     }
-    let rings = polygons.into_iter().flatten();
-    for path in geometry.lines().into_iter().chain(rings) {
+    for path in geometry.lines().into_iter().chain(polygons.into_iter().flatten()) {
+        work.charge(path.len()).map_err(geometry_error)?;
         for [a, b] in path.array_windows::<2>() {
             if a[1].abs() < 90.0 && b[1].abs() < 90.0 {
-                let [lo, _, hi, _] = arcs::arc_bounds(*a, *b);
+                let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
+                south = south.min(bottom);
+                north = north.max(top);
                 spans.push((lo, hi));
             }
         }
     }
-    work.allocate(6 * spans.len() * size_of::<(f64, f64)>()).map_err(geometry_error)?;
-    let (west, east) = if spans.is_empty() { (west, west) } else { arcs::covering(spans.into_iter()) };
+    let (west, east) = if full_turn {
+        (-180., 180.)
+    } else if spans.is_empty() {
+        (pole_x, pole_x)
+    } else {
+        work.allocate(6 * spans.len() * size_of::<(f64, f64)>()).map_err(geometry_error)?;
+        arcs::covering(spans.into_iter())
+    };
     Ok(Some([west, south, east, north]))
 }
 
+/// The sides of a completed band or polar cap already include the outward bow
+/// of each edge. Rebuilding them from arc extrema would add that bow on every call.
+fn is_envelope_band(geometry: &Geometry) -> bool {
+    if geometry.kind != Kind::Polygon { return false; }
+    let Coords::Lines(rings) = &geometry.coords else { return false; };
+    let parallel = |ring: &[Pos], eastward: bool| {
+        let Some(&[_, y]) = ring.first() else { return None; };
+        if y.abs() >= 90.0 { return None; }
+        let steps = if y == 0.0 { 4 } else { 72 };
+        (ring.len() == steps + 1 && ring.iter().enumerate().all(|(i, p)| {
+            let k = if eastward { i } else { steps - i };
+            *p == [longitude(-180.0 + 360.0 * k as f64 / steps as f64), y]
+        })).then_some(y)
+    };
+    match rings.as_slice() {
+        [ring] => parallel(ring, true).is_some() || parallel(ring, false).is_some(),
+        [lower, upper] => matches!((parallel(lower, true), parallel(upper, false)), (Some(south), Some(north)) if south < north),
+        _ => false,
+    }
+}
+
+fn envelope_parallel(
+    geometry: &Geometry, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
+) -> Result<(Kind, Coords)> {
+    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
+        return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
+    }
+    // A non-equatorial arc misses intermediate samples on the parallel.
+    let count = geometry.position_count() + 2;
+    work.allocate(count * (size_of::<f64>() + 2 * size_of::<Pos>())).map_err(geometry_error)?;
+    let mut xs = Vec::with_capacity(count);
+    xs.extend([west, east]);
+    geometry.for_each(|&[x, _]| {
+        let x = longitude(x);
+        xs.push(if x < west { x + 360.0 } else { x });
+    });
+    xs.sort_unstable_by(f64::total_cmp);
+    xs.dedup();
+    let mut line = Vec::with_capacity(xs.len() + 2);
+    for [a, b] in xs.array_windows::<2>() {
+        line.push([longitude(*a), latitude]);
+        if b - a >= 180.0 { line.push([longitude((a + b) / 2.0), latitude]); }
+    }
+    line.push([longitude(east), latitude]);
+    if line.len() <= LARGE.ring_coordinates {
+        return Ok((Kind::LineString, Coords::Points(line)));
+    }
+    // Split by edges so the last point of each part starts the next.
+    let stride = LARGE.ring_coordinates - 1;
+    let parts = (0..line.len() - 1).step_by(stride)
+        .map(|start| line.iter().skip(start).take(LARGE.ring_coordinates).copied().collect())
+        .collect();
+    Ok((Kind::MultiLineString, Coords::Lines(parts)))
+}
+
 fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<Geometry> {
+    if is_envelope_band(geometry) { return Ok(geometry.clone()); }
     let bounds = work.scoped(|work| envelope_bounds(geometry, work))?;
     let (kind, coords) = match bounds {
         None => (Kind::Polygon, Coords::Empty),
-        Some([west, south, east, north]) if west == east => {
+        Some([west, south, east, north]) => {
             let lo = [west, south];
             let hi = [west, north];
-            if south == north {
+            // Compare longitudes away from the poles, and keep a complete
+            // turn distinct from the single meridian at its seam.
+            let meridian = east - west < 180.0
+                && arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
+            let parallel = arcs::direction(lo) == arcs::direction(hi);
+            if meridian && parallel {
                 (Kind::Point, Coords::Point(lo))
-            } else if north - south >= 180.0 {
-                (Kind::LineString, Coords::Points(vec![lo, [west, 0.0], hi]))
+            } else if meridian {
+                let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
+                (Kind::LineString, Coords::Points(line))
+            } else if parallel {
+                work.scoped(|work| envelope_parallel(geometry, west, east, south, work))?
             } else {
-                (Kind::LineString, Coords::Points(vec![lo, hi]))
+                envelope_area([west, south, east, north])
             }
         }
-        Some([west, south, east, north]) if south == north => {
-            // Keep every sample on a non-equatorial parallel, since the
-            // arcs between its endpoints alone would miss intermediate points.
-            let count = geometry.position_count() + 2;
-            work.allocate(count * (size_of::<f64>() + 2 * size_of::<Pos>())).map_err(geometry_error)?;
-            let mut xs = Vec::with_capacity(count);
-            xs.extend([west, east]);
-            geometry.for_each(|&[x, _]| {
-                let x = longitude(x);
-                xs.push(if x < west { x + 360.0 } else { x });
-            });
-            xs.sort_unstable_by(f64::total_cmp);
-            xs.dedup();
-            let mut line = Vec::with_capacity(xs.len() + 2);
-            for [a, b] in xs.array_windows::<2>() {
-                line.push([longitude(*a), south]);
-                if b - a >= 180.0 { line.push([longitude((a + b) / 2.0), south]); }
-            }
-            line.push([longitude(east), north]);
-            (Kind::LineString, Coords::Points(line))
-        }
-        Some(bounds) => envelope_area(bounds),
     };
     let result = Geometry::new(kind, coords, geometry.space.clone());
+    work.allocate(result.retained_bytes()).map_err(geometry_error)?;
     wkb::decode_with_work(&result.wkb(), &geometry.space, &LARGE, work).map_err(geometry_error)
 }
 
@@ -310,7 +372,9 @@ fn eval_st_unary(
     let Value::Binary(bytes) = value else { return Err(invalid("Expected binary geometry")); };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let location = Location::decode(bytes, &mut work)?;
+    // Only the admitted geometry survives the decoder's scratch space.
+    let location = work.scoped(|work| Location::decode(bytes, work))?;
+    work.allocate(location.geometry.retained_bytes()).map_err(geometry_error)?;
     apply(&location.geometry, &mut work)
 }
 
@@ -526,6 +590,67 @@ mod tests {
     }
 
     #[test]
+    fn large_parallels_bound_each_wkb_array_and_share_chunk_endpoints() {
+        let n = LARGE.ring_coordinates;
+        for latitude in [0., 30.] {
+            let samples: Vec<_> = (0..3 * n).map(|i| [i as f64 / 256., latitude]).collect();
+            let members = samples.chunks(n).map(|chunk| Geometry::new(
+                Kind::MultiPoint, Coords::MultiPoint(chunk.iter().copied().map(Some).collect()), GeometrySpace::wgs84_xy(),
+            )).collect();
+            let line = envelope_of(shape(Kind::GeometryCollection, Coords::Collection(members)));
+            if latitude == 0. {
+                assert_eq!(line.kind, Kind::LineString);
+                let Coords::Points(vertices) = line.coords else { panic!() };
+                assert_eq!(vertices.len(), 3);
+                assert_eq!(vertices.first(), samples.first());
+                assert_eq!(vertices.last(), samples.last());
+            } else {
+                assert_eq!(line.kind, Kind::MultiLineString);
+                let Coords::Lines(parts) = line.coords else { panic!() };
+                assert!(parts.iter().all(|part| (2..=n).contains(&part.len())));
+                assert!(parts.array_windows::<2>().all(|[a, b]| a.last() == b.first()));
+                assert!(parts.iter().flat_map(|part| part.windows(2)).eq(samples.windows(2)));
+            }
+        }
+    }
+
+    #[test]
+    fn envelopes_collapse_spans_in_the_same_directions_as_ring_admission() {
+        let tiny = f64::from_bits(1);
+        for (end, expected) in [
+            ([1., tiny], Coords::Points(vec![[0., 0.], [1., 0.]])),
+            ([tiny, 1.], Coords::Points(vec![[0., 0.], [0., 1.]])),
+            ([tiny, tiny], Coords::Point([0., 0.])),
+        ] {
+            assert_eq!(envelope_of(multipoint(&[[0., 0.], end])).coords, expected);
+        }
+        let turn = shape(Kind::LineString, Coords::Points(vec![
+            [-180., 0.], [-90., tiny], [0., 0.], [90., tiny], [180., 0.],
+        ]));
+        let equator = envelope_of(turn);
+        assert_eq!(equator.kind, Kind::LineString);
+        assert_eq!(equator.coords, Coords::Points(envelope_side(-180., 180., 0., true)));
+    }
+
+    #[test]
+    fn polar_holes_exclude_their_caps_in_either_orientation() {
+        for sign in [1., -1.] {
+            let ring = |y| [-180., -90., 0., 90., -180.].map(|x| [x * sign, y * sign]).to_vec();
+            let mut hole = ring(5.);
+            hole.reverse();
+            let band = envelope_of(shape(Kind::Polygon, Coords::Lines(vec![ring(-5.), hole])));
+            assert!(covers(&band, [0., 0.]));
+            for pole in [-90., 90.] { assert!(!covers(&band, [0., pole])); }
+            assert_eq!(envelope_of(tagged(&band).unwrap()), band);
+            // A one-ring polar cap whose boundary lies in the opposite hemisphere is idempotent.
+            let wide_cap = envelope_of(shape(Kind::Polygon, Coords::Lines(vec![ring(-30.)])));
+            assert!(covers(&wide_cap, [0., 90. * sign]));
+            assert!(!covers(&wide_cap, [0., -90. * sign]));
+            assert_eq!(envelope_of(tagged(&wide_cap).unwrap()), wide_cap);
+        }
+    }
+
+    #[test]
     fn envelopes_cover_the_short_seam_interval_wide_spans_and_closed_edge_extrema() {
         let seam = shape(Kind::Polygon, Coords::Lines(vec![vec![
             [170., 10.], [-170., 10.], [-170., 20.], [170., 20.], [170., 10.],
@@ -574,6 +699,7 @@ mod tests {
         for x in [-180., -60., 0., 60., 180.] { assert!(covers(&band, [x, 0.])); }
         assert!(!covers(&band, [0., 90.]));
         assert!(!covers(&band, [0., -90.]));
+        assert_eq!(envelope_of(tagged(&band).unwrap()), band);
         let globe = envelope_of(shape(Kind::Polygon, Coords::Lines(vec![vec![
             [0., 0.], [0., 1.], [1., 1.], [1., 0.], [0., 0.],
         ]])));

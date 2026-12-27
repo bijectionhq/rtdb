@@ -323,13 +323,13 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
     let raw = Value::Binary(tagged[1..].to_vec());
     let by_distance = "ORDER BY ST_Distance(shape, ST_GeomFromWKB($1)), _id";
     for (condition, limit, expected, path) in [
-        ("", 2, vec![4, 5], Some("side-index")),
-        ("WHERE ST_DWithin(shape, ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], Some("side-index")),
-        ("WHERE spatial_match(shape, ST_GeomFromWKB($1), 'within_distance', 0)", 20, vec![4], Some("side-index")),
-        ("WHERE spatial_match(shape, 'within_distance', ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], Some("side-index")),
-        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", 20, vec![4], Some("side-index")),
-        ("WHERE _id = 1", 1, vec![1], Some("points")),
-        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", 0, vec![], None),
+        ("", 2, vec![4, 5], "side-index"),
+        ("WHERE ST_DWithin(shape, ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], "side-index"),
+        ("WHERE spatial_match(shape, ST_GeomFromWKB($1), 'within_distance', 0)", 20, vec![4], "side-index"),
+        ("WHERE spatial_match(shape, 'within_distance', ST_GeomFromWKB($1), 1200)", 20, vec![4, 5, 6], "side-index"),
+        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", 20, vec![4], "side-index"),
+        ("WHERE _id = 1", 1, vec![1], "points"),
+        ("WHERE _id = 4 AND ST_Intersects(shape, ST_GeomFromWKB($1))", 1, vec![4], "points"),
     ] {
         let sql = format!("SELECT _id FROM places {condition} {by_distance} LIMIT {limit}");
         assert_eq!(ordered(session.query_sql(&sql, vec![raw.clone()]).await.unwrap()).await, expected, "{sql}");
@@ -343,7 +343,30 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
                 }
             }
         }
-        assert_eq!(paths, [path.map_or(Value::Null, |p| Value::Utf8(p.into()))], "{sql}");
+        assert_eq!(paths, [Value::Utf8(path.into())], "{sql}");
+    }
+    for (condition, order) in [
+        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", ""),
+        ("WHERE ST_Intersects(shape, ST_GeomFromWKB($1))", by_distance),
+        ("WHERE _id = 4", by_distance),
+        ("", by_distance),
+    ] {
+        let sql = format!("SELECT _id FROM places {condition} {order} LIMIT 0");
+        assert!(ordered(session.query_sql(&sql, vec![raw.clone()]).await.unwrap()).await.is_empty());
+        let mut explain = session.query_sql(&format!("EXPLAIN ANALYZE {sql}"), vec![raw.clone()]).await.unwrap();
+        let mut scans = 0;
+        while let Some(batch) = explain.next_batch().await.unwrap() {
+            let batch = batch.as_record_batch();
+            for row in 0..batch.num_rows() {
+                if let Value::Struct(scan) = read_value(batch.schema().field(2), batch.column(2).as_ref(), row).unwrap() {
+                    scans += 1;
+                    assert_eq!(scan.get("scan_access_path"), Some(&Value::Null), "{sql}");
+                    assert_eq!(scan.get("scan_pages_used"), Some(&Value::I64(0)), "{sql}");
+                    assert_eq!(scan.get("scan_rows_read"), Some(&Value::I64(0)), "{sql}");
+                }
+            }
+        }
+        assert_eq!(scans, 1, "{sql}");
     }
     async fn malformed(session: &mut Session, sql: &str) -> rtdb_value::error::Anomaly {
         match session.query_sql(sql, vec![Value::Binary(vec![9])]).await {

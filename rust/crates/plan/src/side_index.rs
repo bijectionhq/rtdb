@@ -45,6 +45,8 @@ pub struct ClaimContext<'a> {
     pub bounded_sort: bool,
     /// The literal offset plus fetch for an unfiltered bounded sort.
     pub top_k: Option<usize>,
+    /// Whether the scan is already restricted to literal primary keys.
+    pub points: bool,
     pub declarations: &'a [IndexDeclaration],
 }
 
@@ -155,13 +157,15 @@ fn claim_scan(
     relation: &Arc<Relation>, scan: &crate::Scan, providers: &[&dyn ClaimProvider], declarations: Option<&[IndexDeclaration]>,
     order: Option<(&[SortExpr], Option<usize>)>, bounded_sort: bool,
 ) -> Result<Arc<Relation>> {
+    let points = scan.access.points().is_some();
     let context = ClaimContext {
         table: &scan.table,
         columns: &scan.columns,
         predicates: &scan.predicates,
         order_by: order.map(|(keys, _)| keys),
-        bounded_sort: bounded_sort && scan.access.points().is_none(),
-        top_k: scan_rows(scan.predicates.len(), scan.access.points().is_some(), order.and_then(|(_, count)| count)),
+        bounded_sort: bounded_sort && !points,
+        top_k: scan_rows(scan.predicates.len(), points, order.and_then(|(_, count)| count)),
+        points,
         declarations: declarations.unwrap_or_default(),
     };
     let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
@@ -340,7 +344,7 @@ mod tests {
             columns: &[],
             predicates: &[],
             order_by: None,
-            bounded_sort: false, top_k: None,
+            bounded_sort: false, top_k: None, points: false,
             declarations: &declarations,
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
@@ -366,6 +370,40 @@ mod tests {
             kind: b.kind(), claim: Some(AccessClaim { declaration_generation: 2, ..cheap }),
         };
         assert_eq!(select_claim(&[&foreign, &stale, &a], &context), a.claim);
+    }
+
+    #[test]
+    fn planned_point_lookups_expose_points_flag_to_claim_providers() {
+        struct YieldOnPoints(AccessClaim);
+        impl ClaimProvider for YieldOnPoints {
+            fn kind(&self) -> KindId { self.0.kind.clone() }
+            fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
+                if context.points { Vec::new() } else { vec![self.0.clone()] }
+            }
+        }
+        let table = QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "places") };
+        let spatial = KindId::literal("spatial");
+        let declaration = IndexDeclaration {
+            table: table.table.clone(), name: "geo".into(), kind: spatial.clone(),
+            columns: vec!["shape".into()], partition_columns: vec![], generation: 1, spec: vec![],
+        };
+        let provider = YieldOnPoints(AccessClaim {
+            kind: spatial, declaration_name: declaration.name.clone(), declaration_generation: 1,
+            shape: ClaimShape::Narrow, cost: 25, payload: vec![],
+        });
+        let declarations = BTreeMap::from([(table.clone(), vec![declaration])]);
+        let mut scan = Scan {
+            table: TableBinding::new(table, None, StructFields::new()), columns: vec![],
+            valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, access: ScanAccess::default(), predicates: vec![],
+            nullness: Default::default(), includes_expired: false,
+        };
+        for expected in [crate::ScanPath::Claimed, crate::ScanPath::Points] {
+            let attached = attach_claims(Arc::new(Relation::scan(scan.clone()).unwrap()), &[&provider], &declarations).unwrap();
+            let RelationNode::Scan(planned) = attached.node() else { panic!() };
+            assert_eq!(crate::ScanPath::planned(&planned.access), expected);
+            scan.access.restrict([rtdb_value::id::Iid([1; 16])].into());
+        }
     }
 
     #[test]

@@ -158,24 +158,91 @@ async fn zero_limit_without_offset_does_not_advance_its_input() {
     assert_eq!(polls.load(Ordering::SeqCst),0);
 }
 
+async fn open_zero_fetch(input: Arc<Relation>, sorted: bool, execution: &Execution) -> Opened {
+    let fetch = Some(Expr::Literal(Value::I64(0)));
+    let node = if sorted {
+        RelationNode::SortLimit {
+            input, offset: None, fetch,
+            order_by: vec![SortExpr { expr: schema().fields()[0].expression(), descending: false, nulls_first: false }],
+        }
+    } else {
+        RelationNode::Limit { input, offset: None, fetch }
+    };
+    let relation = Arc::new(Relation::new(schema(), node).unwrap());
+    let runtime = EmittedRelation::derive(relation, execution.parameters.types(), &execution.context.memory).unwrap();
+    build_columns(runtime, execution.clone()).await
+}
+
 #[tokio::test]
-async fn zero_fetch_does_not_open_a_child_with_an_invalid_limit() {
+async fn zero_fetch_preserves_child_open_errors() {
     let execution = execution(1);
     let child = Arc::new(Relation::new(schema(), RelationNode::Limit {
         input: table(&[1]), offset: None, fetch: Some(Expr::Literal(Value::I64(-1))),
     }).unwrap());
     for sorted in [false, true] {
-        let input = Arc::clone(&child);
-        let fetch = Some(Expr::Literal(Value::I64(0)));
-        let node = if sorted {
-            RelationNode::SortLimit {
-                input, offset: None, fetch,
-                order_by: vec![SortExpr { expr: schema().fields()[0].expression(), descending: false, nulls_first: false }],
-            }
-        } else {
-            RelationNode::Limit { input, offset: None, fetch }
-        };
-        let mut cursor = open(Arc::new(Relation::new(schema(), node).unwrap()), &execution).await;
+        let error = open_zero_fetch(Arc::clone(&child), sorted, &execution).await.err().unwrap();
+        assert_eq!(error.code, rtdb_lang::errors::EXPECTED_NUMBER);
+    }
+}
+
+#[tokio::test]
+async fn zero_fetch_checks_scan_scope_visibility_partitions_and_deadline() {
+    use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn};
+    use rtdb_fold_persisted::{PartitionState, meta::BranchTable, read::{over_bare_snapshot, read}};
+    use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
+    use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef};
+
+    let docs = TableRef::new("public", "docs");
+    let scan = |table| Arc::new(Relation::scan(Scan {
+        table: TableBinding::new(
+            QualifiedTable { database: "xtdb".into(), table }, None,
+            [("n".into(), LogicalType::Scalar(ScalarType::I64))].into(),
+        ),
+        columns: schema().fields().to_vec(), access: Default::default(), predicates: vec![],
+        valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+        clamp_valid_time: false, nullness: Default::default(), includes_expired: false,
+    }).unwrap());
+    let missing = execution(1);
+    let state = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let head = over_bare_snapshot(state.value().snapshot()).into_head();
+    let cut = TimedCut { basis: Cut::new([0; 16], 1), system_time: Timestamp(100) };
+    let definition = BranchTable {
+        visibility: Some(ScopeTagColumn { column: "label".into() }), ..BranchTable::default()
+    };
+    let meta = head.meta.advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap();
+    let read = read(&head.with_meta(Arc::new(meta)), None, cut).unwrap();
+    let clock = rtdb_effects::system::monotonic();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, Arc::clone(&clock)));
+    let database = DatabaseSnapshot::from_read(read, storage, crate::open_source);
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let decision = |scope: ScopeFilter, deadline| {
+        let mut execution = execution(1);
+        let mut settings = crate::ReadSettings::at(
+            Timestamp(100), "UTC", crate::Asker::nobody(), scope.for_decision(),
+            crate::DeliveryGuard::Unguarded(crate::Unguarded::Internal),
+        );
+        settings.deadline = deadline;
+        let cancel = CancellationToken::new();
+        execution.context = QueryContext::hosted(
+            catalog.clone(), crate::QueryHost::detached(), crate::Observation::unobserved(), settings,
+            Arc::clone(&execution.context.memory), QueryOptions::default(), &cancel, &cancel,
+        ).unwrap();
+        execution
+    };
+    let restricted = decision(ScopeFilter::PublicOnly, None);
+    let expired = decision(ScopeFilter::Unrestricted, Some(clock.now()));
+    let admitted = decision(ScopeFilter::Unrestricted, None);
+    for sorted in [false, true] {
+        for (execution, table, expected) in [
+            (&missing, docs.clone(), crate::errors::NO_PARTITION),
+            (&admitted, rtdb_index::generation::router_generations_table(), crate::errors::SCAN_SCOPE),
+            (&restricted, docs.clone(), rtdb_value::error::public::PROTECTED_ROW_UNREADABLE.code()),
+            (&expired, docs.clone(), crate::errors::DEADLINE_EXCEEDED),
+        ] {
+            let error = open_zero_fetch(scan(table), sorted, execution).await.err().unwrap();
+            assert_eq!(error.code, expected);
+        }
+        let mut cursor = open_zero_fetch(scan(docs.clone()), sorted, &admitted).await.unwrap().unwrap();
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
 }

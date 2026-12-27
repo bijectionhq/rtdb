@@ -89,7 +89,9 @@ impl ScanCursor {
         let gatherers: Vec<_> = database.snapshots().map(|partition| PointGatherer {
             scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
+        let admission_only = context.scan_demand == crate::context::ScanDemand::AdmissionOnly;
         let active_claim = scan.access.claim()
+            .filter(|_| !admission_only)
             .filter(|_| scan.nullness.is_empty() && !restricted)
             .and_then(|claim| {
                 execution
@@ -115,6 +117,8 @@ impl ScanCursor {
             let system_limit = database.system_limit(snapshot.system_time_cap());
             let bounds = bounds_at(&scan, snapshot, system_limit, &execution).await?;
             rtdb_query_scan::check_dropped_types(snapshot, &scan, bounds)?;
+            // Both index capture and point resolution can read data during open.
+            if admission_only { continue; }
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
                 let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)

@@ -152,8 +152,15 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context_step::operator_evidence_active(context.tracing.parent.is_some(), context.tracing.query_tracer().is_some())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScanDemand {
+    Rows,
+    AdmissionOnly,
+}
+
 #[derive(Clone)]
 pub struct QueryContext {
+    pub(crate) scan_demand: ScanDemand,
     pub catalog: CatalogSnapshot,
     pub memory: Arc<MemoryBudget>,
     pub current_time: rtdb_value::instant_text::Instant,
@@ -342,7 +349,7 @@ impl QueryContext {
         if context_step::should_reserve_application_name(tracing.query_tracer().is_some(), application_name.is_some()) {
             tracing.application_name = reserve_application_name(application_name, &memory);
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, one_read: false, delivery, visibility, read_ctx, traffic_lane, deadline }))
+        Ok(Arc::new(Self { scan_demand: ScanDemand::Rows, catalog, memory, current_time, default_valid_time, default_valid_time_range, scan_iid_range, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, one_read: false, delivery, visibility, read_ctx, traffic_lane, deadline }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -580,6 +587,16 @@ impl QueryContext {
         Arc::new(Self { memory, cancellation: self.cancellation.child_token(), ..self.clone() })
     }
 
+    /// A zero-length prefix still opens its children. Keep this demand local to
+    /// that subtree, including children that return to the operator root.
+    pub(crate) fn for_scan_admission(&self) -> Arc<Self> {
+        Arc::new(Self {
+            scan_demand: ScanDemand::AdmissionOnly,
+            operator_root: self.operator_root.as_ref().map(|root| root.for_scan_admission()),
+            ..self.clone()
+        })
+    }
+
     pub(crate) fn operator_scope(self: &Arc<Self>) -> Arc<Self> {
         debug_assert!(self.operator_root.is_none());
         Arc::new(Self { memory: self.memory.scope(), operator_root: Some(Arc::clone(self)), ..(**self).clone() })
@@ -725,8 +742,8 @@ mod accelerator_tests {
         Ok(())
     }
 
-    #[test]
-    fn scan_admission_refuses_even_an_excluded_late_share() -> Result<()> {
+    #[tokio::test]
+    async fn scan_admission_refuses_even_an_excluded_late_share() -> Result<()> {
         use crate::scan_admission::ScanAdmission;
         use rtdb_fold_persisted::read::{Partition, over_bare_snapshot};
         use rtdb_plan::{QualifiedTable, Scan, ScanAccess, TemporalFilter};
@@ -739,10 +756,28 @@ mod accelerator_tests {
             columns: vec![], access: ScanAccess::default(), system_time: TemporalFilter::All,
             valid_time: TemporalFilter::All, clamp_valid_time: false, predicates: vec![], nullness: Default::default(), includes_expired: false,
         };
-        let admit = |parts| {
+        let catalog = |parts| {
             let database = DatabaseSnapshot::from_partitions(parts, Arc::clone(&storage), crate::open_source);
-            let catalog = CatalogSnapshot::new("db", BTreeMap::from([("db".into(), database)]))?;
-            ScanAdmission::require_table(&catalog, &scan)
+            CatalogSnapshot::new("db", BTreeMap::from([("db".into(), database)]))
+        };
+        let admit = |parts| ScanAdmission::require_table(&catalog(parts)?, &scan);
+        let input = Arc::new(rtdb_plan::Relation::scan(scan.clone())?);
+        let zero = Arc::new(rtdb_plan::Relation::new(
+            input.schema().clone(), rtdb_plan::RelationNode::Limit {
+                input, offset: None, fetch: Some(rtdb_plan::Expr::Literal(rtdb_value::value::Value::I64(0))),
+            },
+        )?);
+        let open = async |parts| {
+            let memory = MemoryBudget::new(1 << 24);
+            let context = QueryContext::new(
+                catalog(parts)?, Arc::clone(&memory), Timestamp(100), "UTC",
+                rtdb_domain::scope::ScopeFilter::Unrestricted, QueryOptions::default(), &CancellationToken::new(),
+            )?;
+            let parameters = Arc::new(rtdb_eval::parameters::BoundParameters::infer(vec![], &memory)?);
+            let runtime = rtdb_query_operators::EmittedRelation::derive(Arc::clone(&zero), parameters.types(), &memory)?;
+            let outer = rtdb_query_operators::expression_execution::OuterRows::empty(&memory)?;
+            let execution = crate::execution::Execution { context, parameters, outer, bindings: None, analysis: None };
+            crate::operators::build_columns(runtime, execution).await
         };
         let whole = Partition::whole(read.clone());
         let excluded = Partition::new(read, PartitionShare::Shard { placed: None, home: false });
@@ -752,10 +787,12 @@ mod accelerator_tests {
             rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp::MAX },
             &BTreeMap::new(),
         )?;
-        assert_eq!(admit(vec![Partition::whole(over_bare_snapshot(invalid))]).unwrap_err().code,
-            rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS);
+        let invalid = vec![Partition::whole(over_bare_snapshot(invalid))];
+        assert_eq!(admit(invalid.clone()).unwrap_err().code, rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS);
+        assert_eq!(open(invalid).await.err().unwrap().code, rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS);
         for parts in [vec![whole.clone(), excluded.clone()], vec![excluded, whole]] {
-            assert_eq!(admit(parts).unwrap_err().code, rtdb_fold_persisted::errors::PIN_MISSING);
+            assert_eq!(admit(parts.clone()).unwrap_err().code, rtdb_fold_persisted::errors::PIN_MISSING);
+            assert_eq!(open(parts).await.err().unwrap().code, rtdb_fold_persisted::errors::PIN_MISSING);
         }
         Ok(())
     }

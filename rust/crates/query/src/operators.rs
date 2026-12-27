@@ -298,11 +298,11 @@ async fn open_extension(
     Ok(Some(Box::new(extended)))
 }
 
-async fn open_limit(offset: Option<&Expr>, fetch: Option<&Expr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Opened {
+async fn open_limit(offset: Option<&Expr>, fetch: Option<&Expr>, runtime: Arc<EmittedRelation>, mut execution: Execution) -> Opened {
     let offset = row_limit_boxed(offset, &execution).await?.unwrap_or(0);
     let remaining = row_limit_boxed(fetch, &execution).await?;
     if step::is_empty_limit(offset, remaining) {
-        return Ok(Some(Box::new(BatchLimit::empty(execution.context))));
+        execution.context = execution.context.for_scan_admission();
     }
     let Some(input) = open_child(&runtime, 0, &execution, None).await? else { return Ok(None); };
     Ok(Some(Box::new(BatchLimit::new(input, offset, remaining, execution.context))))
@@ -540,17 +540,21 @@ async fn open_sort(
 
 /// `bounds` are the offset and the row count.
 async fn open_sort_limit(
-    order_by: &[SortExpr], bounds: [Option<&Expr>; 2], runtime: Arc<EmittedRelation>, execution: Execution,
+    order_by: &[SortExpr], bounds: [Option<&Expr>; 2], runtime: Arc<EmittedRelation>, mut execution: Execution,
     pushdowns: Option<Arc<Pushdowns>>,
 ) -> Opened {
     let [offset, fetch] = bounds;
     let offset = row_limit(offset, &execution).await?.unwrap_or(0);
     let count = row_limit(fetch, &execution).await?;
-    if step::is_empty_limit(offset, count) {
-        return Ok(Some(Box::new(BatchLimit::empty(execution.context))));
+    let empty = step::is_empty_limit(offset, count);
+    if empty {
+        execution.context = execution.context.for_scan_admission();
     }
     let schema = runtime.child(0)?.schema().clone();
     let Some(input) = build_child(&runtime, 0, &execution, pushdowns.as_ref()).await? else { return Ok(None); };
+    if empty {
+        return Ok(Some(Box::new(BatchLimit::new(input.batches, offset, count, execution.context))));
+    }
     sort_prefix(input, schema, order_by, execution, offset, sort_prefix_len(offset, count)).map(Some)
 }
 

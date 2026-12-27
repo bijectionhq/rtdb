@@ -593,7 +593,7 @@ mod tests {
             let order = [SortExpr { expr: columns[leading].expression(), descending: false, nulls_first: false }];
             let claims = OrderedClaimProvider.propose(&ClaimContext {
                 table: &binding, columns: &columns, predicates, order_by: Some(&order), bounded_sort: false, top_k: None,
-                declarations: std::slice::from_ref(&declaration),
+                points: false, declarations: std::slice::from_ref(&declaration),
             });
             let ordered = claims.iter().find(|claim| matches!(claim.shape, ClaimShape::Ordered { .. })).unwrap();
             OrderedClaimPayload::decode(&ordered.payload).unwrap()

@@ -22407,6 +22407,7 @@ rust/crates/lang/src/functions/spatial.rs	defs	shell	registers the spatial kerne
 rust/crates/lang/src/functions/spatial.rs	envelope	shell	builds a WGS84 bounding-box geometry from a prepared geometry
 rust/crates/lang/src/functions/spatial.rs	envelope_area	shell	builds a valid WGS84 envelope polygon without antimeridian inversion or antipodal edges
 rust/crates/lang/src/functions/spatial.rs	envelope_bounds	shell	computes minimal longitude span and great-elliptic latitude bounds for ST_Envelope
+rust/crates/lang/src/functions/spatial.rs	envelope_parallel	shell	builds a WGS84 parallel LineString or chunked MultiLineString within WKB ring coordinate limits
 rust/crates/lang/src/functions/spatial.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
 rust/crates/lang/src/functions/spatial.rs	eval_spatial_dispatch	shell	checks arity, nulls and bounds with spatial_step before invoking the predicate
 rust/crates/lang/src/functions/spatial.rs	eval_spatial_distance	shell	dispatches the distance overload
@@ -22422,6 +22423,7 @@ rust/crates/lang/src/functions/spatial.rs	eval_st_unary	shell	evaluates unary ST
 rust/crates/lang/src/functions/spatial.rs	eval_st_unsupported	shell	returns the typed refusal for unavailable geometry operations
 rust/crates/lang/src/functions/spatial.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
+rust/crates/lang/src/functions/spatial.rs	is_envelope_band	shell	recognizes already-expanded envelope bands and polar caps to keep ST_Envelope idempotent
 rust/crates/lang/src/functions/spatial.rs	is_null	shell	recognizes both null-like value variants
 rust/crates/lang/src/functions/spatial.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
 rust/crates/lang/src/functions/spatial.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
@@ -26652,7 +26654,6 @@ rust/crates/query-operators/src/batches.rs	advance_limit	shell	Uses skip_pages a
 rust/crates/query-operators/src/batches.rs	build	shell	Feeds the right cursor into BatchKeyIndex and opens the left-side seen index
 rust/crates/query-operators/src/batches.rs	captured_list	shell	Slices a captured Arrow child through child_span and field_charge or delegates scalar packing
 rust/crates/query-operators/src/batches.rs	direct_expansion	shell	Dispatches the unnest_input source to a direct column or a list constructor
-rust/crates/query-operators/src/batches.rs	empty	shell	constructs an empty batch cursor for zero-limit short-circuits
 rust/crates/query-operators/src/batches.rs	expand_expression	shell	Adapts captured Arrow ranges through child_span and scalar list or set payloads through nonempty. Packs the values, writes the skip, pad or numbered append from unnest_run and reserves field_charge and child_growth before handing the runs to expand_evaluated_lists.
 rust/crates/query-operators/src/batches.rs	new	shell	Constructs the cursors from their supplied inputs, shapes and context. DISTINCT opens its empty index and hash layout. UNNEST projects the column position and list tag into unnest_input.
 rust/crates/query-operators/src/batches.rs	next	shell	Passes each nonempty left page to set_selection. The ALL callback walks rows through walks::each, the distinct callback through BatchKeyIndex::distinct. Both pass the supplied consumption flag to the index and the match to keeps_member.
@@ -28206,6 +28207,7 @@ rust/crates/query/src/context.rs	delivery_grant	shell	grant_delivery decides und
 rust/crates/query/src/context.rs	effective_monotonic	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	ended_by	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	enter_reading	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
+rust/crates/query/src/context.rs	for_scan_admission	shell	returns a query context scoped to admission-only scan opening for zero-row limits
 rust/crates/query/src/context.rs	functions	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	grant	shell	thin query context wrapper delegating evidence, instant mode, budget sizing, settings no-op, error ending, lazy open, delivery, and cancellation decisions to context_step
 rust/crates/query/src/context.rs	grant_delivery	shell	the grant of the delivery decides; open callees: grant (this file)

@@ -78,7 +78,9 @@ rule SpatialCandidatesNarrowExactResolution {
     -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
     -- A bounded ascending distance sort with nulls last may seek expanding covers around a fixed geometry.
     -- A primary point lookup takes precedence even when the keys become known only at parameter binding.
+    -- When the keys are known at planning, EXPLAIN shows the point lookup without a spatial claim.
     -- A positive DWithin or within_distance conjunct for the same column and target caps the final ring at its inclusive radius and excludes nulls.
+    -- Of several such literal radii on the same target, the smallest finite nonnegative radius bounds the search regardless of conjunct order.
     -- With a different target or another bounded region on that column, a narrowing scan takes precedence over unbounded distance ordering.
     -- The interval union preserves every integer gap, including an even key between odd endpoints, and charges retained growth before allocation.
     -- Each ring seeks the intervals outside all previous covers and the first ring also seeks residuals.
