@@ -28889,17 +28889,59 @@
         "rtdb_deploy_config::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs",
         "rtdb_deploy_config::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
         "rtdb_deploy_config::secret::secret_step::engine_root": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::forbidden_tag": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::from_entry": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::from_tagged": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::is_authn": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::is_single": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::key_expectation": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::named": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::names_something": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::reference": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::scalar": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::secret_length": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::tag_expectation": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs"
       },
       "controls": {
+        "deploy_config_secret_forbidden_tag": {
+          "function": "rtdb_deploy_config::secret::secret_step::forbidden_tag",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    tagged_source(tag).is_some()",
+          "replace": "    tagged_source(tag).is_none()"
+        },
+        "deploy_config_secret_from_entry": {
+          "function": "rtdb_deploy_config::secret::secret_step::from_entry",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "match keyed_source(key) {",
+          "replace": "match tagged_source(key) {"
+        },
+        "deploy_config_secret_from_tagged": {
+          "function": "rtdb_deploy_config::secret::secret_step::from_tagged",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "match tagged_source(tag) {",
+          "replace": "match keyed_source(tag) {"
+        },
+        "deploy_config_secret_key_expectation": {
+          "function": "rtdb_deploy_config::secret::secret_step::key_expectation",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Source::File => \"SecretRef file expects a file path\",",
+          "replace": "Source::File => \"SecretRef env expects a variable name\","
+        },
+        "deploy_config_secret_named": {
+          "function": "rtdb_deploy_config::secret::secret_step::named",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "if names_something(length) =>",
+          "replace": "if !names_something(length) =>"
+        },
+        "deploy_config_secret_tag_expectation": {
+          "function": "rtdb_deploy_config::secret::secret_step::tag_expectation",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Source::Env => \"!Env expects a variable name\",",
+          "replace": "Source::Env => \"!File expects a file path\","
+        },
         "w22_c06_process_first_relative": {
           "function": "rtdb_deploy_config::process_step::first_relative",
           "file": "rust/crates/deploy-config/src/process_step.rs",

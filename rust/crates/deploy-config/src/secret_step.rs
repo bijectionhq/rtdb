@@ -210,3 +210,78 @@ pub(super) fn secret_field(tag: &str, field: &str) -> bool {
     (tag == "!SingleRootUser" && field == "password")
         || (tag == "!OpenIdConnect" && field == "clientSecret")
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match first {
+        Some((Some(key), value)) => match keyed(key@) {
+            Some(source) => Some((source, value)),
+            None => None,
+        },
+        _ => None,
+    },
+))]
+pub(super) fn from_entry<T>(first: Option<(Option<&[u8]>, T)>) -> Option<(Source, T)> {
+    match first {
+        Some((Some(key), value)) => match keyed_source(key) {
+            Some(source) => Some((source, value)),
+            None => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if source is Env { "!Env expects a variable name"@ } else { "!File expects a file path"@ },
+))]
+pub(super) fn tag_expectation(source: Source) -> &'static str {
+    match source {
+        Source::Env => "!Env expects a variable name",
+        Source::File => "!File expects a file path",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if source is Env {
+        "SecretRef env expects a variable name"@
+    } else {
+        "SecretRef file expects a file path"@
+    },
+))]
+pub(super) fn key_expectation(source: Source) -> &'static str {
+    match source {
+        Source::Env => "SecretRef env expects a variable name",
+        Source::File => "SecretRef file expects a file path",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> tagged(tag@) is Some))]
+pub(super) fn forbidden_tag(tag: &[u8]) -> bool {
+    tagged_source(tag).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match tagged(tag@) {
+        Some(source) => Some((source, value)),
+        None => None,
+    },
+))]
+pub(super) fn from_tagged<T>(tag: &[u8], value: T) -> Option<(Source, T)> {
+    match tagged_source(tag) {
+        Some(source) => Some((source, value)),
+        None => None,
+    }
+}
+
+/// Trimming is only a validity check. Keep the original scalar and its source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match scalar {
+        Some((text, length)) => if length > 0 { Some((source, text)) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn named<T>(source: Source, scalar: Option<(T, usize)>) -> Option<(Source, T)> {
+    match scalar {
+        Some((text, length)) if names_something(length) => Some((source, text)),
+        _ => None,
+    }
+}

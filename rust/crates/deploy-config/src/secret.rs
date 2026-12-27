@@ -43,33 +43,29 @@ impl SecretRef {
     }
 
     fn from_tagged(tagged: &TaggedValue) -> Result<Self> {
-        match tagged_source(tagged) {
-            Some(Source::Env) => Self::named(Source::Env, &tagged.value, "!Env expects a variable name"),
-            Some(Source::File) => Self::named(Source::File, &tagged.value, "!File expects a file path"),
-            None => Err(invalid(NO_REFERENCE)),
-        }
+        let (source, entry) = step::from_tagged(tagged.tag.to_string().as_bytes(), &tagged.value)
+            .ok_or_else(|| invalid(NO_REFERENCE))?;
+        Self::named(source, entry, step::tag_expectation(source))
     }
 
-    /// The reference that the first entry of `{env: NAME}` or `{file: PATH}` spells.
     fn from_entry(entries: &Mapping) -> Result<Self> {
-        let entry = entries.iter().next().and_then(|(key, entry)| Some((step::keyed_source(key.as_str()?.as_bytes())?, entry)));
-        match entry {
-            Some((Source::Env, entry)) => Self::named(Source::Env, entry, "SecretRef env expects a variable name"),
-            Some((Source::File, entry)) => Self::named(Source::File, entry, "SecretRef file expects a file path"),
-            None => Err(invalid("A secret mapping must be either {env: NAME} or {file: PATH}")),
-        }
+        let first = entries.iter().next().map(|(key, entry)| (key.as_str().map(str::as_bytes), entry));
+        let (source, entry) = step::from_entry(first)
+            .ok_or_else(|| invalid("A secret mapping must be either {env: NAME} or {file: PATH}"))?;
+        Self::named(source, entry, step::key_expectation(source))
     }
 
-    /// The reference to what `value` names in `source`. Anything but a scalar is refused with `expected`.
     fn named(source: Source, value: &Yaml, expected: &'static str) -> Result<Self> {
-        let name = match step::scalar(node(value)).ok_or_else(|| invalid(expected))? {
-            Scalar::Text(text) => text.to_owned(),
-            Scalar::Boolean(value) => value.to_string(),
-            Scalar::Number(value) => value.to_string(),
-        };
-        if !step::names_something(name.trim().len()) {
-            return Err(invalid(expected));
-        }
+        let scalar = step::scalar(node(value)).map(|scalar| {
+            let text = match scalar {
+                Scalar::Text(text) => text.to_owned(),
+                Scalar::Boolean(value) => value.to_string(),
+                Scalar::Number(value) => value.to_string(),
+            };
+            let length = text.trim().len();
+            (text, length)
+        });
+        let (source, name) = step::named(source, scalar).ok_or_else(|| invalid(expected))?;
         Ok(match source {
             Source::Env => Self::Env(name),
             Source::File => Self::File(PathBuf::from(name)),
@@ -78,9 +74,6 @@ impl SecretRef {
 }
 
 const NO_REFERENCE: &str = "A secret field must be a string, !Env/!File, or {env}/{file} SecretRef";
-
-/// A tag is written with one exclamation mark, whether or not it was read with one.
-fn tagged_source(tagged: &TaggedValue) -> Option<Source> { step::tagged_source(tagged.tag.to_string().as_bytes()) }
 
 /// Visits [`SecretRef`] values ONLY in the secret fields of an `engine` YAML mapping (`authn` password and
 /// clientSecret), and refuses `!Env` or `!File` tags on every non-secret field.
@@ -146,7 +139,7 @@ fn reject_secret_tags(value: &Yaml, path: &str) -> Result<()> {
 }
 
 fn reject_tagged(tagged: &TaggedValue, path: &str) -> Result<()> {
-    if tagged_source(tagged).is_some() {
+    if step::forbidden_tag(tagged.tag.to_string().as_bytes()) {
         return Err(invalid(format!(
             "Only Secret fields may use SecretRef ({}); '{path}' is not a secret field",
             tagged.tag,
@@ -197,6 +190,20 @@ pub fn file_value(raw: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tag_and_mapping_preserve_the_same_source_and_untrimmed_name() {
+        let read = |s: &str| SecretRef::from_yaml(&serde_yaml::from_str(s).unwrap());
+        for text in ["!Env ' NAME '", "{env: ' NAME '}"] {
+            assert_eq!(read(text).unwrap(), Some(SecretRef::Env(" NAME ".into())));
+        }
+        for text in ["!File ' path '", "{file: ' path '}"] {
+            assert_eq!(read(text).unwrap(), Some(SecretRef::File(" path ".into())));
+        }
+        for text in ["{1: a}", "{Env: a}", "!env a", "!File ' '", "{env: []}"] {
+            assert_eq!(read(text).unwrap_err().code, INVALID_SECRET_REF, "{text}");
+        }
+    }
 
     struct WriteName;
 
