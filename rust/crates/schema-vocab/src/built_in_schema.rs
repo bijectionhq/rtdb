@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 /// The first id that a database's allocator gives.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FIRST_ALLOCATED_OID: u32 = 16_384;
 
 /// A schema that every database has.
@@ -44,7 +45,7 @@ impl BuiltInSchema {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             built_in_with(out) == Some(self),
-            0 < out < 16_384,
+            0 < out < FIRST_ALLOCATED_OID,
     ))]
     pub fn oid(self) -> u32 {
         match self {

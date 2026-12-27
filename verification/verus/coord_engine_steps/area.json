@@ -40,6 +40,7 @@
     "proof::registry_step::sketch_cleared": "rust/crates/catalog/src/registry/registry_step.rs",
     "proof::registry_step::sketch_cleared_since": "rust/crates/catalog/src/registry/registry_step.rs",
     "proof::registry_step::fold_row_delta": "rust/crates/catalog/src/registry/registry_step.rs",
+    "proof::built_in_schema::BuiltInSchema::oid": "rust/crates/schema-vocab/src/built_in_schema.rs",
     "proof::registry_step::schema_id_allowed": "rust/crates/catalog/src/registry/registry_step.rs",
     "proof::registry_step::recorded_id_gate": "rust/crates/catalog/src/registry/registry_step.rs",
     "proof::registry_step::recorded_placement_gate": "rust/crates/catalog/src/registry/registry_step.rs",
@@ -535,6 +536,40 @@
           "file": "rust/crates/catalog/src/registry/registry_step.rs",
           "function": "fold_row_delta",
           "category": "possible arithmetic underflow/overflow"
+        }
+      ]
+    },
+    "rtdb_reuses_xt_schema_oid": {
+      "defect": "The rtdb and xt schemas share an object id.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/built_in_schema.rs",
+          "find": "Self::Rtdb => 13_002,",
+          "replace": "Self::Rtdb => 13_001,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/built_in_schema.rs",
+          "function": "oid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allocator_starts_at_last_built_in_oid": {
+      "defect": "The allocator can issue the object id reserved for the rtdb schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/built_in_schema.rs",
+          "find": "pub const FIRST_ALLOCATED_OID: u32 = 16_384;",
+          "replace": "pub const FIRST_ALLOCATED_OID: u32 = 13_002;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/built_in_schema.rs",
+          "function": "oid",
+          "category": "postcondition not satisfied"
         }
       ]
     },
