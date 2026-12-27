@@ -14,7 +14,11 @@ keeps cannot be `deleted`, and one that a disposal removes is `deleted`.
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/crate-graph"))
+import cg
 
 PAGE = "dev/architecture/stored-growth.md"
 FAMILY = "rust/crates/unit-store/src/unit_name/family.rs"
@@ -45,6 +49,19 @@ def production(path):
     return TEST_MODULE.split(path.read_text(encoding="utf-8"))[0]
 
 
+def step_family(path, text, args):
+    """Read the literal returned by a sibling step module's family accessor."""
+    function = re.search(r"\bstep::(\w+_family)\(\)", args)
+    module = re.search(r"\buse (\w+) as step;", text)
+    if not function or not module:
+        return []
+    source = path.with_name(module[1] + ".rs")
+    if not source.is_file():
+        return []
+    body = cg.blank(source.read_text(encoding="utf-8"), keep_strings=True)
+    return re.findall(rf"""const fn {function[1]}\(\) -> &'static str\s*\{{\s*"([^"]+)"\s*\}}""", body)
+
+
 def registers(root, problems):
     out = {}
     for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
@@ -54,14 +71,19 @@ def registers(root, problems):
         text = path.read_text(encoding="utf-8")
         if "RegisterFamily::new(" not in text:
             continue
-        text = TEST_MODULE.split(text)[0]
+        source = cg.SourceFile(path, cg.PROD, ())
+        text = source.attrs
         for m in re.finditer(r"(?:RegisterFamily::new|Self::create_only)\(", text):
+            if source.region_at(m.start())[0] == cg.TEST:
+                continue
             args = call(text, m.end() - 1)
             args = re.sub(r"(?:\w+::)*register_owner!\([^)]*\)", "OWNER", args)
             discipline = re.search(r"WriteDiscipline::(\w+)", args)
             if not discipline:
                 continue  # the constructor that forwards its caller's discipline
             names = re.findall(r'"([^"]+)"', args)
+            if not names:
+                names = step_family(path, text, args)
             if not names and re.search(r"\bfamily\b", args):
                 names = re.findall(r'=> "([^"]+)"', text[max(0, m.start() - 400):m.start()])
             if not names:
@@ -106,6 +128,21 @@ def compare(code, page, problems):
 
 
 def selftest():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "rust/crates/demo/src"
+        src.mkdir(parents=True)
+        register = 'RegisterFamily::new(scope, WriteDiscipline::Cas, OWNER, {}, 1)'
+        (src / "lib.rs").write_text(
+            'use names as step;\n/// ' + register.format('"example"') +
+            '\n#[test]\nfn fixture() { ' + register.format('name') + '; }\n' +
+            'const LIVE: RegisterFamily = ' + register.format('step::live_family()') + ';\n')
+        names = src / "names.rs"
+        names.write_text("""pub const fn live_family() -> &'static str { "live" }""")
+        problems = []
+        assert registers(root, problems) == {"register/live": ALLOWED["Cas"]} and not problems
+        names.unlink()
+        assert not registers(root, problems) and len(problems) == 1
     code = {"register/a": ALLOWED["CreateOnly"], "register/b": ALLOWED["Cas"]}
     good = "| `register/a` | stays | x |\n| `register/b` | overwritten | y |\n"
     assert not compare(code, good, [])

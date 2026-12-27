@@ -57,9 +57,9 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
 | `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |
 | `collection/segment-drop-cursor` | deleted | Place of the pass over the segment journal | One per database | At disposal |
+| `collection/writer-drop-cursor` | deleted | The writer’s independent position in the segment drop journal | One per database | `finish_disposal` removes it with the journal |
 | `collection/keeper-release` | deleted | Index of outstanding keeper work | Dropped segment, and publication given up | `settle_keeper_release` for a segment. Staging that was given up waits for the history floor, see above. |
 | `collection/keeper-journal` | deleted | Genesis stores and their settlement | One per registered segment, including settled segments | Disposal or ended-node cleanup after sealing the log. A bounded pass removes late writes. |
-| `collection/keeper-work` | deleted | Pool directory for keeper retries | One name per pending segment | Settlement removes it before the database index. A bounded scan in any pool removes late names after payment or sealing. |
 | `collection/keeper-registration` | stays | Whether the keeper journal accepts duties | One per log | Closure survives journal cleanup and refuses delayed registrations. |
 | `collection/staged-payload` | deleted | Key custody of a staged page | Staged page | `retire_staged_payload`, at the start of a writer and around each publication |
 | `collection/segment-demand` | deleted | Hint that segment work is owed | One per database | `segment_collection_due`, once no segment is pending |
@@ -93,6 +93,13 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/name-index` | deleted | Names of a database | One per name | At disposal |
 | `register/declared-loss` | deleted | Evidence of a declared loss | One per lost database | With the birth record. RTDB never deletes the birth record of a lost database, so this row stays in practice. |
 | `register/dropped` | deleted | Evidence of a drop | One per dropped database | `collect_drop_record`, after the retention window |
+| `register/erase-carried` | stays | An open erase imported from a certified recovery image | One per issuer and erase position | Survives the image and the replacement database |
+| `register/erase-receipt` | overwritten | Publication state and evidence of a purge, including a decision to give up the receipt | One per issuer and erase position | The final decision survives the issuer |
+| `register/erase-retirement` | stays | Retirement commitment linked to the preceding commitment | One per retired erase position of an issuer | Survives removal of the ledger entry |
+| `register/erase-retirement-head` | overwritten | Highest certified retirement position | One per issuer | Advances as entries retire and survives their removal |
+| `register/erase-unproven` | stays | Final evidence that an ended issuer’s erase cannot be proved | One per issuer and erase position after giving up the receipt | Never |
+| `register/masking-mark` | overwritten | Acknowledged erase position and entry count | One per database in a domain | Closed at the end of the database and retained to distinguish a lost ledger from an empty one |
+| `register/terminal` | deleted | Historical decision ending a log | One per ended database | After proven disposal |
 | `register/terminal-seal` | deleted | Evidence of a terminal seal | Decision to end a database | At disposal. The selected one stays. |
 | `register/ended-database` | stays | End of a database | One per disposed database | Never, so that an owner who asks years later learns it |
 | `register/unborn-birth` | stays | A birth that ended before its database was born | One per such birth | Never |
@@ -108,8 +115,6 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/due-time` | deleted | Dues by time | Reported due | The due runner, once the report has moved past it |
 | `register/due-shards` | overwritten | Division of the dues | One per pool | Never |
 | `register/due-item` | deleted | A due that is being worked on | Fired due | The due runner, once the due is done |
-| `register/row-due-fired` | deleted | Row deadlines that fired and nobody claimed | Fired row deadline | The claim, or the end of the database |
-| `register/row-deadline-index` | deleted | Pages of the row deadlines of a database | Change of the deadline index | The sweep of pages that the head does not reach, and the end of the database |
 | `register/receipt` | deleted | Receipt of an order to Control | Order | Control's sweep, after the receipt retention |
 | `register/receipt-watermark` | overwritten | How far receipts have expired | One per pool | Never |
 | `register/receipt-sweep` | overwritten | Place of the sweep over receipts | One per pool | Never |
@@ -117,8 +122,6 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/principal-receipt-birth` | deleted | First use of a retry key by a principal | Retry key | Control's sweep, below the floor |
 | `register/principal-receipt-birth-floor` | overwritten | Floor of those births | One per cell | Never |
 | `register/terminal-principal-revocation` | stays | Final revocation of a principal | One per revoked principal | Never |
-| `register/fork-disposition` | deleted | Attachment or discard of a fork | Fork | The balancer, an hour after the attachment ended, or the end of the fork |
-| `register/fork-staging` | deleted | Uploads of a fork under way | Fork | Its settlement, or the pass over expired attempts |
 | `register/census-fence` | deleted | Lower bound of a census read | One per database | At disposal |
 | `register/parked-seal` | deleted | Newest parked end | One per database, written at each park | At disposal |
 | `register/pool-segment-hold` | deleted | Segments that a moved database left behind | Move between pools | Once the keepers gave the bytes up |
@@ -166,8 +169,6 @@ These names are built by hand, so the check does not see them.
 | --- | --- | --- | --- |
 | `log/<database>/segments/` | Recovery history: a manifest and chunks | 16 log records per chunk | Below the history floor |
 | Index of the seal archive | One manifest per database, written again for each pack of 256 records | One per database | It shrinks below the archive's own bound, which follows the history floor |
-| `terminal/` and `terminal-seal/` | Decision and seal that end a log | One per ended database | At disposal |
-| `masking-mark/` | Mark that covers the entries of an erase ledger | One per ledger | Stays, because it tells an empty ledger from a lost one |
 | `registers/rtdb/keepers/<domain>/<database>/evidence/<digest>` | The evidence of an End, and the seal that a suspension keeps, each named by its content | One per distinct suspended cut, one per End, and one per refused attempt of either | The disposal of the database, except the one that its last head names. So one small object stays for each ended database, beside its head. A head that stops naming one does not delete it, because the same cut can be suspended again and give the same digest, and a late delete would remove an object that a head names. |
 | `registers/rtdb/keepers/<domain>/<database>/seal-preparations` | Cuts prepared for a park or a resume | One per database. A published seal removes the older entries. | Nothing deletes the object |
 | `registers/rtdb/keepers/<domain>/<database>/installed-keepers`, a directory and its pages | Members of the installed segments | One directory per database, and one page for up to 32 segments. An emptied page is used again. | Nothing deletes the objects |
