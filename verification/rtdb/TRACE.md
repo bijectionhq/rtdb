@@ -932,7 +932,7 @@ The table says what is registered. A run record says what passed.
 | [`change_images`](../verus/change_images/area.json) | 38 | 29 | `rust/crates/domain/src/liveness.rs`, `rust/crates/index/src/derive/moves.rs`, `rust/crates/index/src/derive/row_changes.rs`, `rust/crates/typed-engine/src/judge/row_history.rs` |
 | [`change_page_fit`](../verus/change_page_fit/area.json) | 15 | 12 | `rust/crates/adapter-services/src/verbs/change_step.rs` |
 | [`change_posting`](../verus/change_posting/area.json) | 17 | 18 | `rust/crates/typed-model/src/seek/posting.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/place/key.rs` |
-| [`change_reach`](../verus/change_reach/area.json) | 24 | 22 | `rust/crates/typed-model/src/seek/reach.rs`, `rust/crates/typed-model/src/seek/row_postings.rs`, `rust/crates/typed-model/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
+| [`change_reach`](../verus/change_reach/area.json) | 25 | 22 | `rust/crates/typed-model/src/seek/reach.rs`, `rust/crates/typed-model/src/seek/row_postings.rs`, `rust/crates/typed-model/src/seek/term.rs`, `rust/crates/value/src/index_key/field.rs` |
 | [`child_edit_run`](../verus/child_edit_run/area.json) | 7 | 11 | `rust/crates/unit-store/src/lineage/child_edit_run.rs` |
 | [`chosen_rows`](../verus/chosen_rows/area.json) | 13 | 17 | `rust/crates/value/src/rows.rs` |
 | [`civil_date`](../verus/civil_date/area.json) | 16 | 17 | `rust/crates/value/src/calendar/civil_date.rs` |
@@ -1883,7 +1883,7 @@ The table says what is registered. A run record says what passed.
 | [`upload_lease`](../verus/upload_lease/area.json) | 8 | 7 | `rust/crates/unit-store/src/publication/lease_step.rs` |
 | [`uuid_layout`](../verus/uuid_layout/area.json) | 7 | 7 | `rust/crates/effects/src/entropy/layout.rs`, `rust/crates/value/src/coord/coord_step.rs`, `rust/crates/value/src/object_step.rs` |
 | [`valid_selection`](../verus/valid_selection/area.json) | 31 | 32 | `rust/crates/typed-engine/src/judge/replaced.rs`, `rust/crates/typed-model/src/filter/valid.rs`, `rust/crates/typed-model/src/model/valid_time.rs`, `rust/crates/typed-model/src/submit/edit_time.rs`, `rust/crates/typed-model/src/submit/instant.rs` |
-| [`value_bytes`](../verus/value_bytes/area.json) | 24 | 30 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed-model/src/count_contributors/value_bytes.rs` |
+| [`value_bytes`](../verus/value_bytes/area.json) | 25 | 30 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/typed-model/src/count_contributors/value_bytes.rs` |
 | [`value_columns`](../verus/value_columns/area.json) | 14 | 12 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
 | [`value_identity`](../verus/value_identity/area.json) | 24 | 20 | `rust/crates/value/src/canonical.rs`, `rust/crates/value/src/identity.rs`, `rust/crates/value/src/same_value.rs`, `rust/crates/value/src/tree.rs`, `rust/crates/value/src/value/pairs.rs` |
 | [`value_line`](../verus/value_line/area.json) | 31 | 25 | `rust/crates/fold-persisted/src/history/custody_edep/stamp.rs`, `rust/crates/fold-persisted/src/history/value_line.rs` |

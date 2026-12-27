@@ -27,6 +27,7 @@
     "proof::reach::stamps_sort": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::reach::member_begins": "rust/crates/typed-model/src/seek/reach.rs",
     "proof::laws::a_guards_ranges_hold_every_later_change": "verification/verus/change_reach/laws.rs",
+    "proof::row_postings::owned": "rust/crates/typed-model/src/seek/row_postings.rs",
     "proof::row_postings::expires_key": "rust/crates/typed-model/src/seek/row_postings.rs",
     "proof::row_postings::unit_postings": "rust/crates/typed-model/src/seek/row_postings.rs",
     "proof::row_postings::put_postings": "rust/crates/typed-model/src/seek/row_postings.rs",

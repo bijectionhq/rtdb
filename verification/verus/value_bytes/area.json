@@ -20,6 +20,7 @@
     "proof::value_bytes::put_bytes": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::number": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::component": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::put_vector": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_value": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_fields": "rust/crates/typed-model/src/count_contributors/value_bytes.rs",
     "proof::big_endian::encode32": "rust/crates/scalar/src/big_endian.rs",
