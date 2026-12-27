@@ -7,7 +7,7 @@ use super::{Digest, Refusal};
 
 type Database = [u8; 16];
 
-// Bound both operator work and the largest fully prepared register,
+// Bound both operator work and the largest fully acknowledged register,
 // including the provider's JSON envelope (64 KiB).
 const MAX_GROUPS: usize = 12;
 const MAX_MEMBERS: usize = 128;
@@ -72,31 +72,94 @@ pub struct Proposal {
     pub custody_operation: Option<Digest>,
 }
 
+/// The same protocol runs in an exclusive loan and in a durable claim.
+/// A transfer of an unchanged answer has no checkpoint proposal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Phase {
+    Reading,
+    Prepared(Proposal),
+    Rejected(Proposal),
+    Selected(Proposal),
+    Sending(Option<Proposal>),
+    Acknowledged(Option<Proposal>),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Action {
+    Prepare(Proposal),
+    Reject(Digest),
+    Select(Digest),
+    Send,
+    Acknowledge,
+}
+
+impl Phase {
+    /// Record Prepare before the conditional write, Select after a known
+    /// success, Send before disclosure, Acknowledge after its confirmation.
+    pub fn advance(self, action: Action) -> Result<Self, Refusal> {
+        match (self, action) {
+            (Self::Reading, Action::Prepare(p)) if p.custody_operation != Some([0; 32]) => Ok(Self::Prepared(p)),
+            (Self::Prepared(p), Action::Reject(next)) if p.successor == next => Ok(Self::Rejected(p)),
+            (Self::Prepared(p), Action::Select(next)) if p.successor == next => Ok(Self::Selected(p)),
+            (Self::Reading, Action::Send) => Ok(Self::Sending(None)),
+            (Self::Selected(p), Action::Send) => Ok(Self::Sending(Some(p))),
+            (Self::Sending(selected), Action::Acknowledge) => Ok(Self::Acknowledged(selected)),
+            _ => Err(Refusal::InvalidHistory),
+        }
+    }
+
+    pub fn may_complete(self) -> bool {
+        match self {
+            Self::Prepared(_) | Self::Sending(_) => false,
+            Self::Reading | Self::Rejected(_) | Self::Selected(_) | Self::Acknowledged(_) => true,
+        }
+    }
+
+    fn proposal(self) -> Option<Proposal> {
+        match self {
+            Self::Reading => None,
+            Self::Prepared(p) | Self::Selected(p) | Self::Rejected(p) => Some(p),
+            Self::Sending(p) | Self::Acknowledged(p) => p,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Purpose {
     Change(Digest),
     Erase { database: Database, retry_key: Digest },
     Write { database: Database, retry_key: Digest },
     Capture(Intent),
-    Delivery { intent: Intent, observed: Observation },
-    Prepared { intent: Intent, observed: Observation, proposal: Proposal },
+    Delivery { intent: Intent, observed: Observation, phase: Phase },
 }
 
 impl Purpose {
     fn intent(self) -> Option<Intent> {
         match self {
             Self::Change(_) | Self::Erase { .. } | Self::Write { .. } => None,
-            Self::Capture(intent) | Self::Delivery { intent, .. } | Self::Prepared { intent, .. } => Some(intent),
+            Self::Capture(intent) | Self::Delivery { intent, .. } => Some(intent),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Disclosure {
+    Withheld(Digest),
+    Delivered(Digest),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Verdict {
     Excluded,
     Applied,
     Disclosed,
-    Selected { destination: Digest, generation: u64, operation: Digest, predecessor: Option<Digest>, proposal: Proposal },
+    /// After Send the custodian must also attest an independent transport
+    /// receipt, even if the transfer never reached the recipient.
+    Selected {
+        destination: Digest, generation: u64, operation: Digest, predecessor: Option<Digest>,
+        proposal: Proposal, disclosure: Option<Disclosure>,
+    },
 }
 
 /// The installation independently authenticates both records. These
@@ -108,6 +171,20 @@ pub struct Settlement {
     pub fence: Digest,
     pub receipt: Digest,
     pub verdict: Verdict,
+}
+
+impl Settlement {
+    /// The transport must attest this disposition for the exact fenced
+    /// claim. For an unchanged answer the primary receipt is the handoff.
+    pub fn disclosure(&self) -> Option<Disclosure> {
+        match (self.claim.purpose, self.verdict) {
+            (_, Verdict::Selected { disclosure, .. }) => disclosure,
+            (_, Verdict::Disclosed) => Some(Disclosure::Delivered(self.receipt)),
+            (Purpose::Delivery { phase: Phase::Sending(None), .. }, Verdict::Excluded) =>
+                Some(Disclosure::Withheld(self.receipt)),
+            (_, Verdict::Applied | Verdict::Excluded) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -168,10 +245,24 @@ impl State {
             let purpose = held.purpose.intent().map_or(held.purpose, Purpose::Capture);
             let start = replay.enter(Some(held.epoch), purpose, held.attempt)?;
             let finish = match held.purpose {
-                Purpose::Delivery { observed, .. } => replay.observe(start, observed)?,
-                Purpose::Prepared { observed, proposal, .. } => {
-                    let observed = replay.observe(start, observed)?;
-                    replay.prepare(observed, proposal)?
+                Purpose::Delivery { observed, phase, .. } => {
+                    let mut turn = replay.observe(start, observed)?;
+                    if let Some(p) = phase.proposal() {
+                        turn = replay.advance(turn, Action::Prepare(p))?;
+                        match phase {
+                            Phase::Rejected(_) => turn = replay.advance(turn, Action::Reject(p.successor))?,
+                            Phase::Selected(_) | Phase::Sending(_) | Phase::Acknowledged(_) =>
+                                turn = replay.advance(turn, Action::Select(p.successor))?,
+                            Phase::Reading | Phase::Prepared(_) => {}
+                        }
+                    }
+                    if matches!(phase, Phase::Sending(_) | Phase::Acknowledged(_)) {
+                        turn = replay.advance(turn, Action::Send)?;
+                    }
+                    if matches!(phase, Phase::Acknowledged(_)) {
+                        turn = replay.advance(turn, Action::Acknowledge)?;
+                    }
+                    turn
                 }
                 Purpose::Capture(_) | Purpose::Change(_) | Purpose::Write { .. } | Purpose::Erase { .. } => start,
             };
@@ -219,7 +310,7 @@ impl State {
                 }
                 self.group(intent.database)
             }
-            Purpose::Delivery { .. } | Purpose::Prepared { .. } => return Err(Refusal::InvalidHistory),
+            Purpose::Delivery { .. } => return Err(Refusal::InvalidHistory),
             Purpose::Change(_) | Purpose::Erase { .. } => Scope::All,
             Purpose::Write { database, .. } => self.group(database),
         };
@@ -242,21 +333,23 @@ impl State {
     pub fn observe(&mut self, claim: Claim, observed: Observation) -> Result<Claim, Refusal> {
         let Purpose::Capture(intent) = claim.purpose else { return Err(Refusal::InvalidHistory) };
         let index = self.locate(claim)?;
-        let next = Claim { purpose: Purpose::Delivery { intent, observed }, ..claim };
+        let next = Claim { purpose: Purpose::Delivery { intent, observed, phase: Phase::Reading }, ..claim };
         self.claims[index] = next;
         Ok(next)
     }
 
-    /// A receipt cannot fill in a proposal after the fact. Persist this
-    /// transition before invoking conditional selection at the destination.
-    pub fn prepare(&mut self, claim: Claim, proposal: Proposal) -> Result<Claim, Refusal> {
-        let Purpose::Delivery { intent, observed } = claim.purpose else { return Err(Refusal::InvalidHistory) };
-        if intent.target.successor.is_some_and(|expected| proposal.successor != expected)
-            || proposal.custody_operation == Some([0; 32]) {
-            return Err(Refusal::SourceChanged);
-        }
+    /// The caller persists each transition under the exact tag before
+    /// allowing the next effect. Losing a reply never authorizes a retry.
+    pub fn advance(&mut self, claim: Claim, action: Action) -> Result<Claim, Refusal> {
+        let Purpose::Delivery { intent, observed, phase } = claim.purpose else { return Err(Refusal::InvalidHistory) };
         let index = self.locate(claim)?;
-        let next = Claim { purpose: Purpose::Prepared { intent, observed, proposal }, ..claim };
+        if let Action::Prepare(proposal) = action {
+            if intent.target.successor.is_some_and(|expected| proposal.successor != expected) {
+                return Err(Refusal::SourceChanged);
+            }
+        }
+        let phase = phase.advance(action)?;
+        let next = Claim { purpose: Purpose::Delivery { intent, observed, phase }, ..claim };
         self.claims[index] = next;
         Ok(next)
     }
@@ -276,6 +369,9 @@ impl State {
     }
 
     pub fn complete(&mut self, claim: Claim) -> Result<(), Refusal> {
+        if let Purpose::Delivery { phase, .. } = claim.purpose {
+            if !phase.may_complete() { return Err(Refusal::PublicationUnknown); }
+        }
         self.remove(claim, claim.purpose.intent().is_none())
     }
 
@@ -284,12 +380,24 @@ impl State {
             return Err(Refusal::AuthorityUnavailable);
         }
         match (evidence.claim.purpose, evidence.verdict) {
-            (_, Verdict::Excluded) | (Purpose::Write { .. } | Purpose::Erase { .. } | Purpose::Change(_), Verdict::Applied)
-                | (Purpose::Delivery { .. }, Verdict::Disclosed) => {}
-            (Purpose::Prepared { intent, proposal, .. }, Verdict::Selected {
-                destination, generation, operation, predecessor, proposal: selected,
+            (Purpose::Write { .. } | Purpose::Erase { .. } | Purpose::Change(_), Verdict::Applied | Verdict::Excluded)
+            | (Purpose::Capture(_), Verdict::Excluded)
+            | (Purpose::Delivery { phase: Phase::Reading | Phase::Prepared(_) | Phase::Rejected(_) | Phase::Sending(None), .. },
+                Verdict::Excluded)
+            | (Purpose::Delivery { phase: Phase::Sending(None) | Phase::Acknowledged(None), .. }, Verdict::Disclosed) => {}
+            (Purpose::Delivery { intent, phase, .. }, Verdict::Selected {
+                destination, generation, operation, predecessor, proposal, disclosure,
             }) if intent.target.destination == destination && intent.target.generation == generation
-                && intent.target.operation == operation && intent.target.predecessor == predecessor && selected == proposal => {}
+                && intent.target.operation == operation && intent.target.predecessor == predecessor
+                && phase.proposal() == Some(proposal) => {
+                    match (phase, disclosure) {
+                        (Phase::Prepared(_) | Phase::Selected(_), None) => {}
+                        (Phase::Sending(Some(_)), Some(Disclosure::Withheld(proof)))
+                        | (Phase::Sending(Some(_)) | Phase::Acknowledged(Some(_)), Some(Disclosure::Delivered(proof)))
+                            if proof != [0; 32] && proof != evidence.receipt => {}
+                        _ => return Err(Refusal::SourceChanged),
+                    }
+                }
             _ => return Err(Refusal::SourceChanged),
         }
         self.remove(evidence.claim, true)
@@ -326,10 +434,10 @@ mod tests {
         let receipt = |claim, generation, proposal| Settlement {
             claim, fence: [8; 32], receipt: [9; 32],
             verdict: Verdict::Selected { destination: [2; 32], generation, operation: [3; 32],
-                predecessor: Some([1; 32]), proposal },
+                predecessor: Some([1; 32]), proposal, disclosure: None },
         };
         assert!(state.after_fencing(&receipt(observed, 42, proposal)).is_err());
-        let sealed = state.prepare(observed, proposal).unwrap();
+        let sealed = state.advance(observed, Action::Prepare(proposal)).unwrap();
         let mut recovered: State = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
         recovered.validate(birth).unwrap();
         assert!(recovered.after_fencing(&receipt(observed, 42, proposal)).is_err());
@@ -340,7 +448,72 @@ mod tests {
         recovered.after_fencing(&receipt(sealed, 42, proposal)).unwrap();
         assert!(recovered.claims().is_empty());
         assert_ne!(recovered.epoch([2; 16]).unwrap(), epoch);
-        state.complete(sealed).unwrap();
+        assert_eq!(state.complete(sealed), Err(Refusal::PublicationUnknown));
+        assert!(state.advance(sealed, Action::Send).is_err());
+        let rejected = state.advance(sealed, Action::Reject(proposal.successor)).unwrap();
+        assert!(state.advance(rejected, Action::Send).is_err());
+        assert!(state.after_fencing(&receipt(rejected, 42, proposal)).is_err());
+        state.complete(rejected).unwrap();
+        assert_eq!(state.epoch([2; 16]).unwrap(), epoch);
+    }
+
+    #[test]
+    fn disclosure_recovery_preserves_both_effects_across_every_crash_cut() {
+        let birth = [1; 16];
+        let mut state = State::initial(birth, vec![]).unwrap();
+        let epoch = state.epoch([2; 16]).unwrap();
+        let held = state.enter(Some(epoch), capture(2, 2, 3), [3; 16]).unwrap();
+        let reading = state.observe(held, observation()).unwrap();
+        let proposal = Proposal { successor: [4; 32], custody_operation: Some([7; 32]) };
+        let selected = |disclosure| Verdict::Selected {
+            destination: [2; 32], generation: 42, operation: [3; 32],
+            predecessor: Some([1; 32]), proposal, disclosure,
+        };
+        let delivered = Some(Disclosure::Delivered([17; 32]));
+        let withheld = Some(Disclosure::Withheld([18; 32]));
+        let settles = |state: &State, claim, verdict| {
+            let mut reopened: State = serde_json::from_slice(&serde_json::to_vec(state).unwrap()).unwrap();
+            reopened.validate(birth).unwrap();
+            let evidence = Settlement { claim, fence: [8; 32], receipt: [9; 32], verdict };
+            if reopened.after_fencing(&evidence).is_err() { return false; }
+            let sent = matches!(claim.purpose, Purpose::Delivery {
+                phase: Phase::Sending(_) | Phase::Acknowledged(_), ..
+            });
+            assert_eq!(evidence.disclosure().is_some(), sent);
+            true
+        };
+        assert!(!settles(&state, reading, Verdict::Disclosed));
+        let mut unchanged = state.clone();
+        let sending = unchanged.advance(reading, Action::Send).unwrap();
+        assert!(settles(&unchanged, sending, Verdict::Excluded));
+        assert!(settles(&unchanged, sending, Verdict::Disclosed));
+        let received = unchanged.advance(sending, Action::Acknowledge).unwrap();
+        assert!(!settles(&unchanged, received, Verdict::Excluded));
+        assert!(settles(&unchanged, received, Verdict::Disclosed));
+
+        let prepared = state.advance(reading, Action::Prepare(proposal)).unwrap();
+        assert!(settles(&state, prepared, Verdict::Excluded));
+        assert!(!settles(&state, prepared, selected(delivered)));
+        assert!(state.advance(prepared, Action::Select([2; 32])).is_err());
+        let installed = state.advance(prepared, Action::Select(proposal.successor)).unwrap();
+        assert!(!settles(&state, installed, Verdict::Excluded));
+        assert!(settles(&state, installed, selected(None)));
+        let sending = state.advance(installed, Action::Send).unwrap();
+        assert_eq!(state.complete(sending), Err(Refusal::PublicationUnknown));
+        assert!(state.advance(sending, Action::Send).is_err());
+        assert!(!settles(&state, installed, selected(None)));
+        assert!(!settles(&state, sending, selected(None)));
+        assert!(!settles(&state, sending, Verdict::Excluded));
+        assert!(!settles(&state, sending, Verdict::Disclosed));
+        assert!(!settles(&state, sending, selected(Some(Disclosure::Withheld([0; 32])))));
+        assert!(!settles(&state, sending, selected(Some(Disclosure::Delivered([9; 32])))));
+        assert!(settles(&state, sending, selected(delivered)));
+        assert!(settles(&state, sending, selected(withheld)));
+        let acknowledged = state.advance(sending, Action::Acknowledge).unwrap();
+        assert!(!settles(&state, acknowledged, selected(withheld)));
+        assert!(settles(&state, acknowledged, selected(delivered)));
+        assert!(state.advance(acknowledged, Action::Send).is_err());
+        state.complete(acknowledged).unwrap();
         assert_eq!(state.epoch([2; 16]).unwrap(), epoch);
     }
 
@@ -377,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_prepared_register_fits_its_provider() {
+    fn the_largest_acknowledged_register_fits_its_provider() {
         assert!(State::initial([1; 16], vec![vec![[1; 16]], vec![[1; 16]]]).is_err());
         let mut groups: Vec<Vec<Database>> = (0..MAX_GROUPS).map(|i| vec![[i as u8; 16]]).collect();
         groups[0].extend((MAX_GROUPS..MAX_MEMBERS).map(|i| [i as u8; 16]));
@@ -394,7 +567,12 @@ mod tests {
             let start = state.enter(Some(epoch), Purpose::Capture(intent), [255-i; 16]).unwrap();
             let ready = state.observe(start, Observation { writer: [255; 32], incarnation: [255; 16],
                 position: u64::MAX, timestamp_us: i64::MIN, closure_revision: [255; 32] }).unwrap();
-            state.prepare(ready, Proposal { successor: [255; 32], custody_operation: Some([255; 32]) }).unwrap();
+            let prepared = state.advance(ready, Action::Prepare(Proposal {
+                successor: [255; 32], custody_operation: Some([255; 32]),
+            })).unwrap();
+            let selected = state.advance(prepared, Action::Select([255; 32])).unwrap();
+            let sending = state.advance(selected, Action::Send).unwrap();
+            state.advance(sending, Action::Acknowledge).unwrap();
         }
         state.validate([255; 16]).unwrap();
         // Reserve digits for every byte in the large fixture represented

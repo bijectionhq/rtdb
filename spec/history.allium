@@ -2041,5 +2041,14 @@ invariant AlignedBirth {
 -- Unrelated conditional replacements preserve other claims and their grant epochs.
 -- Capture persists the exact observation and then the concrete proposal before conditional destination selection.
 -- Each prepared claim binds the target generation, predecessor, successor and any distinct staging operation.
+-- Before using a selected checkpoint the holder persists selection against that exact proposal.
+-- A definitive refusal records rejection, after which the holder can only complete or settle as excluded.
+-- The same transition system drives an exclusive writer loan and each independently persisted delivery claim.
+-- Before any disclosure persist Sending, retaining the selected proposal or identifying an unchanged answer.
+-- After the transport confirms release persist Acknowledged, retaining the same selected or unchanged outcome.
+-- Prepared and Sending cannot complete normally until their pending effects resolve.
 -- A fenced selected receipt must match that prepared claim, even when the intent could not predict its successor.
+-- Once sending has begun after selection, recovery needs distinct selection and transport receipts for the same fenced claim.
+-- Only Sending permits a withheld transport receipt. Acknowledged always requires a delivered receipt.
+-- An unchanged transfer needs transport evidence only. A timeout supplies neither confirmation nor exclusion.
 -- Independent fencing and a valid receipt release only the matching claim and advance all epochs in its scope.

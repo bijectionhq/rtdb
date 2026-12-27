@@ -425,11 +425,22 @@ structure Proposal where
   custodyOperation : Option Nat
   deriving DecidableEq
 
+/-- A handoff can use an unchanged destination or a selected checkpoint.
+In both cases the independent transport answers for this exact ticket. -/
+inductive ReleaseOf where
+  | unchanged (plan : CapturePlan)
+  | checkpoint (proposal : Proposal)
+  deriving DecidableEq
+
 inductive Activity where
   | mutation
   | capture (plan : CapturePlan)
   | delivery (plan : CapturePlan) (observed : Basis)
   | prepared (proposal : Proposal) (observed : Basis)
+  | rejected (proposal : Proposal) (observed : Basis)
+  | selected (proposal : Proposal) (observed : Basis)
+  | sending (output : ReleaseOf) (observed : Basis)
+  | acknowledged (output : ReleaseOf) (observed : Basis)
   deriving DecidableEq
 
 inductive RegisterState where
@@ -457,19 +468,71 @@ def recordProposal (t : Ticket) (plan : CapturePlan) (basis : Basis) (p : Propos
     some (.held t (.prepared p basis))
   else none
 
+/-- The selected destination and disclosure are separate effects.
+After a lost reply leave the last durable activity unchanged. -/
+def recordSelection (p : Proposal) (taken : Bool) : Activity → Option Activity
+  | .prepared proposed basis =>
+    if proposed = p then some (if taken then .selected p basis else .rejected p basis)
+    else none
+  | _ => none
+
+def beginDisclosure : Activity → Option Activity
+  | .delivery plan basis => some (.sending (.unchanged plan) basis)
+  | .selected p basis => some (.sending (.checkpoint p) basis)
+  | _ => none
+
+def acknowledge : Activity → Option Activity
+  | .sending out basis => some (.acknowledged out basis)
+  | _ => none
+
+def mayComplete : Activity → Bool
+  | .prepared _ _ | .sending _ _ => false
+  | _ => true
+
 inductive Resolution where
   | excluded
   | applied
   | disclosed
   | selected (proposal : Proposal)
+  | combined (proposal : Proposal) (disclosed : Bool)
   deriving DecidableEq
 
 def consistent : Activity → Resolution → Bool
-  | _, .excluded => true
+  | .mutation, .excluded | .capture _, .excluded | .delivery _ _, .excluded
+  | .prepared _ _, .excluded | .rejected _ _, .excluded => true
   | .mutation, .applied => true
-  | .delivery _ _, .disclosed => true
-  | .prepared p _, .selected seen => decide (p = seen)
+  | .prepared p _, .selected seen | .selected p _, .selected seen => decide (p = seen)
+  | .sending (.unchanged _) _, .excluded | .sending (.unchanged _) _, .disclosed
+  | .acknowledged (.unchanged _) _, .disclosed => true
+  | .sending (.checkpoint p) _, .combined seen _ => decide (p = seen)
+  | .acknowledged (.checkpoint p) _, .combined seen true => decide (p = seen)
   | _, _ => false
+
+theorem prepared_excludes_disclosure (p : Proposal) (b : Basis) :
+    beginDisclosure (.prepared p b) = none ∧ mayComplete (.prepared p b) = false := by
+  exact ⟨rfl, rfl⟩
+
+theorem disclosure_is_single_use (out : ReleaseOf) (b : Basis) :
+    beginDisclosure (.sending out b) = none ∧ mayComplete (.sending out b) = false ∧
+    beginDisclosure (.acknowledged out b) = none := by
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem selection_precedes_send (p : Proposal) (b : Basis) :
+    (recordSelection p true (.prepared p b)).bind beginDisclosure =
+      some (.sending (.checkpoint p) b) ∧
+    (recordSelection p false (.prepared p b)).bind beginDisclosure = none := by
+  simp [recordSelection, beginDisclosure]
+
+theorem selected_send_needs_both_receipts (p : Proposal) (b : Basis) (r : Resolution) :
+    consistent (.sending (.checkpoint p) b) r = true ↔
+      ∃ sent, r = .combined p sent := by
+  cases r <;> simp [consistent, eq_comm]
+
+theorem acknowledged_send_cannot_be_excluded (p : Proposal) (b : Basis) :
+    acknowledge (.sending (.checkpoint p) b) = some (.acknowledged (.checkpoint p) b) ∧
+    consistent (.acknowledged (.checkpoint p) b) (.combined p false) = false ∧
+    consistent (.acknowledged (.checkpoint p) b) .excluded = false := by
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- The verifier authenticates an independent fence and receipt for the
 entire ticket, activity and result. A clock tick grants no authority. -/
