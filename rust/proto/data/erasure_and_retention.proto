@@ -20,15 +20,13 @@ message EraseUnits {
   repeated bytes units = 1;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 2;
-  reserved 3, 6;
-  // Close these exact generations through the same family mask as units.
-  repeated GenerationUnit generation_units = 4;
+  reserved 3, 4, 6;
   // When the erasure was asked for. The legal deadline runs from the earlier
   // of this time and the commit, so an erase that was asked for too long ago is
   // late when it commits. RTDB takes the caller's word for it. A time after the commit is refused.
   // One batch has one deadline: the earliest time of its erases counts.
   optional sint64 requested_micros = 5;
-  // How many entries units and generation_units have together. Required, zero too: a list that got lost would read as
+  // How many entries units has. Required, zero too: a list that got lost would read as
   // an empty one, and the erase would leave a subject in place unsaid.
   optional uint64 listed = 7;
 }

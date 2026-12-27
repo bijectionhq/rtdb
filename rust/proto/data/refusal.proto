@@ -18,6 +18,7 @@ enum PinClass {
 }
 
 message Refusal {
+  reserved 97, 99;
   reserved 26, 55, 96, 111;
   reserved "pool_head_replay_history_lost", "invalid_reservation_descriptor", "escrow_denied", "epoch_exhausted";
   reserved 125 to 128, 130 to 133;
@@ -35,20 +36,14 @@ message Refusal {
   message Conflict {
     // Zero-based index in the batch's mutations. Absent if the conflict is of the whole request.
     optional uint32 mutation_index = 1;
-    // Zero-based positions in PutBound.bindings, at most the first 256.
-    repeated uint32 places = 2;
     // What stands instead. Absent if RTDB does not tell.
     oneof standing {
-      // Nothing usable stands there. It can have closed, or never have been.
-      Empty nothing = 3;
-      // The erasure unit that the place is bound to.
-      bytes unit = 4;
       // The owner of the stage that holds the table.
       bytes owner = 5;
       // The version that stands: of a grant root, or of the decision that ended a staged publication.
       uint64 version = 6;
     }
-    reserved 7;
+    reserved 2, 3, 4, 7;
     reserved "lineage";
   }
 
@@ -234,21 +229,11 @@ message Refusal {
   // erased unit is never written again, so the same request is refused again.
   // mutation_index names the batch's put that carries it, when
   // the refusal is a typed submit's.
-  // DEFINITE (NOT_APPLIED): a wrapping generation falls below its current floor.
-  message GenerationBelowFloor {
-    optional uint32 mutation_index = 1;
-    bytes protection = 2;
-    optional uint64 generation = 3;
-    // Absent if the largest generation of this protection was closed.
-    optional uint64 minimum_generation = 4;
-  }
   message Erased {
     optional uint32 mutation_index = 1;
     bytes unit = 2;
   }
-  // DEFINITE (NOT_APPLIED): the put expires at or before commit time, or
-  // a dated erasure unit was minted too long ago. Mint a new unit and seal
-  // the carrier again. The mutation index names the submitted operation.
+  // DEFINITE (NOT_APPLIED): the put expires at or before commit time.
   message Expired {
     optional uint32 mutation_index = 1;
   }
@@ -841,11 +826,10 @@ message Refusal {
     Empty erasure_behind = 92;
     // Staging or its payload key custody holds settlement. Retry EraseStatus for the same erase.
     Empty erase_staging_held = 93;
-    GenerationBelowFloor generation_below_floor = 97;
+    // The storage swap generation is closed.
+    Empty generation_below_floor = 184;
     // NOT_APPLIED: an erase entry needed by the operation has retired. Re-plan at a current basis.
     Empty erase_retired = 98;
-    // NOT_APPLIED: an erasure unit id cannot supply its eight-byte anchor.
-    Empty unit_id_too_short = 99;
     CertificateRequired certificate_required = 110;
     // NOT_APPLIED: an outstanding background turn holds the principal's slot or the request ran out of patience.
     Empty span_busy = 112;

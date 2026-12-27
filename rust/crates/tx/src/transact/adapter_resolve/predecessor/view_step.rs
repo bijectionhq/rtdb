@@ -1,4 +1,4 @@
-//! Pure Verus-verified guard-row, witness, unit-binding, cache, and series-label decisions
+//! Pure Verus-verified guard-row, witness, cache, and series-label decisions
 //! for `tx/src/transact/adapter_resolve/predecessor.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/tx` verifies it in place.
@@ -57,30 +57,6 @@ pub fn unchanged_guard_available(since: u64, through: u64) -> bool {
 ))]
 pub fn expiry_fold_row_matches(valid_contains: bool, live_at_time: bool) -> bool {
     valid_contains && !live_at_time
-}
-
-/// Whether a unit binding reference is eligible for preloading during `preload_unit_bindings`.
-#[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
-    ensures
-        eligible == (!place_empty && place_len <= max_key_bytes && !already_loaded && at_cell),
-))]
-pub fn preload_binding_eligible(
-    place_empty: bool,
-    place_len: usize,
-    max_key_bytes: usize,
-    already_loaded: bool,
-    at_cell: bool,
-) -> bool {
-    !place_empty && place_len <= max_key_bytes && !already_loaded && at_cell
-}
-
-/// Whether resolved binding evidence keeps the proposed unit open (either `Live` or `Vacant`).
-#[cfg_attr(verus_keep_ghost, verus_spec(open =>
-    ensures
-        open == (is_live || is_vacant),
-))]
-pub fn binding_unit_is_open(is_live: bool, is_vacant: bool) -> bool {
-    is_live || is_vacant
 }
 
 /// Whether `definitions_arc` may share the snapshot-memoized definitions map.

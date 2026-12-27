@@ -167,8 +167,6 @@ pub(super) enum AfterCutControl {
         turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool,
         custody_edep: Option<u64>,
-        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
-        adoption: rtdb_typed_model::erase::binding::AdoptionEvidence,
         /// The closed units that the publication looked up in its earlier rounds.
         looked_up: Arc<OwnAnswers>,
         reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
@@ -722,9 +720,9 @@ impl AfterCutControl {
                 let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit, &visibility).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, requirement, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, generation_lease, adoption, looked_up, reply } => {
+            Self::PublishParts { admission, requirement, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, looked_up, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, generation_lease, adoption, Some(looked_up)).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt, requirement).await.map_err(Anomaly::from)
                 }.await;
@@ -808,17 +806,13 @@ impl WriterHandle {
     ) -> Result<StagedPart> {
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         let body = rtdb_writer_index::publication::directory::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
-        let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
+        let mut reordering = super::Reordering::new(super::reorder_caller_end(None, admission.grant));
         loop {
-            let mut applied = self.watch_applied();
             let result = self.call_keyed(|reply| AfterCutControl::StagePart {
                 admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),
                 visibility: visibility.clone(), reply,
             }).await;
             match result {
-                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.reorder(&mut reordering, &mut applied, error).await?;
-                }
                 Err(error) if super::Reordering::looks_up(&error) => self.look_up(&mut reordering, &looked_up, error).await?,
                 result => return result,
             }
@@ -841,7 +835,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None, None, None).await
+        self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
@@ -850,24 +844,18 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
-        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
-        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        use crate::erasure::ProbeRound;
-
-        let mut reordering = super::Reordering::new(super::binding_caller_end(within, admission.grant));
-        let mut probes = ProbeRound::new(descendant_reader);
+        let mut reordering = super::Reordering::new(super::reorder_caller_end(within, admission.grant));
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_publication(|reply| AfterCutControl::PublishParts {
                 admission, requirement, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
-                turn: turn.clone(), require_turn_support, custody_edep, 
-                generation_lease: generation_lease.clone(), adoption: probes.evidence(),
+                turn: turn.clone(), require_turn_support, custody_edep,
                 looked_up: Arc::clone(&looked_up), reply,
             }).await;
             if let super::Attempt::Answered(result) = self.finish_attempt(
-                result, &mut reordering, &mut applied, &looked_up, &mut probes,
+                result, &mut reordering, &mut applied, &looked_up,
             ).await? {
                 return result;
             }
@@ -1217,7 +1205,6 @@ impl WriterHandle {
             child, from, window, terms, reply,
         }).await
     }
-
 
     pub async fn restore_cap_time(&self, version: Version) -> Result<Option<Timestamp>> {
         self.call_control(|reply| WriterControl::RestoreCapTime { version, reply }).await

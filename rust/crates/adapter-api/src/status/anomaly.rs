@@ -187,7 +187,6 @@ fn incorrect_refusal(error: &Anomaly) -> Reason {
 
 fn query_refusal(error: &Anomaly) -> Reason {
     match refusal_step::query_leaf(error.code.detail, matches!(error.kind, Kind::Incorrect(IncorrectKind::RowPageUnbounded))) {
-        QueryLeaf::ShortId => Reason::UnitIdTooShort(Empty {}),
         QueryLeaf::Predicate => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         QueryLeaf::Unbounded => Reason::RowPageUnbounded(Empty {}),
         QueryLeaf::Witness => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
@@ -897,7 +896,6 @@ mod tests {
             (public::RESERVATION_DISABLED.code(), Reason::ReservationDisabled(Empty {})),
             (public::INVALID_PREDICATE.code(), Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail { code: "rtdb.test/any-text".into(), detail: String::new() })),
             (public::MEMBER_IPV4.code(), Reason::MemberIpv4(Empty {})),
-            (public::UNIT_ID_TOO_SHORT.code(), Reason::UnitIdTooShort(Empty {})),
             (public::INVALID_READ_WITNESS.code(), Reason::InvalidReadWitness(Default::default())),
             (Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(), Reason::RowPageUnbounded(Empty {})),
             (public::ERASED_AGGREGATE_FIELD.code(), Reason::ErasedAggregateField(Empty {})),

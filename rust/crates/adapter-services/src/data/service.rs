@@ -551,23 +551,21 @@ pub(crate) fn relayed_feed(
     })
 }
 
-
 fn needed(feature: &str) -> Needed {
     match feature {
         OWNER_RELAY_FEATURE => Needed::OwnerFeeds,
-        "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => Needed::FamilyMembers,
         _ => Needed::Nothing,
     }
 }
 
-fn advertised_capabilities(owner_feeds: bool, family_members: bool) -> proto::Capabilities {
+fn advertised_capabilities(owner_feeds: bool) -> proto::Capabilities {
     let mut reply = verbs::capabilities();
-    reply.features.retain(|name| has(Listener { owner_feeds, family_members }, needed(name)));
+    reply.features.retain(|name| has(Listener { owner_feeds }, needed(name)));
     reply
 }
 
-fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_members: bool) -> Result<(), Status> {
-    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_members }, needed(name)))
+fn require_features(metadata: &MetadataMap, owner_feeds: bool) -> Result<(), Status> {
+    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds }, needed(name)))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -853,7 +851,7 @@ impl DataService {
     }
 
     fn require_features(&self, metadata: &MetadataMap) -> Result<(), Status> {
-        require_features(metadata, self.supports_owner_feeds(), false)
+        require_features(metadata, self.supports_owner_feeds())
     }
 
     pub(super) fn admit_controls(&self, admitted: &Admitted, metadata: &MetadataMap, acquire_scan_permit: bool) -> Result<RequestControls, Status> {
@@ -1018,7 +1016,6 @@ impl DataService {
             writer_epoch,
         )
     }
-
 
     /// Admits a database-routed call needing `needed` on the database named `name`: a capability must grant the right,
     /// and configured access must authorize it on the name (and, served from this node's catalog, read it). Through
@@ -1928,7 +1925,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
         let caller = rtdb_grpc::caller::effective_capabilities(admitted.principal()).map_err(pre)?;
-        let offered = advertised_capabilities(self.supports_owner_feeds(), false);
+        let offered = advertised_capabilities(self.supports_owner_feeds());
         Ok(Response::new(proto::Capabilities { caller: Some(caller), ..offered }))
     }
 }
@@ -2214,11 +2211,11 @@ mod tests {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, "typed.describe, typed.stage-lease, typed.speculative-read, typed.table-versions".parse().unwrap());
         metadata.append(REQUIRE_HEADER, OWNER_RELAY_FEATURE.parse().unwrap());
-        require_features(&metadata, true, false).unwrap();
+        require_features(&metadata, true).unwrap();
         metadata.append(REQUIRE_HEADER, "typed.total-frame, typed.future".parse().unwrap());
 
         let forwarded = relayed(&metadata, ());
-        let error = require_features(forwarded.metadata(), true, false).unwrap_err();
+        let error = require_features(forwarded.metadata(), true).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
         let wire = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         let detail = rtdb_wire::error::v1::Error::decode(wire).unwrap();
@@ -2232,14 +2229,14 @@ mod tests {
     fn a_relayed_call_carries_every_requirement_and_the_receiver_judges_each() {
         let mut metadata = MetadataMap::new();
         metadata.append(REQUIRE_HEADER, "typed.describe".parse().unwrap());
-        require_features(relayed(&metadata, ()).metadata(), false, false).unwrap();
+        require_features(relayed(&metadata, ()).metadata(), false).unwrap();
 
         // A build is no feature, so a caller cannot be held to one.
         metadata.append(REQUIRE_HEADER, format!("admission.served-revision={}", "a".repeat(40)).parse().unwrap());
         metadata.append(REQUIRE_HEADER, "typed.future".parse().unwrap());
         let forwarded = relayed(&metadata, ());
         assert_eq!(forwarded.metadata().get_all(REQUIRE_HEADER).iter().count(), 3);
-        let error = require_features(forwarded.metadata(), false, false).unwrap_err();
+        let error = require_features(forwarded.metadata(), false).unwrap_err();
         assert_eq!(error.code(), tonic::Code::FailedPrecondition);
     }
 
@@ -2440,49 +2437,31 @@ mod tests {
         assert!(rtdb_wire::pool_relay::owner_feed_path(data_paths::CHANGES));
         assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
 
-        let reply = advertised_capabilities(true, false);
+        let reply = advertised_capabilities(true);
         let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
         assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
-        require_features(&metadata, true, false).unwrap();
+        require_features(&metadata, true).unwrap();
 
-        let reply = advertised_capabilities(false, false);
+        let reply = advertised_capabilities(false);
         assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
-        let error = require_features(&metadata, false, false).unwrap_err();
+        let error = require_features(&metadata, false).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
     #[test]
-    fn the_unit_binding_features_need_a_listener_that_reaches_family_members() {
-        for feature in ["typed.unit-binding-adoption", "typed.unit-binding-lineage"] {
-            let mut metadata = MetadataMap::new();
-            metadata.append(REQUIRE_HEADER, feature.parse().unwrap());
-            require_features(&metadata, false, true).unwrap();
-            assert!(advertised_capabilities(false, true).features.iter().any(|name| name == feature));
-            assert!(advertised_capabilities(true, false).features.iter().all(|name| name != feature));
-            let error = require_features(&metadata, true, false).unwrap_err();
-            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(unmet)) if unmet.feature == feature));
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    fn scope_keys_are_available_on_every_listener() {
+        for owner in [false, true] {
+            assert!(advertised_capabilities(owner).features.iter().any(|name| name == "typed.scope-keys"));
         }
-    }
-
-    #[test]
-    fn capabilities_publish_the_home_unit_prefix() {
-        use rtdb_value::key_id::HOME_UNIT_PREFIX;
-
-        let reply = verbs::capabilities();
-        let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
-        assert!(decoded.features.iter().any(|name| name == "units.home-prefix"));
-        assert_eq!(decoded.home_unit_prefix, Some(HOME_UNIT_PREFIX));
     }
 
     #[test]
     fn ranked_read_and_change_requirements_reach_direct_and_relayed_owners() {
         let required = "typed.delete-before-image,typed.change-projection,typed.change-transition,typed.vector-closed-distance";
         for owner in [false, true] {
-            let reply = advertised_capabilities(owner, false);
+            let reply = advertised_capabilities(owner);
             let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
             let mut metadata = MetadataMap::new();
             metadata.append(REQUIRE_HEADER, required.parse().unwrap());
@@ -2495,10 +2474,9 @@ mod tests {
                 assert!(forwarded.metadata().get_all(REQUIRE_HEADER).iter()
                     .any(|value| value.to_str().unwrap().split(',').any(|feature| feature == name)));
             }
-            require_features(forwarded.metadata(), owner, false).unwrap();
+            require_features(forwarded.metadata(), owner).unwrap();
         }
     }
-
 
     fn erase() -> SubmitRequest {
         SubmitRequest {
@@ -2507,7 +2485,7 @@ mod tests {
             mutations: vec![proto::Mutation {
 
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                    generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
+                    units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
                     requested_micros: None, listed: Some(1),
                 })),
@@ -2530,13 +2508,12 @@ mod tests {
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
             id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
-        }), units: Vec::new() })) });
+        }), scope_keys: Vec::new() })) });
         assert!(!erases_only(&mixed), "an erase beside a delete is a write");
         let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
         assert!(!erases_only(&write), "a write never wakes a suspended database");
         assert!(!erases_only(&SubmitRequest { mutations: Vec::new(), ..erase() }), "a submit with no mutation erases nothing");
     }
-
 
     #[tokio::test]
     async fn table_versions_at_read_and_submit_cuts() {
@@ -3591,7 +3568,6 @@ mod tests {
     async fn data_service_scan_admission_preserves_interactive_headroom_and_fast_rejects_expired_deadlines() {
         use rtdb_database::serving::ServingCatalog;
         use rtdb_value::error::Overload;
-
 
         let monotonic = rtdb_effects::system::monotonic();
         let wall = rtdb_effects::system::wall();

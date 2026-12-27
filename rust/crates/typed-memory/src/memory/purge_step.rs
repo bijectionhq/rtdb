@@ -341,11 +341,3 @@ pub fn full_snapshot_erase_valid(
 pub fn settled_observed_time_valid(observed: i64, erased_time: i64) -> bool {
     observed >= erased_time
 }
-
-/// Checks whether a probed live binding's `issued` version does not outrun the descendant's `position`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> issued <= position,
-))]
-pub fn probe_binding_issued_valid(issued: u64, position: u64) -> bool {
-    issued <= position
-}

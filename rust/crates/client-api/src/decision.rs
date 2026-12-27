@@ -164,7 +164,6 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
         Refusal::InvalidKey => not_applied(Kind::Incorrect(IncorrectKind::Invalid), "The retry key is invalid"),
         Refusal::StoredContradiction { .. } => not_applied(Kind::Fault(FaultKind::Internal), "The stored rows of a table contradict each other"),
         Refusal::HistoryRegressed { .. } => Some(SubmitError::NotApplied(Anomaly::from_code(public::REGRESSED.code(), "The history of the database went back"))),
-        Refusal::BindingProbeRetired => not_applied(Kind::Conflict(ConflictKind::EraseRetired), "An erase entry has retired"),
         cause => passing(cause),
     }
 }
@@ -172,27 +171,26 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
 /// The error in the place of a refusal that the same request may not meet again.
 fn passing(cause: &Refusal) -> Option<SubmitError> {
     match cause {
-        Refusal::BindingParked | Refusal::ReservationDeferred { .. } => {
+        Refusal::ReservationDeferred { .. } => {
             not_applied(Kind::Busy(BusyKind::Busy), "Another decision came between")
         }
-        Refusal::EvidenceUnavailable | Refusal::BindingUnread { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BoundUnread { .. }
+        Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. }
         | Refusal::UniqueUnread(_) =>
             not_applied(Kind::Unavailable(UnavailableKind::Unavailable), "The evidence of the decision could not be read"),
         // `undecided` has answered these.
         Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } | Refusal::InvalidKey | Refusal::StoredContradiction { .. }
-        | Refusal::HistoryRegressed { .. } | Refusal::BindingProbeRetired
+        | Refusal::HistoryRegressed { .. }
         // Every other one judges the request. Each is named, so that a new one is placed where it is added.
         | Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
         | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. }
         | Refusal::AssertFailed { .. } | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. }
         | Refusal::Expired { .. } | Refusal::UnknownTable { .. }
         | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. } | Refusal::InvalidMutation { .. }
-        | Refusal::IncompatibleDefinition { .. } | Refusal::KeyConflict | Refusal::Erased { .. } | Refusal::BindingClosed { .. }
-        | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. } | Refusal::GenerationBelowFloor { .. }
+        | Refusal::IncompatibleDefinition { .. } | Refusal::KeyConflict | Refusal::Erased { .. }
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
         | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter
-        | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort => None,
+        | Refusal::Fence(_) | Refusal::IncarnationChanged => None,
     }
 }
 

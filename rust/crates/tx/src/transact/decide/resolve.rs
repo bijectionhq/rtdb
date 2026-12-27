@@ -42,7 +42,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         return Err(invalid_record());
     }
     if !resolve_step::resolution_metadata(
-        tx.metadata.has_non_staging_edits(), tx.metadata.generation_floors().is_some(),
+        tx.metadata.has_non_staging_edits(),
         tx.staging_settlement().map(|_| tx.has_erasure_staging_release()),
     ) {
         return Err(invalid_record());
@@ -156,7 +156,7 @@ mod tests {
             receipt: Receipt {
                 key: key.key, basis: Basis::new([2; 16], 7), system_time: Timestamp(30),
                 outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, decision: None, 
+                reservation_guard: None, decision: None,
             },
             fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 0, more: false }],
@@ -207,7 +207,7 @@ mod tests {
                     receipt: Receipt {
                         key: key.key, basis: Basis::new(member, 7), system_time: Timestamp(30),
                         outcome: Outcome::Then, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                        reservation_guard: None, decision: None, 
+                        reservation_guard: None, decision: None,
                     },
                     fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
                     effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],

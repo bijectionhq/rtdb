@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::{Mutation, Submit, new_units};
-use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome};
+use crate::judge::BatchOutcome;
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
 /// or a keyed hash of the retry key under a secret RTDB never sees. It hides nothing where the retry key itself can be
@@ -114,31 +114,23 @@ pub struct ArmEffects {
     pub closed: BTreeSet<KeyId>,
     /// The earliest time its erases were asked for ([`super::erase_requested`]).
     pub erase_requested: Option<Timestamp>,
-    /// The generation floors it raises.
-    pub floors: BTreeMap<[u8; 32], GenerationFloor>,
 }
 
 impl ArmEffects {
     pub fn of(ops: &[Mutation]) -> Self {
         let mut effects = Self {
-            floors: GenerationFloors::of_arm(ops).entries().clone(), erase_requested: super::erase_requested(ops), ..Self::default()
+            erase_requested: super::erase_requested(ops), ..Self::default()
         };
         for op in ops { effects.note(op); }
         effects
     }
 
-    /// Adds what the writes of `op` do not show, beside the floors.
+    /// Adds what the writes of `op` do not show.
     fn note(&mut self, op: &Mutation) {
         match op {
             Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| KeyId::of(unit))),
             _ => {}
         }
-    }
-
-    pub fn raised(&self) -> GenerationFloors {
-        let mut raised = GenerationFloors::default();
-        for (&protection, &floor) in &self.floors { raised.raise(protection, floor); }
-        raised
     }
 }
 
@@ -149,10 +141,7 @@ impl Submit {
     pub fn denied_units(&self, outcome: &BatchOutcome) -> BTreeSet<Vec<u8>> {
         let BatchOutcome::Refused(cause) = outcome else { return BTreeSet::new() };
         if cause.bound_denial().is_none() { return BTreeSet::new(); }
-        let ops = &self.ops;
-        let mut units = new_units(ops);
-        units.extend(ops.iter().flat_map(Mutation::binding_refs).map(|binding| binding.intent.unit().bytes()));
-        units
+        new_units(&self.ops)
     }
 }
 

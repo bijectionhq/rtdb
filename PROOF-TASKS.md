@@ -47,26 +47,12 @@ the state when the task was written.
 Bind these premises to hosted staging, conditional register operations and the deployed listing provider before claiming physical correspondence.
 The unstaged lower-level projection has no such staging witness.
 
-**Kernel 32 generation floors.**
-[Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) connects the
-[unit encoding](rust/crates/value/src/key_id.rs) to the rule in
-[GenerationFloors](rust/crates/typed-model/src/generation_floor.rs).
-`generation_wire` and `generation_unique` characterize the domain, exact
-widths and big-endian fields. `iterated_closes` proves that taking the maximum
-for one protection over the selected operations commutes with joining its
-prior floor. `selected_notice_exact` and `notice_unit` require a real unit
-of this arm at the reported maximum. An older close in the predecessor
-cannot supply that witness. `checked_family_admission` and `generation_refusal`
-separate a missing publication, a missing protection in a supplied publication,
-and an ordered floor refusal. The [cases](verification/cases/lean-GenerationFloor.json)
-exercise the model and its controls.
-
-Production correspondence still requires the selected branch and exact erase
-inputs, the Rust codec and digest binding, section decoding, publication
-freshness and the checked route into all three calls of
-[`taints`](rust/crates/tx/src/transact/state.rs). The pointwise model assumes
-the supplied arm metadata matched the recomputation. Physical destruction,
-reader safety and settlement of notices remain separate obligations.
+**Kernel 32 opaque erasure scopes.**
+Replace the generation-floor model and its controls with exact membership in the set of closed erasure-key IDs.
+Show that a closure denies every subsequent put, delete and retract carrying that key, including on forks and restores.
+An unequal key with a shared prefix must stay independent.
+Connect the wire decoder, recorded writes, predecessor reads and physical erasure to the same set of keys.
+Physical destruction, reader safety and notice settlement remain separate obligations.
 
 **Evidence boundary at Kernel 23 entry.**
 Task status tracks work, including incomplete correspondence.

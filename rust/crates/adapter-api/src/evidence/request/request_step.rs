@@ -24,11 +24,3 @@ pub(super) fn whole_key<K, E>(decoded: Result<K, E>) -> Option<K> {
 pub(super) fn unsigned_flag() -> bool {
     false
 }
-
-/// The lease of the attempt, as the digest has it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@.len() == 0,
-))]
-pub(super) fn unsigned_lease() -> Vec<u8> {
-    Vec::new()
-}

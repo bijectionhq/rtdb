@@ -125,11 +125,10 @@ impl VersionMask {
         Self { catalog: true, erasure: true, tables: versions.tables.keys().cloned().collect() }
     }
 
-    /// Adds what one entry of a committed record advances. `gates` says that the rows of its table decide what an erase
-    /// reaches. `table` is the table that the entry names, and `None` where it names none or one that has no version.
-    pub fn record(&mut self, entry: Entry, gates: bool, table: Option<&TableRef>) {
+    /// Adds the changes to the catalog, erasure and table versions made by one entry.
+    pub fn record(&mut self, entry: Entry, table: Option<&TableRef>) {
         self.catalog = either(self.catalog, moves_catalog(entry));
-        self.erasure = either(self.erasure, moves_erasure(entry, gates));
+        self.erasure = either(self.erasure, moves_erasure(entry));
         if let Some(table) = table && moves_table(entry) { self.add(table); }
     }
 
@@ -273,9 +272,9 @@ mod tests {
     #[test]
     fn one_commit_advances_a_table_once_however_many_rows_it_writes() {
         let mut mask = VersionMask::default();
-        for wrote in [Entry::Row, Entry::Erases, Entry::Unnamed, Entry::Defines] { mask.record(wrote, false, Some(&table("grants"))); }
-        for quiet in [Entry::Keeps, Entry::Places, Entry::Closes] { mask.record(quiet, false, Some(&table("control"))); }
-        mask.record(Entry::Row, false, None);
+        for wrote in [Entry::Row, Entry::Erases, Entry::Unnamed, Entry::Defines] { mask.record(wrote, Some(&table("grants"))); }
+        for quiet in [Entry::Keeps, Entry::Places, Entry::Closes] { mask.record(quiet, Some(&table("control"))); }
+        mask.record(Entry::Row, None);
         assert_eq!(mask.tables().collect::<Vec<_>>(), [&table("grants")]);
         let versions = TableVersions::default().advanced(&mask);
         assert_eq!((versions.table(&table("grants")), versions.table(&table("control"))), (1, 0));

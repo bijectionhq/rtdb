@@ -115,11 +115,11 @@ pub(super) fn resolution_receipt(
 
 /// An edit is permitted only when it releases the erased stock.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!edits && !floors && settlement != Some(false)),
+    ensures out == (!edits && settlement != Some(false)),
 ))]
 // lean-link: erase_admission = RTDB.Writer.EraseAdmission.resolutionMetadata
-pub(super) fn resolution_metadata(edits: bool, floors: bool, settlement: Option<bool>) -> bool {
-    if edits || floors { return false; }
+pub(super) fn resolution_metadata(edits: bool, settlement: Option<bool>) -> bool {
+    if edits { return false; }
     match settlement { Some(release) => release, None => true }
 }
 

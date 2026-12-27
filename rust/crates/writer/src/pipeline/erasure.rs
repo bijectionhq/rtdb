@@ -13,7 +13,6 @@ use rtdb_value::error::AfterApply;
 use cover_step::{Arming, Job};
 use owed_run::{Ask, Refusal, Told};
 
-mod adoption;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -21,7 +20,6 @@ mod erasure_step;
 pub(super) use erasure_step::unreflected_erase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod finish_run;
-pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_run;
@@ -724,7 +722,7 @@ impl ErasureView<'_> {
     pub async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
     ) -> Result<rtdb_tx::transact::GuardedWrite> {
-        let mut request = self.admit_unit_bindings(request.clone()).await?;
+        let mut request = request.clone();
         let ancestors = self.database.require_prefix()?.transactions.head().meta.ancestors();
         let submits_erase = request.adapter_submit().is_some_and(|(_, submit)| submit.erases());
         if !erasure_step::ancestry_probe_needed(ancestors.is_empty(), submits_erase) {
@@ -752,7 +750,6 @@ impl ErasureView<'_> {
         }
         Ok(true)
     }
-
 
     /// Reads the chain without the ancestor mark lease. Historical reads can use the durable masks even when their
     /// captured replica has not folded the corresponding log records. The read applies the committed mask directly, at
@@ -1107,11 +1104,11 @@ impl ErasureView<'_> {
         };
         // The deadline is the receipt's own: the head's list drops one that passed, and an erase can be late when it commits.
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
-            after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(), 
+            after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(),
             position, t_e: owed.t_e(), erase_by: owed.erase_by(), requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
-        }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.custody_edep()).await
+        }, owed.kept_totals().clone(), owed.custody_edep()).await
     }
 }
 

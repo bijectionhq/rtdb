@@ -236,8 +236,8 @@ pub open spec fn image_required_spec(copies: bool, hold: bool) -> bool {
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.mayLimitHistory
-pub open spec fn may_limit_history_spec(changed: bool, system: bool) -> bool {
-    !changed && !system
+pub open spec fn may_limit_history_spec(changed: bool) -> bool {
+    !changed
 }
 
 // lean-link: erase_part = RTDB.Erase.PartRead.removePosting
@@ -262,9 +262,9 @@ pub(super) fn image_required(copies: bool, hold: bool) -> bool {
 }
 
 /// Only a names-only read of an unchanged application row can defer versions.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_limit_history_spec(changed, system)))]
-pub(super) fn may_limit_history(changed: bool, system: bool) -> bool {
-    !system && !changed
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_limit_history_spec(changed)))]
+pub(super) fn may_limit_history(changed: bool) -> bool {
+    !changed
 }
 
 /// Only a known absence of later carriers permits removing the posting.

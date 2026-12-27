@@ -33,7 +33,6 @@ pub struct Held {
     /// Erases that name their rows in several entries, and what is known of them.
     pub parts: usize,
     /// Protections of which a generation was purged.
-    pub generations: usize,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -43,7 +42,7 @@ impl Held {
     /// All records together, without a bound.
     pub open spec fn total(self) -> nat {
         self.rows as nat + self.entries as nat + self.custody as nat + self.closed as nat + self.erases as nat
-            + self.erase_units as nat + self.resolutions as nat + self.parts as nat + self.generations as nat
+            + self.erase_units as nat + self.resolutions as nat + self.parts as nat
     }
 }
 
@@ -60,6 +59,5 @@ impl Held {
     pub fn subjects(self) -> usize {
         self.rows.saturating_add(self.entries).saturating_add(self.custody).saturating_add(self.closed).saturating_add(self.erases)
             .saturating_add(self.erase_units).saturating_add(self.resolutions).saturating_add(self.parts)
-            .saturating_add(self.generations)
     }
 }

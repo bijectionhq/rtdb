@@ -25,74 +25,8 @@ crate::pipeline::test_support::cases::typed_submission_fixture!();
 const UNIT: &[u8] = b"unit/subject";
 const OTHER_UNIT: &[u8] = b"unit/other";
 
-/// A unit of the row `id` alone. A unit has at least eight bytes.
+/// A unit of the row `id` alone.
 fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
-
-#[tokio::test]
-async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
-    use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let declare = submission(&cell, &writer, 91, vec![], vec![adapter::Mutation::DefineGoverned {
-        def: binding::definition(), visibility: ScopeTagColumn { column: "_place".into() },
-    }]);
-    assert!(matches!(submit(&mut writer, epoch, declare).await.adapter, Some(Evidence::Applied { .. })));
-
-    let place = b"singleton".to_vec();
-    let subject = [42; 32];
-    let key = rtdb_value::place::row_key(&place, &subject);
-    let rtdb_domain::cell::Cell::At(binding_cell) =
-            rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
-        else { panic!("the binding has a numeric cell"); };
-    let old = BoundUnit::new_dated(binding_cell, 0, [1; 10]).unwrap();
-    let fresh = BoundUnit::new_dated(binding_cell, 0, [2; 10]).unwrap();
-    let binding = BindingRef { place, subject, intent: BindingIntent::Propose(old) };
-    let blind = ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
-    let carrier = |id: &[u8], binding: BindingRef| {
-        let adapter::Mutation::Put { table, row } = put_value(id, b"carrier") else { unreachable!() };
-        adapter::Mutation::PutBound { table, row, bindings: vec![binding] }
-    };
-    let request = submission(&cell, &writer, 92, vec![], vec![carrier(b"first", binding.clone())]);
-    let first = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), blind.clone()).await.unwrap();
-    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })));
-    let retry = writer.writes().adapter_submit(epoch, PRINCIPAL, request, blind.clone()).await.unwrap();
-    assert!(retry.replayed);
-    assert_eq!(retry.basis, first.basis);
-
-    let read_unit = |rows: Vec<(Vec<u8>, StructFields<Value>)>| {
-        let [(_, stored)] = rows.as_slice() else { panic!("one carrier") };
-        let Some(Value::List(units)) = stored.get("_units") else { panic!("carrier units") };
-        let [unit] = units.iter().map(|unit| match unit.as_ref() {
-            Value::Binary(bytes) => bytes.clone(),
-            _ => panic!("a binary unit"),
-        }).collect::<Vec<_>>().try_into().unwrap();
-        BoundUnit::from_bytes(&unit).unwrap()
-    };
-    assert_eq!(read_unit(stored_rows(&writer).await), old);
-    let different = BindingRef { intent: BindingIntent::Propose(fresh), ..binding.clone() };
-    let conflict = submission(&cell, &writer, 96, vec![], vec![carrier(b"conflict", different.clone())]);
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, conflict, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingConflict {
-        mutation: 0, current: old, binding_ref_index: 0, binding_ref: different.clone(),
-    })));
-    let erase = submission(&cell, &writer, 93, vec![], vec![erase_unit(&old.bytes())]);
-    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let stale = submission(&cell, &writer, 94, vec![], vec![carrier(b"stale", binding.clone())]);
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, stale, blind.clone()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BindingClosed {
-        mutation: 0, binding_ref_index: 0, binding_ref: binding,
-    })));
-    let next = submission(&cell, &writer, 95, vec![], vec![carrier(b"next", different.clone())]);
-    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, next, blind.clone()).await.unwrap().adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(read_unit(stored_rows(&writer).await), fresh);
-    let twice = submission(&cell, &writer, 97, vec![], vec![put_unit(b"next", b"replaced", b"unit/plain"), carrier(b"next", different)]);
-    assert!(matches!(writer.writes().adapter_submit(epoch, PRINCIPAL, twice, blind).await.unwrap().adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(read_unit(stored_rows(&writer).await), fresh);
-    assert_eq!(read_unit(stored_rows(&cell.reader(DATABASE).await).await), fresh);
-}
 
 /// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
 async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
@@ -272,8 +206,7 @@ async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_rece
 async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
     use rtdb_typed_model::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_typed_model::generation_floor::GenerationFloor;
-    use rtdb_value::{coord::DatabaseId, key_id::GenerationUnit};
+    use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -299,15 +232,13 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     ]);
     assert!(matches!(submit(&mut writer, epoch, raise).await.adapter, Some(Evidence::Applied { .. })));
 
-    let unit = GenerationUnit { protection: [7; 32], generation: 4 };
-    let purge = submission(&cell, &writer, 3, vec![], vec![erase_unit(&unit.to_unit())]);
+    let purge = submission(&cell, &writer, 3, vec![], vec![erase_unit(&[7, 0])]);
     assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
 
     let reader = cell.reader(DATABASE).await;
     let head = reader.head();
     assert_eq!(head.meta.named_generation(&key, head.cut().basis.version()), Some(global.basis.version()));
     assert_eq!(head.meta.fence_floors().get(fence).unwrap().value, value);
-    assert_eq!(head.meta.generation_floors().get(&unit.protection), GenerationFloor::AtLeast(5));
 }
 
 #[tokio::test]
@@ -1045,8 +976,6 @@ async fn a_capped_fork_of_a_database_that_has_not_settled_its_ancestors_erase_co
         assert_eq!(kept_totals(&middle.head(), &definition), [1, 1, 2], "capped: {capped}");
     }
 }
-
-
 
 #[tokio::test]
 async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
@@ -2557,7 +2486,6 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
     assert_eq!(adapter_rows(&writer).await, [(b"k".to_vec(), b"v".to_vec())]);
 }
 
-
 #[tokio::test]
 async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     use rtdb_typed_model::model::{IndexDef, IndexKind, Value as CellValue};
@@ -2585,7 +2513,6 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, replace).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
 }
-
 
 /// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
 /// of the same row that carries none stays visible at the head and in history.
@@ -3469,39 +3396,6 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
     assert!(fresh.ticket.sequence() > marker);
 }
 
-#[tokio::test]
-async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
-    use rtdb_writer_index::publication::PublicationAdmission;
-    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed_model::generation_floor::GenerationLease;
-    use rtdb_value::key_id::GenerationUnit;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _epoch) = writer_with_history(&cell).await;
-    let binding = writer.writes().adapter_writer().await.unwrap();
-    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
-    let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([81; 16]).unwrap() };
-    let key = PartKey { cell: PartCell::HOME, name: b"wrapped".to_vec() };
-    let unit = GenerationUnit { protection: [8; 32], generation: 1 };
-    let part = Part::new(vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())]).unwrap();
-    let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
-    let publish = async |writer: &mut WriterCore, lease| {
-        writer.publish_publication_ordered(admission, &id, staged.manifest, None, None,
-            DecisionScope::unrestricted(), Default::default(), false, None, lease, Default::default(), None).await
-    };
-    let lease = |until| Some(GenerationLease::new([1; 16], 4, Timestamp(until), [unit]).unwrap());
-    let expired = publish(&mut writer, lease(0)).await.unwrap();
-    assert!(matches!(expired.adapter, Some(Evidence::Unrecorded(_))));
-    assert!(adapter_rows(&writer).await.is_empty());
-    let applied = publish(&mut writer, lease(i64::MAX - 1)).await.unwrap();
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let replay = publish(&mut writer, None).await.unwrap();
-    assert!(replay.replayed);
-    assert_eq!(applied.basis, replay.basis);
-    assert_eq!(applied.adapter, replay.adapter);
-}
-
 /// Erasing the unit of a part still staged releases the part in the same record, which changes the erase's evidence after
 /// its decision was staged. The frame header commits the decision the body records, so the record opens again.
 #[tokio::test]
@@ -3570,7 +3464,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
-            DecisionScope::unrestricted(), turn, true, None, None, Default::default(), None).await
+            DecisionScope::unrestricted(), turn, true, None, None).await
     };
     let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -3769,7 +3663,6 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     assert!(matches!(unproved.adapter, Some(Evidence::Refused(_))));
     assert!(unproved.decision.is_none() && frame.is_none(), "no request was named, so none is proved");
 }
-
 
 #[tokio::test]
 async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledger() {
@@ -4947,7 +4840,6 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
     seals_exactly(Some(exact.witness), position)
 }
 
-
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
     use rtdb_index::section::Sign;
@@ -5170,14 +5062,6 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     assert_eq!(writer.write_view().adapter_exact_seal(&resent, CommitRequirement::Standard).await.unwrap(), taken, "every resend returns the original batch seal");
 }
 
-
-
-
-
-
-
-
-
 /// The first automatic expiry of the restored head lies before the one that the parked base had armed. A restore that stops
 /// before its head is public has armed it, so whoever shows that head later owes no timer.
 #[tokio::test]
@@ -5224,7 +5108,7 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
 
     let observed = log.observe_head().await.unwrap();
     let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32], 
+        database: DATABASE.into_bytes(), retry_digest: [7; 32],
         predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
         pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
@@ -5253,14 +5137,6 @@ impl rtdb_fold_persisted::obligations::DueReporter for SilentTimers {
     }
 
 }
-
-
-
-
-
-
-
-
 
 /// A seek at the head holds each key's versions visible there, and answers as the same seek over its retained history:
 /// for a counter added to across flushed files and the live index, a deleted row, a row erased by unit and then put
@@ -5339,68 +5215,6 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     assert!(history(b"hot").is_some_and(|versions| versions > 1), "its retained history holds the adds not yet compacted away");
     assert_eq!(counter_of(&writer, b"hot").await, Some(32));
     assert_eq!(held(b"back"), Some(1), "a put after the erase is the newest version");
-}
-
-async fn under_publication(
-    writer: &mut WriterCore, request: adapter::Submit, until: i64,
-    allowed: impl IntoIterator<Item = rtdb_value::key_id::GenerationUnit>,
-) -> Receipt {
-    let lease = rtdb_typed_model::generation_floor::GenerationLease::new([1; 16], 4, Timestamp(until), allowed).unwrap();
-    let request = GuardedWrite::adapter(PRINCIPAL, request).with_generation_lease(Some(lease));
-    writer.apply_transaction(&request).await.unwrap()
-}
-
-#[tokio::test]
-async fn sealed_attempts_require_a_live_publication_but_replay_does_not() {
-    use rtdb_value::key_id::GenerationUnit;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let unit = GenerationUnit { protection: [8; 32], generation: 1 };
-    let request = submission(&cell, &writer, 1, vec![], vec![put_unit(b"id", b"sealed", &unit.to_unit())]);
-    assert!(matches!(submit(&mut writer, epoch, request.clone()).await.adapter, Some(Evidence::Unrecorded(_))));
-    assert!(matches!(under_publication(&mut writer, request.clone(), 0, [unit]).await.adapter, Some(Evidence::Unrecorded(_))));
-    assert!(adapter_rows(&writer).await.is_empty());
-    let applied = under_publication(&mut writer, request.clone(), i64::MAX - 1, [unit]).await;
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
-    let replay = under_publication(&mut writer, request, 0, []).await;
-    assert_eq!(applied.basis, replay.basis);
-    assert_eq!(applied.adapter, replay.adapter);
-}
-
-#[tokio::test]
-async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purge() {
-    use rtdb_typed_model::generation_floor::GenerationFloor;
-    use rtdb_value::key_id::GenerationUnit;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let generation = |protection, generation| GenerationUnit { protection: [protection; 32], generation }.to_unit();
-    let adapter::Mutation::Put { table, mut row } = put_unit(b"wrapped", b"sealed", &generation(9, 8)) else { unreachable!() };
-    row.units.insert(generation(7, 3));
-    let stale = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Put { table: table.clone(), row: row.clone() }]));
-    let claims = rtdb_token_issuer::verify_claims_in(
-        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
-    ).await;
-    let prefetched = writer.writes().prefetch_at_snapshot(&stale, &claims).await.unwrap();
-    let purge = submission(&cell, &writer, 2, vec![], vec![erase_unit(&generation(7, 4))]);
-    assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
-
-    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
-        else { panic!("a generation below the floor was staged") };
-    let refused = refused.receipt();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
-        mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
-    })));
-    assert!(adapter_rows(&writer).await.is_empty());
-
-    assert_eq!(writer.head().meta.generation_floors().get(&[7; 32]), GenerationFloor::AtLeast(5));
-    row.units = [generation(7, 5), generation(9, 8)].into();
-    let successor = submission(&cell, &writer, 4, vec![], vec![adapter::Mutation::Put { table, row }]);
-    let allowed = [GenerationUnit { protection: [7; 32], generation: 5 }, GenerationUnit { protection: [9; 32], generation: 8 }];
-    assert!(matches!(under_publication(&mut writer, successor, i64::MAX - 1, allowed).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(adapter_rows(&writer).await.len(), 1);
 }
 
 fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
@@ -5555,31 +5369,6 @@ async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_t
     assert!(!put_refused(&cell, &mut after, after_epoch, 2, b"free", b"unit/other").await);
     assert!(!put_refused(&cell, &mut root, root_epoch, 3, b"free", b"unit/other").await);
     assert!(!adapter_rows(&before).await.iter().any(|(id, _)| id == b"late"), "the refused put landed nothing");
-}
-
-#[tokio::test]
-async fn generation_purge_raises_an_already_born_forks_floor() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed_model::generation_floor::GenerationFloor;
-    use rtdb_value::key_id::GenerationUnit;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let purged = GenerationUnit { protection: [8; 32], generation: 6 };
-    let purge = submission(&cell, &root, 1, vec![], vec![erase_unit(&purged.to_unit())]);
-    assert!(matches!(submit(&mut root, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
-
-    let below = GenerationUnit { generation: 5, ..purged };
-    let stale = submission(&cell, &fork, 1, vec![], vec![put_unit(b"stale", b"rejected", &below.to_unit())]);
-    assert_eq!(submit(&mut fork, fork_epoch, stale).await.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
-        mutation: 0, protection: purged.protection, generation: 5, floor: GenerationFloor::AtLeast(7),
-    })));
-    let successor = GenerationUnit { generation: 7, ..purged };
-    let current = submission(&cell, &fork, 2, vec![], vec![put_unit(b"current", b"retained", &successor.to_unit())]);
-    assert!(matches!(under_publication(&mut fork, current, i64::MAX - 1, [successor]).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(adapter_rows(&fork).await, [(b"current".to_vec(), b"retained".to_vec())]);
 }
 
 /// R5b: a fork created after the erase from a cut before it holds no marker in the history it inherits, and still

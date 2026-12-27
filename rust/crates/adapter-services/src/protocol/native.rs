@@ -4,19 +4,19 @@ mod native_step;
 use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::typed as typed_wire;
-use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, binding_refs};
+use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use rtdb_tx_contract::premises::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use rtdb_value::reach::limit_of;
-use rtdb_wire::told::{field::present, unit::{Unit, UnitForm, unit_of}};
+use rtdb_wire::told::{field::present};
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed_model::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
+use rtdb_typed_model::{model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
 use {rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
 use tonic::Status;
@@ -32,23 +32,12 @@ pub struct SubmitFrame {
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) within: Option<HistoryWindow>,
     pub append_bytes: Option<usize>,
-    generation_lease: Option<GenerationLease>,
-}
-
-
-pub(crate) fn decode_generation_lease(bytes: &[u8]) -> Result<Option<GenerationLease>, Status> {
-    if native_step::lease_absent(bytes.len()) {
-        return Ok(None);
-    }
-    GenerationLease::decode(bytes).map(Some)
-        .ok_or_else(|| invalid_request_status("Invalid generation lease"))
 }
 
 /// Admit the frame and distinguish wire errors from the typed envelope refusal.
 pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
     let database = decode::database(&request.database_id)?;
     let _ = retry_identity(request.retry_identity.as_ref())?;
-    let generation_lease = decode_generation_lease(&request.generation_lease)?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
     let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
     let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp))
@@ -59,7 +48,7 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
         Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
         Err(AppendEnvelopeError::OverMemory(error)) => return Err(status_from_anomaly(error, RefusalEffect::NotApplied)),
     };
-    Ok(SubmitFrame { database, basis, within, append_bytes, generation_lease })
+    Ok(SubmitFrame { database, basis, within, append_bytes })
 }
 
 #[derive(Debug)]
@@ -67,7 +56,6 @@ pub enum DataSubmitError {
     Malformed(Status),
     EnvelopeExceeded,
     RequiresOrderedControl,
-    UnitIdTooShort,
     OverMemory(Anomaly),
 }
 
@@ -77,7 +65,6 @@ impl DataSubmitError {
         match self {
             Self::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             Self::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
-            Self::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             Self::OverMemory(error) => reason_for_anomaly(&error),
             Self::Malformed(status) => super::status::decode_status_refusal(&status)
                 .and_then(|refusal| refusal.reason)
@@ -129,7 +116,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
         tx::Recorded::Refused { head, cause } => refused_submit(database, Some(submit_cut_to_wire(database, head)), &cause, false),
     }
 }
-
 
 /// The reply to a submission the ordered transaction pipeline answered or recorded, from the receipt it returned.
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
@@ -196,7 +182,7 @@ pub fn lower_data_submit(
     use native_step::DataFrame;
     let frame = submit(request, wire_bytes)?;
     let ordered = native_step::ordered_frame(
-        frame.generation_lease.is_some(), request.expect_versions.is_some(), request.require_keeper_quorum,
+        request.expect_versions.is_some(), request.require_keeper_quorum,
     );
     let append_bytes = match native_step::data_frame(frame.append_bytes, ordered, frame.database.0, writer.database.0) {
         DataFrame::EnvelopeExceeded => return Err(DataSubmitError::EnvelopeExceeded),
@@ -222,7 +208,6 @@ pub struct SubmitOrder {
     pub report_work: bool,
     pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     pub custody_edep: Option<u64>,
-    pub generation_lease: Option<GenerationLease>,
     /// The versions a fresh decision requires.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
@@ -240,7 +225,6 @@ impl DecodedSubmit {
             report_work: request.report_work,
             commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
             custody_edep,
-            generation_lease: frame.generation_lease,
             versions,
             request: rtdb_adapter_api::evidence::request::submit_digest(request),
         });
@@ -345,8 +329,6 @@ fn decode_ops(
     rows: &BTreeMap<TableName, SubmitBatch>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     let ops = lower_mutations(&request.mutations, rows)?;
-    tx::validate_unit_ids(&ops)
-        .map_err(|_| DataSubmitError::UnitIdTooShort)?;
     Ok(ops)
 }
 
@@ -363,26 +345,18 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
     digest.try_into().map_err(|_| invalid_request_status("adapter permit digest must be 32 bytes"))
 }
 
-fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
-    let Unit { protection, generation } = unit_of(UnitForm { protection: &unit.protection, generation: unit.generation }).map_err(field_refused)?;
-    Ok(rtdb_value::key_id::GenerationUnit { protection, generation }.to_unit())
-}
-
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Result<(TableName, tx::PutRow), Status> {
-    use rtdb_typed_model::model::MAX_ROW_UNITS;
 
     let table = typed_wire::table(put.table.as_ref())?;
     let batch = rows.get(&table)
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
     let row = present("put.row", put.row).map_err(field_refused)?;
     let mut put_row = batch.put_row(row as usize).map_err(invalid_request_status)?;
-    if !native_step::unit_limit(put.generation_units.len(), MAX_ROW_UNITS) {
-        return Err(invalid_request_status("a put exceeds its generation unit cap"));
+    if !put_row.units.is_empty() {
+        return Err(invalid_request_status("put row must carry its erasure keys in scope_keys"));
     }
-    for unit in &put.generation_units {
-        put_row.units.insert(generation_unit(unit)?);
-    }
+    put_row.units = scope_keys(&put.scope_keys)?;
     for term in &put.terms {
         apply_term(&mut put_row, term)?;
     }
@@ -415,11 +389,13 @@ fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), 
     Ok(())
 }
 
-
-/// The units a removal carries, as a canonical set names them.
-fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
+/// Scope keys form one bounded set per mutation.
+fn scope_keys(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
+    if !native_step::unit_limit(wire.len(), rtdb_typed_model::model::MAX_ROW_UNITS) {
+        return Err(invalid_request_status("too many scope keys"));
+    }
     let units: std::collections::BTreeSet<_> = wire.iter().map(|unit| unit.to_vec()).collect();
-    if !native_step::distinct_entries(units.len(), wire.len()) { return Err(invalid_request_status("a removal repeats an erasure unit")); }
+    if !native_step::distinct_entries(units.len(), wire.len()) { return Err(invalid_request_status("a mutation repeats a scope key")); }
     Ok(units)
 }
 
@@ -432,7 +408,7 @@ fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
         id: row.id.to_vec(),
         from: limit_of("retract.from", from).map_err(field_refused)?,
         to: limit_of("retract.to", to).map_err(field_refused)?,
-        units: removal_units(&retract.units)?,
+        units: scope_keys(&retract.scope_keys)?,
     })
 }
 
@@ -469,7 +445,7 @@ fn lower_schema_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, S
             permit: permit(&drop.permit_digest)?,
         },
         None | Some(
-            Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
+            Op::Put(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
             | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => return Ok(None),
     }))
@@ -485,17 +461,12 @@ fn lower_row_op(
             let (table, row) = lower_put(put, rows)?;
             tx::Mutation::Put { table, row }
         }
-        Some(Op::PutBound(bound)) => {
-            let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
-            let (table, row) = lower_put(put, rows)?;
-            tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? }
-        }
         Some(Op::InstantSeries(edit)) => tx::Mutation::InstantSeries(typed_wire::instant_edit(edit)?),
         Some(Op::DeleteRow(delete)) => {
             let row = delete.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter delete row"))?;
             tx::Mutation::Delete {
                 table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
-                units: removal_units(&delete.units)?,
+                units: scope_keys(&delete.scope_keys)?,
             }
         }
         Some(Op::Retract(retract)) => lower_retract(retract)?,
@@ -522,8 +493,7 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
         Some(Op::Erase(erase)) => {
             erase.whole().map_err(field_refused)?;
             tx::Mutation::Erase(tx::EraseUnits {
-                units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
-                    .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
+                units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
                 permit: permit(&erase.permit_digest)?,
                 requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
             })
@@ -531,11 +501,10 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
         Some(Op::Floor(_)) => return Err(DataSubmitError::RequiresOrderedControl),
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
+            | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
         ) => return Ok(None),
     }))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -574,37 +543,27 @@ mod tests {
     }
 
     #[test]
-    fn r97_native_submit_refuses_a_short_unit() {
-        let database = DatabaseId([7; 16]);
-        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], requested_at: None });
-        let submit = tx::Submit {
-            fence_lineage: None, blinding: None,
-            database_id: LogId::of(database).bytes(),
-            retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
-            guards: vec![],
-            ops: vec![erase],
-            within: None,
-        };
-        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
-        let lowered = lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26));
-        assert!(matches!(lowered, Err(DataSubmitError::UnitIdTooShort)), "{lowered:?}");
+    fn scope_keys_are_distinct_and_bounded() {
+        let key = Bytes::from_static(&[0, 255]);
+        assert!(scope_keys(&[key.clone(), key]).is_err());
+        let keys = (0..=rtdb_typed_model::model::MAX_ROW_UNITS)
+            .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect::<Vec<_>>();
+        assert!(scope_keys(&keys).is_err());
+        assert!(scope_keys(&keys[1..]).is_ok());
     }
 
     #[test]
-    fn public_exact_generation_purge_round_trips() {
-        use rtdb_value::key_id::GenerationUnit;
-
+    fn opaque_short_scope_erase_round_trips() {
         let database = DatabaseId([7; 16]);
-        let old = GenerationUnit { protection: [5; 32], generation: 6 };
+        let old = vec![0, 255];
         let ops = vec![
-            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], requested_at: None }),
+            tx::Mutation::Erase(tx::EraseUnits { units: [old].into(), permit: [9; 32], requested_at: None }),
         ];
         let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_ops(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), ops);
     }
-
 
     #[test]
     fn a_submit_says_which_incarnation_it_is_for() {
@@ -618,7 +577,6 @@ mod tests {
         assert!(expected_incarnation(&cut).is_err());
     }
 
-
     #[test]
     fn decoded_submit_orders_its_admitted_transaction() {
         use prost::Message;
@@ -630,7 +588,7 @@ mod tests {
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]),
+                units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]),
                 requested_micros: None, listed: Some(1),
             })) }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
@@ -669,12 +627,12 @@ mod tests {
         let def = TableDef {
             table: table.clone(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: true, place_by: None,
         };
-        let generation = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 2 };
-        let second = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 4 };
+        let first = vec![0, 128];
+        let second = vec![255; 32];
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit/unit".to_vec(), generation.to_unit(), second.to_unit()].into(),
+                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit/unit".to_vec(), first.clone(), second.clone()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -723,8 +681,15 @@ mod tests {
                         def: def.clone(),
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
+                    tx::Mutation::Delete {
+                        table: table.clone(), place: b"home".to_vec(), id: b"old".to_vec(), units: [first.clone()].into(),
+                    },
+                    tx::Mutation::Retract {
+                        table: table.clone(), place: b"home".to_vec(), id: b"prior".to_vec(), from: Some(tx::Instant::At(6)),
+                        to: None, units: [first.clone(), second.clone()].into(),
+                    },
                     delta.clone(),
-                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], requested_at: None }),
+                    tx::Mutation::Erase(tx::EraseUnits { units: [first.clone(), second.clone()].into(), permit: [9; 32], requested_at: None }),
                     tx::Mutation::RequireUnique(tx::UniqueCondition {
                         table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
                     }),
@@ -776,20 +741,12 @@ mod tests {
         let table = proto::Table { schema: "app".into(), name: "rows".into() };
         let row = proto::RowId { table: Some(table), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"row") };
         let bound = |bound| Some(ValidTimeBound { bound });
-        let retract = |from, to| lower_retract(&proto::Retract { row: Some(row.clone()), from, to, units: Vec::new() });
+        let retract = |from, to| lower_retract(&proto::Retract { row: Some(row.clone()), from, to, scope_keys: Vec::new() });
         let open = || bound(Some(Bound::Unbounded(proto::Empty {})));
         assert!(matches!(retract(open(), bound(Some(Bound::AtMicros(0)))),
             Ok(tx::Mutation::Retract { from: None, to: Some(tx::Instant::At(0)), .. })));
         assert_eq!(retract(None, open()).unwrap_err().message(), "retract.from is missing");
         assert_eq!(retract(open(), bound(None)).unwrap_err().message(), "retract.to is missing");
-    }
-
-
-    #[test]
-    fn a_generation_that_was_left_out_is_not_the_first_one() {
-        let unit = |generation| generation_unit(&proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation });
-        assert_eq!(unit(Some(0)).unwrap(), rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 0 }.to_unit());
-        assert_eq!(unit(None).unwrap_err().message(), "generation is missing");
     }
 
 }

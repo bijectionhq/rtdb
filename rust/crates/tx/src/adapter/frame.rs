@@ -14,7 +14,6 @@ use crate::model::{FrameOrder, OrderFields};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
 
-
 impl OrderFields {
     /// Removing the exact nine order fields also gives the reusable
     /// immutable middle of a split SubmitFrame.
@@ -144,7 +143,7 @@ impl SubmitFrame {
             reclaimed_bounds: Vec::new(),
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
-                writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(),
+                writes: Vec::new(), adds: Vec::new(),
                 erasures: Vec::new(), rows_owed: 0,
             },
         })
@@ -289,7 +288,7 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     {
         return Err(invalid_frame());
     }
-    Ok(BatchOutcome::Writes { writes, bindings: Vec::new(), adds, erasures, rows_owed: 0 })
+    Ok(BatchOutcome::Writes { writes, adds, erasures, rows_owed: 0 })
 }
 
 /// Whether an add changed a value without a write, or results are out of order.
@@ -300,7 +299,6 @@ fn strays(
         || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
         || !erasures.is_sorted_by(|left, right| left < right)
 }
-
 
 impl SubmitFrame {
     pub(crate) fn matches_order(&self, order: &crate::model::RecordOrder) -> bool {
@@ -459,7 +457,6 @@ mod tests {
         assert!(opened.check_metadata_digest(Some([8; 32])).is_err());
         assert!(opened.check_metadata_digest(None).is_err());
     }
-
 
     #[test]
     fn retired_escrow_refusal_tag_cannot_supply_a_submit_outcome() {

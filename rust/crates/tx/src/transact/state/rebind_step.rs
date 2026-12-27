@@ -31,13 +31,6 @@ pub(super) fn plain_evidence(no_unchanged: bool, no_absent: bool, no_witnesses: 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (no_frontiers && no_births && no_probes && no_unavailable_births),
-))]
-pub(super) fn empty_adoption(no_frontiers: bool, no_births: bool, no_probes: bool, no_unavailable_births: bool) -> bool {
-    no_frontiers && no_births && no_probes && no_unavailable_births
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (no_attempt && !closed_ancestors),
 ))]
 pub(super) fn plain_turn(no_attempt: bool, closed_ancestors: bool) -> bool {
@@ -126,12 +119,12 @@ pub(super) fn frame_put(all_time: bool, no_expiry: bool, referenced: bool) -> bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (has_writes && no_bindings && no_erasures),
+    ensures out == (has_writes && no_erasures),
 ))]
 pub(super) fn clean_outcome(
-    has_writes: bool, no_bindings: bool, no_erasures: bool,
+    has_writes: bool, no_erasures: bool,
 ) -> bool {
-    has_writes && no_bindings && no_erasures
+    has_writes && no_erasures
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

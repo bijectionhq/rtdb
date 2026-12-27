@@ -82,7 +82,7 @@ impl TransactState {
         })
     }
 
-    /// Local closure markers and any binding anchors this owner can judge before installing a Stage.
+    /// Local closure markers this owner can judge before installing a Stage.
     pub fn staging_unit_reads(&self, units: &crate::publication::StageUnits) -> BTreeSet<ReadKey> {
         let head = self.head();
         let lineage_keys = head.snapshot().lineage_keys();
@@ -103,7 +103,6 @@ impl TransactState {
 
     /// Uses the same folded closures as a typed row decision, at this Stage's held head under `family`, the erases of the
     /// lineage chain. The held head alone does not name an ancestor's erase this member has not resolved.
-    /// A closed unit that a binding reference names is refused at that reference, the first in part order.
     pub fn require_staging_units_open(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &crate::publication::StageUnits,
         family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
@@ -113,11 +112,6 @@ impl TransactState {
         crate::transact::receipts::lookup_view(reads, &head, |view| {
             // Every unit is asked for first, so one round finds all that have to be looked up. The answers are given below.
             for unit in units.units() { erased_unit(view, unit).ok(); }
-            for (location, unit) in units.bound() {
-                if let Some((location, unit)) = staged_step::closed_reference((location, unit), erased_unit(view, unit))? {
-                    return Err(crate::errors::staged_binding_closed(location, unit.clone()));
-                }
-            }
             for unit in units.units() {
                 if let Some(unit) = staged_step::closed_reference(unit, erased_unit(view, unit))? {
                     return Err(Anomaly::erased(unit.clone()));

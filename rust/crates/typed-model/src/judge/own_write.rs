@@ -1,4 +1,4 @@
-//! What the judge writes without an operation that names the row: the ledgers of the bounds, the bindings of erasure units,
+//! What the judge writes without an operation that names the row: the ledgers of the bounds,
 //! and the rows that a page of the writer ends.
 //!
 //! The judge makes each such write from these types, so a table or an end that is not here cannot be written. Every end holds
@@ -27,8 +27,6 @@ pub enum OwnTable {
     Ends,
     /// How far each new bound has counted.
     Seeds,
-    LiveBindings,
-    Attachments,
 }
 
 /// Why the judge ends a row that no operation names.
@@ -42,8 +40,6 @@ pub enum Ended {
     Block,
     /// The timeline has no step at the instant any more.
     Time,
-    /// A live binding takes the place of the attachment.
-    Attachment,
     /// A page of the sweep found the row past its lifetime.
     Swept,
     /// A page of the reclamation found the generation of the ledger row ended.
@@ -55,13 +51,11 @@ impl OwnTable {
     /// Whose rows the table holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Bindings <==> self is LiveBindings || self is Attachments,
-            out is Bounds <==> !(out is Bindings),
+            out is Bounds,
     ))]
     pub fn owner(self) -> Owner {
         match self {
             Self::Parents | Self::Blocks | Self::Times | Self::Ends | Self::Seeds => Owner::Bounds,
-            Self::LiveBindings | Self::Attachments => Owner::Bindings,
         }
     }
 }

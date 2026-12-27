@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Put order is shared by ordinary puts, bound puts, and atomic adds.
+/// Put order is shared by puts and atomic adds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (table && place && id),
 ))]

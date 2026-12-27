@@ -107,7 +107,7 @@ impl Footprint {
 
     fn op(&mut self, op: &Mutation) {
         match op {
-            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => self.row(table.table_ref(), row_key(&row.place, &row.id)),
+            Mutation::Put { table, row } => self.row(table.table_ref(), row_key(&row.place, &row.id)),
             Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => {
                 self.row(table.table_ref(), row_key(place, id));
             }

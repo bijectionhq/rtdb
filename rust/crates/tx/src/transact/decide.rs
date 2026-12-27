@@ -54,10 +54,7 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 }
 
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
-    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, .. } = input;
-    if let Some((_, submit)) = request.adapter_submit() {
-        submit.validate_unit_ids()?;
-    }
+    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, .. } = input;
     // An adapter's receipt has no namespace, under any authority ([`adapter_resolve::resolve_adapter`]).
     let receipt_namespace = authority.filter(|_| request.adapter.is_none()).map(|authority| authority.receipt_namespace);
     // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
@@ -74,7 +71,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         };
         return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
             request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
-            canonical_request, typed_places, counter_epoch, answer_replays,
+            canonical_request, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound,
         });
     }
@@ -200,7 +197,7 @@ fn finish_plain<'v>(
         key: request.key.clone(), basis: answer_cut.basis, system_time: answer_cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| crate::time_window::erase_by(cut.system_time, legal_erasure_bound)).transpose()?,
-        adapter: None, reservation_guard: None, decision: None, 
+        adapter: None, reservation_guard: None, decision: None,
     };
     let Some(time) = assigned.filter(|_| !answer_only) else {
         return Ok(Decision::Answer(receipt));
@@ -223,7 +220,7 @@ fn append_plain<'v>(
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
-        adapter_frame: None, 
+        adapter_frame: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })

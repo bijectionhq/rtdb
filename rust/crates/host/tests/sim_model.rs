@@ -1953,13 +1953,12 @@ async fn verify_cold_parquet_corruption_controls(
 
 /// Submits typed batches over one table, with flushes and restarts between them, and compares the rows before and after each
 /// restart at the last commit. A restart can change the build, and the last batch is always one that this build finds from the
-/// other. A binding, a hold, a fence and a counter are always among the batches. After every restart the head holds the fence
-/// and the counters of the actor as the batches left them. A fork alone has evidence of a descendant, so
-/// `transact/tests/pairs.rs` covers the batches that need it.
+/// other. A fence and a counter are always among the batches. After every restart the head holds the fence
+/// and the counters of the actor as the batches left them.
 async fn typed_batches(world: &World) {
     use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
-    use rtdb_typed_model::{erase::binding, submit::{Evidence, Mutation, Submit}};
+    use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
     const QUARTER: i64 = 5_000;
@@ -1982,7 +1981,7 @@ async fn typed_batches(world: &World) {
                 let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(ACTOR), ..Default::default() };
                 handle.adapter_submit_ordered(
                     epoch, [7; 32], submit.clone(), None, DecisionScope::unrestricted(), Default::default(), None, options,
-                    Default::default(), None, None, None,
+                    Default::default(), None,
                 ).await
             };
             match answer.await {
@@ -2051,8 +2050,6 @@ async fn typed_batches(world: &World) {
         let unexplained = world.placed.cell.storage().reports().totals();
         assert!(unexplained.iter().all(|(_, records)| *records == 0), "seed {}: a replay cannot explain {unexplained:?}", world.seed);
         if !batches.is_empty() { world.reached("typed_batch_replayed"); }
-        if batches.contains(&Batch::Bind) { world.reached("typed_binding_replayed"); }
-        if batches.contains(&Batch::Hold) { world.reached("typed_hold_replayed"); }
         if batches.contains(&Batch::Fence) { world.reached("typed_fence_replayed"); }
         if batches.contains(&Batch::Count) { world.reached("typed_counter_replayed"); }
     }
@@ -2070,17 +2067,12 @@ async fn typed_batches(world: &World) {
     }
     let mut key = 0x7E1D_0000;
     let mut next_key = || { key += 1; key };
-    let mut at = submit(world, next_key(), Batches::define_shared()).await.expect("the bindings and the series have their tables");
-    let head = world.placed.seat(DB).maintenance().applied_head().await.unwrap();
-    let subject = rtdb_tx::typed::placer::place_row(&head, &binding::table(), &Batches::subject_key()).unwrap();
-    let rtdb_domain::cell::Cell::At(cell) = subject else { panic!("a binding has a cell") };
-    batches.cell = cell;
-
-    let mut drawn = vec![Batch::Bind, Batch::Fence, Batch::Hold, Batch::Count];
+    let mut at = submit(world, next_key(), Batches::define_shared()).await.expect("the series has its table");
+    let mut drawn = vec![Batch::Fence, Batch::Count];
     for _ in 0..8 {
         let batch = Batch::ALL[rng.below(Batch::ALL.len() as u64) as usize];
         let slot = rng.below(drawn.len() as u64 + 1) as usize;
-        if !batch.needs_descendant() { drawn.insert(slot, batch); }
+        drawn.insert(slot, batch);
     }
     let draws = drawn.len();
     drawn.push(Batch::Put);
@@ -3202,8 +3194,6 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "cold_parquet_bitflip_rejected",
         "erasure_swap_floor_retried",
         "typed_batch_replayed",
-        "typed_binding_replayed",
-        "typed_hold_replayed",
         "typed_fence_replayed",
         "typed_counter_replayed",
         "typed_log_of_another_build_replayed",

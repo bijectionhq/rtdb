@@ -49,14 +49,13 @@ pub open spec fn advances_catalog(entry: Entry) -> bool {
     }
 }
 
-/// `gates` says that the rows of the table decide what an erase reaches.
 // lean-link: epoch_step = RTDB.Read.EpochSlice.advancesErasure
-pub open spec fn advances_erasure(entry: Entry, gates: bool) -> bool {
+pub open spec fn advances_erasure(entry: Entry) -> bool {
     match entry {
         Entry::Defines => false,
         Entry::Places => false,
-        Entry::Row => gates,
-        Entry::Unnamed => gates,
+        Entry::Row => false,
+        Entry::Unnamed => false,
         Entry::Erases => true,
         Entry::Closes => true,
         Entry::Keeps => false,
@@ -89,12 +88,12 @@ pub open spec fn raise(version: nat, moved: bool) -> nat {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == advances_catalog(entry)))]
 pub fn moves_catalog(entry: Entry) -> bool { matches!(entry, Entry::Defines | Entry::Places) }
 
-/// Whether the entry advances the version of the erases. `gates` says that the rows of its table decide what an erase reaches.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == advances_erasure(entry, gates)))]
-pub fn moves_erasure(entry: Entry, gates: bool) -> bool {
+/// Whether the entry advances the version of the erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == advances_erasure(entry)))]
+pub fn moves_erasure(entry: Entry) -> bool {
     match entry {
         Entry::Erases | Entry::Closes => true,
-        Entry::Row | Entry::Unnamed => gates,
+        Entry::Row | Entry::Unnamed => false,
         Entry::Defines | Entry::Places | Entry::Keeps => false,
     }
 }

@@ -158,10 +158,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
         Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
-        Reason::UnitIdTooShort(Empty {}),
         Reason::RowPageUnbounded(Empty {}),
         Reason::Conflict(refusal::Conflict {
-            mutation_index: Some(1), places: vec![0, 2], standing: Some(refusal::conflict::Standing::Nothing(Empty {})),
+            mutation_index: Some(1), standing: Some(refusal::conflict::Standing::Owner(Bytes::from_static(b"owner"))),
         }),
         Reason::IncarnationChanged(Empty {}),
         Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
@@ -234,10 +233,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0, table: None }),
         Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0, coverage: None }),
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
-        Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
-            mutation_index: Some(0), protection: Bytes::from_static(&[9; 32]), generation: Some(7), minimum_generation: Some(8),
-        }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
+        Reason::GenerationBelowFloor(Empty {}),
         Reason::Duplicate(refusal::Duplicate::default()),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
@@ -671,7 +668,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         assert_eq!(decoded.effect(), Effect::NotApplied);
         assert_eq!(decoded.reason, Some(expected));
     };
-
 
     let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
     assert_refusal(

@@ -34,9 +34,6 @@ pub struct WriteContext<'a> {
     /// from then on (SHARD-v2 §5.1 K11). The tx never reads ambient configuration: the writer passes it here, from the state it
     /// decides over ([`crate::transact::TransactState::legal_erasure_bound`]).
     pub legal_erasure_bound: Duration,
-    /// Locates a typed row's place name under its table: the one placer ([`crate::typed::placer::declared_place`]) by
-    /// default (SHARD-v2 R33).
-    pub typed_places: crate::typed::placer::TypedPlaces,
     counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
     committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
@@ -55,7 +52,6 @@ impl<'a> WriteContext<'a> {
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-            typed_places: crate::typed::placer::declared_place,
             counter_epoch: None,
             answer_replays: None,
             committed_fence_head: None,
@@ -76,7 +72,6 @@ impl<'a> WriteContext<'a> {
         self.counter_epoch = Some(epoch);
         self
     }
-
 
 }
 
@@ -245,7 +240,6 @@ fn write_input<'a>(write: &'a crate::model::GuardedWrite, context: DecisionConte
         visibility: context.write.visibility,
         answer_replays: context.write.answer_replays,
         committed_fence_head: context.write.committed_fence_head,
-        typed_places: context.write.typed_places,
         counter_epoch: context.write.counter_epoch,
         legal_erasure_bound: context.write.legal_erasure_bound,
     }
@@ -377,7 +371,7 @@ mod tests {
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
-            request_memory: None, 
+            request_memory: None,
             anchor: Default::default(),
         }
     }

@@ -85,20 +85,6 @@ pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {
     is_err_erased_unit
 }
 
-/// Whether a sent publish decision must retry because an unrecorded adapter refusal is transient
-/// (`DescendantBindingUnread`, `BindingProbeRetired`, or `BindingProposalExpired`).
-#[cfg_attr(verus_keep_ghost, verus_spec(again =>
-    ensures
-        again == (is_descendant_unread || is_probe_retired || is_proposal_expired),
-))]
-pub fn publish_retry_again(
-    is_descendant_unread: bool,
-    is_probe_retired: bool,
-    is_proposal_expired: bool,
-) -> bool {
-    is_descendant_unread || is_probe_retired || is_proposal_expired
-}
-
 /// Whether `retire_staging_releases` skips retirement on this flush pass.
 #[cfg_attr(verus_keep_ghost, verus_spec(skip =>
     ensures

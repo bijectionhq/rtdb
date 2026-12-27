@@ -29,8 +29,6 @@ mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod submit_w29_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
@@ -38,7 +36,6 @@ mod window;
 use row_support::{RestsOn, tells_of_rows};
 use scope_ceiling::Unlabelled;
 use sorts::{Ask, Sort};
-use submit_w29_step::{BindingTables, binding_tables};
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
 pub use ordinal::SubmissionOrdinals;
 pub use columnar::ColumnarSubmitBatch;
@@ -318,7 +315,6 @@ pub enum Mutation {
     ExpireIndexStage(rtdb_domain::typed_tables::IndexStageExpiry),
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
-    PutBound { table: TableName, row: PutRow, bindings: Vec<crate::erase::binding::BindingRef> },
     /// Ends the live row. `units` are what the removal depends on, judged whether or not the row is there.
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8>, units: BTreeSet<Vec<u8>> },
     Erase(EraseUnits),
@@ -354,7 +350,7 @@ impl Mutation {
             Self::AtomicAdd(_) | Self::RequireUnique(_) => RestsOn::Stored,
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
-            | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
+            | Self::Delete { .. } | Self::Retract { .. } | Self::Erase(_)
             | Self::SweepExpired(_) | Self::ReclaimBounds(_)
             | Self::SeedBound(_) | Self::Fence(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
@@ -362,14 +358,13 @@ impl Mutation {
     }
 
     /// Whether its decision needs a keeper time that only a round gives. An append that witnesses its own time offers an
-    /// older lower bound and no upper bound. The binding of a new unit and the settlement of a due counter are judged at
+    /// older lower bound and no upper bound. The settlement of a due counter is judged at
     /// the lower bound and would be refused without cause, and an erase is stamped at the upper bound.
     pub fn needs_round(&self) -> bool { self.answers(Ask::Round) }
 
     /// Project the operation onto the sorts that [`sorts::answers`] judges.
     fn sort(&self) -> Sort {
         match self {
-            Self::PutBound { .. } => Sort::Bound,
             Self::InstantSeries(_) => Sort::Series,
             Self::Erase(_) => Sort::Erase,
             Self::AddOwnerCounter(_) => Sort::AddCounter,
@@ -392,35 +387,21 @@ impl Mutation {
             Self::ExpireIndexStage(_) => Some(Upkeep::ExpireStage),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
-            | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::PutBound { .. } | Self::InstantSeries(_) | Self::Erase(_)
+            | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::InstantSeries(_) | Self::Erase(_)
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => None,
         }
     }
 
     pub fn answers(&self, ask: Ask) -> bool { sorts::answers(self.sort(), ask) }
 
-    /// Binding references in their original order within the carrier.
-    pub fn binding_refs(&self) -> &[crate::erase::binding::BindingRef] {
-        match self {
-            Self::PutBound { bindings, .. } => bindings,
-            _ => &[],
-        }
-    }
-
     /// The rows that the judge may end for this operation, by storage key, and the table that it drops, without a key.
     fn ends(&self) -> Vec<(TableName, Option<Vec<u8>>)> {
-        use crate::erase::binding::{BindingIntent, attachment_table};
         match self {
             Self::Delete { table, place, id, .. } | Self::Retract { table, place, id, .. } =>
                 vec![(table.clone(), Some(row_key(place, id)))],
             Self::DropTable { table, .. } => vec![(table.clone(), None)],
             Self::SweepExpired(entries) => entries.iter().map(|entry| (entry.table.clone(), Some(entry.key.clone()))).collect(),
             Self::ReclaimBounds(rows) => rows.iter().map(|row| (row.table.clone(), Some(row.key.clone()))).collect(),
-            Self::PutBound { bindings, .. } => bindings.iter().filter_map(|binding| match binding.intent {
-                // The live binding takes the place of an attachment of the unit.
-                BindingIntent::Adopt { .. } => Some((attachment_table(), Some(binding.attachment_key()))),
-                BindingIntent::Propose(_) | BindingIntent::Existing(_) | BindingIntent::Attach { .. } => None,
-            }).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
             | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::AtomicAdd(_) | Self::Erase(_) | Self::InstantSeries(_)
             | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Fence(_) | Self::SetGlobal { .. }
@@ -558,7 +539,7 @@ pub fn row_addresses<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSe
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
 fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
     match op {
-        Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table.clone(), row_key(&row.place, &row.id))),
+        Mutation::Put { table, row } => Some((table.clone(), row_key(&row.place, &row.id))),
         Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
         Mutation::AtomicAdd(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
@@ -579,7 +560,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
             rows.insert((crate::bound::bound_seeds_table().table, crate::bound::seed_key(&page.table, &page.index, page.generation)));
             rows.extend(page.keys.iter().map(|key| (page.table.clone(), key.clone())));
         }
-        Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
+        Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::AtomicAdd(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
@@ -601,7 +582,7 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
     match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
         | Mutation::PrepareIndex { def, .. } => Some(&def.table),
-        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
+        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
         | Mutation::Retract { table, .. } => Some(table),
         Mutation::AtomicAdd(d) => Some(&d.table),
         Mutation::InstantSeries(edit) => Some(&edit.table),
@@ -616,7 +597,6 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
 fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
     tables.extend(named_table(op).cloned());
     match op {
-        Mutation::PutBound { bindings, .. } => add_binding_tables(true, bindings, tables),
         Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
         Mutation::ReclaimBounds(rows) => {
             tables.insert(crate::bound::bound_ends_table().table);
@@ -631,21 +611,12 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
     }
 }
 
-fn add_binding_tables(binds: bool, bindings: &[crate::erase::binding::BindingRef], tables: &mut BTreeSet<TableName>) {
-    use crate::erase::binding::{attachment_table, table};
-    match binding_tables(binds, bindings.iter().any(|binding| binding.intent.descendant().is_some())) {
-        BindingTables::Neither => {}
-        BindingTables::Live => { tables.insert(table()); }
-        BindingTables::LiveAndAttachments => tables.extend([table(), attachment_table()]),
-    }
-}
-
 /// Units carried by new row bytes or by a removal.
 pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Vec<u8>> {
     let mut units = BTreeSet::new();
     for op in ops {
         match op {
-            Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
+            Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
             Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
@@ -661,7 +632,7 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
 /// The units that `op` names for the rows it writes or removes, or that it closes.
 pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
     match op {
-        Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => Some(&row.units),
+        Mutation::Put { row, .. } => Some(&row.units),
         Mutation::Delete { units, .. } | Mutation::Retract { units, .. } => Some(units),
         Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Erase(erase) => Some(&erase.units),
@@ -671,16 +642,6 @@ pub fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::AtomicAdd(_) => None,
     }
-}
-
-/// Check the unit identifiers of the submitted mutations before ordering.
-pub fn validate_unit_ids<'a>(
-    ops: impl IntoIterator<Item = &'a Mutation>,
-) -> rtdb_value::error::Result<()> {
-    for op in ops {
-        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_prefix_number(unit)?; }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -757,7 +718,6 @@ impl Submit {
     /// Whether the batch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.asks(Ask::Erase) }
 
-
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match self.ops.as_slice() {
             [Mutation::SettleOwnerCounter(settlement)] => Some(settlement),
@@ -807,10 +767,6 @@ impl Submit {
         }).flatten().collect()
     }
 
-    pub fn validate_unit_ids(&self) -> rtdb_value::error::Result<()> {
-        validate_unit_ids(self.all_ops())
-    }
-
     /// Every unit supplied by a put or a removal.
     /// The live rows an add moves carry their current units, which the add reads at the head.
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
@@ -823,11 +779,6 @@ impl Submit {
     /// Every row an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         row_addresses(self.all_ops())
-    }
-
-    /// Binding points name potential participants. The judge reads bindings after guards pass.
-    pub fn binding_points(&self) -> impl Iterator<Item = &crate::erase::binding::BindingRef> {
-        self.all_ops().flat_map(Mutation::binding_refs)
     }
 
     /// A sweep page under `retry_key`. It is decided from the versions stored at its own time, so a page ordered again under
@@ -987,38 +938,6 @@ pub enum Refusal {
     /// The batch's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
-    /// The proposed unit at this index in the selected carrier is closed or the required live binding is absent.
-    #[serde(skip)]
-    BindingClosed {
-        mutation: usize,
-        binding_ref_index: usize,
-        binding_ref: crate::erase::binding::BindingRef,
-    },
-    /// The live binding differs from the proposal at this index in the selected carrier.
-    #[serde(skip)]
-    BindingConflict {
-        mutation: usize,
-        current: crate::erase::binding::BoundUnit,
-        binding_ref_index: usize,
-        binding_ref: crate::erase::binding::BindingRef,
-    },
-    /// Mint a fresh unit and reseal before retrying this carrier. The submitted unit can never be proposed again.
-    #[serde(skip)]
-    BindingProposalExpired { mutation: usize, binding_ref_index: usize },
-    /// Internal replan: the batch needs a current authorized read of this descendant's binding.
-    #[serde(skip)]
-    DescendantBindingUnread { bindings: Vec<crate::erase::binding::BindingRef> },
-    /// The retirement frontier passed the descendant probe while the carrier was being ordered.
-    #[serde(skip)]
-    BindingProbeRetired,
-    /// The batch requires a binding read at the same predecessor.
-    #[serde(skip)]
-    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
-    /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
-    #[serde(skip)]
-    BindingParked,
-    /// A new wrapping generation is below this protection's inclusive floor at commit.
-    GenerationBelowFloor { mutation: usize, protection: [u8; 32], generation: u64, floor: crate::generation_floor::GenerationFloor },
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
@@ -1068,8 +987,6 @@ pub enum Refusal {
     Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
-    #[serde(skip)]
-    UnitIdTooShort,
 }
 
 impl Refusal {
@@ -1325,7 +1242,7 @@ impl Evidence {
         let head = self.reply_cut(head)?;
         match self {
             Self::Applied { head: _, batch_digest, adds, erasures, fences } => Some(Recorded::Applied {
-                head, batch_digest: *batch_digest, adds: adds.clone(), 
+                head, batch_digest: *batch_digest, adds: adds.clone(),
 
                 erasures: erasures.clone(),
                 fences: fences.clone(),
@@ -1477,7 +1394,6 @@ impl Write {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::error::public;
     use super::*;
 
     #[test]
@@ -1497,45 +1413,14 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_and_an_erase_need_a_round_and_a_plain_write_does_not() {
+    fn an_erase_needs_a_round_and_a_plain_write_does_not() {
         let table = TableName::new("app", "notes").unwrap();
         let row = PutRow {
             id: b"a".to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: BTreeMap::new(),
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());
-        assert!(Mutation::PutBound { table, row, bindings: Vec::new() }.needs_round());
         assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], requested_at: None }).needs_round());
-    }
-
-
-
-    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], requested_at: None }) }
-
-    #[test]
-    fn r97_admission_checks_erase_selectors() {
-
-        assert!(validate_unit_ids([&erase()]).unwrap_err().has_detail(public::UNIT_ID_TOO_SHORT));
-    }
-
-    #[test]
-    fn exact_generation_selectors_keep_distinct_closure_digests_and_raise_the_floor() {
-        use rtdb_value::key_id::{GenerationUnit, KeyId};
-
-        let previous = GenerationUnit { protection: [8; 32], generation: 1 };
-        let next = GenerationUnit { generation: 2, ..previous };
-        let submit = Submit {
-            fence_lineage: None, blinding: None,
-            database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
-            ops: vec![Mutation::Erase(EraseUnits {
-                units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32],
-                requested_at: None,
-            })],
-        };
-        let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| KeyId::of(unit)).collect();
-        assert_eq!(digests.len(), 2);
-        let floors = crate::generation_floor::GenerationFloors::of_arm(&submit.ops).purged();
-        assert_eq!(floors.get(&previous.protection), Some(next.generation));
     }
 
     /// ix-placeset SHARD handoff (R43, R57 §3): the owners' parts of one indexed guard fold into one deduplicated destination set,

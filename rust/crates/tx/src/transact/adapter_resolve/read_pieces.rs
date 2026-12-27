@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_typed_model::{
-    erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead},
+    submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead},
 };
 use rtdb_value::keyed::{Grouped, Members, Tables};
 #[cfg(all(verus_keep_ghost, tx_area))]
@@ -23,7 +23,7 @@ verus! {
 
 /// The refusals that say only that a piece was not read. None of them is an answer to the caller of the write.
 pub(super) open spec fn asks_again(refusal: Refusal) -> bool {
-    refusal is EvidenceUnavailable || refusal is BindingUnread || refusal is UniqueUnread
+    refusal is EvidenceUnavailable || refusal is UniqueUnread
 }
 
 /// `shown` has the rows of `rows`, each once and in their order.
@@ -257,26 +257,6 @@ pub(super) fn selection<'a, K, V, M: Tables<K, Result<V, IndexedGuardError>>, N:
         None => {
             lacks();
             Err(IndexedGuardError::History(ChangeError::Unavailable))
-        }
-    }
-}
-
-/// The evidence of a binding, or the refusal that names the binding and its `carrier`.
-#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out =>
-    requires call_requires(named, ()),
-    ensures match read.held(*target) {
-        Some(held) => out matches Ok(said) && said == held,
-        None => out matches Err(Refusal::BindingUnread { binding: unread, carrier }) && call_ensures(named, (), (unread, carrier)),
-    },
-))]
-pub(super) fn binding<M: Tables<BindingRef, BindingEvidence>, F: FnOnce() -> (BindingRef, Key)>(
-    read: &M, target: &BindingRef, named: F,
-) -> Result<BindingEvidence, Refusal> {
-    match read.get(target) {
-        Some(held) => Ok(*held),
-        None => {
-            let (binding, carrier) = named();
-            Err(Refusal::BindingUnread { binding, carrier })
         }
     }
 }

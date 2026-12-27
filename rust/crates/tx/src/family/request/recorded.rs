@@ -6,7 +6,7 @@
 //! and its answer alone, and its message has no field for a part that was withheld, so no record holds one.
 //!
 //! A capacity refusal is the one refusal that keeps an arm, which a follower checks the named bound against. The judge
-//! reads the closed units of an arm, those of its bindings included, before it settles the bounds the arm spends from, at the
+//! reads the closed units of an arm, before it settles the bounds the arm spends from, at the
 //! same position.
 
 use prost::Message as _;
@@ -75,8 +75,6 @@ pub struct RecordedSubmission {
     primary: Option<Digest>,
     /// Blinding for retained mutations, if supplied. It opens no other commitment.
     blinding: Option<PartBlinding>,
-    /// The owner of a binding point participates even if the mutations are withheld.
-    pub(crate) names_binding: bool,
     /// The submitted metadata and any retained mutations.
     pub(crate) submit: Submit,
 }
@@ -154,7 +152,6 @@ impl RecordedSubmission {
             premises: self.premises.map(|digest| digest.to_vec()),
             primary: self.primary.map(|digest| digest.to_vec()),
             blinding: self.blinding.map(|blinding| blinding.expose().to_vec()),
-            names_binding: self.names_binding.then_some(true),
             kept,
         }
     }
@@ -184,7 +181,6 @@ impl RecordedSubmission {
             premises: digest(message.premises)?,
             primary: digest(message.primary)?,
             blinding: digest(message.blinding)?.map(PartBlinding::new),
-            names_binding: message.names_binding.is_some(),
         };
         let kept = answered.kept();
         if !submission.fences_agree()
@@ -192,10 +188,7 @@ impl RecordedSubmission {
         {
             return Err(invalid_record());
         }
-        if kept && !step::arm_writes(
-            submission.submit.fence_lineage_matches_writes(), submission.names_binding,
-            submission.submit.binding_points().next().is_some(),
-        ) {
+        if kept && !submission.submit.fence_lineage_matches_writes() {
             return Err(invalid_record());
         }
         Ok(submission)
@@ -230,7 +223,6 @@ impl Recorded {
 
     pub(crate) fn custody_edep(&self) -> Option<u64> { self.custody_edep }
 
-
     pub(crate) fn anchor(&self) -> Place { self.anchor }
 
     pub(crate) fn retained_publication_intent(&self) -> Option<Digest> {
@@ -264,7 +256,6 @@ impl Recorded {
                     premises: commitments.premises,
                     primary: (!kept).then_some(commitments.primary),
                     blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_typed_model::submit::Part::Primary)),
-                    names_binding: submit.binding_points().next().is_some(),
                     submit: Submit {
                         fence_lineage: submit.fence_lineage.clone(),
                         blinding: None,
@@ -355,7 +346,6 @@ impl RecordedRequest {
         Ok(split_custody_edep(split_anchor(&self.0).1)?.0)
     }
 
-
     pub fn decode(&self) -> Result<Recorded> { Recorded::decode(&self.0) }
 }
 
@@ -434,40 +424,6 @@ mod tests {
         // The writer that decides a forwarded request needs the value.
         let reopened = GuardedWrite::decode_canonical_request(request.canonical_request().unwrap().as_bytes()).unwrap();
         assert_eq!(reopened.adapter_submit().unwrap().1.blinding, Some(blinding));
-    }
-
-    #[test]
-    fn a_record_says_that_a_withheld_arm_names_a_binding() {
-        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-        use rtdb_typed_model::submit::PutRow;
-
-        let unit = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
-        let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
-        let bound = Mutation::PutBound {
-            table: TableName::new("app", "notes").unwrap(),
-            row: PutRow {
-                id: b"bound".to_vec(), place: b"home".to_vec(), units: Default::default(),
-                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-            },
-            bindings: vec![binding],
-        };
-        let mut request = guarded_delete();
-        request.adapter.as_mut().unwrap().submit.ops = vec![bound];
-        for (answered, kept) in [
-            (Answered::Applied, true), (Answered::Refused, false),
-        ] {
-            let recorded = RecordedRequest::of(&request, answered).unwrap();
-            let opened = recorded.decode().unwrap();
-            let submission = opened.submission().unwrap();
-            assert!(submission.names_binding, "{answered:?}");
-            assert_eq!(submission.submit.binding_points().next().is_some(), kept, "{answered:?}");
-            let mut message = proto::RecordedRequest::decode(recorded.as_bytes()).unwrap();
-            let Some(proto::recorded_request::Body::Submission(edited)) = &mut message.body else { unreachable!("typed") };
-            edited.names_binding = None;
-            // Only a kept arm can contradict the flag.
-            assert_eq!(RecordedRequest::from_log(message.encode_to_vec()).decode().is_err(), kept, "{answered:?}");
-        }
-        assert!(!RecordedRequest::refused(&guarded_delete()).unwrap().decode().unwrap().submission().unwrap().names_binding);
     }
 
     #[test]

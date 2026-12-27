@@ -6125,7 +6125,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let mut again = first.clone();
     again.columns = vec![ColumnDef { name: "other".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }];
     let Mutation::Put { table, mut row } = note_write(b"a", Some("old")) else { unreachable!() };
-    row.units = BTreeSet::from([[&rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes()[..], b"old"].concat()]);
+    row.units = BTreeSet::from([b"old".to_vec()]);
     let unit = row.units.clone();
     let other_put = {
         let mut row = row.clone();
@@ -6566,7 +6566,6 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(value_at(&reader_after_second, None, &cancel).await.unwrap(), "one");
     assert_eq!(value_at(&reader_after_second, Some(m2), &cancel).await.unwrap(), "one");
 }
-
 
 #[tokio::test]
 async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests() {
@@ -7319,7 +7318,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
             DecisionScope::unrestricted(), None,
             rtdb_tx_contract::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
-            Default::default(), None, None, None, &cancel)
+            Default::default(), None, &cancel)
     };
     let (unbound, _) = check(2, false).await.unwrap();
     assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));

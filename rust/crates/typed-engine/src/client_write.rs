@@ -8,8 +8,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod client_write_step;
 use rtdb_typed_model::{
-    client_write::{gate::{may_maintain, may_name, may_touch, Act, Caller, Owner, UnitName, UnitUse}, owner},
-    erase::binding::BoundUnit, model::TableName, submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit},
+    client_write::{gate::{may_maintain, may_name, Act, UnitName}, owner},
+    model::TableName, submit::{supplied_units, Mutation, Refusal, SWEEP_PRINCIPAL, Submit},
 };
 use client_write_step::{self as step, Reach};
 
@@ -18,7 +18,6 @@ use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
 
 fn unit_name(unit: &[u8]) -> UnitName {
     if names_receipt_dependency(unit) { return UnitName::Receipt; }
-    if BoundUnit::from_bytes(unit).is_some() { return UnitName::Binding; }
     UnitName::Free
 }
 
@@ -45,7 +44,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. }
         | Mutation::PrepareIndex { def, .. } => step::definition(&def.table),
         Mutation::DropTable { table, .. } => step::drop_table(table),
-        Mutation::Put { table, .. } | Mutation::PutBound { table, .. } => put_reach(table, op),
+        Mutation::Put { table, .. } => step::put(table),
         Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => step::removal(table),
         Mutation::InstantSeries(edit) => step::series(&edit.table),
         Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd { table, .. }) => step::counter(table),
@@ -55,19 +54,14 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
     }
 }
 
-fn put_reach<'a>(table: &'a TableName, op: &Mutation) -> Reach<&'a TableName> {
-    step::put(table, matches!(op, Mutation::PutBound { .. }))
-}
-
 fn typed_may(table: &TableName, act: Act) -> bool { step::typed_permission(owner(&table.schema, &table.name), act) }
 
 fn admits(op: &Mutation) -> bool {
-    let used = if matches!(op, Mutation::Erase(_)) { UnitUse::Erase } else { UnitUse::Attach };
     let table = match reach(op) {
         Reach::Table(table, act) => typed_may(table, act),
         Reach::Maintenance | Reach::NoTable => true,
     };
-    table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))
+    table && supplied_units(op).into_iter().flatten().all(|unit| may_name(unit_name(unit)))
 }
 
 /// Admits all operations of the principal's submission. A maintenance page must stand alone and belong to the writer.
@@ -93,7 +87,7 @@ pub fn clear_untyped<'t>(tables: impl IntoIterator<Item = &'t TableRef>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed_model::client_write::{keeps_version, owner};
+    use rtdb_typed_model::client_write::{gate::{may_touch, Caller, Owner}, keeps_version, owner};
     use super::*;
 
     /// Every row of `verification/rtdb/TRACE.md`, "State that only RTDB writes", by its name.
@@ -107,7 +101,6 @@ mod tests {
             ("app", "docs$units", Owner::Index), ("app", "docs$changes", Owner::Index),
             ("app", "Docs", Owner::Index), ("rtdb", "bounds", Owner::Bounds), ("rtdb", "bound_blocks", Owner::Bounds),
             ("rtdb", "bound_times", Owner::Bounds), ("rtdb", "bound_ends", Owner::Bounds), ("rtdb", "bound_seeds", Owner::Bounds),
-            ("rtdb", "unit_bindings", Owner::Bindings), ("rtdb", "unit_lineage_attachments", Owner::Bindings),
             ("sys", "held", Owner::Typed), ("sys", "bounds", Owner::Typed), ("app", "docs", Owner::Typed), ("app", "held", Owner::Typed), ("sys", "jobs", Owner::Typed),
             ("crm", "docs", Owner::Typed), ("rtdb", "docs", Owner::Engine), ("rtdb", "receipts$units", Owner::Engine),
             ("public", "docs", Owner::Untyped), ("public", "receipts", Owner::Untyped), ("Crm", "docs", Owner::Untyped),

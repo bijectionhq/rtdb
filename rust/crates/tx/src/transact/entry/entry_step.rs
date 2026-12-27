@@ -14,17 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EntrySectionGate {
     Ok,
-    InvalidRecord,
     ExtensionUnsupported,
-}
-
-/// Whether `Metadata` has neither stored edits nor transient generation-floor raises.
-#[cfg_attr(verus_keep_ghost, verus_spec(empty =>
-    ensures
-        empty == (!has_stored_edits && !has_generation_floors),
-))]
-pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {
-    !has_stored_edits && !has_generation_floors
 }
 
 /// Whether `Metadata` carries any stored owner-section edit.
@@ -134,17 +124,13 @@ pub fn custody_edep_valid(
     }
 }
 
-/// Gates forbidden top-level entry sections (`GenerationFloorSection`, `AnchorAttempts`) in priority order.
 #[cfg_attr(verus_keep_ghost, verus_spec(gate =>
     ensures
-        has_gen_floor ==> (gate is InvalidRecord),
-        (!has_gen_floor && has_anchor_attempts) ==> (gate is ExtensionUnsupported),
-        (!has_gen_floor && !has_anchor_attempts) ==> (gate is Ok),
+        (has_anchor_attempts) ==> (gate is ExtensionUnsupported),
+        (!has_anchor_attempts) ==> (gate is Ok),
 ))]
-pub fn entry_section_gate(has_gen_floor: bool, has_anchor_attempts: bool) -> EntrySectionGate {
-    if has_gen_floor {
-        EntrySectionGate::InvalidRecord
-    } else if has_anchor_attempts {
+pub fn entry_section_gate(has_anchor_attempts: bool) -> EntrySectionGate {
+    if has_anchor_attempts {
         EntrySectionGate::ExtensionUnsupported
     } else {
         EntrySectionGate::Ok
@@ -168,7 +154,7 @@ pub fn orphan_qualifier_without_batch(
     (has_edep && !has_restored && !has_edep_restore)
         || has_series
         || has_counter
-       
+
         || has_binding
 }
 

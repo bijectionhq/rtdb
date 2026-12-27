@@ -7,7 +7,7 @@ use std::fs;
 use rtdb_journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::DecisionKind}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
 use rtdb_typed_model::{
-    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, submit::{Evidence, Head, Refusal, Submit},
+    changes::ChangeCursor, query::Query, submit::{Evidence, Head, Refusal, Submit},
 };
 use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
 use {rtdb_value::{codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
@@ -573,7 +573,7 @@ impl LocalDatabase {
         -> Result<Result<Evidence, Refusal>, SubmissionFailure>
     {
         self.submission(
-            |writer| writer.order(request, principal, visibility, time, None, None),
+            |writer| writer.order(request, principal, visibility, time, None),
             |reply, _| reply.unticketed(),
         )
     }
@@ -584,18 +584,9 @@ impl LocalDatabase {
     {
         let witness = WitnessedLower::from_persisted_widened(now);
         self.submission(
-            |writer| writer.order(request, principal, visibility, now, Some(witness), None),
+            |writer| writer.order(request, principal, visibility, now, Some(witness)),
             |reply, held| WitnessedSubmission { outcome: reply.unticketed(), held },
         )
-    }
-
-    /// Submit with custody evidence issued for this database. The lease and the
-    /// mutation are judged in the same transition, including recorded refusals.
-    pub fn submit_with_lease(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
-        time: Timestamp, lease: &GenerationLease,
-    ) -> Result<SubmitOrder, SubmissionFailure> {
-        self.submission(|writer| writer.order(request, principal, visibility, time, None, Some(lease)), |reply, _| reply)
     }
 
     fn held_tip(&self) -> Option<Tip> {
@@ -631,7 +622,7 @@ impl LocalDatabase {
 
     fn order(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
-        time: Timestamp, witness: Option<WitnessedLower>, lease: Option<&GenerationLease>,
+        time: Timestamp, witness: Option<WitnessedLower>,
     ) -> io::Result<SubmitOrder> {
         let at = self.database().submission_time(time, witness);
         let prepared = match self.database().prepare_order(request, principal, at, false) {
@@ -640,7 +631,7 @@ impl LocalDatabase {
         };
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
-            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, lease, versions: None,
+            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, versions: None,
         };
         self.publish(input)
     }
@@ -722,7 +713,6 @@ impl LocalDatabase {
             }
         }
     }
-
 
     /// Apply a window against the retained witness. Replay installs the
     /// resolved target and clamp even if the opening clock or policy changes.
@@ -1243,7 +1233,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: before, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
+            stamp: Timestamp(10), witness: None, cover: None, versions: None,
         };
         let applied = writer.submit(input, |decision| Ok(Projection {
             retention: crate::memory::RetentionPolicy::Keep,
@@ -1264,7 +1254,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: current, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(17), witness: None, cover: None, lease: None, versions: None,
+            stamp: Timestamp(17), witness: None, cover: None, versions: None,
         };
         let retry = writer.submit::<()>(input, |_| panic!("duplicate projection"))?
             .expect("no version premise");
@@ -1295,7 +1285,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
+            stamp: Timestamp(10), witness: None, cover: None, versions: None,
         };
         let rejected = writer.submit::<()>(input, |_| panic!("unadmitted turn"))?
             .expect("no version premise");
@@ -1305,13 +1295,13 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
+            stamp: Timestamp(10), witness: None, cover: None, versions: None,
         };
         let mut unrelated = MemoryDatabase::create([7; 16], KEY);
         let wrong_predecessor = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, lease: None, versions: None,
+            stamp: Timestamp(10), witness: None, cover: None, versions: None,
         };
         let before = unrelated.cut();
         assert!(matches!(wrong_predecessor.order(&mut unrelated),
@@ -1420,7 +1410,7 @@ mod tests {
         let mut first = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut replacement = None;
         let reply = first.submission(|writer| {
-            let order = writer.order(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1), None, None)?;
+            let order = writer.order(&request(), [4; 32], &DecisionScope::unrestricted(), Timestamp(1), None)?;
             let SubmitOrder::Settled(evidence) = &order else { panic!("expected settled submission") };
             replacement = Some((replace_session(&path)?, evidence.clone()));
             Ok(order)
@@ -1575,7 +1565,6 @@ mod tests {
         }
         Ok(())
     }
-
 
     #[test]
     fn purge_waits_for_keeper_retirement_even_after_replay() -> io::Result<()> {

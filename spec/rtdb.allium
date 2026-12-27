@@ -1006,8 +1006,6 @@ entity FamilyClosure {
     ledger_position: Integer
     masked_versions: Set<String>
     closed_units: Set<String>
-    -- Generation floors as the downward-closed set of refused (protection, generation) pairs.
-    refused_generations: Set<String>
     destroyed_keys: Set<String>
     ended_ids: Set<String>
     ledger_entries: Set<String>
@@ -1302,7 +1300,6 @@ invariant FamilyClosureMonotone {
         and t.before.ledger_position <= t.after.ledger_position
         and (for x in t.before.masked_versions: t.after.masked_versions.contains(x))
         and (for x in t.before.closed_units: t.after.closed_units.contains(x))
-        and (for x in t.before.refused_generations: t.after.refused_generations.contains(x))
         and (for x in t.before.destroyed_keys: t.after.destroyed_keys.contains(x))
         and (for x in t.before.ended_ids: t.after.ended_ids.contains(x))
         and (for x in t.before.ledger_entries: t.after.ledger_entries.contains(x))

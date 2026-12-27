@@ -140,22 +140,6 @@ pub fn posting_unit_of(table: &TableRef, event: &impl EncodedEvent, memory: &Arc
     }.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ROW, "A posting of a unit has a key that starts with no unit digest"))
 }
 
-/// Opaque R97 keys for registration from a retained put or delete.
-pub fn unit_anchor_keys_of(
-    table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<rtdb_value::key_id::UnitAnchorKey>> {
-    use rtdb_value::key_id::UnitAnchorKey;
-
-    if let Some(units) = event.delete_units() {
-        return encoded_units(units).map(UnitAnchorKey::of).collect();
-    }
-    if event.header().op != EventOp::Put {
-        return Ok(Vec::new());
-    }
-    let cell = read_put_column(event, UNITS, memory)?;
-    attached(cell.as_ref().map(|(value, _)| value), UnitAnchorKey::of).ok_or_else(unlisted_units)?.into_iter().collect()
-}
-
 pub(crate) fn encoded_unit_digests(
     event: &impl EncodedEvent, columns: &[&str], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<KeyId>> {
@@ -331,7 +315,6 @@ mod tests {
         let events = EventBatch::new(damaged.clone()).unwrap();
         let event = events.borrow_event(0).unwrap();
         assert_eq!(erasure_units_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
-        assert_eq!(unit_anchor_keys_of(&docs, &event, &memory).unwrap_err().code, crate::errors::INVALID_ROW);
         let table = docs;
         {
             let mut units = SegmentUnits::for_table(&table);

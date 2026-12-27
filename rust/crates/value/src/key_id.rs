@@ -1,10 +1,9 @@
 use crate::error::public;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::{error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
 #[cfg(feature = "arrow")]
 use crate::value::Value;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// The stored column that carries a row's erasure attachments.
@@ -45,29 +44,6 @@ pub fn untyped_row_keeps_units() -> Anomaly {
         .with_context("column", UNITS.into())
 }
 
-/// The unit prefix that routes an R97 anchor to Home in every database.
-pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
-
-/// R97 routes an erasure unit by the first eight bytes of its identifier, read big-endian in R57 cell order.
-pub fn unit_prefix_number(unit: &[u8]) -> Result<u64> {
-    let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;
-    Ok(u64::from_be_bytes(*prefix))
-}
-
-pub fn unit_id_too_short() -> Anomaly {
-    Anomaly::from_code(public::UNIT_ID_TOO_SHORT.code(),
-        "An erasure unit id must contain at least eight bytes")
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod generation;
-pub use generation::GenerationUnit;
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod generation_name;
-#[cfg(verus_keep_ghost)]
-pub use generation_name::{names, one_name};
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_id_step;
 
@@ -100,61 +76,6 @@ impl KeyId {
     }
 }
 
-/// The opaque R97 address of a unit's anchor together with its exact closure identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct UnitAnchorKey {
-    cell: u64,
-    digest: KeyId,
-}
-
-impl UnitAnchorKey {
-    pub fn of(unit: &[u8]) -> Result<Self> {
-        Ok(Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))
-    }
-
-    /// Restores a binding carried by a durable record or the authenticated owner port.
-    pub fn from_parts(cell: u64, digest: KeyId) -> Self { Self { cell, digest } }
-
-    /// The raw unit prefix carried in durable records and owner messages.
-    pub fn cell_number(self) -> u64 { self.cell }
-
-    pub fn digest(self) -> KeyId { self.digest }
-}
-
-/// The highest purged generation of each protection, named by its digest in the erase ledger.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PurgedGenerations(BTreeMap<KeyId, u64>);
-
-impl PurgedGenerations {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
-
-    /// Of how many protections a generation was purged.
-    pub fn len(&self) -> usize { self.0.len() }
-
-    pub fn get(&self, protection: &[u8; 32]) -> Option<u64> {
-        if !key_id_step::can_answer(self.len()) { return None; }
-        self.0.get(&KeyId::of(protection)).copied()
-    }
-
-    fn record(&mut self, protection: KeyId, generation: u64) {
-        let closed = self.0.entry(protection).or_insert(generation);
-        *closed = (*closed).max(generation);
-    }
-
-    pub fn join(&mut self, other: &Self) {
-        for (&protection, &generation) in &other.0 { self.record(protection, generation); }
-    }
-}
-
-impl FromIterator<GenerationUnit> for PurgedGenerations {
-    fn from_iter<I: IntoIterator<Item = GenerationUnit>>(units: I) -> Self {
-        let mut purged = Self::default();
-        for unit in units { purged.record(KeyId::of(&unit.protection), unit.generation); }
-        purged
-    }
-}
-
 /// The units a protected staged payload carries: never empty, so a custody record of such a payload cannot be constructed
 /// without naming at least one unit (SHARD-v2 R53, R37). An erase's purge receipt holds only on payloads whose units
 /// intersect the erase's.
@@ -176,48 +97,6 @@ impl ProtectedUnits {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_generation_unit_has_one_form_and_every_other_is_refused() {
-        let unit = GenerationUnit { protection: [7; 32], generation: 0x0102_0304_0506_0708 };
-        let bytes = unit.to_unit();
-        assert_eq!(bytes, [&b"rtdb.generation-unit.v1\0"[..], &[7; 32], &[1, 2, 3, 4, 5, 6, 7, 8]].concat());
-        assert_eq!(GenerationUnit::from_unit(&bytes), Some(unit));
-        for end in 0..bytes.len() { assert_eq!(GenerationUnit::from_unit(&bytes[..end]), None, "{end}"); }
-        assert_eq!(GenerationUnit::from_unit(&[&bytes[..], &[0]].concat()), None);
-    }
-
-    #[test]
-    fn a_unit_anchor_is_the_number_of_the_first_eight_bytes_of_the_unit() {
-        let prefix = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0];
-        let another = [prefix.as_slice(), b"independent suffix"].concat();
-        let anchor = 0x1234_5678_9abc_def0;
-        assert_eq!(unit_prefix_number(&prefix).unwrap(), anchor);
-        assert_eq!(unit_prefix_number(&another).unwrap(), anchor);
-        assert_ne!(KeyId::of(&prefix), KeyId::of(&another));
-        assert_eq!(HOME_UNIT_PREFIX, u64::MAX);
-        let home = [b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice(), b"suffix"].concat();
-        for (unit, number) in [(&home[..], HOME_UNIT_PREFIX), (&[0; 8], 0), (&prefix, anchor)] {
-            assert_eq!(unit_prefix_number(unit).unwrap(), number);
-            let key = UnitAnchorKey::of(unit).unwrap();
-            assert_eq!(key.cell_number(), number);
-            assert_eq!(UnitAnchorKey::from_parts(key.cell_number(), key.digest()), key);
-        }
-        for size in 0..8 {
-            assert!(unit_prefix_number(&prefix[..size]).unwrap_err().has_detail(public::UNIT_ID_TOO_SHORT));
-        }
-    }
-
-    #[test]
-    fn a_generation_unit_keeps_the_protection_identity_and_generation_distinct() {
-        let old = GenerationUnit { protection: [9; 32], generation: 1 };
-        let successor = GenerationUnit { generation: 2, ..old };
-        let different_protection = GenerationUnit { protection: [8; 32], ..old };
-        assert_eq!(GenerationUnit::from_unit(&old.to_unit()), Some(old));
-        assert_ne!(old.to_unit(), successor.to_unit());
-        assert_ne!(old.to_unit(), different_protection.to_unit());
-        assert_eq!(GenerationUnit::from_unit(&old.to_unit()[..40]), None);
-    }
 
     #[test]
     fn protected_units_are_never_empty_and_intersect_only_their_own() {

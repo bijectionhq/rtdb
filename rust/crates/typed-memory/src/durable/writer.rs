@@ -6,7 +6,7 @@ use rtdb_typed_model::{purge::ErasureState, submit::{Evidence, Head, Mutation, S
 use bincode::Options as _;
 use {rtdb_frame_evidence::frame_header::DecisionKind, rtdb_history::history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
-use rtdb_typed_model::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
+use rtdb_typed_model::{reservation::Order, submit::PreparedSubmission};
 use {rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{table_versions::{VersionExpectation, VersionRefusal}, scope::DecisionScope, lapse::WitnessedLower}};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
@@ -48,7 +48,6 @@ pub struct LocalSubmission<'a> {
     pub(crate) stamp: Timestamp,
     pub(crate) witness: Option<WitnessedLower>,
     pub(crate) cover: Option<u64>,
-    pub(crate) lease: Option<&'a GenerationLease>,
     pub(crate) versions: Option<&'a VersionExpectation>,
 }
 
@@ -92,7 +91,7 @@ impl<'a> LocalSubmission<'a> {
         }
         let at = db.submission_time(self.stamp, self.witness);
         db.submit_ordered_recording(
-            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.lease, self.versions,
+            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.versions,
         )
     }
 }
@@ -891,8 +890,6 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             }
         }
     }
-
-
 
     pub fn collect(&mut self, target: Version) -> io::Result<Result<Collection, Anomaly>> {
         require!(!self.stopped(), "stopped WAL writer");

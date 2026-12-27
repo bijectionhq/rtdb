@@ -8,8 +8,8 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn names(units: usize, bindings: usize) -> bool {
-    units > 0 || bindings > 0
+pub open spec fn names(units: usize) -> bool {
+    units > 0
 }
 
 pub open spec fn selected<T>(check: bool, write: T) -> Option<T> {
@@ -18,17 +18,10 @@ pub open spec fn selected<T>(check: bool, write: T) -> Option<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == names(units, 0),
+    ensures out == names(units),
 ))]
 pub(crate) fn names_units(units: usize) -> bool {
     units != 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == names(units, bindings),
-))]
-pub(crate) fn names_bound_units(units: usize, bindings: usize) -> bool {
-    names_units(units) || bindings != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

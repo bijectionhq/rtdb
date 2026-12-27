@@ -16,7 +16,7 @@ use {
 };
 use rtdb_schema_vocab::SystemColumn;
 
-pub use crate::model::{AnswerFloor, AdapterSubmission, BindingRetirement, CatalogEffect, Cell, Decision, Declaration,
+pub use crate::model::{AnswerFloor, AdapterSubmission, CatalogEffect, Cell, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window, recorded_admission};
 use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
@@ -99,7 +99,6 @@ use receipts::{Slot, StoredReceipt, Vacant, unknown_receipt};
 use crate::ledger::admit_key as _;
 use rtdb_tx_contract::receipt::ReceiptMatch;
 pub use receipts::{Lookup, RetryVerdict, read_until, require_retained_staging_release};
-pub use adapter_resolve::probe_single_log_descendant_bindings;
 #[cfg(test)]
 pub(crate) use adapter_resolve::check_decision;
 mod checked;
@@ -298,12 +297,12 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, custody_edep: None, decision: None, generation_lease: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, custody_edep: None, decision: None, work: None, append: Default::default(), publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, fence_actor: None,
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None,
+                turn: Default::default(), closed_ancestors: false, looked_up: None,
             }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
@@ -562,7 +561,6 @@ impl ResolvedTransact {
     /// What it changes beyond its rows: its definitions, scoped hold and control edits.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
-
     /// The placement classes it declares, which key its tables' rows from then on.
     pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {
         self.effects.iter().filter_map(|effect| match effect {
@@ -581,8 +579,7 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. }
-            | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. } => None,
         }).collect()
     }
 
@@ -608,7 +605,6 @@ impl ResolvedTransact {
             erase_units: units,
             resolutions: step::resolution_count(resolutions, owes_rows),
             parts: step::part_count(resolutions, owes_rows),
-            generations: self.metadata.generation_floors().map_or(0, |arm| arm.purged().len()),
         }.subjects()
     }
 

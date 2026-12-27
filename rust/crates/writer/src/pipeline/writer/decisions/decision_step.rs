@@ -38,15 +38,6 @@ pub fn lags_an_erase_error(is_erased_since_basis: bool, is_key_lost: bool) -> bo
     is_erased_since_basis || is_key_lost
 }
 
-/// Whether a request requires erase-ancestry admission before deciding.
-#[cfg_attr(verus_keep_ghost, verus_spec(needed =>
-    ensures
-        needed == (uses_erasure || has_bound_or_binding_op),
-))]
-pub fn needs_erasure_admit_flags(uses_erasure: bool, has_bound_or_binding_op: bool) -> bool {
-    uses_erasure || has_bound_or_binding_op
-}
-
 /// Whether a workload grant has expired at `now_micros` (inclusive of `expiry_micros`).
 #[cfg_attr(verus_keep_ghost, verus_spec(expired =>
     ensures
@@ -193,21 +184,19 @@ pub fn read_action(needs_task: bool, pinned: bool) -> ReadAction {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CensusSource {
     Live(i64),
-    Publication,
     Ordinary,
 }
 
-/// A live cutoff still needs a lapse check even when a generation lease is also present.
+/// A live cutoff still needs a lapse check.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match cutoff {
         Some(end) => CensusSource::Live(end),
-        None => if generation { CensusSource::Publication } else { CensusSource::Ordinary },
+        None => CensusSource::Ordinary,
     },
 ))]
-pub fn census_source(cutoff: Option<i64>, generation: bool) -> CensusSource {
+pub fn census_source(cutoff: Option<i64>) -> CensusSource {
     match cutoff {
         Some(end) => CensusSource::Live(end),
-        None if generation => CensusSource::Publication,
         None => CensusSource::Ordinary,
     }
 }

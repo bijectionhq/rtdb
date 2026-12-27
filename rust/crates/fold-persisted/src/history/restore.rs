@@ -193,7 +193,6 @@ impl IndexHead {
             row_addresses, // rewind: positions in the undone interval answer no feed; the line stays signed from where it was
             staging, // clear the pending publication; keep the release ledger
             catalog: _, // keep: the catalog head folds its own records
-            generation_floors: _, // keep: purge frontiers are monotone
             global_generations, // rewind
             owner_counters, // rewind
             custody_edep, // rewind
@@ -375,7 +374,6 @@ impl Lineage {
     pub fn restored_after(&self, position: u64) -> bool { self.newest(Asked::MarkedAfter(position)).is_some() }
 }
 
-
 impl DbHead {
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
         self.index.lineage.undone_restore(position)
@@ -434,7 +432,6 @@ impl DbHead {
         floor_held(self.undone_floor(floor), head, resolved, floor)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -602,7 +599,6 @@ mod tests {
         assert!(restored.lineage().check_feed_resume(10).is_ok() && restored.lineage().check_feed_resume(11).is_ok());
         Ok(())
     }
-
 
     #[test]
     fn a_first_restore_cannot_claim_a_missing_predecessor() {

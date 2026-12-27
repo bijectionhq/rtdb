@@ -56,7 +56,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
 
     let cause = cause!(reason,
         AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
-        BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, 
+        BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired,
  ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
         CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired,
         EraseStagingHeld, Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor,
@@ -72,7 +72,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         Redirect, ReplicationDiffers, ReservationDisabled, RestoreGivenUp,
         RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded,
         SealUnavailable, SpanBusy, StagingExhausted, Suspended, Terminal, Unauthorized,
-        Unavailable, Undone, Unindexed, UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision,
+        Unavailable, Undone, Unindexed, UnitErasedSinceDecision, UnknownTable, UnrecordableDecision,
         Unsupported, VectorUncalibrated, VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale,
         WriterQuarantined, ZeroVector,
     );

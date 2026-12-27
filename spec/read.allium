@@ -2777,9 +2777,7 @@ surface ReadSurface {
 -- The member's audience and the caller's coverage are judged before its disposal, route and head are read, so a caller who may not read the member hears the same refusal wherever the member stands.
 -- Base owner evidence joins the retained register at its certified cut with the current admitted family mask.
 -- The reader observes the examined dependency before releasing either a page or a refusal.
--- Data capabilities advertise units.home-prefix with both of its minting fields.
--- Capabilities.home_unit_prefix supplies the standalone Home prefix.
--- PlaceReply.unit_prefix is derived from the same declared cell that supplies PlaceReply.cell.
+-- Data capabilities advertise typed.scope-keys independently of the placement of a row.
 -- Numeric zero and the all-ones value remain numeric cell coordinates.
 
 -- A single Home tile at epoch zero covers the whole cell space.

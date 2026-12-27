@@ -558,7 +558,7 @@ mod tests {
     #[test]
     fn a_generation_floor_conflict_keeps_its_error_kind() {
         let kind = public::GENERATION_BELOW_FLOOR.code();
-        let wire = encode_anomaly(&Anomaly::from_code(kind.clone(), "The wrapping generation is below its floor"));
+        let wire = encode_anomaly(&Anomaly::from_code(kind.clone(), "The swap generation is closed"));
         assert_eq!(wire.kind, ErrorKind::ConflictGenerationBelowFloor as i32);
         assert_eq!(decode_anomaly(&wire).code, kind);
     }
@@ -601,7 +601,6 @@ mod tests {
             (public::GENERATION_ENDED.code(), ErrorKind::ConflictGenerationEnded),
             (public::GENERATION_BELOW_FLOOR.code(), ErrorKind::ConflictGenerationBelowFloor),
             (public::ERASURE_FENCED.code(), ErrorKind::BusyErasureFenced),
-            (public::UNIT_ID_TOO_SHORT.code(), ErrorKind::IncorrectUnitIdTooShort),
             (public::INVALID_PREDICATE.code(), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(), ErrorKind::IncorrectRowPageUnbounded),
             (public::INVALID_READ_WITNESS.code(), ErrorKind::IncorrectInvalidReadWitness),

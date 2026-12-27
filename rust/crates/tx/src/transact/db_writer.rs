@@ -575,7 +575,6 @@ pub(crate) struct ErasedRow<'a> {
     pub(crate) versions: &'a [rtdb_fold_core::erasure::EraseMark],
 }
 
-
 /// Refuses a kept event that does not name the event its record ends (SHARD-v2 R44).
 pub(crate) fn kept_event_forged(message: &'static str) -> Anomaly {
     Anomaly::from_code(crate::errors::KEPT_EVENT_FORGED, message)
@@ -899,12 +898,6 @@ fn stage_over(
                 }
             }
             Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(erase_by()?)?,
-            Effect::LineageAttach(_) => {}
-            // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
-            // state of the owner that keeps the effect, which no event carries.
-            Effect::BindingPremise { adopted_from, .. } if adopted_from.is_none() =>
-                return Err(crate::errors::invalid_record()),
-            Effect::BindingPremise { .. } => {}
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();
                 let generation = meta.table(&table).ok_or_else(crate::errors::invalid_record)?.generation;
@@ -1121,8 +1114,7 @@ fn taken_rows<'a, S: TransactionBase>(
         Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => Some((table, staged(table)?.iid, Ended::Row)),
         Effect::EraseVersions { table, iid, versions, .. } => Some((table, *iid, Ended::Versions(versions))),
         Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-        | Effect::FoldExpired { .. } | Effect::Place { .. } | Effect::BindingPremise { .. }
-        | Effect::LineageAttach(_) => None,
+        | Effect::FoldExpired { .. } | Effect::Place { .. } => None,
     })
 }
 
@@ -1281,7 +1273,6 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
 }
 
-
 /// The tables `metadata` redeclares after their drop, in an earlier commit or in this one, each of which takes a fresh oid, so
 /// that what named the dropped table by its oid, the publication address of a hold, names no table rather than the redeclared one.
 fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<TableRef> {
@@ -1338,7 +1329,6 @@ impl ReceiptRow {
         let anchor = receipt_anchor(binary("_id")?, namespace, key).ok_or_else(invalid)?;
         Ok((anchor, namespace, key, binary(RECEIPT_BODY)?))
     }
-
 
     /// The row's decision column: absent or null for a decision that signed no commitment.
     pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {

@@ -28,7 +28,7 @@ pub enum Reopen {
 pub fn standalone_exclusion(vector: &rtdb_conformance::Vector) -> Option<&'static str> {
     use rtdb_conformance::Operation;
     vector.operation.iter().find_map(|check| match &check.operation {
-        Operation::Fork { .. } | Operation::MintBoundUnit { .. } => Some("linked family"),
+        Operation::Fork { .. } => Some("linked family"),
         Operation::Seal | Operation::SealedIndexedChanges { .. } => Some("terminal seal"),
         _ => None,
     })
@@ -89,8 +89,6 @@ impl Memory {
         Ok(runner)
     }
 
-
-
     fn submit_named(
         &mut self, database: Database, batch: &Batch, retry_key: rtdb_domain::retry_identity::RetryIdentity,
     ) -> Result<Decision> {
@@ -111,19 +109,7 @@ impl Memory {
         };
         let visibility = DecisionScope::unrestricted();
         let mut writer = self.directory.as_ref().map(|dir| dir.open(self.now)).transpose()?;
-        let evidence = if let Some(lease) = batch.generation_lease(id.0) {
-            let order = match &mut writer {
-                Some(local) => local.submit_with_lease(&request, PRINCIPAL, &visibility, batch.at, &lease)?,
-                None => db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
-                    &Order { attempt: None }, None, Some(&lease)),
-            };
-            match order {
-                SubmitOrder::Settled(evidence) => Ok(evidence),
-                SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
-                SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
-                other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
-            }
-        } else if let Some(local) = &mut writer {
+        let evidence = if let Some(local) = &mut writer {
             local.submit(&request, PRINCIPAL, &visibility, batch.at)?
         } else {
             db.submit(&request, PRINCIPAL, &visibility, batch.at)
@@ -196,10 +182,6 @@ impl Runner for Memory {
             Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
         };
         Ok(DatabaseId(db.cut().basis.database_id()))
-    }
-
-    fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64> {
-        Ok(self.parent.binding_cell(place, subject))
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
@@ -347,7 +329,6 @@ impl Runner for Memory {
         }
         Err("the interest feed did not settle".into())
     }
-
 
     async fn await_coverage(&mut self, query: &Query, _: Timestamp) -> Result<()> {
         let read = self.read(Database::Parent, None, query).await?;

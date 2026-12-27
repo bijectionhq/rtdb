@@ -31,7 +31,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
-        adapter: None, reservation_guard: None, decision: None, 
+        adapter: None, reservation_guard: None, decision: None,
     }
 }
 
@@ -78,7 +78,7 @@ fn applied_row(key: &[u8]) -> StoredReceipt {
     row.receipt.adapter = Some(Evidence::Applied {
         head: super::outcome::evidence_head(row.receipt.timed_cut()),
         batch_digest: [3; 32],
-        adds: Vec::new(), 
+        adds: Vec::new(),
         erasures: Vec::new(), fences: Vec::new(),
     });
     row
@@ -209,7 +209,6 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
     }
     Ok(())
 }
-
 
 #[test]
 fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
@@ -437,7 +436,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 fn native_request(key: &[u8]) -> GuardedWrite {
     GuardedWrite {
         key: test_key(key), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, 
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
         anchor: Place::Home,
     }
 }
@@ -462,7 +461,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
             receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-            request: Some(request(b"key")), adapter_frame: None, 
+            request: Some(request(b"key")), adapter_frame: None,
             opened: Default::default(), appended: None,
         };
         let record = TransactionRecord::Tx(tx);
@@ -526,7 +525,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-        request: Some(request(b"key")), adapter_frame: None, 
+        request: Some(request(b"key")), adapter_frame: None,
         opened: Default::default(), appended: None,
     };
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
@@ -628,14 +627,14 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, generation_lease: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_fence_read_count: None, fence_actor: None,
             work: None,
             append: Default::default(),
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, looked_up: None, submit: Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
@@ -656,7 +655,6 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
     assert_eq!(rows[0].cells.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "a", "z"], "cells in name order");
     assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
 }
-
 
 #[test]
 fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_scopes_the_fingerprint() -> Result<()> {
@@ -1174,32 +1172,6 @@ fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
 }
 
 #[test]
-fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Result<()> {
-    use rtdb_typed_model::{generation_floor::GenerationFloors, submit::{EraseUnits, Mutation}};
-    use rtdb_value::key_id::GenerationUnit;
-
-    let unit = |generation| GenerationUnit { protection: [8; 32], generation };
-    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], requested_at: None });
-    let selected = [erase([unit(0).to_unit(), unit(4).to_unit(), b"ordinary".to_vec()].into())];
-    let ordinary = [erase([b"ordinary".to_vec()].into())];
-    let mut metadata = Metadata::default();
-    metadata.check_generation_floors(&ordinary)?;
-    assert!(metadata.check_generation_floors(&selected).is_err());
-    metadata.set_generation_floors(GenerationFloors::of_arm(&selected));
-    assert!(metadata.check_generation_floors(&ordinary).is_err());
-    metadata.check_generation_floors(&selected)?;
-    let raised = metadata.generation_floors().unwrap();
-    assert_eq!(raised.purged().get(&[8; 32]), Some(4));
-    let mut predecessor = GenerationFloors::default();
-    predecessor.raise([8; 32], rtdb_typed_model::generation_floor::GenerationFloor::Exhausted);
-    predecessor.join(raised);
-    assert_eq!(predecessor.purged().get(&[8; 32]), Some(u64::MAX));
-    metadata.set_generation_floors(predecessor);
-    assert!(metadata.check_generation_floors(&selected).is_err());
-    Ok(())
-}
-
-#[test]
 fn only_erasure_effects_leave_a_suspension_unbroken() {
     let table = || TableRef::new("public", "notes");
     assert!(!Effect::commits_beyond_erasure(&Effect::Erase {
@@ -1226,7 +1198,6 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
         valid: Interval::ALL, units: Default::default(),
     }));
 }
-
 
 /// A claim's basis past the last applied version is refused, though the batch-time lookup would answer one with the
 /// head's time. A basis that an in-place restore undid is refused.
@@ -1690,7 +1661,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let record = TransactionRecord::Tx(ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, 
+        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None,
         opened: Default::default(), appended: None,
     });
     let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?)? else {
@@ -1754,7 +1725,6 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
 
     Ok(())
 }
-
 
 /// SHARD-v2 R44: a kept event is authenticated against the sealed record that ends it and the applying head before anything
 /// settles: one naming another cut, owner, row, place, version, generation or database, or whose expiry evidence shows the row
@@ -2739,39 +2709,6 @@ async fn adoption_rejects_a_time_or_metadata_from_a_competing_grant() -> Result<
     let adopted = seats.author.adopt_staged(&batch, meta, cut)?;
     assert_eq!(adopted, seats.follower.apply_prefetched(&seats.buffers, 2, record).await?.unwrap());
     assert_eq!(seats.author.cut(), seats.follower.cut());
-    Ok(())
-}
-
-#[tokio::test]
-async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase() -> Result<()> {
-    use rtdb_fold_persisted::history::GenerationFloorSection;
-    use rtdb_typed_model::{generation_floor::GenerationFloor, submit::{EraseUnits, Mutation}};
-    use rtdb_value::{schema::{Framed, Schema}, key_id::GenerationUnit};
-
-    let mut seats = BoundedSeats::new().await?;
-    let unit = |p, generation| GenerationUnit { protection: [p; 32], generation }.to_unit();
-    let erase = Mutation::Erase(EraseUnits {
-        units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32],
-        requested_at: None,
-    });
-    let request = BoundedSeats::request(2, vec![erase], DecisionScope::unrestricted());
-    let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
-    let entry = append.entry()?;
-    assert!(entry.section(GenerationFloorSection::NAME).is_none());
-    assert!(entry.section(rtdb_fold_persisted::history::InstantSeriesDelta::NAME).is_none());
-    let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&entry)?
-        else { panic!("expected an application batch") };
-    let share = append.record().carried_payload()?;
-    let TransactionRecord::Tx(shared) = TransactionRecord::from_carried(share.as_ref())?;
-    let floors = decoded.metadata().generation_floors().unwrap();
-    assert_eq!(shared.metadata().generation_floors(), Some(floors));
-    assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(5));
-    assert_eq!(floors.get(&[8; 32]), GenerationFloor::Exhausted);
-    let mut mixed = entry.sections().to_vec();
-    mixed.push(Framed::encode(&GenerationFloorSection(floors.clone()))?);
-    assert!(EntryBatch::read(&rtdb_history::Entry::new(mixed)?).is_err());
-    seats.follower.apply_prefetched(&seats.buffers, 2, TransactionRecord::Tx(shared)).await?;
-    assert_eq!(seats.follower.head().meta.generation_floors(), floors);
     Ok(())
 }
 

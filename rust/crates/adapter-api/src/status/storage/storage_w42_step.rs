@@ -25,7 +25,7 @@ pub(super) enum Cause {
     Busy(Option<Class>),
     InvalidRequest(Option<Class>),
     AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
-    BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired, 
+    BirthPoolUncovered, Cancelled, CapacityExceeded, CertificateRequired,
  ClockExhausted, ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound,
     CounterType, CursorExpired, CutRetired, CutUnsealable, DatabaseIdTaken, Duplicate, EraseRetired, EraseStagingHeld,
     Erased, ErasedAggregateField, ErasureBehind, ErasureFenced, ErasureIssuedByAncestor, Expired, FeedPinLapsed,
@@ -41,7 +41,7 @@ pub(super) enum Cause {
     ReplicationDiffers, ReservationDisabled, RestoreGivenUp, RetryAnotherPlace,
     RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowPageUnbounded, SealUnavailable, SpanBusy,
     StagingExhausted, Suspended, Terminal, Unauthorized, Unavailable, Undone, Unindexed,
-    UnitErasedSinceDecision, UnitIdTooShort, UnknownTable, UnrecordableDecision, Unsupported, VectorUncalibrated,
+    UnitErasedSinceDecision, UnknownTable, UnrecordableDecision, Unsupported, VectorUncalibrated,
     VectorWork, VersionMismatch, Withdrawn, Withheld, WriterEpochStale, WriterQuarantined, ZeroVector,
 }
 
@@ -79,7 +79,7 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
         Cause::Cancelled | Cause::Withdrawn => Outcome::Refused(Class::Cancelled),
         Cause::Unindexed | Cause::CounterType | Cause::OutOfWindow | Cause::NotErasable | Cause::InvalidPredicate
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
-        | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
+        | Cause::ErasedAggregateField | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
  | Cause::FounderAuthorityIntegrity
         | Cause::NotAFounder | Cause::ZeroVector =>
@@ -129,7 +129,7 @@ pub(super) fn classify(reason: Cause) -> Outcome {
         Cause::Cancelled | Cause::Withdrawn => Outcome::Refused(Class::Cancelled),
         Cause::Unindexed | Cause::CounterType | Cause::OutOfWindow | Cause::NotErasable | Cause::InvalidPredicate
         | Cause::Unsupported | Cause::InvalidMutation | Cause::IncompatibleDefinition | Cause::InvalidReadWitness
-        | Cause::ErasedAggregateField | Cause::UnitIdTooShort | Cause::CertificateRequired
+        | Cause::ErasedAggregateField | Cause::CertificateRequired
         | Cause::ReservationDisabled | Cause::MemberIpv4 | Cause::PublicationWrongDatabase
  | Cause::FounderAuthorityIntegrity
         | Cause::NotAFounder | Cause::ZeroVector =>

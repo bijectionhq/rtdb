@@ -350,7 +350,6 @@ pub struct MemoryDatabase {
     head: u64,
     birth: BirthLine,
     retention: retention::Retention,
-    binding_proposal_window: Option<(std::time::Duration, std::time::Duration)>,
     state: Arc<State>,
     history: imbl::OrdMap<u64, Arc<Entry>>,
     keyed_history: KeyedHistory,
@@ -448,7 +447,6 @@ struct State {
     ancestry: ancestry::Ancestry,
     instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed_model::read::series::IndexedTimeline>>,
     custody_edep: Option<u64>,
-    generation_floors: rtdb_typed_model::generation_floor::GenerationFloors,
     named_globals: imbl::OrdMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
@@ -1352,7 +1350,6 @@ impl MemoryDatabase {
         Self {
             publication: family::Publication::default(),
             id, key, row_iids, head: birth.cut, birth, retention: retention::Retention::at(birth.cut), state, history, erasures,
-            binding_proposal_window: None,
             keyed_history: KeyedHistory::default(),
             named_global_history: Shared::default(),
             receipts: imbl::OrdMap::new(), reservations: Shared::default(), reservation_limits: None,
@@ -1445,14 +1442,6 @@ impl MemoryDatabase {
             self.named_global_history.get(key).into_iter()
                 .flat_map(move |history| history.range((Excluded(after), Included(through))).copied())
         })
-    }
-
-    /// Opens the virtual R97 cell for a binding key without reading the binding.
-    /// The IID subkey is shared by the embedded fork family.
-    pub fn binding_cell(&self, place: &[u8], subject: &Digest) -> u64 {
-        let table = rtdb_typed_model::erase::binding::table().table_ref();
-        let digest = rtdb_value::place::with_row_key(place, subject, |key| self.row_iids.row_digest(&table, key));
-        u64::from_be_bytes(*digest.first_chunk().expect("a row digest contains eight bytes"))
     }
 
     fn timed_cut(&self, position: u64, state: &State) -> TimedCut {
@@ -1591,7 +1580,6 @@ impl MemoryDatabase {
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), birth, state, Arc::clone(&self.erasures), member);
         child.inherited_restores = Some(Shared(Arc::new(self.inherited_through(self.head))));
         child.reservation_limits = self.reservation_limits;
-        child.binding_proposal_window = self.binding_proposal_window;
         #[cfg(any(test, feature = "test-support"))]
         {
             child.fault_hook = self.fault_hook.clone();
@@ -1608,9 +1596,6 @@ impl MemoryDatabase {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
         Arc::make_mut(&mut state).table_versions = Arc::new(self.state.table_versions.advanced_all());
-        if state.generation_floors != self.state.generation_floors {
-            Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
-        }
         self.reflect_into(Arc::make_mut(&mut state), family, retained)?;
         let through = state.time.unwrap_or(Timestamp::MIN);
         if state.carries.settled.values().any(|time| *time > through) {
@@ -1627,7 +1612,6 @@ impl MemoryDatabase {
         }
         Ok(())
     }
-
 
     /// Purges what the lineage erased from a child that nobody read yet.
     fn purge_inherited(&mut self, erased: &BTreeSet<KeyId>) {
@@ -1665,7 +1649,6 @@ impl MemoryDatabase {
     fn rewound_state(&self, retained: &State, family: &purge::Family) -> Result<State> {
         let mut state = retained.clone();
         state.keep_surviving(&self.state);
-        state.generation_floors = self.state.generation_floors.clone();
         self.reflect_into(&mut state, family, retained)?;
         Ok(state)
     }

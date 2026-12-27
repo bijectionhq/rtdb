@@ -6,9 +6,7 @@ use rtdb_typed_model::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, Submit, Term, UniqueCondition},
 };
-use rtdb_typed_model::erase::binding::BindingRef;
-use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
-use rtdb_wire::told::{unit::{Unit, UnitForm, unit_form}};
+use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused};
@@ -72,7 +70,6 @@ pub fn submit_to_wire(
     Ok(proto::SubmitRequest {
         blinding: submit.blinding.map(|blinding| Bytes::copy_from_slice(blinding.expose())),
         custody_edep: None,
-        generation_lease: Bytes::new(),
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
         bound: Some(proto::submit_request::Bound::of(writer_epoch)),
@@ -110,12 +107,6 @@ fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
     proto::HistoryWindow::between(not_before, before)
 }
 
-fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
-    let unit = Unit { protection: unit.protection, generation: unit.generation };
-    let UnitForm { protection, generation } = unit_form(&unit);
-    proto::GenerationUnit { protection: Bytes::copy_from_slice(protection), generation }
-}
-
 fn mutations_to_wire<'a>(
     mutations: &'a [Mutation], puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<Vec<proto::Mutation>, Status> {
@@ -128,8 +119,7 @@ pub(super) fn mutation_to_wire<'a>(
 ) -> Result<proto::Mutation, Status> {
     let op = match mutation {
         Mutation::PrepareIndex { def, lease } => return Ok(prepare_index_to_wire(def, lease)),
-        Mutation::Put { table, row } => return put_to_wire(table, row, None, puts),
-        Mutation::PutBound { table, row, bindings } => return put_to_wire(table, row, Some(bindings.as_slice()), puts),
+        Mutation::Put { table, row } => return put_to_wire(table, row, puts),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } =>
             table_op(mutation),
         Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::AtomicAdd(_)
@@ -177,7 +167,7 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
 
     Some(match mutation {
         Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
-        Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
+        Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), scope_keys: units_to_wire(units) }),
         Mutation::AtomicAdd(d) => Op::AtomicAdd(proto::AtomicAdd {
             table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
             id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
@@ -185,7 +175,7 @@ fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
         }),
         Mutation::Retract { table, place, id, from, to, units } => {
             let bound = |limit| Some(crate::carried::bound_message(limit));
-            Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
+            Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), scope_keys: units_to_wire(units) })
         }
         _ => return None,
     })
@@ -203,36 +193,25 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
 
 /// A put, whose row goes to the stream of its table and is named by its ordinal there.
 fn put_to_wire<'a>(
-    table: &'a TableName, row: &PutRow, bindings: Option<&[BindingRef]>, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
+    table: &'a TableName, row: &PutRow, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<proto::Mutation, Status> {
     use proto::mutation::Op;
 
     let rows = puts.entry(table).or_default();
     let ordinal = submit_step::put_ordinal(rows.len()).ok_or_else(|| invalid("a submit has too many puts in one table"))?;
-    let generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
-        .map(generation_unit_to_wire).collect();
-    if !submit_step::units_fit(generation_units.len(), model::MAX_ROW_UNITS) {
-        return Err(invalid("a put exceeds its generation unit cap"));
+    if !submit_step::units_fit(row.units.len(), model::MAX_ROW_UNITS) {
+        return Err(invalid("a put exceeds its scope key cap"));
     }
     let (image, terms) = put_image(row)?;
     rows.push(image);
-    let put = proto::Put { table: Some(table_to_wire(table)), row: Some(ordinal), terms, generation_units };
-    let op = match bindings {
-        Some(bindings) => Op::PutBound(proto::PutBound {
-            carrier: Some(put),
-            bindings: bindings.iter().map(super::append::binding_ref_to_wire).collect(),
-        }),
-        None => Op::Put(put),
-    };
+    let put = proto::Put { table: Some(table_to_wire(table)), row: Some(ordinal), terms, scope_keys: units_to_wire(&row.units) };
+    let op = Op::Put(put);
     Ok(proto::Mutation { op: Some(op) })
 }
 
 fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
     Ok(proto::EraseUnits {
-        units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
-            .map(|unit| Bytes::copy_from_slice(unit)).collect(),
-        generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
-            .map(generation_unit_to_wire).collect(),
+        units: units_to_wire(&erase.units),
         permit_digest: Bytes::copy_from_slice(&erase.permit),
         requested_micros: erase.requested_at.map(|at| at.0),
         listed: None,
@@ -260,7 +239,6 @@ fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
     }
 }
 
-
 fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), Status> {
     let (columns, mut terms) = put_columns(row)?;
     let valid_from = literal(model::VALID_FROM, row.valid_from, &mut terms);
@@ -269,8 +247,7 @@ fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), 
         to: literal(model::VALID_TO, row.valid_to, &mut terms),
     };
     let expires = literal(model::EXPIRES, row.expires, &mut terms);
-    let units = row.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none()).cloned().collect();
-    let image = Row { id: row.id.clone(), place: row.place.clone(), units, valid, expires, columns };
+    let image = Row { id: row.id.clone(), place: row.place.clone(), units: BTreeSet::new(), valid, expires, columns };
     Ok((rows::SubmitRow { row: image, valid_from }, terms))
 }
 
@@ -398,14 +375,14 @@ mod tests {
     use rtdb_typed_model::submit::PutRow;
 
     #[test]
-    fn one_generation_attachment_uses_the_repeated_put_field() {
-        let unit = GenerationUnit { protection: [4; 32], generation: 7 };
+    fn opaque_scope_keys_use_the_repeated_put_field() {
+        let unit = vec![0, 255];
         let mutations = [Mutation::Put {
             table: TableName::new("app", "rows").unwrap(),
             row: PutRow {
                 id: b"one".to_vec(),
                 place: b"here".to_vec(),
-                units: [unit.to_unit()].into(),
+                units: [unit.clone()].into(),
                 valid_from: None,
                 valid_to: None,
                 expires: None,
@@ -416,6 +393,6 @@ mod tests {
         let Some(proto::mutation::Op::Put(put)) = &wire[0].op else {
             panic!("expected a put");
         };
-        assert_eq!(put.generation_units, vec![generation_unit_to_wire(unit)]);
+        assert_eq!(put.scope_keys, vec![Bytes::from(unit)]);
     }
 }

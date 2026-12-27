@@ -1,8 +1,5 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod errors_w36_step;
-
 use rtdb_value::error::public;
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
 
@@ -53,26 +50,6 @@ pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", 
 pub const RECEIPT_ROW: Code = Code::new("rtdb.tx/receipt-row", Kind::Fault(FaultKind::Internal));
 pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fault(FaultKind::Internal));
 pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind::Internal));
-/// Internal ordering signal. The writer parks the request without replying or retaining a refusal.
-pub const BINDING_REPLAN: Code = Code::new("rtdb.shard/binding-replan", Kind::Busy(BusyKind::Busy));
-
-pub fn binding_replan() -> Anomaly {
-    Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")
-}
-
-/// The refusal of a Stage whose binding reference at `location` names the closed `unit`.
-pub fn staged_binding_closed(location: crate::anchors::StageBindingLocation, unit: Vec<u8>) -> Anomaly {
-    Anomaly::erased(unit)
-        .with_context("mutation-ordinal", u64::from(location.mutation_ordinal).into())
-        .with_context("binding-ref-index", u64::from(location.binding_ref_index).into())
-}
-
-/// The binding reference that [`staged_binding_closed`] refused. The refusal of a unit that a row carries names none.
-pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageBindingLocation> {
-    let stated = |key| errors_w36_step::ordinal(error.context.get(key)?.as_u64()?);
-    errors_w36_step::reference(error.erased_unit().is_some(), stated("mutation-ordinal"), stated("binding-ref-index"))
-        .map(|(mutation_ordinal, binding_ref_index)| crate::anchors::StageBindingLocation { mutation_ordinal, binding_ref_index })
-}
 /// A redemption that found more ended turns than one redemption records. It recorded some of them and granted nothing. Retryable.
 pub const RESERVATION_LAPSES: Code = Code::new("rtdb.tx/reservation-lapses", Kind::Busy(BusyKind::Busy));
 /// A deciding conflict whose redemption Home consumed already (SHARD-v2 R40): a ticket is single use, across concurrent requests and

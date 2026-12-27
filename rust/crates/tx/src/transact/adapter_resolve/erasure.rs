@@ -41,7 +41,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
-        let within = may_limit_history(changed.contains(&row), rtdb_typed_model::erase::binding::is_system_table(&row.0));
+        let within = may_limit_history(changed.contains(&row));
         let most = if within { part } else { usize::MAX };
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))

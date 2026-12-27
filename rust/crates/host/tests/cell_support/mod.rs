@@ -511,7 +511,6 @@ impl Cell {
         Ok(control)
     }
 
-
     /// Ends the Control process, and no other starts.
     pub async fn kill_control(&self) {
         let control = self.control.get().expect("a node started");
@@ -1427,7 +1426,6 @@ impl Node {
 
     /// The passive lifecycle executor on this node.
 
-
     pub fn acts(&self) -> &Arc<LifecycleActs> { self.agent.acts() }
 
     /// The writer-bound head authority on this node.
@@ -1655,7 +1653,7 @@ impl Node {
         let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
             handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted(),
-            Default::default(), None, options, Default::default(), None, None, None,
+            Default::default(), None, options, Default::default(), None,
         ).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the counter applies: {:?}", receipt.adapter);
         Ok(())

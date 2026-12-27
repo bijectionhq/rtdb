@@ -9,16 +9,15 @@ mod table_versions_step;
 
 use super::*;
 use rtdb_typed_model::model::TableDef;
-use rtdb_typed_model::{client_write::keeps_version, erase::binding};
+use rtdb_typed_model::client_write::keeps_version;
 use rtdb_domain::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
 
 /// The versions that `writes` advance: the catalog when they define or drop a table, erasure when they erase (`erases`),
-/// or delete, erase or write a non-live row of the unit binding or lineage attachment tables (creating
-/// a live binding or lineage attachment row advances no erasure version), and the version of each table that they define or
+/// and the version of each table that they define or
 /// drop, or a row or a sample of which they put, delete or erase.
 pub(super) fn version_change(writes: &[Write], erases: bool) -> VersionMask {
     let mut mask = VersionMask::default();
-    if erases { mask.record(Entry::Closes, false, None); }
+    if erases { mask.record(Entry::Closes, None); }
     for write in writes {
         record_write(&mut mask, write);
     }
@@ -27,22 +26,18 @@ pub(super) fn version_change(writes: &[Write], erases: bool) -> VersionMask {
 
 fn record_write(mask: &mut VersionMask, write: &Write) {
     match write {
-        Write::Define { def: TableDef { table, .. }, .. } | Write::Drop(table) => record(mask, Entry::Defines, false, table),
-        Write::Put { table, row } => {
-            let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
-            record(mask, Entry::Row, memory_step::epoch_gates_erasure(live), table);
-        }
-        Write::Delete { table, .. } => record(mask, Entry::Row, gates_erasure(table), table),
-        Write::Erase { table, .. } => record(mask, Entry::Erases, gates_erasure(table), table),
-        Write::InstantSeries(edit) => record(mask, Entry::Row, false, &edit.table),
+        Write::Define { def: TableDef { table, .. }, .. } | Write::Drop(table) => record(mask, Entry::Defines, table),
+        Write::Put { table, .. } | Write::Delete { table, .. } => record(mask, Entry::Row, table),
+        Write::Erase { table, .. } => record(mask, Entry::Erases, table),
+        Write::InstantSeries(edit) => record(mask, Entry::Row, &edit.table),
         // Expired events that fold into a kept total had each ended with its own time.
-        Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => mask.record(Entry::Keeps, false, None),
+        Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => mask.record(Entry::Keeps, None),
     }
 }
 
 /// Records `entry` of `table`, which advances no version of a table that only the database writes.
-fn record(mask: &mut VersionMask, entry: Entry, gates: bool, table: &TableName) {
-    mask.record(entry, gates, Some(&table.table_ref()).filter(|table| keeps_version(table)));
+fn record(mask: &mut VersionMask, entry: Entry, table: &TableName) {
+    mask.record(entry, Some(&table.table_ref()).filter(|table| keeps_version(table)));
 }
 
 impl State {
@@ -52,21 +47,16 @@ impl State {
     /// descendant tells of it. The samples that end with a unit advance erasure alone, in both.
     pub(super) fn purge_change(&self, owner: [u8; 16], units: &BTreeSet<KeyId>, closed: &BTreeSet<KeyId>) -> VersionMask {
         let mut mask = VersionMask::default();
-        mask.record(Entry::Closes, false, None);
+        mask.record(Entry::Closes, None);
         let ends = |event: &Event| !event.excluded_from_purge(owner, units, closed);
         for (name, table) in self.tables.iter() {
             let carrying = table.unit_row_keys(units);
             if carrying.iter().any(|key| table.rows.get(key).is_some_and(|events| events.iter().any(ends))) {
-                record(&mut mask, Entry::Erases, gates_erasure(name), name);
+                record(&mut mask, Entry::Erases, name);
             }
         }
         mask
     }
-}
-
-/// Whether the rows of `table` decide what an erase reaches.
-fn gates_erasure(table: &TableName) -> bool {
-    memory_step::epoch_gates_erasure(table_versions_step::removed_row(binding::is_system_table(table)))
 }
 
 impl MemoryDatabase {

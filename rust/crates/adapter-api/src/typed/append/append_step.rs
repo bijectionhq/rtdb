@@ -1,4 +1,4 @@
-//! Pure decisions for the shape of an append: names, digests, events and binding intents.
+//! Pure decisions for the shape of an append: names, digests, and events.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -11,9 +11,6 @@ verus! {
 pub(crate) open spec fn within(count: int, limit: int) -> bool { 0 < count && count <= limit }
 pub(crate) open spec fn named_event(bytes: Seq<u8>) -> bool {
     bytes.len() == 16 && exists|i: int| 0 <= i < bytes.len() && #[trigger] bytes[i] != 0
-}
-pub(crate) open spec fn compatible(must_exist: bool, descendant: bool, attach_only: bool) -> bool {
-    if attach_only { descendant && !must_exist } else { !(must_exist && descendant) }
 }
 pub(crate) open spec fn charged(bytes: int) -> int {
     if bytes > usize::MAX { usize::MAX as int } else { bytes }
@@ -50,22 +47,14 @@ pub(super) fn charge_row(
     if total <= append_limit as usize { Some(total) } else { None }
 }
 
+/// Measure the stable request without this attempt's epoch, basis and blinding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (attached <= reserved),
+    ensures out as int == charged(stable as int + 99),
 ))]
-// lean-link: submit_order = RTDB.Transaction.Submission.leaseCovers
-pub(super) fn lease_fits(attached: usize, reserved: usize) -> bool {
-    attached <= reserved
-}
-
-/// Measure the stable request without this attempt's lease, epoch, basis and blinding.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out as int == charged(stable as int + lease as int + 99),
-))]
-pub(super) fn inline_bytes(stable: usize, lease: usize) -> usize {
+pub(super) fn inline_bytes(stable: usize) -> usize {
     const ATTEMPT_FRAMING: usize = 64;
     const BLINDING: usize = 35;
-    stable.saturating_add(lease).saturating_add(ATTEMPT_FRAMING + BLINDING)
+    stable.saturating_add(ATTEMPT_FRAMING + BLINDING)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -114,35 +103,12 @@ pub(super) fn both(left: bool, right: bool) -> bool {
     left && right
 }
 
-/// Whether an erase names a unit, of any generation or of one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(units == 0 && generation_units == 0),
-))]
-pub(super) fn names_unit(units: usize, generation_units: usize) -> bool {
-    units > 0 || generation_units > 0
-}
-
-/// Whether the fields of a binding state one intent. An attach names its descendant, and an existing binding names none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == compatible(must_exist, descendant, attach_only),
-))]
-pub(super) fn intent_compatible(must_exist: bool, descendant: bool, attach_only: bool) -> bool {
-    !((must_exist && descendant) || (attach_only && !descendant) || (must_exist && attach_only))
-}
-
 /// Whether a list or name holds something and no more than its limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == within(count as int, limit as int),
 ))]
 pub(super) fn counted_within(count: usize, limit: usize) -> bool {
     count > 0 && count <= limit
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> units <= limit,
-))]
-pub(super) fn units_fit(units: usize, limit: usize) -> bool {
-    units <= limit
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

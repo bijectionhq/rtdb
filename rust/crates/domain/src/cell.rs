@@ -8,7 +8,6 @@
 //! Ownership is a function of a cell. A place's cells are the `2^32` cells `[p << 32, (p + 1) << 32)`; `Place::Home` has no
 //! cells and cannot be split. A **slice** is a maximal run of cells with one owner at a cut: it has no id of its own, and
 //! the placement map is an interval map over the 64-bit cell space.
-//! Home's units anchor under [`HOME_UNIT_PREFIX`].
 //!
 //! **One canonical range encoding.** A range is the half-open `[start, end)` over the 64-bit cell numbers, `end` `None`
 //! reaching the top (`2^64`). A bound written as a (place, coordinate) pair has one spelling: `(p, 2^32)` is written
@@ -19,7 +18,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, RowIids}, key_id::HOME_UNIT_PREFIX};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, RowIids}};
 
 #[path = "cell_bound_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -65,21 +64,6 @@ impl Cell {
         rows.of(id, locality).map(|iid| Self::At(iid.cell()))
     }
 
-    /// The cell that anchors a unit whose first eight bytes are `prefix`, as a big-endian number (R97).
-    pub fn of_unit_prefix(prefix: u64) -> Self {
-        match prefix {
-            HOME_UNIT_PREFIX => Self::Home,
-            cell => Self::At(cell),
-        }
-    }
-
-    /// The first eight bytes a unit minter writes, as a big-endian number.
-    pub fn unit_prefix(self) -> u64 {
-        match self {
-            Self::Home => HOME_UNIT_PREFIX,
-            Self::At(cell) => cell,
-        }
-    }
 }
 
 impl TryFrom<(u32, u64)> for KeyHashRange {
@@ -142,7 +126,6 @@ impl CellRange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::key_id::unit_prefix_number;
 
     fn iid(prefix: [u8; 4], coordinate: [u8; 4]) -> Iid {
         let mut bytes = [0xee; 16];
@@ -177,18 +160,6 @@ mod tests {
         assert_eq!(end.number(), Some(u64::MAX));
         assert_eq!(end.place(), last);
         assert_eq!(end.coordinate(), Some(u32::MAX));
-    }
-
-    #[test]
-    fn a_home_unit_prefix_names_home_and_every_other_prefix_names_its_cell() {
-        let prefix = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0];
-        for (unit, cell) in [([0xff; 8], Cell::Home), ([0; 8], Cell::At(0)), (prefix, Cell::At(0x1234_5678_9abc_def0))] {
-            let number = unit_prefix_number(&unit).unwrap();
-            assert_eq!(Cell::of_unit_prefix(number), cell);
-            assert_eq!(cell.unit_prefix(), number);
-        }
-        assert_eq!(Cell::anchor(Place::At([0; 4])).unit_prefix(), 0);
-        assert_ne!(Cell::anchor(Place::At([0xff; 4])).unit_prefix(), HOME_UNIT_PREFIX);
     }
 
     #[test]

@@ -904,7 +904,7 @@ entity TypedRecord {
     -- A recorded typed decision as its writer adopts it or a follower replays it.
     -- Replay compares the record with its frame and judges nothing again, so a rule of the judge that is newer than a record does not refuse it.
     -- A decision passes the same comparison at the head it is made over before it is appended, and one that fails is refused and writes nothing.
-    -- There it passes the strict form: each put, removal, erase and drop follows from an operation that names it, except the rows that the judge keeps for bounds and unit bindings.
+    -- There it passes the strict form: each put, removal, erase and drop follows from an operation that names it, except the rows that the judge keeps for bounds.
     -- A record that the log holds with another put, erase, drop, or removal from its commit on that names no unit, replays and is reported as an incident with its database, position, tables and changes.
     -- A process reports each such record once, however often it replays it, and counts it by the kind of the change.
     -- So a comparison that is newer than a record never keeps its database closed, and what every build refused stays refused.
@@ -1202,9 +1202,6 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- No bound on a pending writer call, repeated client calls or retained receipts follows from this admission rule.
 -- Wall time advancing during the same wait does not charge it twice.
 -- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
--- A bound put resolves its points only in the batch and appends the carrier with any create-only live bindings in one decision.
--- An existing carrier premise and its registration let the carrier owner decide the attachment from its own fold.
--- A binding verdict records the binding point on the carrier share when installing positive fold state.
 -- Cancellation before constructing the writer future preserves the prior standing, even after successful admission.
 -- Before calling the writer the session arms InDoubt and restores the previous standing only on return, immediately before classifying that reply.
 -- The first writer poll may still be verifying claims, waiting for queue capacity or preparing reads.
@@ -1467,9 +1464,9 @@ rule FailSessionTransaction {
 -- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
 -- Checked RPC messages refuse every reserved field declared for the message or its nested message fields before protobuf decoding.
 -- Critical dependency evidence in a reply is admitted by its owning verifier before the reply is delivered.
--- A put carries all exact generation attachments in one repeated wire field at every cardinality.
--- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
--- The refusal applies to the mutation list and to a bound put's carrier.
+-- Put, Delete and Retract carry repeated binary scope_keys, each an opaque erasure-key ID.
+-- Duplicate keys and a put with keys in its Arrow _units column are refused before ordering.
+-- No scope key changes the placement of a row.
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
 -- A row of a native Put that names an end of valid time and no start is refused as an invalid argument, since SQL gives such a row the time of its statement and the least instant would give it all of the past. One that names neither holds from the time of its transaction.
 -- A put on an application typed table without valid time covers every valid instant of its row at the put's system-time cut.

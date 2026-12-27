@@ -534,7 +534,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.has_generation_lease() && !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
+        !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes())
     }
 }
@@ -922,7 +922,7 @@ impl WriterHandle {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
             Default::default(), None, AdapterSubmitOptions::default(),
-            Default::default(), None, None,
+            Default::default(), None,
         ).await
     }
 
@@ -934,7 +934,7 @@ impl WriterHandle {
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
-            Default::default(), None, None).await
+            Default::default(), None).await
     }
 
     pub async fn adapter_submit_with_fences(
@@ -942,7 +942,6 @@ impl WriterHandle {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
-        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
@@ -957,22 +956,18 @@ impl WriterHandle {
             .with_span(options.span)
             .with_fence_premises(fences).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_custody_edep(custody_edep).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
-            .with_generation_lease(options.generation_lease.take())
             .with_decision(super::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), options.request).map_err(Anomaly::with_prior_use_unknown)?)
             .with_fence_actor(options.fence_actor.take())
             .with_append_mark(options.append.clone())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
-        self.order_adapter_with_probes(epoch, request, grant, options, looked_up, descendant_reader).await
+        self.order_adapter(epoch, request, grant, options, looked_up).await
     }
 
-    async fn order_adapter_with_probes(
+    async fn order_adapter(
         &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
         mut options: AdapterSubmitOptions, looked_up: Arc<OwnAnswers>,
-        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        use super::erasure::ProbeRound;
-        let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
-        let mut probes = ProbeRound::new(descendant_reader);
+        let mut reordering = Reordering::new(reorder_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
@@ -986,13 +981,12 @@ impl WriterHandle {
                 ..Default::default()
             };
             let claims = self.verify_claims(&request, None).await;
-            let attempt_request = with_probes(request.clone(), &probes);
-            let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
+            let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,
             });
             let (result, progress) = bijection_effects::join2(submitted, progress).await;
             if let Attempt::Answered(result) = Box::pin(self.finish_attempt(
-                result, &mut reordering, &mut applied, &looked_up, &mut probes,
+                result, &mut reordering, &mut applied, &looked_up,
             )).await? {
                 if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
                     decided(progress);
@@ -1004,9 +998,8 @@ impl WriterHandle {
 
     async fn finish_attempt<T>(
         &self, result: Result<(Receipt, T)>, reordering: &mut Reordering, applied: &mut rtdb_log::AppliedWatch,
-        looked_up: &OwnAnswers, probes: &mut super::erasure::ProbeRound,
+        looked_up: &OwnAnswers,
     ) -> Result<Attempt<T>> {
-        use super::erasure::ProbeProgress;
         use park_step::RefusalAction;
         match result {
             Err(error) => match park_step::refusal_action(Reordering::waits_on(&error), Reordering::looks_up(&error)) {
@@ -1014,10 +1007,7 @@ impl WriterHandle {
                 RefusalAction::Lookup => self.look_up(reordering, looked_up, error).await?,
                 RefusalAction::Answer => return Ok(Attempt::Answered(Err(error))),
             },
-            Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
-                ProbeProgress::Return => return Ok(Attempt::Answered(Ok((receipt, exact)))),
-                ProbeProgress::Retry => reordering.probe_round()?,
-            },
+            Ok(reply) => return Ok(Attempt::Answered(Ok(reply))),
         }
         Ok(Attempt::Retry)
     }
@@ -1026,12 +1016,9 @@ impl WriterHandle {
     /// a remote owner to settle, or the reservation it defers to to lapse, within `reordering`'s deadline. Answers the
     /// refusal the submission ends with once that deadline passes, and `refusal` itself where it is not one to wait on.
     async fn reorder(&self, reordering: &mut Reordering, applied: &mut rtdb_log::AppliedWatch, refusal: Anomaly) -> Result<()> {
-        const PARK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
         let now = self.monotonic.now();
         let wall = self.wall.now().as_micros();
-        let (wake, expired) = if refusal.code == rtdb_tx::errors::BINDING_REPLAN {
-            (now.saturating_add(PARK_POLL), binding_incomplete().in_place_of(&refusal))
-        } else if refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
+        let (wake, expired) = if refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
             && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
         {
             let lapse = std::time::Duration::from_micros(until.saturating_sub(wall).max(1_000) as u64);
@@ -3289,66 +3276,44 @@ impl<P> Waiting<P> {
     }
 }
 
-fn with_probes(request: GuardedWrite, probes: &super::erasure::ProbeRound) -> GuardedWrite {
-    if probes.is_empty() { request } else { request.with_binding_adoption(Arc::new(probes.evidence())) }
-}
-
 enum Attempt<T> {
     Retry,
     Answered(Result<(Receipt, T)>),
 }
 
-/// One ordered submission's waits before it is ordered again: to re-judge a binding at a later predecessor, behind a
-/// reservation it defers to, or with the descendant probes it lacked. Every wait shares the one deadline the first fixed
-/// ([`binding_park_end`]), and probe rounds are capped, so no refusal orders a submission again forever.
 pub(super) struct Reordering {
     caller_end: Option<Timestamp>,
     deadline: Option<Tick>,
-    probe_rounds: u32,
 }
 
 impl Reordering {
-    /// The descendant probe rounds one submission may take before it is refused incomplete.
-    const PROBE_ROUNDS: u32 = 8;
-
     pub(super) fn new(caller_end: Option<Timestamp>) -> Self {
-        Self { caller_end, deadline: None, probe_rounds: 0 }
+        Self { caller_end, deadline: None }
     }
 
     /// Whether `refusal` orders its submission again after a wait ([`WriterHandle::reorder`]).
     pub(super) fn waits_on(refusal: &Anomaly) -> bool {
-        refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx_contract::errors::RESERVATION_DEFERRED])
+        refusal.code == rtdb_tx_contract::errors::RESERVATION_DEFERRED
     }
 
     /// Whether `refusal` orders its submission again after it looked up the units that it lacked ([`WriterHandle::look_up`]).
     pub(super) fn looks_up(refusal: &Anomaly) -> bool { refusal.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN }
 
     fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {
-        let end = binding_park_end(now, wall_micros, self.caller_end, self.deadline);
+        let end = reorder_park_end(now, wall_micros, self.caller_end, self.deadline);
         self.deadline = Some(end);
         end
     }
 
-    /// Takes one more descendant probe round, refused incomplete past [`Self::PROBE_ROUNDS`].
-    pub(super) fn probe_round(&mut self) -> Result<()> {
-        self.probe_rounds = park_step::next_round(self.probe_rounds, Self::PROBE_ROUNDS).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INCOMPLETE, "The descendant probes did not settle the submission")
-        })?;
-        Ok(())
-    }
 }
 
-fn binding_incomplete() -> Anomaly {
-    Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")
-}
-
-fn binding_caller_end(
+fn reorder_caller_end(
     within: Option<rtdb_typed_model::submit::HistoryWindow>, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
 ) -> Option<Timestamp> {
     rtdb_value::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
 }
 
-fn binding_park_end(
+fn reorder_park_end(
     now: bijection_effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
     previous_end: Option<bijection_effects::Tick>,
 ) -> bijection_effects::Tick {

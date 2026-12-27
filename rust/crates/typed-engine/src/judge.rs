@@ -1,7 +1,7 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
 use rtdb_typed_model::{
-    filter::{places::each_pair, Predicate, ValidSelect}, generation_floor::{GenerationFloors, LiveGenerations},
+    filter::{places::each_pair, Predicate, ValidSelect},
     judge::{decision_step, judge_step, own_write::Ended, BatchOutcome},
     model::{
         valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
@@ -104,34 +104,11 @@ pub struct PreparedBatch {
 impl PreparedBatch {
     /// Native bound maintenance committed with a capacity refusal.
     pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
-    fn rebind_binding_puts(writes: &mut [Write], position: Version) -> Option<()> {
-        use rtdb_typed_model::erase::binding;
-        for write in writes {
-            if let Write::Put { table, row } = write && binding::is_system_table(table) {
-                let issued = i64::try_from(position.0).ok()?;
-                *row.columns.get_mut(binding::ISSUED)? = Value::Int64(issued);
-            }
-        }
-        Some(())
-    }
-
-    fn rebind_outcome_position(
-        outcome: &mut BatchOutcome,
-        fingerprint: &Digest,
-        time: Timestamp,
-        position: Version,
-    ) -> Option<()> {
-        let BatchOutcome::Writes { writes, .. } = outcome else { return Some(()); };
-        Self::rebind_binding_puts(writes, position)?;
-        Some(())
-    }
-
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
         if !decision_step::log_position_advance_ok(position.0, self.position.0) { return None; }
         self.predecessor.cut.through = position.previous()?;
         self.position = position;
-        Self::rebind_outcome_position(&mut self.outcome, &self.fingerprint, self.time, position)?;
         Some(self)
     }
 
@@ -197,7 +174,6 @@ struct AtCommit<'v, V> {
     view: &'v V,
     visibility: &'v DecisionScope,
     work: Option<&'v SubmitWork>,
-    generations: Option<LiveGenerations<'v>>,
     /// The batch's assigned history time.
     time: i64,
 }
@@ -387,7 +363,7 @@ impl WrittenKeys {
         };
         for op in submit.all_ops() {
             match op {
-                Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
+                Mutation::Put { table, row } => write(table, row.place.as_slice(), row.id.as_slice(), Some(row)),
                 Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => write(table, place.as_slice(), id.as_slice(), None),
                 Mutation::AtomicAdd(d) => write(&d.table, d.place.as_slice(), d.id.as_slice(), None),
                 _ => {}
@@ -905,14 +881,13 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
 /// Admits the units a removal carries, whether or not it finds a row: the answer must not tell a caller which.
 /// Refuses `Erased` for a unit this batch closes, or that an earlier erase closed, exactly as a put does.
 fn admit_removal(
-    view: &impl Predecessor, raised: &GenerationFloors, generations: Option<rtdb_typed_model::generation_floor::LiveGenerations<'_>>,
+    view: &impl Predecessor,
     closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize,
 ) -> Result<(), Refusal> {
     let bad = units.iter().any(|unit| unit.is_empty() || unit.len() > rtdb_typed_model::model::MAX_KEY_BYTES);
     if !decision_step::removal_units_valid(rtdb_typed_model::model::admitted_row_units(units), bad) {
         return Err(Refusal::InvalidMutation { mutation });
     }
-    raised.require(|protection: &[u8; 32]| view.generation_floor(protection), generations, units, mutation)?;
     unclosed(view, closing, units, mutation)
 }
 
@@ -944,154 +919,6 @@ fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: us
         Some(column) if row.scope_label(column).is_none_or(<[u8]>::is_empty) => Err(Refusal::InvalidMutation { mutation }),
         _ => Ok(()),
     }
-}
-
-/// The evidence that a descendant still holds the unit `binding` adopts or attaches. `None` where it names no descendant.
-fn adoption_witness(
-    view: &impl Predecessor, binding: &rtdb_typed_model::erase::binding::BindingRef, mutation: usize, binding_ref_index: usize,
-) -> Result<Option<rtdb_typed_model::erase::binding::AdoptionWitness>, Refusal> {
-    use rtdb_typed_model::erase::binding::AdoptionRefusal;
-
-    let Some(descendant) = binding.intent.descendant() else { return Ok(None) };
-    view.binding_adoption().ok_or(Refusal::EvidenceUnavailable)?
-        .witness(binding, binding.intent.unit(), descendant).map(Some).map_err(|refusal| match refusal {
-            AdoptionRefusal::InvalidDescendant => Refusal::InvalidMutation { mutation },
-            AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
-            AdoptionRefusal::Closed => Refusal::BindingClosed { mutation, binding_ref_index, binding_ref: binding.clone() },
-            AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
-            AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
-                bindings: vec![binding.clone()],
-            },
-        })
-}
-
-/// Whether the predecessor holds the live bindings in the table that this code reads.
-fn reads_bindings<V: Predecessor>(judged: &AtCommit<'_, V>, table: &TableName) -> Result<bool, Refusal> {
-    let defined = judged.definition(table)?.is_some_and(|defined| defined.def == rtdb_typed_model::erase::binding::definition());
-    Ok(judge_w29_step::reads_bindings(defined, judged.view.label_column(table) == Some(rtdb_typed_model::model::PLACE)))
-}
-
-/// Binds a carrier's units. What a point takes and what the write changes there are the proved steps of
-/// `erase::binding::verdict`.
-#[allow(clippy::too_many_arguments)]
-fn bind_carrier(
-    overlay: &Overlay<'_, impl Predecessor>,
-    carrier_table: &TableName,
-    bindings: &[rtdb_typed_model::erase::binding::BindingRef],
-    issued: &mut BTreeMap<Vec<u8>, rtdb_typed_model::erase::binding::BoundUnit>,
-    closing: &BTreeSet<Vec<u8>>,
-    carrier: &mut Row,
-    emitted: &mut Vec<Write>,
-    verdicts: &mut Vec<rtdb_typed_model::erase::binding::CarrierBinding>,
-    mutation: usize,
-    position: Version,
-) -> Result<(), Refusal> {
-    use crate::erase::binding;
-    use rtdb_typed_model::erase::binding::{
-        verdict::{AttachmentTable, PointWrite}, BindingIntent, BindingRefusal, CarrierBindingVerdict, LineageAttach,
-    };
-    let invalid = || Refusal::InvalidMutation { mutation };
-    if !judge_w30_step::bindings_admitted(bindings.len(), rtdb_typed_model::model::MAX_ROW_UNITS) { return Err(invalid()); }
-    let table = rtdb_typed_model::erase::binding::table();
-    if overlay.view.definition(&table)?.is_none_or(|defined| defined.def != rtdb_typed_model::erase::binding::definition())
-        || overlay.label_column(&table) != Some(rtdb_typed_model::model::PLACE)
-    {
-        return Err(invalid());
-    }
-    let carrier_key = Key { table: carrier_table.table_ref(), bytes: carrier.key().into() };
-    let binding_time = overlay.view.view.binding_time();
-    let attachments = rtdb_typed_model::erase::binding::attachment_table();
-    for (binding_ref_index, binding) in bindings.iter().enumerate() {
-        if !judge_w29_step::place_fits(binding.place.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
-            return Err(invalid());
-        }
-        if let BindingIntent::Propose(unit) = binding.intent
-            && !binding_time.admits_proposal(unit)
-        {
-            return Err(Refusal::BindingProposalExpired { mutation, binding_ref_index });
-        }
-    }
-    for (binding_ref_index, binding) in bindings.iter().enumerate() {
-        let closed = || Refusal::BindingClosed {
-            mutation,
-            binding_ref_index,
-            binding_ref: binding.clone(),
-        };
-        let descendant = binding.intent.descendant();
-        let unit = binding.intent.unit();
-        let witness = adoption_witness(overlay.view.view, binding, mutation, binding_ref_index)?;
-        let intent = if witness.is_some() { BindingIntent::Propose(unit) } else { binding.intent };
-        let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
-        let key = binding.key();
-        let decision = evidence.decide(intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
-            BindingRefusal::Closed => closed(),
-            BindingRefusal::Conflict { current } => Refusal::BindingConflict {
-                mutation,
-                current,
-                binding_ref_index,
-                binding_ref: binding.clone(),
-            },
-            BindingRefusal::WrongCell => invalid(),
-            BindingRefusal::Park => Refusal::BindingParked,
-        })?;
-        let unit = decision.unit();
-        let bytes = unit.bytes();
-        if closing.contains(&bytes) { return Err(closed()); }
-        let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
-        let mut attached = false;
-        if rtdb_typed_model::erase::binding::verdict::asks_attachment(binding.intent, decision) {
-            let table = match overlay.view.definition(&attachments)? {
-                None => AttachmentTable::Absent,
-                Some(defined) if defined.def == rtdb_typed_model::erase::binding::attachment_definition()
-                    && overlay.label_column(&attachments) == Some(rtdb_typed_model::model::PLACE) => AttachmentTable::Exact,
-                Some(_) => AttachmentTable::Other,
-            };
-            if rtdb_typed_model::erase::binding::verdict::reads_attachment(binding.intent, table).ok_or_else(invalid)? {
-                let key = binding.attachment_key();
-                let row = emitted.iter().rev().find_map(|write| match write {
-                    Write::Put { table, row } if *table == attachments && row.key() == key => Some(Some(row.clone())),
-                    Write::Delete { table, key: deleted, .. } if *table == attachments && *deleted == key => Some(None),
-                    _ => None,
-                }).map_or_else(|| overlay.stored(&attachments, &key), Ok)?;
-                if let Some(row) = &row {
-                    let same_unit = rtdb_typed_model::erase::binding::stored_unit(std::slice::from_ref(row), overlay.view.time, None)
-                        .map_err(|_| Refusal::EvidenceUnavailable)? == Some(unit);
-                    let same_subject = row.columns.get(rtdb_typed_model::erase::binding::SUBJECT) == Some(&Value::Binary(binding.subject.to_vec()));
-                    let descendant = match row.columns.get(rtdb_typed_model::erase::binding::DESCENDANT) {
-                        Some(Value::Binary(id)) => Some(id.len()),
-                        _ => None,
-                    };
-                    if !judge_w30_step::attachment_agrees(same_unit, same_subject, descendant) {
-                        return Err(invalid());
-                    }
-                }
-                attached = row.is_some();
-            }
-        }
-        // Every creation is dated by the clock of its decision.
-        let write = rtdb_typed_model::erase::binding::verdict::point_write(binding.intent, decision, attached, binding_time.admits_create(unit)).ok_or_else(invalid)?;
-        let issued_at = || i64::try_from(position.0).map_err(|_| invalid());
-        match (write, descendant) {
-            (PointWrite::Nothing, _) => {}
-            (PointWrite::Attach, Some(descendant)) => emitted.push(binding.put_attachment(descendant, issued_at()?)),
-            (PointWrite::Attach, None) => return Err(invalid()),
-            (PointWrite::Bind { ends_attachment }, _) => {
-                let issued_at = issued_at()?;
-                issued.insert(key, unit);
-                emitted.push(binding.put_live(unit, issued_at));
-                if ends_attachment { emitted.push(binding.end_attachment()); }
-            }
-        }
-        let verdict = match binding.intent {
-            BindingIntent::Attach { descendant, .. } =>
-                CarrierBindingVerdict::LineageAttach(LineageAttach { unit, descendant, witness: witness.ok_or_else(invalid)? }),
-            _ => CarrierBindingVerdict::Binding { decision, adopted_from: descendant },
-        };
-        carrier.units.insert(bytes);
-        verdicts.push(rtdb_typed_model::erase::binding::CarrierBinding { carrier: carrier_key.clone(), point, verdict });
-    }
-    if !rtdb_typed_model::model::admitted_row_units(&carrier.units) { return Err(invalid()); }
-    Ok(())
 }
 
 /// The stored versions that carry an erased unit, by unit. A batch can hold many erases, and each reads only its own versions.
@@ -1169,24 +996,14 @@ fn materialize<'v, V: Predecessor>(
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
-    if ops.iter().flat_map(Mutation::binding_refs)
-        .any(|binding| !judged.writes_label(Some(&binding.place)))
-    {
-        return Err(Refusal::ProtectedRowUnreadable);
-    }
     let mut overlay = Overlay::new(judged);
     let mut series = BTreeMap::new();
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
     }).flatten().collect();
-    let raised = GenerationFloors::of_arm(ops);
-    let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        if let Write::Put { table, row } = &write {
-            raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
-        }
         unerased(view, &closing, &write, mutation)?;
         labelled(&overlay, &write, mutation)?;
         append(&mut overlay, &mut writes, write)?;
@@ -1196,8 +1013,6 @@ fn materialize<'v, V: Predecessor>(
     let mut erasures = Vec::new();
     let mut erased = ErasedVersions::default();
     let mut named = NamedErased::default();
-    let mut issued_bindings = BTreeMap::new();
-    let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         mutation_starts.push((op, writes.len()));
         if let Some(work) = judged.work { work.mutation_checked(); }
@@ -1213,12 +1028,6 @@ fn materialize<'v, V: Predecessor>(
                 };
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
-                if let Some(system_def) = rtdb_typed_model::erase::binding::system_definition(&def.table)
-                    && !mutation_policy::system_definition(
-                        *def == system_def, visibility.as_ref().is_some_and(|visibility| visibility.column == rtdb_typed_model::model::PLACE),
-                        matches!(op, Mutation::PrepareIndex { .. } | Mutation::DefineWithCoverage { .. }),
-                    )
-                { return Err(invalid()); }
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
                 if !judge_w32_step::series_label_admitted(
@@ -1325,7 +1134,7 @@ fn materialize<'v, V: Predecessor>(
                 if let rtdb_typed_model::instant::Op::Put(row) = &edit.op {
                     if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
                     if judge_w32_step::born_over(row.expires_micros, identity.time.0) { return Err(Refusal::Expired { mutation }); }
-                    admit_removal(view, &raised, judged.generations, &closing, &row.units, mutation)?;
+                    admit_removal(view, &closing, &row.units, mutation)?;
                 }
                 emitted.push(Write::InstantSeries(edit));
             }
@@ -1336,7 +1145,7 @@ fn materialize<'v, V: Predecessor>(
                 if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
             }
-            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
+            Mutation::Put { table, row } => {
                 let def = overlay.defined(table)?;
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 let row = identity.row(&def, row, mutation)?;
@@ -1345,10 +1154,6 @@ fn materialize<'v, V: Predecessor>(
                 judged.require_row_write(column, &row)?;
                 judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
                 overlay.searchable(table, &def, &row, mutation)?;
-                let mut row = row;
-                if let Mutation::PutBound { bindings, .. } = op {
-                    bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
-                }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id, units } => {
@@ -1361,7 +1166,7 @@ fn materialize<'v, V: Predecessor>(
                 let stands = overlay.row(table, &key)?.is_some();
                 if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
                 // Whoever may not delete the row hears nothing of its units.
-                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
+                admit_removal(view, &closing, units, mutation)?;
                 if stands {
                     emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
@@ -1388,7 +1193,7 @@ fn materialize<'v, V: Predecessor>(
                         intervals.insert(overlap);
                     }
                 }
-                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
+                admit_removal(view, &closing, units, mutation)?;
                 emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
                     table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));
@@ -1436,7 +1241,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
-                    if !rtdb_typed_model::erase::binding::is_system_table(&table) && let Some(row) = &current {
+                    if let Some(row) = &current {
                         judged.require_visible(&table, row)?;
                     }
                     if !named.adds(&table, &key, &versions, &units) { continue; }
@@ -1485,10 +1290,6 @@ fn materialize<'v, V: Predecessor>(
         }
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted {
-            // Held images carry the original generations as exact purge attachments.
-            if let Write::Put { table, row } = &write {
-                raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
-            }
             unerased(view, &closing, &write, mutation)?;
             append(&mut overlay, &mut writes, write)?;
         }
@@ -1540,7 +1341,7 @@ fn materialize<'v, V: Predecessor>(
     };
     writes.extend(bounded);
     Ok(BatchOutcome::Writes {
-        writes, bindings: binding_verdicts, adds, erasures, rows_owed: left.map_or(0, |left| left.versions),
+        writes, adds, erasures, rows_owed: left.map_or(0, |left| left.versions),
     })
 }
 
@@ -1845,7 +1646,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
-        Self::judge_at_with_fences(view, visibility, client_write::admit(principal, submit)?, observed, fingerprint, assign_time, None, work, None, || Ok(()))
+        Self::judge_at_with_fences(view, visibility, client_write::admit(principal, submit)?, observed, fingerprint, assign_time, None, work, || Ok(()))
     }
 
     /// Classifies the scoped slot using the canonical request fingerprint when it is comparable.
@@ -1884,7 +1685,6 @@ impl SubmitJudge {
         if !matches!(rtdb_value::lex::compare(&submit.database_id, &head.cut.log.bytes()), std::cmp::Ordering::Equal) {
             return Err(Refusal::HistoryRegressed { head });
         }
-        submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
         unique_schema_ops(submit)?;
         Ok(())
     }
@@ -1946,7 +1746,6 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         granted_position: Option<Version>,
         work: Option<&SubmitWork>,
-        generations: Option<LiveGenerations<'_>>,
         fences: impl FnOnce() -> Result<(), rtdb_typed_model::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
         let (principal, submit) = (admitted.principal(), admitted.submit());
@@ -1960,7 +1759,7 @@ impl SubmitJudge {
         let time = assign_time(previous)?;
         let fingerprint = fingerprint(submit)?;
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
-        let judged = AtCommit { view, visibility, work, generations, time: time.0 };
+        let judged = AtCommit { view, visibility, work, time: time.0 };
         let mut reclaims = bounds::Reclaims::default();
         let outcome = match Self::check_window_and_fences(submit, time, fences) {
             Err(refusal) => BatchOutcome::Refused(refusal),

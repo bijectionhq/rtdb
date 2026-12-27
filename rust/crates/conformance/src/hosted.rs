@@ -19,9 +19,7 @@ pub enum HostedCase {
     RefusalSubmitWork,
     /// The Submit append envelope funds answer recipes from the shared read envelope.
     AnswerRecipeBudget,
-    OrderedUnitBindingProposals,
-    UnitBindingLineage,
-    UnitBindingAdoption,
+    FamilyScopeKeys,
     /// A read whose caller presents no witness; the embedded engine takes it as a read option.
     UnwitnessedRead,
     /// One join as a cell answers it; the embedded engine answers it through `Database::query_join`.
@@ -29,10 +27,10 @@ pub enum HostedCase {
 }
 
 impl HostedCase {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 9] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::ErasedAddress,
         Self::RefusalQueryWork, Self::RefusalSubmitWork, Self::AnswerRecipeBudget,
-        Self::OrderedUnitBindingProposals, Self::UnitBindingLineage, Self::UnitBindingAdoption,
+        Self::FamilyScopeKeys,
         Self::UnwitnessedRead, Self::Join,
     ];
 
@@ -40,7 +38,7 @@ impl HostedCase {
         ensures out == requires_family_spec(*self),
     ))]
     pub const fn requires_family(&self) -> bool {
-        matches!(self, Self::OrderedUnitBindingProposals | Self::UnitBindingLineage | Self::UnitBindingAdoption)
+        matches!(self, Self::FamilyScopeKeys)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -54,9 +52,7 @@ impl HostedCase {
             Self::RefusalQueryWork => &["typed.refusal-query-work", "typed.query-work-plan"],
             Self::RefusalSubmitWork => &["typed.refusal-submit-work"],
             Self::AnswerRecipeBudget => &["typed.shared-answer-recipe-budget"],
-            Self::OrderedUnitBindingProposals => &["typed.ordered-unit-binding-proposals"],
-            Self::UnitBindingLineage => &["typed.unit-binding-lineage"],
-            Self::UnitBindingAdoption => &["typed.unit-binding-adoption"],
+            Self::FamilyScopeKeys => &["typed.scope-keys"],
             Self::UnwitnessedRead => &["typed.unwitnessed-read"],
             Self::Join => &["typed.join"],
         }
@@ -75,9 +71,7 @@ pub enum Feature {
     QueryWorkPlan,
     RefusalSubmitWork,
     SharedAnswerRecipeBudget,
-    OrderedUnitBindingProposals,
-    UnitBindingLineage,
-    UnitBindingAdoption,
+    FamilyScopeKeys,
     UnwitnessedRead,
     Join,
 }
@@ -85,9 +79,7 @@ pub enum Feature {
 // lean-link: hosted_case = RTDB.Serve.HostedCase.requiresFamily
 pub open spec fn requires_family_spec(case: HostedCase) -> bool {
     match case {
-        HostedCase::OrderedUnitBindingProposals => true,
-        HostedCase::UnitBindingLineage => true,
-        HostedCase::UnitBindingAdoption => true,
+        HostedCase::FamilyScopeKeys => true,
         _ => false,
     }
 }
@@ -101,9 +93,7 @@ pub open spec fn features_spec(case: HostedCase) -> Seq<Feature> {
         HostedCase::RefusalQueryWork => seq![Feature::RefusalQueryWork, Feature::QueryWorkPlan],
         HostedCase::RefusalSubmitWork => seq![Feature::RefusalSubmitWork],
         HostedCase::AnswerRecipeBudget => seq![Feature::SharedAnswerRecipeBudget],
-        HostedCase::OrderedUnitBindingProposals => seq![Feature::OrderedUnitBindingProposals],
-        HostedCase::UnitBindingLineage => seq![Feature::UnitBindingLineage],
-        HostedCase::UnitBindingAdoption => seq![Feature::UnitBindingAdoption],
+        HostedCase::FamilyScopeKeys => seq![Feature::FamilyScopeKeys],
         HostedCase::UnwitnessedRead => seq![Feature::UnwitnessedRead],
         HostedCase::Join => seq![Feature::Join],
     }
@@ -118,9 +108,7 @@ pub open spec fn feature_name(feature: Feature) -> &'static str {
         Feature::QueryWorkPlan => "typed.query-work-plan",
         Feature::RefusalSubmitWork => "typed.refusal-submit-work",
         Feature::SharedAnswerRecipeBudget => "typed.shared-answer-recipe-budget",
-        Feature::OrderedUnitBindingProposals => "typed.ordered-unit-binding-proposals",
-        Feature::UnitBindingLineage => "typed.unit-binding-lineage",
-        Feature::UnitBindingAdoption => "typed.unit-binding-adoption",
+        Feature::FamilyScopeKeys => "typed.scope-keys",
         Feature::UnwitnessedRead => "typed.unwitnessed-read",
         Feature::Join => "typed.join",
     }
@@ -136,11 +124,9 @@ pub proof fn roster_complete(case: HostedCase)
         HostedCase::RefusalQueryWork => assert(HostedCase::ALL@[3] == case),
         HostedCase::RefusalSubmitWork => assert(HostedCase::ALL@[4] == case),
         HostedCase::AnswerRecipeBudget => assert(HostedCase::ALL@[5] == case),
-        HostedCase::OrderedUnitBindingProposals => assert(HostedCase::ALL@[6] == case),
-        HostedCase::UnitBindingLineage => assert(HostedCase::ALL@[7] == case),
-        HostedCase::UnitBindingAdoption => assert(HostedCase::ALL@[8] == case),
-        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[9] == case),
-        HostedCase::Join => assert(HostedCase::ALL@[10] == case),
+        HostedCase::FamilyScopeKeys => assert(HostedCase::ALL@[6] == case),
+        HostedCase::UnwitnessedRead => assert(HostedCase::ALL@[7] == case),
+        HostedCase::Join => assert(HostedCase::ALL@[8] == case),
     }
 }
 

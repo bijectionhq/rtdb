@@ -18,7 +18,7 @@ use rtdb_value::reach::{reach, Reach};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::proto::{
-    self, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, CountRange, Cut, Effects,
+    self, hold_step::Command as HoldCommand, mutation::Retract, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, CountRange, Cut, Effects,
     Empty, EntityId, AtomicAdd, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, PutRow, RetractBound,
     TableRef, TypedValidTime, Window, Filter, Predicate, TypedTable, ValidSelect,
 };
@@ -59,12 +59,6 @@ pub(crate) struct DeltaFields {
     pub(crate) delta: Option<i64>,
     pub(crate) min: Option<i64>,
     pub(crate) max: Option<i64>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct BindingFlags {
-    pub(crate) must_exist: Option<bool>,
-    pub(crate) attach_only: Option<bool>,
 }
 
 #[cfg(all(verus_keep_ghost, tx_area))]
@@ -108,7 +102,7 @@ pub(crate) fn bound_message(limit: Option<Instant>) -> RetractBound {
 /// The stretch of a row's history that a stored removal takes.
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
 pub(crate) fn retract(wire: &Retract) -> Ends<Instant> {
-    let Retract { table: _, place: _, id: _, from, to, units: _ } = wire;
+    let Retract { table: _, place: _, id: _, from, to, scope_keys: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }
 }
 
@@ -170,7 +164,7 @@ pub(crate) fn total(wire: &Total) -> TotalForm<'_> {
     out.valid_from == wire.valid_from, out.valid_to == wire.valid_to, out.expires == wire.expires,
 ))]
 pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
-    let PutRow { id: _, place: _, units: _, valid_from, valid_to, expires, columns: _ } = wire;
+    let PutRow { id: _, place: _, scope_keys: _, valid_from, valid_to, expires, columns: _ } = wire;
     PutTimes { valid_from: *valid_from, valid_to: *valid_to, expires: *expires }
 }
 
@@ -180,12 +174,6 @@ pub(crate) fn put_times(wire: &PutRow) -> PutTimes {
 pub(crate) fn delta(wire: &AtomicAdd) -> DeltaFields {
     let AtomicAdd { table: _, place: _, id: _, column: _, delta, min, max } = wire;
     DeltaFields { delta: *delta, min: *min, max: *max }
-}
-
-#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
-pub(crate) fn binding_flags(wire: &BindingRef) -> BindingFlags {
-    let BindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
-    BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
 }
 
 /// The range that a guard or a constraint of a request counts, every field as it was stored.

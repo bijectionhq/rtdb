@@ -42,13 +42,6 @@ impl TransactionRecord {
         let mut receipt = receipt_of(required(payload, "a receipt")?)?;
         adopt_frame(&mut receipt, message.adapter_frame.as_deref())?;
         let request = RecordedRequest::from_log(required(message.recorded_request, "a record's request")?);
-        // Both bare shares and entry batches carry the same source. Replay still checks
-        // the request fingerprint, seat, frame and selected effects before adoption.
-        let decoded = std::cell::OnceCell::new();
-        metadata.set_generation_floors(super::opened::restored_floors(receipt.adapter.as_ref(), || {
-            let read = request.decode().map_err(|_| invalid_record())?;
-            Ok(decoded.get_or_init(|| read))
-        })?);
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         let receipt_units = receipt_units_of(message.receipt_units_count, message.receipt_units)?;
@@ -150,7 +143,6 @@ impl ResolvedTransact {
                 if *table == router_generations_table() && decode_generation(cells).is_ok_and(|generation|
                     matches!(generation.state(), RouterGenerationState::Retired { .. })))
     }
-
 
     pub(super) fn validate_admission(&self) -> Result<()> {
         let named = |namespace: [u8; 32]| self.receipt_namespace == Some(namespace);
@@ -545,7 +537,7 @@ impl ResolvedTransact {
 fn opens_again(carried: &Effect, room: family::nesting::Room) -> bool {
     match carried {
         Effect::Put { cells, .. } => cells.values().all(|value| family::nests_within(value, room)),
-        Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
+        Effect::CountGroup { .. } | Effect::EraseVersions { .. }
         | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
         Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
         | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CensusIndex { .. } => true,
@@ -603,15 +595,6 @@ fn erase_kind(effect: &Effect) -> Option<proto::effect::Kind> {
 fn bound_kind(effect: &Effect) -> Option<proto::effect::Kind> {
     use proto::effect::{self as message, Kind};
     Some(match effect {
-        Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
-            binding_cell: Some(point.cell),
-            subject: Some(point.subject.to_vec()),
-            unit: Some(decision.unit().bytes()),
-            created: Some(matches!(decision, rtdb_typed_model::erase::binding::BindingDecision::Create(_))),
-            carrier_cell: match carrier { rtdb_domain::cell::Cell::Home => None, rtdb_domain::cell::Cell::At(cell) => Some(*cell) },
-            adopted_from: adopted_from.map(|id| id.0.to_vec()),
-        }),
-        Effect::LineageAttach(attach) => Kind::LineageAttach(lineage_attach_message(attach)),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
@@ -645,42 +628,6 @@ fn kept_count_message(count: &crate::record_effect::KeptCount) -> proto::effect:
         event: count.event.as_ref().map(kept_event),
         group: count.group.as_ref().map(family::typed::kept_group),
     }
-}
-
-fn lineage_attach_message(attach: &rtdb_typed_model::erase::binding::LineageAttach) -> proto::effect::LineageAttach {
-    use proto::effect::lineage_attach::{LedgerMark, Route};
-    use rtdb_typed_model::erase::binding::AdoptionWitness;
-
-    let (route, basis) = match &attach.witness {
-        AdoptionWitness::Birth(basis) => (Route::Birth, basis),
-        AdoptionWitness::Probe(basis) => (Route::Probe, basis),
-    };
-    proto::effect::LineageAttach {
-        unit: Some(attach.unit.bytes()),
-        descendant: Some(attach.descendant.0.to_vec()),
-        route: route.into(),
-        marks: basis.iter().map(|(issuer, mark)| LedgerMark {
-            ledger: Some(issuer.0.to_vec()),
-            partition: Some(0),
-            mark: Some(mark.0),
-        }).collect(),
-    }
-}
-
-/// The mark of each issuer that a lineage attachment stands on.
-fn lineage_basis(
-    marks: Vec<proto::effect::lineage_attach::LedgerMark>,
-) -> Result<BTreeMap<rtdb_value::coord::DatabaseId, rtdb_value::coord::Version>> {
-    use rtdb_value::coord::{DatabaseId, Version};
-    let mut basis = BTreeMap::new();
-    for mark in marks {
-        let issuer = DatabaseId(array(required(mark.ledger, "a lineage ledger")?, "lineage ledger")?);
-        let through = Version(required(mark.mark, "the lineage mark")?);
-        if !outcome_step::lineage_mark_ok(mark.partition, basis.insert(issuer, through).is_some()) {
-            return Err(invalid_record());
-        }
-    }
-    Ok(basis)
 }
 
 /// The effect [`effect`] carried.
@@ -723,22 +670,6 @@ fn erase_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
 fn bound_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
     use proto::effect::Kind;
     Ok(match kind {
-        Kind::BindingPremise(premise) => binding_premise_of(premise)?,
-        Kind::LineageAttach(attach) => {
-            use proto::effect::lineage_attach::Route;
-            use rtdb_typed_model::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
-            use rtdb_value::coord::DatabaseId;
-
-            let unit = attach.unit.as_deref().and_then(BoundUnit::from_bytes).ok_or_else(invalid_record)?;
-            let descendant = DatabaseId(array(required(attach.descendant, "the attaching descendant")?, "attaching descendant")?);
-            let basis = lineage_basis(attach.marks)?;
-            let witness = match Route::try_from(attach.route) {
-                Ok(Route::Birth) => AdoptionWitness::Birth(basis),
-                Ok(Route::Probe) => AdoptionWitness::Probe(basis),
-                _ => return Err(invalid_record()),
-            };
-            Effect::LineageAttach(LineageAttach { unit, descendant, witness })
-        }
         Kind::FoldedExpiry(fold) => {
             let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
             Effect::FoldExpired { table, place, projection, events }
@@ -788,26 +719,6 @@ fn kept_count_of(
         family::typed::kept_group_of(group, &source.place)
     }).transpose()?;
     Ok(crate::record_effect::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
-}
-
-fn binding_premise_of(premise: proto::effect::BindingPremise) -> Result<Effect> {
-    use rtdb_typed_model::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
-    use rtdb_domain::cell::Cell;
-    let point = BindingPoint {
-        cell: required(premise.binding_cell, "a binding premise's cell")?,
-        subject: array(required(premise.subject, "a binding premise's subject")?, "binding premise subject")?,
-    };
-    let unit = premise.unit.as_deref().and_then(BoundUnit::from_bytes)
-        .filter(|unit| unit.anchor().cell_number() == point.cell)
-        .ok_or_else(invalid_record)?;
-    let decision = if required(premise.created, "the binding verdict")? {
-        BindingDecision::Create(unit)
-    } else {
-        BindingDecision::Existing(unit)
-    };
-    let adopted_from = premise.adopted_from.map(|id| array(id, "a binding premise's descendant")
-        .map(rtdb_value::coord::DatabaseId)).transpose()?;
-    Ok(Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision, adopted_from })
 }
 
 fn census_index_of(census: proto::effect::CensusIndex) -> Result<Effect> {
@@ -997,7 +908,7 @@ mod tests {
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
             key: test_key(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, 
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
             anchor: Place::Home,
         };
         let request = RecordedRequest::refused(&request).unwrap();
@@ -1162,56 +1073,6 @@ mod tests {
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]], part: 0, more: false },
             Effect::RowsOwed { subjects: 7 },
         ]
-    }
-
-    #[test]
-    fn lineage_attach_round_trips_and_refuses_a_malformed_witness() {
-        use rtdb_typed_model::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
-
-        let unit = BoundUnit::new_dated(55, 10_000, [8; 10]).unwrap();
-        let marks = [(DatabaseId([1; 16]), LogVersion(9))].into();
-        let descendant = DatabaseId([2; 16]);
-        for witness in [AdoptionWitness::Birth(marks), AdoptionWitness::Probe(Default::default())] {
-            let verdict = Effect::LineageAttach(LineageAttach { unit, descendant, witness });
-            let encoded = effect(&verdict);
-            assert_eq!(effect_of(encoded.clone()).unwrap(), verdict);
-            let mut undated = encoded.clone();
-            let Some(proto::effect::Kind::LineageAttach(attach)) = undated.kind.as_mut() else { unreachable!() };
-            attach.unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
-            assert!(effect_of(undated).is_err());
-            let mut invalid = encoded;
-            let Some(proto::effect::Kind::LineageAttach(attach)) = invalid.kind.as_mut() else { unreachable!() };
-            attach.route = 0;
-            assert!(effect_of(invalid).is_err());
-        }
-        let mut duplicate = effect(&Effect::LineageAttach(LineageAttach {
-            unit, descendant, witness: AdoptionWitness::Probe([(descendant, LogVersion(10))].into()),
-        }));
-        let Some(proto::effect::Kind::LineageAttach(attach)) = duplicate.kind.as_mut() else { unreachable!() };
-        attach.marks.push(attach.marks[0].clone());
-        assert!(effect_of(duplicate).is_err());
-    }
-
-    #[test]
-    fn ordered_binding_share_codec_binds_point_verdict_and_carrier_cell() {
-        use rtdb_typed_model::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
-        use rtdb_domain::cell::Cell;
-        let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
-        let created = BindingDecision::Create(BoundUnit::new_dated(point.cell, 0, [3; 10]).unwrap());
-        let effects = vec![
-            Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created, adopted_from: None },
-            Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()),
-                adopted_from: Some(rtdb_value::coord::DatabaseId([19; 16])) },
-        ];
-        let tx = record(effects.clone(), Metadata::default());
-        let bytes = TransactionRecord::Tx(tx).encode().unwrap();
-        let TransactionRecord::Tx(reopened) = TransactionRecord::decode(&bytes).unwrap();
-        assert_eq!(reopened.effects(), effects.as_slice());
-
-        let mut malformed = effect(&effects[0]);
-        let Some(proto::effect::Kind::BindingPremise(premise)) = &mut malformed.kind else { panic!("expected a premise"); };
-        premise.binding_cell = Some(point.cell + 1);
-        assert!(effect_of(malformed).is_err());
     }
 
     #[test]
@@ -1408,7 +1269,6 @@ mod tests {
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
     }
 
-
     #[test]
     fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unrecorded_answer() {
         let original = record(Vec::new(), Metadata::default()).receipt;
@@ -1461,10 +1321,6 @@ mod tests {
         for cause in [
             Refusal::BasisRetired { guard: 1, floor: LogVersion(4) },
             Refusal::Erased { mutation: 2, unit: b"subject".to_vec() },
-            Refusal::GenerationBelowFloor {
-                mutation: 2, protection: [8; 32], generation: u64::MAX,
-                floor: rtdb_typed_model::generation_floor::GenerationFloor::Exhausted,
-            },
             Refusal::Expired { mutation: 2 },
             Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } },
             Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() },

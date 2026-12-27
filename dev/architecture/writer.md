@@ -721,9 +721,8 @@ The same staging root orders a reverse index from protected unit digests to the 
 Replacement and settlement change both trees and the charge in the same root edit.
 Condition adds that can create a protected counter contribute its unit digests before Stage.
 `Part::validate_stage` derives the units from both arms and from condition counter creations.
-Each bound put adds its sealed proposals to its explicit attachments for closure admission.
-The directory indexes those same proposal digests for removal and key retirement.
-Publish judges the selected binding at its ordered predecessor.
+Stage indexes the scope keys carried by puts, deletes and retracts.
+Publish checks those keys for closure at its ordered predecessor.
 The submitted unit names stay local to typed closure refusals.
 `Directory::discard_closed_units` prepares the staged-part removal for an R56 scoped-erase participant at its grant.
 It confirms each reverse-index hit against the authenticated directory leaf without opening the staged payload.
@@ -910,7 +909,7 @@ Critical retired frame and record openings refuse typed before they can release 
 The runtime factory is the extension boundary for future installations.
 Any future scale-out must retain one ordering authority that assigns every version, with additional stores deriving their state from it.
 Additional stores must never assign versions.
-Row and unit addresses still use logical cells, and the standalone Home unit prefix keeps its existing encoding.
+Row addresses use logical cells independently of the opaque scope keys.
 
 ### Member firing after erasure
 

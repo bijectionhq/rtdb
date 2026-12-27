@@ -93,7 +93,6 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 submit: typed::submit_of(adapter.submit)?,
                 custody_edep: None,
                 decision: None,
-                generation_lease: None,
                 fences: super::fences::premises_of(adapter.fences)?,
                 fence_gate: None,
                 fence_admission: None,
@@ -106,11 +105,11 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 staged_absent: Default::default(),
                 visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None,
+                turn: Default::default(), closed_ancestors: false, looked_up: None,
             })
         }).transpose()?,
         request_digest: None,
-        request_memory: None, 
+        request_memory: None,
         anchor: Default::default(),
     })
 }
@@ -652,9 +651,6 @@ impl GuardedWrite {
 
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
-        if let Some((_, submit)) = self.adapter_submit() {
-            submit.validate_unit_ids()?;
-        }
         Ok(request_step::admission_bytes(self.canonical_request()?.as_bytes().len(), 0))
     }
 }

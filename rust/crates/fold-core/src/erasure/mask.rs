@@ -211,7 +211,6 @@ pub struct LineageErasures {
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::key_id::KeyId`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
-    purged_generations: rtdb_value::key_id::PurgedGenerations,
     /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
     /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).
     due: BTreeMap<[u8; 32], Timestamp>,
@@ -931,15 +930,6 @@ impl LineageErasures {
         });
     }
 
-    /// The highest generation of this protection closed by the captured family ledger.
-    pub fn purged_generation(&self, protection: &[u8; 32]) -> Option<u64> {
-        self.purged_generations.get(protection)
-    }
-
-    pub fn close_generations(&mut self, purged: &rtdb_value::key_id::PurgedGenerations) {
-        self.purged_generations.join(purged);
-    }
-
     /// Records that the ledger of `issuer` retired every entry through `through`.
     pub fn retire_through(&mut self, issuer: [u8; 16], through: u64) {
         self.closure_stamp = ClosureStamp::default();
@@ -966,7 +956,7 @@ impl LineageErasures {
         self.closure_stamp = ClosureStamp::default();
         // Each field is named, so that a new one has to say how it is joined.
         let Self {
-            tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, purged_generations, due,
+            tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, due,
             inflight_until, retired, runs, left_out,
             // Whose family erases and resolutions they are decides here: `extend` and `extend_inherited` join them.
             family: _, resolved: _, rows_owed: _, parts: _, inherited: _,
@@ -977,7 +967,6 @@ impl LineageErasures {
         } = other;
         join(&mut self.retired, retired, further);
         for (&issuer, runs) in runs { self.open_runs(issuer, Arc::clone(&runs.0)); }
-        self.close_generations(purged_generations);
         join(&mut self.closed, closed, sooner);
         join(&mut self.due, due, sooner);
         join(&mut self.family_due, family_due, sooner);
@@ -1182,7 +1171,6 @@ impl LineageErasures {
             erase_units: self.family.values().map(|units| units.0.len()).sum(),
             resolutions: self.resolved.len(),
             parts: self.parts.len() + self.closings.len(),
-            generations: self.purged_generations.len(),
         }
     }
 
@@ -1929,7 +1917,6 @@ mod tests {
         assert!(!masks.explains(&docs, &page(1, 3, (5, 19), (0, 100))), "an iid between the extremes may be unmasked");
     }
 }
-
 
 #[cfg(test)]
 #[test]

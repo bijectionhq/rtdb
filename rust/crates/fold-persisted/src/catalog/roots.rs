@@ -83,7 +83,6 @@ impl Catalogs {
         catalog.with_head_image_with(head, extension, &inventory)
     }
 
-
     /// `head` reading its files through the successors its database follows.
     pub fn following(&self, head: HeadState) -> HeadState {
         let successors = self.successors.of(&head.meta);
@@ -192,7 +191,6 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>().expect("unique schema family");
     inventory.add::<crate::history::DecidedThrough>().expect("unique schema family");
     inventory.add::<crate::history::IndexRows>().expect("unique schema family");
-    inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::PrincipalRevocationCheckpoint>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
@@ -521,7 +519,6 @@ async fn succeed_import(
 
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
-
 
 /// The root an `RootPublish` names: the top page named for its cut `through`.
 pub fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
@@ -853,7 +850,6 @@ mod tests {
     const PARENT: Uuid = Uuid::from_u128(1);
     const CHILD: Uuid = Uuid::from_u128(2);
     const GROUP: [u8; 16] = [5; 16];
-
 
     fn catalogs() -> Catalogs {
         let memory = MemoryBudget::new(64 << 20);

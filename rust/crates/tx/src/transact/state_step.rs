@@ -55,33 +55,31 @@ pub(crate) fn bound_write<T>(key_matches: bool, write: T) -> Option<T> {
     if key_matches { Some(write) } else { None }
 }
 
-/// Whether an adapter submission carries no spans, EDEP, lease, fences, work counter, or publication state.
+/// Whether an adapter submission carries no spans, EDEP, fences, work counter, or publication state.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_span && no_edep && no_lease && no_fences && no_work && no_publication),
+        out == (no_span && no_edep && no_fences && no_work && no_publication),
 ))]
 pub fn plain_adapter_fences_and_pub(
     no_span: bool,
     no_edep: bool,
-    no_lease: bool,
     no_fences: bool,
     no_work: bool,
     no_publication: bool,
 ) -> bool {
-    no_span && no_edep && no_lease && no_fences && no_work && no_publication
+    no_span && no_edep && no_fences && no_work && no_publication
 }
 
-/// Whether an adapter submission carries no staged guards, witnesses, turn/ancestor state, bindings, or holds.
+/// Whether an adapter submission carries no staged guards, witnesses, turn/ancestor state, or holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_staged_or_witnesses && no_turn_or_closed && no_binding_ops),
+        out == (no_staged_or_witnesses && no_turn_or_closed),
 ))]
 pub fn plain_adapter_guards(
     no_staged_or_witnesses: bool,
     no_turn_or_closed: bool,
-    no_binding_ops: bool,
 ) -> bool {
-    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops
+    no_staged_or_witnesses && no_turn_or_closed
 }
 
 /// Whether two rebindable write requests agree on key, require, window, anchor, and admission digests.

@@ -40,7 +40,6 @@ use feed_wait::{FeedWait, Found, Window};
 
 type TypedCut = cut_step::TypedCut<bijection_effects::Tick>;
 
-
 /// A named local attachment that supplies a placed database to kernel-facing services.
 pub trait ServingAttachment: crate::attached::LocalAttachment {
     fn placed(&self) -> &HostedDatabase;
@@ -108,7 +107,6 @@ impl SpeculativeReadRelease {
         Ok(region)
     }
 }
-
 
 impl TypedCut {
     /// The position that the read answers at on `head`, or none for the head's own.
@@ -511,7 +509,6 @@ impl HostedDatabase {
         })).await
     }
 
-
 }
 
 /// The premise of a feed page that is answered without a check of masks. The database began its own history, so every erase
@@ -884,7 +881,6 @@ impl HostedDatabase {
         self.handle.certify_read_index(scope).await
     }
 
-
     /// What opens the last position of a change page: its frame, or the birth record for history this database began with.
     pub async fn adapter_cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
         self.handle.read_cut_opening(position).await
@@ -929,7 +925,6 @@ impl HostedDatabase {
     pub async fn require_keyed_history(&self) -> Result<()> {
         self.linearizable_head().await?.require_keyed_history()
     }
-
 
     /// A routed read carries a fresh keeper round from its origin.
     pub async fn relay_witness(&self) -> Result<rtdb_domain::relay::relay_witness::RelayWitness> {
@@ -1190,7 +1185,7 @@ impl HostedDatabase {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, cancellation).await
     }
 
     /// Runs a write of the adapter. The writer may have applied it when the call is cancelled, and nothing compared the
@@ -1204,11 +1199,10 @@ impl HostedDatabase {
         grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         work: Option<rtdb_typed_engine::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
-        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
-            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, descendant_reader,
+            epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep,
         )).await
     }
 

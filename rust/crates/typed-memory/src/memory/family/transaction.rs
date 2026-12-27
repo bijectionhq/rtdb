@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed_model::{
-    generation_floor::GenerationLease, judge::judge_step::RetryRoute,
+    judge::judge_step::RetryRoute,
     submit::{HistoryWindow, PreparedSubmission, Refusal, Submit},
 };
 use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower, retry_identity::RetryIdentity}};
@@ -119,7 +119,6 @@ pub struct FamilyOrder<'a> {
 
 pub struct DecisionPolicy<'a> {
     pub visibility: &'a DecisionScope,
-    pub lease: Option<&'a GenerationLease>,
     pub versions: Option<&'a rtdb_domain::table_versions::VersionExpectation>,
     pub cover: Option<u64>,
 }
@@ -153,7 +152,7 @@ impl FamilyOrder<'_> {
             authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: self.principal, visibility: policy.visibility,
             stamp, witness: self.clock.witness(Some(stamp)), cover: policy.cover,
-            lease: policy.lease, versions: policy.versions,
+            versions: policy.versions,
         }))
     }
 }
@@ -181,7 +180,7 @@ impl<'a> FamilyIssuer<'a> for MemoryDatabase {
     fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
         if order.authority.require(self).is_err() { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
         if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
-        let policy = DecisionPolicy { visibility, lease: None, versions: None, cover: None };
+        let policy = DecisionPolicy { visibility, versions: None, cover: None };
         match order.prepare(policy, |submission| submitted(self, submission)) {
             Ok(answer) => Ok(answer),
             Err(OrderError::Stamp(error)) => Err(error),

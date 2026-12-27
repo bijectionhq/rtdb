@@ -9,20 +9,16 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed_model::erase::binding;
 use rtdb_typed_model::{
-    erase::binding::{BindingIntent, BindingRef, BoundUnit},
     fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
     instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
     submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
 };
-use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
 
 pub(super) const PLACE: &[u8] = b"home";
-/// The database that holds an attached unit, for the harness that has evidence of one.
-pub(super) const DESCENDANT: DatabaseId = DatabaseId([3; 16]);
 pub(super) const UNIT: &[u8] = b"unit/subject-of-the-pairs";
 /// The unit of the samples, which only [`Batch::EraseSamples`] closes.
 const SAMPLED: &[u8] = b"unit/samples-of-the-pairs";
@@ -34,8 +30,6 @@ pub(super) const ISSUER: FenceIssuer = FenceIssuer { store_epoch: 0, generation:
 pub const ACTOR: FenceActor = FenceActor::new([5; 32]);
 /// What each [`Batch::Count`] adds.
 const COUNTED: u64 = 2;
-const SUBJECT: [u8; 32] = [42; 32];
-const SUBJECTS: &[u8] = b"subjects";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Feature {
@@ -78,43 +72,23 @@ pub enum Batch {
     StageBound,
     /// The stage of a second text index over rows that nothing has counted for it.
     StageText,
-    /// A put that binds a new unit to the subject.
-    Bind,
-    /// The same by a counter that the add creates.
-    /// A put that carries the unit that is bound already.
-    Rebind,
-    /// The erase of the unit that is bound or attached.
-    Unbind,
-    /// A put whose unit a descendant holds, and one that takes that unit over from it.
-    Attach,
-    Adopt,
     /// A named global, beside a row.
     Global,
     /// Samples of a series and the removal of one, beside a row, and the erase of what stands.
     Samples,
     EraseSamples,
-    /// The erase of one generation of a protection, which raises its floor.
-    CloseGeneration,
     /// A raise of a fence, and an add to a counter of its actor. Each stands beside a row.
     Fence,
     Count,
 }
 
 impl Batch {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 18] = [
         Self::Put, Self::PutTwice, Self::Delete, Self::DeleteThenPut, Self::Retract, Self::AtomicAdd, Self::Erase,
-        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText, Self::Bind,
-        Self::Rebind, Self::Unbind, Self::Attach, Self::Adopt,
-        Self::Global, Self::Samples, Self::EraseSamples, Self::CloseGeneration, Self::Fence, Self::Count,
+        Self::EraseThenPut, Self::Drop, Self::DropThenDefine, Self::EndBound, Self::StageBound, Self::StageText,
+        Self::Global, Self::Samples, Self::EraseSamples, Self::Fence, Self::Count,
     ];
-
-    /// Whether the decision needs the evidence of a descendant.
-    pub fn needs_descendant(self) -> bool { matches!(self, Self::Attach | Self::Adopt) }
 }
-
-/// What the records so far left of the subject's unit.
-#[derive(Clone, Copy, Debug)]
-enum Subject { Vacant, Attached(BoundUnit), Live(BoundUnit) }
 
 /// The table, and what the next batch has to know of the records before it.
 pub struct Batches {
@@ -128,10 +102,6 @@ pub struct Batches {
     pub defined: bool,
     /// Every deadline that a put or an add gave a row.
     pub(super) expiries: BTreeSet<(u8, i64)>,
-    /// The cell of [`Self::subject_key`], which only the head of the database tells.
-    pub cell: u64,
-    subject: Subject,
-    minted: u8,
     /// Whether an erase closed the unit of the rows, so no row can carry it again.
     closed: bool,
     /// The same of the samples.
@@ -141,7 +111,6 @@ pub struct Batches {
     /// The value of the fence, the amount of the counter, and how many generations are closed.
     raised: u64,
     counted: u64,
-    generations: u64,
     drawn: Vec<Batch>,
 }
 
@@ -155,8 +124,8 @@ impl Drop for Batches {
 impl Batches {
     pub fn over(run: String, on: BTreeSet<Feature>, quarter: i64) -> Self {
         Self {
-            run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(), cell: 0, subject: Subject::Vacant, minted: 0,
-            closed: false, samples_closed: false, register: false, raised: 0, counted: 0, generations: 0, drawn: Vec::new(),
+            run, on, now: 0, quarter, defined: false, expiries: BTreeSet::new(),
+            closed: false, samples_closed: false, register: false, raised: 0, counted: 0, drawn: Vec::new(),
         }
     }
 
@@ -232,16 +201,14 @@ impl Batches {
     /// Defines the table.
     pub fn define(&self) -> Vec<Mutation> { vec![Mutation::Define(self.definition(self.has(Feature::Bound)))] }
 
-    /// Defines the tables of the bindings and of the series, once for a database.
+    /// Defines the table of the series, once for a database.
     pub fn define_shared() -> Vec<Mutation> {
         let binary = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None };
         let series = Mutation::Define(TableDef {
             table: Self::series(), columns: vec![binary("value"), binary("label")], indexes: Vec::new(), valid_mode: ValidMode::Instant,
             expires: true, place_by: None,
         });
-        [binding::definition(), binding::attachment_definition()].into_iter()
-            .map(|def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } })
-            .chain([series]).collect()
+        vec![series]
     }
 
     fn series() -> TableName { TableName::new("app", "samples").unwrap() }
@@ -259,9 +226,6 @@ impl Batches {
             value: at_micros.to_be_bytes().to_vec(), label: PLACE.to_vec(), units,
         }))
     }
-
-    /// The key of the subject in the table of the live bindings.
-    pub fn subject_key() -> Vec<u8> { row_key(SUBJECTS, &SUBJECT) }
 
     /// Row 1, which expires before the next batch where rows expire, and row 2, which outlives it. They have no text, so until a
     /// later put no statistics count their place.
@@ -290,20 +254,9 @@ impl Batches {
         } }
     }
 
-    fn put_bound(&mut self, intent: BindingIntent) -> Vec<Mutation> {
-        let Mutation::Put { table, row } = self.put(2, 2, 3, false) else { unreachable!("a put") };
-        vec![Mutation::PutBound { table, row, bindings: vec![Self::binding(intent)] }]
-    }
-
-    fn binding(intent: BindingIntent) -> BindingRef { BindingRef { place: SUBJECTS.to_vec(), subject: SUBJECT, intent } }
-
-
     fn erase(unit: Vec<u8>) -> Mutation {
         Mutation::Erase(EraseUnits { units: [unit].into(), permit: [7; 32], requested_at: None })
     }
-
-    /// The unit that the next batch offers. It has a new name once the one before is bound or attached.
-    fn offered(&self) -> BoundUnit { BoundUnit::new_dated(self.cell, 0, [self.minted + 1; 10]).unwrap() }
 
     /// Whether the table and what is in it take `batch`.
     pub fn applies(&self, batch: Batch) -> bool {
@@ -312,13 +265,9 @@ impl Batches {
             Batch::EndBound => self.has(Feature::Bound),
             Batch::StageBound => !self.has(Feature::Bound),
             Batch::StageText => self.has(Feature::Text),
-            Batch::Bind | Batch::Attach => matches!(self.subject, Subject::Vacant),
-            Batch::Rebind => matches!(self.subject, Subject::Live(_)),
-            Batch::Unbind => !matches!(self.subject, Subject::Vacant),
-            Batch::Adopt => matches!(self.subject, Subject::Attached(_)),
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::AtomicAdd | Batch::Erase
             | Batch::EraseThenPut | Batch::Drop | Batch::DropThenDefine
-            | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::CloseGeneration | Batch::Fence
+            | Batch::Global | Batch::Samples | Batch::EraseSamples | Batch::Fence
             | Batch::Count => true,
         }
     }
@@ -329,10 +278,6 @@ impl Batches {
         let delete = || Mutation::Delete { table: table(), place: PLACE.to_vec(), id: vec![2], units: Default::default() };
         let erase = || Self::erase(UNIT.to_vec());
         let drop = || Mutation::DropTable { table: table(), permit: [7; 32] };
-        let bound = || match self.subject {
-            Subject::Vacant => unreachable!("the batch applies where the subject has a unit"),
-            Subject::Attached(unit) | Subject::Live(unit) => unit,
-        };
         match batch {
             Batch::Put => vec![self.put(1, 2, 3, false), self.put(2, 3, 3, false)],
             Batch::PutTwice => vec![self.put(2, 4, 3, false), self.put(2, 1, 3, false)],
@@ -357,11 +302,6 @@ impl Batches {
                 def: self.with_staged_text(),
                 lease: rtdb_index::lifecycle::StageLease { owner: b"pairs/text".to_vec(), expires_at_micros: self.now + 40 * self.quarter },
             }],
-            Batch::Bind => { let unit = self.offered(); self.put_bound(BindingIntent::Propose(unit)) }
-            Batch::Rebind => { let unit = bound(); self.put_bound(BindingIntent::Existing(unit)) }
-            Batch::Unbind => vec![Self::erase(bound().bytes())],
-            Batch::Attach => { let unit = self.offered(); self.put_bound(BindingIntent::Attach { unit, descendant: DESCENDANT }) }
-            Batch::Adopt => { let unit = bound(); self.put_bound(BindingIntent::Adopt { unit, descendant: DESCENDANT }) }
             Batch::Global => {
                 let value_digest = [self.drawn.len() as u8; 32];
                 vec![Mutation::SetGlobal { key: b"pairs".to_vec(), value_digest }, self.put(2, 3, 3, false)]
@@ -371,9 +311,6 @@ impl Batches {
                 self.sample(instant::Op::Span { from: self.now, to: Some(self.now + 1) }), self.put(2, 3, 3, false),
             ],
             Batch::EraseSamples => vec![Self::erase(SAMPLED.to_vec())],
-            Batch::CloseGeneration => {
-                vec![Self::erase(GenerationUnit { protection: SUBJECT, generation: self.generations }.to_unit())]
-            }
             Batch::Fence => vec![
                 // The first raise enrolls the ledger. Of the later ones each other one leaves its issuer out and relies on that.
                 Mutation::Fence(FenceWrite::Raise {
@@ -397,16 +334,11 @@ impl Batches {
         match batch {
             Batch::Drop => self.defined = false,
             Batch::Erase | Batch::EraseThenPut => self.closed = true,
-            Batch::Bind => { self.subject = Subject::Live(self.offered()); self.minted += 1; }
-            Batch::Attach => { self.subject = Subject::Attached(self.offered()); self.minted += 1; }
-            Batch::Adopt => if let Subject::Attached(unit) = self.subject { self.subject = Subject::Live(unit); },
-            Batch::Unbind => self.subject = Subject::Vacant,
             Batch::EraseSamples => self.samples_closed = true,
             Batch::Fence => self.raised += 1,
             Batch::Count => self.counted += COUNTED,
-            Batch::CloseGeneration => self.generations += 1,
             Batch::Put | Batch::PutTwice | Batch::Delete | Batch::DeleteThenPut | Batch::Retract | Batch::AtomicAdd
-            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText | Batch::Rebind
+            | Batch::DropThenDefine | Batch::EndBound | Batch::StageBound | Batch::StageText
             | Batch::Global | Batch::Samples => {}
         }
     }

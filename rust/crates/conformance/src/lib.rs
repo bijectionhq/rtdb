@@ -14,12 +14,12 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
-    changes::ChangeAction, erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-    generation_floor::GenerationLease, interest::Selection, model::{Row, TableDef, TableName, Value},
+    changes::ChangeAction,
+    interest::Selection, model::{Row, TableDef, TableName, Value},
     query::{Group, Query}, read::Described,
-    submit::{EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal},
+    submit::{Guard, HistoryWindow, Mutation, Refusal},
 };
-use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
+use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
 pub use hosted::HostedCase;
 pub use vectors::bounded_request;
@@ -50,25 +50,9 @@ pub struct Batch {
     pub ops: Vec<Mutation>,
     pub guards: Vec<Guard>,
     pub within: Option<HistoryWindow>,
-    pub generation_lease: Option<Lease>,
-}
-
-/// The ordered generation publication offered as attempt evidence by a vector.
-#[derive(Clone, Debug)]
-pub struct Lease {
-    position: u64,
-    before: Timestamp,
-    units: Vec<GenerationUnit>,
 }
 
 impl Batch {
-    pub fn generation_lease(&self, database: [u8; 16]) -> Option<GenerationLease> {
-        self.generation_lease.as_ref().map(|lease| {
-            GenerationLease::new(database, lease.position, lease.before, lease.units.iter().copied())
-                .expect("a canonical generation publication")
-        })
-    }
-
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
     pub fn fence_lineage(&self) -> Option<rtdb_typed_model::fence::FenceLineageName> {
         self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
@@ -88,13 +72,6 @@ pub enum Database {
     Fork,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BoundIntentSpec {
-    Propose(Mark),
-    Attach { unit: Mark, descendant: Database },
-    Adopt { unit: Mark, descendant: Database },
-}
-
 #[derive(Clone, Debug)]
 pub enum Operation {
     Evolution {
@@ -102,12 +79,6 @@ pub enum Operation {
         proposed: TableDef,
     },
     Submit(Batch),
-    SubmitWithLease {
-        batch: Batch,
-        issued_at: Mark,
-        before: Timestamp,
-        units: Vec<GenerationUnit>,
-    },
     Read {
         database: Database,
         at: Option<Mark>,
@@ -144,34 +115,6 @@ pub enum Operation {
     Fork {
         at: Mark,
     },
-    MintBoundUnit {
-        place: Vec<u8>,
-        subject: [u8; 32],
-        mint_ms: u64,
-        tag: [u8; 10],
-        save: Mark,
-    },
-    SubmitBound {
-        database: Database,
-        batch: Batch,
-        table: TableName,
-        row: PutRow,
-        place: Vec<u8>,
-        subject: [u8; 32],
-        intent: BoundIntentSpec,
-    },
-    EraseBoundUnit {
-        database: Database,
-        batch: Batch,
-        unit: Mark,
-        permit: [u8; 32],
-    },
-    DeleteAttachment {
-        database: Database,
-        batch: Batch,
-        place: Vec<u8>,
-        unit: Mark,
-    },
     RaiseFloor {
         through: Mark,
     },
@@ -190,32 +133,6 @@ pub enum Decision {
     Applied(Receipt),
     Validated,
     Refused(Refusal),
-    /// The refusal of a runner that hears only what stands at the refused places, and not which judgement refused them.
-    Conflicted(Conflict),
-}
-
-/// What the adapter tells of a refusal that has no reason of its own on the wire.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Conflict {
-    pub mutation: usize,
-    pub places: Vec<usize>,
-    /// The erasure unit at the place. `None` if nothing usable stands there.
-    pub unit: Option<Vec<u8>>,
-}
-
-impl Conflict {
-    /// What the adapter tells of `refusal`. `None` if the wire has a reason for it.
-    pub fn of(refusal: &Refusal) -> Option<Self> {
-        let cause = refusal;
-        let (mutation, places, unit) = match cause {
-            Refusal::BindingClosed { mutation, binding_ref_index, .. } => (*mutation, vec![*binding_ref_index], None),
-            Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
-                (*mutation, vec![*binding_ref_index], Some(current.bytes()))
-            }
-            _ => return None,
-        };
-        Some(Self { mutation, places, unit })
-    }
 }
 
 impl Decision {
@@ -223,7 +140,6 @@ impl Decision {
     pub fn refuses(&self, expected: &Refusal) -> bool {
         match self {
             Self::Refused(cause) => cause == expected,
-            Self::Conflicted(conflict) => Some(conflict) == Conflict::of(expected).as_ref(),
             Self::Applied(_) | Self::Validated => false,
         }
     }
@@ -360,22 +276,6 @@ pub enum Expected {
     },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
     FloorPinnedAt(Mark),
-    /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
-    BindingConflict {
-        mutation: usize,
-        current: Mark,
-        binding_ref_index: usize,
-        place: Vec<u8>,
-        subject: [u8; 32],
-        proposed: Mark,
-    },
-    BindingClosed {
-        mutation: usize,
-        binding_ref_index: usize,
-        place: Vec<u8>,
-        subject: [u8; 32],
-        proposed: Mark,
-    },
     Done,
 }
 
@@ -393,7 +293,6 @@ pub trait Runner {
     fn submit(&mut self, batch: &Batch) -> impl Future<Output = Result<Decision>>;
     fn submit_on(&mut self, database: Database, batch: &Batch) -> impl Future<Output = Result<Decision>>;
     fn database_id(&self, database: Database) -> Result<DatabaseId>;
-    fn binding_cell(&self, place: &[u8], subject: &[u8; 32]) -> Result<u64>;
     fn read(
         &mut self,
         database: Database,
@@ -430,7 +329,6 @@ struct Observations {
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
     answers: BTreeMap<Mark, rtdb_typed_model::recorded_answer::AnswerObservation>,
-    bound_units: BTreeMap<Mark, BoundUnit>,
 }
 
 impl Observations {
@@ -468,52 +366,8 @@ impl Observations {
                 Decision::Refused(Refusal::AssertFailed { guard, competitor: None }),
                 Expected::Refused(Refusal::GlobalChangedAt { guard: expected }),
             ) => assert_eq!(guard, *expected),
-            (result @ (Decision::Refused(_) | Decision::Conflicted(_)), Expected::Refused(expected)) => {
+            (result @ Decision::Refused(_), Expected::Refused(expected)) => {
                 assert!(result.refuses(expected), "expected {expected:?}, received {result:?}");
-            }
-            (
-                result @ (Decision::Refused(_) | Decision::Conflicted(_)),
-                Expected::BindingConflict {
-                    mutation,
-                    current,
-                    binding_ref_index,
-                    place,
-                    subject,
-                    proposed,
-                },
-            ) => {
-                let expected = Refusal::BindingConflict {
-                    mutation: *mutation,
-                    current: self.bound_units[current],
-                    binding_ref_index: *binding_ref_index,
-                    binding_ref: BindingRef {
-                        place: place.clone(),
-                        subject: *subject,
-                        intent: BindingIntent::Propose(self.bound_units[proposed]),
-                    },
-                };
-                assert!(result.refuses(&expected), "expected {expected:?}, received {result:?}");
-            }
-            (
-                result @ (Decision::Refused(_) | Decision::Conflicted(_)),
-                Expected::BindingClosed {
-                    mutation,
-                    binding_ref_index,
-                    place,
-                    subject,
-                    proposed,
-                },
-            ) => {
-                let expected = Refusal::BindingClosed {
-                    mutation: *mutation,
-                    binding_ref_index: *binding_ref_index,
-                    binding_ref: BindingRef {
-                        place: place.clone(),
-                        subject: *subject,
-                        intent: BindingIntent::Propose(self.bound_units[proposed]),
-                    },
-                };
-                assert!(result.refuses(&expected), "expected {expected:?}, received {result:?}");
             }
             (
                 Decision::Refused(Refusal::IndexBuilding { mutation, coverage }),
@@ -632,11 +486,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 );
             }
             Operation::Submit(batch) => observed.decision(runner.submit(batch).await?, expected),
-            Operation::SubmitWithLease { batch, issued_at, before, units } => {
-                let mut batch = batch.clone();
-                batch.generation_lease = Some(Lease { position: observed.position(issued_at), before: *before, units: units.clone() });
-                observed.decision(runner.submit(&batch).await?, expected);
-            }
             Operation::Read {
                 database,
                 at,
@@ -810,50 +659,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
             }
             Operation::WaitUntil(time) => runner.wait_until(*time).await?,
             Operation::Fork { at } => runner.fork(observed.position(at)).await?,
-            Operation::MintBoundUnit { place, subject, mint_ms, tag, save } => {
-                assert!(matches!(expected, Expected::Done));
-                let cell = runner.binding_cell(place, subject)?;
-                let unit = BoundUnit::new_dated(cell, *mint_ms, *tag).expect("a valid bound unit");
-                assert!(observed.bound_units.insert(*save, unit).is_none());
-            }
-            Operation::SubmitBound { database, batch, table, row, place, subject, intent } => {
-                let intent = match *intent {
-                    BoundIntentSpec::Propose(unit) => BindingIntent::Propose(observed.bound_units[unit]),
-                    BoundIntentSpec::Attach { unit, descendant } => BindingIntent::Attach {
-                        unit: observed.bound_units[unit],
-                        descendant: runner.database_id(descendant)?,
-                    },
-                    BoundIntentSpec::Adopt { unit, descendant } => BindingIntent::Adopt {
-                        unit: observed.bound_units[unit],
-                        descendant: runner.database_id(descendant)?,
-                    },
-                };
-                let mut batch = batch.clone();
-                batch.ops.push(Mutation::PutBound {
-                    table: table.clone(),
-                    row: row.clone(),
-                    bindings: vec![BindingRef { place: place.clone(), subject: *subject, intent }],
-                });
-                observed.decision(runner.submit_on(*database, &batch).await?, expected);
-            }
-            Operation::EraseBoundUnit { database, batch, unit, permit } => {
-                let mut batch = batch.clone();
-                batch.ops.push(Mutation::Erase(EraseUnits {
-                    units: [observed.bound_units[unit].bytes()].into(),
-                    permit: *permit,
-                    requested_at: None,
-                }));
-                observed.decision(runner.submit_on(*database, &batch).await?, expected);
-            }
-            Operation::DeleteAttachment { database, batch, place, unit } => {
-                let mut batch = batch.clone();
-                batch.ops.push(Mutation::Delete {
-                    table: binding::attachment_table(),
-                    place: place.clone(),
-                    id: observed.bound_units[unit].anchor().digest().0.to_vec(), units: Default::default(),
-                });
-                observed.decision(runner.submit_on(*database, &batch).await?, expected);
-            }
             Operation::RaiseFloor { through } => {
                 use rtdb_history::history_pin::{FloorClamp, FloorHolder, RaisedFloor};
                 let requested = observed.position(through);

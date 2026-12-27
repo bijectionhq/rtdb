@@ -3,17 +3,16 @@ use std::{collections::{BTreeMap, BTreeSet}};
 use bytes::Bytes;
 use rtdb_index::total::TotalFrame;
 use rtdb_typed_model::{
-    erase::binding,
     filter::{Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry, OrderKey, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
-    generation_floor::GenerationFloor, instant, interest::Selection,
+    instant, interest::Selection,
     model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
-use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit}};
+use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp}};
 
 use crate::{
-    Batch, BoundIntentSpec, Change, Check, Coverage, Database, EventKind, Expected, InterestTarget, Operation, ReadAnswer, Stage, Vector,
+    Batch, Change, Check, Coverage, Database, EventKind, Expected, InterestTarget, Operation, ReadAnswer, Stage, Vector,
 };
 
 mod builders;
@@ -37,8 +36,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.indexed_destinations());
     vectors.push(f.delete_before_image());
     vectors.push(f.change_transition());
-    vectors.push(f.unit_id_minimum());
-    vectors.push(f.generation_admission());
+    vectors.push(f.opaque_scope_keys());
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.primary_rows_empty_window_and_system_from());
     vectors.push(f.ranked_place_closure());
@@ -66,7 +64,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.closed_delete());
     vectors.push(f.forked_closed_delete());
     vectors.push(f.purge_family_mask());
-    vectors.push(f.unit_bindings());
     vectors.push(f.retention());
     vectors.push(f.dropped_and_defined_again());
     vectors
@@ -264,7 +261,6 @@ impl Fixture {
             guards: vec![],
 
             within: None,
-            generation_lease: None,
         }
     }
 
@@ -668,7 +664,6 @@ impl Fixture {
         }
     }
 
-
     fn place_closure(&self) -> Vector {
         let mut def = with_text(&self.def("place_closure"));
         def.indexes.push(total_index(OnExpire::Drop));
@@ -968,21 +963,19 @@ impl Fixture {
         }
     }
 
-    fn unit_id_minimum(&self) -> Vector {
-        let def = self.def("unit_id_minimum");
-        let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
+    fn opaque_scope_keys(&self) -> Vector {
+        let def = self.def("opaque_scope_keys");
         let write = |unit: &[u8]| {
             let mut row = row(HERE, 1, "valid unit");
             row.units.insert(unit.to_vec());
             Mutation::Put { table: def.table.clone(), row }
         };
         Vector {
-            name: "A unit needs all eight bytes of its anchor",
-            features: &["typed.unit-id-minimum"],
+            name: "A scope key may be a short binary identifier",
+            features: &["typed.scope-keys"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
-                submit(self.batch(2, vec![write(&home[..7])]), Expected::Refused(Refusal::UnitIdTooShort)),
-                applied(self.batch(3, vec![write(&home)]), "written"),
+                applied(self.batch(3, vec![write(&[0, 255])]), "written"),
                 read(Some("written"), rows(&def), cells(HERE, 1, [("body", Value::Utf8("valid unit".into()))])),
             ],
         }
@@ -1301,62 +1294,6 @@ impl Fixture {
                     },
                     expected: Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None }),
                 },
-            ],
-        }
-    }
-
-
-    fn generation_admission(&self) -> Vector {
-        let def = self.def("generation_admission");
-        let first = GenerationUnit { protection: [8; 32], generation: 4 };
-        let second = GenerationUnit { protection: [9; 32], generation: 7 };
-        let replacement = GenerationUnit { generation: 5, ..first };
-        let insert = |id, generation: GenerationUnit| {
-            let mut row = row(HERE, id, "two protected generations");
-            row.units = [generation.to_unit(), second.to_unit()].into();
-            put(&def, row)
-        };
-        let leased = |batch, units, expected| Check {
-            operation: Operation::SubmitWithLease {
-                batch, issued_at: "generation-publication",
-                before: self.time(3_600), units,
-            },
-            expected,
-        };
-        let with_unit = |unit: GenerationUnit| {
-            let mut query = shape(&def, Shape::Count);
-            query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_unit()) });
-            query
-        };
-        let denied = |floor| Expected::Refused(Refusal::GenerationBelowFloor {
-            mutation: 0, protection: second.protection, generation: second.generation, floor,
-        });
-        Vector {
-            name: "generation publications cover exact units until the ordered purge raises their floor",
-            features: &["typed.generation-units", "typed.generation-units-multi", "typed.generation-lease", "typed.generation-floor"],
-            setup: vec![],
-            operation: vec![
-                applied(self.batch(1, vec![define(&def)]), "generation-publication"),
-                leased(self.batch(2, vec![insert(1, first)]), vec![first], denied(GenerationFloor::Exhausted)),
-                leased(self.batch(3, vec![insert(1, first)]), vec![first, GenerationUnit { generation: 8, ..second }], denied(GenerationFloor::AtLeast(8))),
-                read(None, shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),
-                leased(self.batch(4, vec![insert(1, first)]), vec![first, second], Expected::Applied { mark: "licensed", adds: vec![] }),
-                submit(self.batch(4, vec![insert(1, first)]), Expected::Replay("licensed")),
-                read(Some("licensed"), with_unit(first), Expected::Read(ReadAnswer::Count(1))),
-                read(Some("licensed"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
-                applied(self.batch(5, vec![Mutation::Erase(EraseUnits {
-                    units: [first.to_unit()].into(), permit: [1; 32],
-                    requested_at: None,
-                })]), "purged"),
-                leased(self.batch(6, vec![insert(2, first)]), vec![first, second], Expected::Refused(Refusal::GenerationBelowFloor {
-                    mutation: 0, protection: first.protection, generation: 4, floor: GenerationFloor::AtLeast(5),
-                })),
-                leased(self.batch(7, vec![insert(2, replacement)]), vec![replacement, second], Expected::Applied {
-                    mark: "replacement", adds: vec![],
-                }),
-                read(Some("licensed"), with_unit(first), Expected::Read(ReadAnswer::Count(0))),
-                read(Some("replacement"), with_unit(replacement), Expected::Read(ReadAnswer::Count(1))),
-                read(Some("replacement"), with_unit(second), Expected::Read(ReadAnswer::Count(1))),
             ],
         }
     }
@@ -2168,7 +2105,6 @@ impl Fixture {
         }
     }
 
-
     fn erased_put(&self) -> Vector {
         let def = self.def("erased_put");
         let subject = table_unit("erased_put_subject");
@@ -2438,143 +2374,6 @@ impl Fixture {
         }
     }
 
-    fn unit_bindings(&self) -> Vector {
-        let def = self.def("unit_bindings");
-        let governed = |def| Mutation::DefineGoverned {
-            def,
-            visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
-        };
-        let parent_place = b"family\0parent".to_vec();
-        let child_place = b"family\0child".to_vec();
-        let subject = [7; 32];
-        let mint_ms = u64::try_from(self.epoch.0.max(0) / 1_000).expect("positive epoch millis");
-        let submit_bound = |database, retry, id, place: &Vec<u8>, intent, expected| Check {
-            operation: Operation::SubmitBound {
-                database,
-                batch: self.batch(retry, vec![]),
-                table: def.table.clone(),
-                row: row(place, id, "bound"),
-                place: place.clone(),
-                subject,
-                intent,
-            },
-            expected,
-        };
-        Vector {
-            name: "ordered unit binding proposals, lineage attachments and adoption",
-            features: &[
-                "typed.ordered-unit-binding-proposals",
-                "typed.unit-binding-lineage",
-                "typed.unit-binding-adoption",
-            ],
-            setup: vec![],
-            operation: vec![
-                Check {
-                    operation: Operation::WaitUntil(self.time(0)),
-                    expected: Expected::Done,
-                },
-                applied(
-                    self.batch(1, vec![
-                        define(&def),
-                        governed(binding::definition()),
-                        governed(binding::attachment_definition()),
-                    ]),
-                    "defined",
-                ),
-                Check {
-                    operation: Operation::MintBoundUnit {
-                        place: parent_place.clone(), subject, mint_ms, tag: [1; 10], save: "old",
-                    },
-                    expected: Expected::Done,
-                },
-                Check {
-                    operation: Operation::MintBoundUnit {
-                        place: parent_place.clone(), subject, mint_ms, tag: [2; 10], save: "next",
-                    },
-                    expected: Expected::Done,
-                },
-                Check {
-                    operation: Operation::MintBoundUnit {
-                        place: child_place.clone(), subject, mint_ms, tag: [3; 10], save: "child",
-                    },
-                    expected: Expected::Done,
-                },
-                submit_bound(
-                    Database::Parent, 2, 1, &parent_place, BoundIntentSpec::Propose("old"),
-                    Expected::Applied { mark: "proposed_old", adds: vec![] },
-                ),
-                submit_bound(
-                    Database::Parent, 3, 2, &parent_place, BoundIntentSpec::Propose("old"),
-                    Expected::Applied { mark: "idempotent_old", adds: vec![] },
-                ),
-                submit_bound(
-                    Database::Parent, 4, 3, &parent_place, BoundIntentSpec::Propose("next"),
-                    Expected::BindingConflict {
-                        mutation: 0,
-                        current: "old",
-                        binding_ref_index: 0,
-                        place: parent_place.clone(),
-                        subject,
-                        proposed: "next",
-                    },
-                ),
-                Check {
-                    operation: Operation::EraseBoundUnit {
-                        database: Database::Parent,
-                        batch: self.batch(5, vec![]),
-                        unit: "old",
-                        permit: [1; 32],
-                    },
-                    expected: Expected::Applied { mark: "erased_old", adds: vec![] },
-                },
-                submit_bound(
-                    Database::Parent, 6, 4, &parent_place, BoundIntentSpec::Propose("old"),
-                    Expected::BindingClosed {
-                        mutation: 0,
-                        binding_ref_index: 0,
-                        place: parent_place.clone(),
-                        subject,
-                        proposed: "old",
-                    },
-                ),
-                submit_bound(
-                    Database::Parent, 7, 5, &parent_place, BoundIntentSpec::Propose("next"),
-                    Expected::Applied { mark: "proposed_next", adds: vec![] },
-                ),
-                Check {
-                    operation: Operation::Fork { at: "proposed_next" },
-                    expected: Expected::Done,
-                },
-                Check {
-                    operation: Operation::WaitUntil(self.time(8)),
-                    expected: Expected::Done,
-                },
-                submit_bound(
-                    Database::Fork, 8, 6, &child_place, BoundIntentSpec::Propose("child"),
-                    Expected::Applied { mark: "child_proposed", adds: vec![] },
-                ),
-                submit_bound(
-                    Database::Parent, 9, 7, &child_place,
-                    BoundIntentSpec::Attach { unit: "child", descendant: Database::Fork },
-                    Expected::Applied { mark: "attached", adds: vec![] },
-                ),
-                Check {
-                    operation: Operation::DeleteAttachment {
-                        database: Database::Parent,
-                        batch: self.batch(10, vec![]),
-                        place: child_place.clone(),
-                        unit: "child",
-                    },
-                    expected: Expected::Refused(Refusal::InvalidMutation { mutation: 0 }),
-                },
-                submit_bound(
-                    Database::Parent, 11, 8, &child_place,
-                    BoundIntentSpec::Adopt { unit: "child", descendant: Database::Fork },
-                    Expected::Applied { mark: "adopted", adds: vec![] },
-                ),
-            ],
-        }
-    }
 }
 
 pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
@@ -2590,9 +2389,7 @@ pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
 }
 
 pub(crate) fn table_unit(name: &str) -> Vec<u8> {
-    let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
-    unit.extend_from_slice(name.as_bytes());
-    unit
+    name.as_bytes().to_vec()
 }
 
 fn put(def: &TableDef, mut row: PutRow) -> Mutation {
@@ -2602,7 +2399,6 @@ fn put(def: &TableDef, mut row: PutRow) -> Mutation {
         row,
     }
 }
-
 
 fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
     AtomicAdd {

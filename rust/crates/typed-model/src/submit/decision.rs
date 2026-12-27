@@ -34,15 +34,13 @@ impl RefusalClass {
             | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
             | Refusal::InvalidMutation { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::RetryUnverifiable { .. }
             | Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::Erased { .. }
-            | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
-            | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired | Refusal::BindingUnread { .. }
-            | Refusal::BindingParked | Refusal::GenerationBelowFloor { .. } | Refusal::HistoryRegressed { .. }
+            | Refusal::HistoryRegressed { .. }
             | Refusal::EvidenceUnavailable | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable
             | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField | Refusal::InvalidPredicate { .. }
             | Refusal::ReservationDeferred { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. }
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
-            | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
+            | Refusal::IncarnationChanged
             => refusal.bound_denial().is_some().then_some(Self::Capacity),
         }
     }

@@ -84,8 +84,6 @@ pub struct FamilyIngress {
     pub root_id: Db,
     pub local_id: Db,
     pub writer: DatabaseToken,
-    /// The binding table is declared PLACE BY _place in both members of this fixture.
-    pub binding_cell: std::sync::Arc<dyn Fn(&[u8], &[u8]) -> u64 + Send + Sync>,
     /// A chain for the holder of the channel that covers all rows of one database.
     pub grant: Box<dyn Fn(Db, rtdb_trust::rights::RightSet, rtdb_trust::access::Access) -> DatabaseToken>,
 }
@@ -217,17 +215,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
         labels: rtdb_trust::capability::LabelCoverage::All,
     }, rights, access, now);
-    let head = nodes[0].1.node_agent().seats().held(root_id).unwrap().maintenance().applied_head().await.unwrap();
-    let binding_cell = std::sync::Arc::new(move |place: &[u8], subject: &[u8]| {
-        use rtdb_value::id::{KEY_PLACE_COLUMN, PlacementClass};
-        use rtdb_tx::typed::placer::{cell_in, place_in};
-        let snapshot = head.snapshot();
-        let keys = snapshot.lineage_keys();
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        let table = rtdb_typed_model::erase::binding::table().table_ref();
-        cell_in(keys, &table, place_in(keys, &class, place), &rtdb_value::place::row_key(place, subject)).unit_prefix()
-    });
-    let result = exercise(FamilyIngress { binding_cell, authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
+    let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
     drop(root);
     drop(client);
     ingress.shutdown();

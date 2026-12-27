@@ -114,7 +114,7 @@ A filtered fork is another database and can decide the key once itself.
 - A native or SQL write keeps a digest of its request, and its effects.
 - RTDB drops the record with its segment, at some time after a checkpoint covers it. An erase of its content requires that drop. No client call returns the operations.
 - The log also holds records that no append asked for, such as beacons, holds, parts of an erase, published roots and expiry sweeps. Their kind, their receipt namespace or their principal tells them apart.
-- Beside the operations the record holds the row changes that they led to. An add is there with the whole resulting row. RTDB adds the ledger rows of bounds, unit bindings, copies for holds and ended expiries. Within a record nothing marks them. Replay asks that an operation names each other row change, or that the change lies in a table of RTDB's own.
+- Beside the operations the record holds the row changes that they led to. An add is there with the whole resulting row. RTDB adds the ledger rows of bounds, copies for holds and ended expiries. Within a record nothing marks them. Replay asks that an operation names each other row change, or that the change lies in a table of RTDB's own.
 
 `KeptOutcome.an_acknowledged_append_has_one_record` states this, and Verus `kept_arm` states the step that chooses the kept arm.
 Neither says that each operation led to its row change. That is the judge's work, and no law states it.
@@ -659,7 +659,7 @@ A fence, failed open or missing suffix gives no current absence evidence.
 At declared loss, the last retained occurrence is inclusive and no newer requested occurrence can be settled from it.
 `RecoveredImage.ordered_row` locates the first decision and masks its body exactly for a subsequent covering erase or restore.
 The compact directory preserves future retry and release observations through `Directory.joint`.
-An erased body cannot establish release, and a generation floor cannot replace outstanding closure evidence.
+An erased body cannot establish release.
 The ordered suffix still carries every occurrence of an application mutation, including identical bytes under distinct keys.
 `RecoveredImage.admission_minimal` covers the ordered slot guard only.
 `permits_iff_miss` recovers it from a readable caught-up retry, while `retained_distinctions` separates comparison input, dependency membership and time for full answers.
@@ -956,7 +956,7 @@ Readers need the origin position and the origin database of the row to move with
 Neither way below changes how Bijection's commits are decided today, because another rule stops them first.
 `into_rebindable_adapter` in `tx/src/transact/state.rs` declines every commit that names a table with `place_by`.
 All of Bijection's record spaces have it, `sys.version_frontiers` included, and so do its fact tables apart from those with grouped expiry.
-It also declines bound puts, expiry, valid time and most index kinds.
+It also declines expiry, valid time and most index kinds.
 So these commits are decided in order whatever their footprints say.
 
 The possible gain is small as well.
@@ -979,7 +979,7 @@ Both ways still need the predecessor's version of the row, because the new versi
 A blind write does not remove that dependency; it only makes the patch smaller.
 A `touch` also needs no new operation: a put of a constant row already writes a version, moves both origins and is idempotent under the append's key.
 
-If deciding ever limits Bijection's throughput, the order of work is: measure `decide_us_per_write` on its commits, let the rebind take placed tables and bound puts, and then build (a).
+If deciding ever limits Bijection's throughput, the order of work is: measure `decide_us_per_write` on its commits, let the rebind take placed tables, and then build (a).
 (a) keeps the wire and serves every counter that is far from its limits.
 
 A recorded answer that the reader throws away does cost something: the read checks the database's lease fence when it is admitted, reserved and confirmed, and stores one sealed lease object for each answer, with no barrier.

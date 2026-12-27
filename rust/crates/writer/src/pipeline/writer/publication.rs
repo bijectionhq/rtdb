@@ -17,7 +17,7 @@ use super::abandon_run;
 use rtdb_writer_index::publication_flow_step;
 use rtdb_writer_index::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
-use super::publish_run::{self, Ask, Decided, Refusal, Told};
+use super::publish_run::{self, Ask, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
@@ -136,8 +136,6 @@ struct PublishCall<'a> {
 struct PublishTerms {
     visibility: DecisionScope,
     turn: rtdb_typed_model::reservation::Turn,
-    generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
-    adoption: rtdb_typed_model::erase::binding::AdoptionEvidence,
     looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
@@ -232,7 +230,6 @@ impl WriterCore {
         use rtdb_tx::publication::PartError;
         match error {
             PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
-            PartError::UnitIdTooShort => rtdb_value::key_id::unit_id_too_short(),
             PartError::MissingIncarnation => Anomaly::from_code(
                 Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                 "A global expectation needs the database incarnation",
@@ -509,7 +506,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
         visibility: DecisionScope,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, Default::default(), None).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None).await
     }
 
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
@@ -518,13 +515,12 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
         visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
-        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
-        adoption: rtdb_typed_model::erase::binding::AdoptionEvidence, looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
+        looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     ) -> Result<Receipt> {
         let call = &PublishCall {
             admission, id, manifest, tail, within, require_turn_support, custody_edep,
         };
-        let terms = PublishTerms { visibility, turn, generation_lease, adoption, looked_up };
+        let terms = PublishTerms { visibility, turn, looked_up };
         let first = lent(publish_run::begin::<_, Receipt, _, Anomaly>(terms), self);
         let Ok((end, _)) = drive(first, |(ask, db)| async move {
             let told = match ask {
@@ -581,7 +577,7 @@ impl WriterCore {
         &mut self, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<(GuardedWrite, TransactionOrder<'static>)> {
         let &PublishCall { admission, id, manifest, require_turn_support, .. } = call;
-        let PublishTerms { visibility, turn, generation_lease, adoption, looked_up } = terms;
+        let PublishTerms { visibility, turn, looked_up } = terms;
         self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
         self.require_unreleased_publication(id, manifest).await.map_err(release_lookup_failure)?;
         let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -603,7 +599,7 @@ impl WriterCore {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
                 "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown());
         }
-        let terms = PublishTerms { visibility, turn, generation_lease, adoption, looked_up };
+        let terms = PublishTerms { visibility, turn, looked_up };
         let request = self.build_publish_request(&directory, &current, call, terms).await?;
         pages.finish().await?;
         Ok((request, order))
@@ -614,16 +610,14 @@ impl WriterCore {
         current: &rtdb_tx::transact::HeadState, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<GuardedWrite> {
         let &PublishCall { admission, id, manifest, tail, within, custody_edep, .. } = call;
-        let PublishTerms { visibility, turn, generation_lease, adoption, looked_up } = terms;
+        let PublishTerms { visibility, turn, looked_up } = terms;
         let predecessor_position = self.require_prefix()?.stream.version(self.require_prefix()?.head)?.0;
         let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
             self.buffers.object_store().ephemeral_custody(), self.options.database, self.options.lineage_keys.object_names().clone(),
         );
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
-            .with_generation_lease(generation_lease)
             .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
-            .with_binding_adoption(Arc::new(adoption))
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
@@ -633,21 +627,10 @@ impl WriterCore {
         })
     }
 
-    async fn send_decision(&mut self, decision: (GuardedWrite, TransactionOrder<'static>)) -> Result<Decided<Receipt>> {
+    async fn send_decision(&mut self, decision: (GuardedWrite, TransactionOrder<'static>)) -> Result<Receipt> {
         let (request, order) = decision;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.map_err(publish_order_failure)?;
-        let again = match &resolved.receipt.adapter {
-            Some(rtdb_typed_model::submit::Evidence::Unrecorded(refusal)) => {
-                let cause = refusal;
-                publication_flow_step::publish_retry_again(
-                    matches!(cause, rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. }),
-                    matches!(cause, rtdb_typed_model::submit::Refusal::BindingProbeRetired),
-                    matches!(cause, rtdb_typed_model::submit::Refusal::BindingProposalExpired { .. }),
-                )
-            }
-            _ => false,
-        };
-        Ok(Decided { receipt: resolved.into_receipt(), again })
+        Ok(resolved.into_receipt())
     }
 
     pub(super) async fn begin_publication(

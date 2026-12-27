@@ -7,7 +7,7 @@ use domain_step as step;
 mod domain_w29_step;
 use domain_w29_step::{Pace, signed_rate, stated_rate, unpaced};
 
-use std::{collections::BTreeSet, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::{Anomaly, Result};
@@ -166,8 +166,7 @@ impl ColdTierSettings {
     }
 }
 
-/// `domainStorage.eraseRetirement`: authoritative window bounds for a domain whose producers mint a new unit for each
-/// incarnation. Unset by default, and a start that sets it is refused while a condition of `EnabledRetirement` is open.
+/// `domainStorage.eraseRetirement`: authoritative window bounds for a domain. Unset by default, and a start that sets it is refused while a condition of `EnabledRetirement` is open.
 ///
 /// The units of a retired erase stay refused in every database of the family. A fork cut before the erase, or a database
 /// restored to a cut before it, may have to read a page first and then refuses the first write that names such a unit as
@@ -178,7 +177,6 @@ pub struct EraseRetirementSettings {
     pub witness_window: Duration,
     pub decision_lease: Duration,
     pub skew: Duration,
-    pub producers: BTreeSet<String>,
 }
 
 impl EraseRetirementSettings {
@@ -188,21 +186,18 @@ impl EraseRetirementSettings {
         let decision_lease = duration(&mut fields, "decisionLease", 0)?;
         let skew = fields.string("skew")?.ok_or_else(|| invalid("domainStorage.eraseRetirement.skew is required"))?;
         let skew = super::parse_duration(&skew)?;
-        let producers = fields.sequence("producers")?.unwrap_or_default().into_iter()
-            .map(|value| super::yaml::scalar_string(&value, "domainStorage.eraseRetirement.producers"))
-            .collect::<Result<BTreeSet<_>>>()?;
         fields.finish()?;
         if !step::retirement_windows(witness_window.is_zero(), decision_lease.is_zero()) {
             return Err(invalid("domainStorage.eraseRetirement requires positive witnessWindow and decisionLease"));
         }
-        Ok(Self { witness_window, decision_lease, skew, producers })
+        Ok(Self { witness_window, decision_lease, skew })
     }
 
     pub(crate) fn authorize(&self) -> Result<rtdb_erase_ledger::retirement::EnabledRetirement> {
         use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
         EnabledRetirement::authorize(Windows {
             witness: self.witness_window, decision: self.decision_lease, skew: self.skew,
-        }, &self.producers)
+        })
     }
 }
 
@@ -341,36 +336,16 @@ mod tests {
     }
 
     #[test]
-    fn retirement_decodes_the_declared_producers() {
-        let yaml = super::super::yaml::parse_yaml(
-            "{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [typed.unit-binding-adoption]}",
-        ).unwrap();
-        let settings = EraseRetirementSettings::decode(yaml).unwrap();
-        assert_eq!(settings.producers, ["typed.unit-binding-adoption".to_owned()].into());
-    }
-
-    #[test]
-    fn startup_refuses_erase_retirement_with_and_without_its_producers() {
+    fn startup_refuses_erase_retirement_while_conditions_are_open() {
         let engine = |yaml: &str| {
             let value = super::super::yaml::parse_yaml(yaml).unwrap();
             super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
         };
-        let configured = |producers| {
-            engine(&format!(
-                "domainStorage: {{eraseRetirement: {{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [{producers}]}}}}"
-            ))
-        };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        // The producer is not enough while a condition is open, and the refusal names what is.
-        let adoption = "typed.unit-binding-adoption";
-        let refused = configured(adoption).unwrap_err().to_string();
-        for open in ["windows are over", "restores are refused", "recovery image", "only declared"] {
+        let refused = engine("domainStorage: {eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}}").unwrap_err().to_string();
+        for open in ["windows are over", "restores are refused", "recovery image"] {
             assert!(refused.contains(open), "{refused}");
-        }
-        for producers in ["", "typed.another-producer", adoption] {
-            let refused = configured(producers).unwrap_err();
-            assert_eq!(refused.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         }
     }
 

@@ -15,8 +15,6 @@ pub(crate) enum Sort {
     Plain,
     /// The versions of an instant series.
     Series,
-    /// A row whose units are bound at the commit.
-    Bound,
     Erase,
     AddCounter,
     SettleCounter,
@@ -81,7 +79,7 @@ pub enum Ask {
 verus! {
 pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
     match ask {
-        Ask::Round => sort is Bound || sort is Erase || sort is SettleCounter,
+        Ask::Round => sort is Erase || sort is SettleCounter,
         Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global,
         Ask::Erase => sort is Erase,
         Ask::Fence => sort is Fence,
@@ -118,7 +116,7 @@ pub(crate) proof fn sorts_agree(sort: Sort)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == answered(sort, ask)))]
 pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     match ask {
-        Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),
+        Ask::Round => matches!(sort, Sort::Erase | Sort::SettleCounter),
         Ask::Append => matches!(
             sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global
         ),

@@ -665,7 +665,7 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
 fn items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
 
-        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row: Some(row), terms: vec![], generation_units: vec![] })),
+        op: Some(proto::mutation::Op::Put(proto::Put { table: Some(items()), row: Some(row), terms: vec![], scope_keys: vec![] })),
     }
 }
 
@@ -792,7 +792,6 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     );
     assert!(output.next().await.is_none());
 }
-
 
 #[test]
 fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
@@ -1749,7 +1748,6 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     assert!(matches!(next_outcome(&mut replies).await, Outcome::AuthorityEnded(ended) if ended.handle == 1));
 }
 
-
 #[tokio::test]
 async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open() {
     use proto::{changes_reply::Outcome, refusal::{LimitKind, Reason}};
@@ -1934,7 +1932,7 @@ fn app_items_put(row: u32) -> proto::Mutation {
     proto::Mutation {
 
         op: Some(proto::mutation::Op::Put(proto::Put {
-            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row: Some(row), terms: vec![], generation_units: vec![],
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row: Some(row), terms: vec![], scope_keys: vec![],
         })),
     }
 }
@@ -3330,7 +3328,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let erase = || proto::Mutation {
 
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
+            units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
             requested_micros: None, listed: Some(1),
         })),
     };
@@ -3338,7 +3336,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
 
         op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(items()), id: Bytes::from_static(b"a"), place: Bytes::from_static(b"public"),
-        }), units: Vec::new() })),
+        }), scope_keys: Vec::new() })),
     };
     let asks = |mutations: Vec<proto::Mutation>| {
         let request = proto::SubmitRequest { mutations, ..submit(1) };
@@ -3352,7 +3350,6 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     assert!(!asks(vec![items_put(0)]), "a put");
     assert!(!asks(Vec::new()), "no mutation");
 }
-
 
 #[tokio::test]
 async fn a_raise_of_a_retired_ancestor_incarnations_floor_reaches_the_descendants_feed_once_under_each_interests_own_authority() {
@@ -3463,7 +3460,6 @@ fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_
     assert!(verbs::floors_rose(&restored_floors(4, 3, 3), &base), "its disposal lifts the incarnations, not the database");
     assert!(verbs::floors_rose(&restored_floors(4, 4, 3), &base), "the retired ancestor alone");
 }
-
 
 fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> proto::RaisedFloor {
     proto::RaisedFloor {
@@ -3586,7 +3582,6 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let status = status_from_anomaly(cut_read, RefusalEffect::NotApplied);
     assert_eq!(decode_status_refusal(&status).unwrap(), proto::Refusal::new(undone, RefusalEffect::NotApplied));
 }
-
 
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {

@@ -5,7 +5,6 @@
 //! Every `tonic::Status` constructed in `adapter-server` flows through [`status_with_metadata`], carrying
 //! an encoded `Refusal` in its binary details.
 
-
 use rtdb_value::error::public;
 use bytes::Bytes;
 use prost::Message;
@@ -165,7 +164,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
         Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
  | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_)
-        | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_)
+        | Reason::MemberIpv4(_)
         | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_) | Reason::VectorWork(_)
         | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,
         Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
@@ -190,7 +189,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
         | Reason::ErasureIssuedByAncestor(_) | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
         | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
-       
+
         | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
         | Reason::RestoreGivenUp(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::Erased(_)
@@ -409,7 +408,6 @@ fn reason_for_code(code: Code) -> Reason {
         other => reason_for_group(status_step::grpc_code_reason_group(other as i32)),
     }
 }
-
 
 pub fn limit_exceeded_status(
     kind: LimitKind,

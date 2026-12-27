@@ -19,22 +19,15 @@ pub(crate) enum CommitTarget {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn frame_control(lease: bool, versions: bool, quorum: bool) -> bool { lease || versions || quorum }
+pub(crate) open spec fn frame_control(versions: bool, quorum: bool) -> bool { versions || quorum }
 pub(crate) open spec fn transaction_control(fences: bool, custody: bool) -> bool { fences || custody }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (length == 0),
+    ensures out == frame_control(versions, quorum),
 ))]
-pub(crate) fn lease_absent(length: usize) -> bool {
-    length == 0
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == frame_control(lease, versions, quorum),
-))]
-pub(crate) fn ordered_frame(lease: bool, versions: bool, quorum: bool) -> bool {
-    lease || versions || quorum
+pub(crate) fn ordered_frame(versions: bool, quorum: bool) -> bool {
+    versions || quorum
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

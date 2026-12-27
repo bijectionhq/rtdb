@@ -44,7 +44,7 @@ fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<Dec
 fn decide_at(db: &mut MemoryDatabase, request: &Submit, time: i64) -> (SubmitOrder, Option<DecidedSubmit>) {
     let prepared = request.prepare_local(false, false).unwrap();
     db.submit_ordered_recording(&prepared, PRINCIPAL, &DecisionScope::unrestricted(), db.submission_time(Timestamp(time), None),
-        &reservation::Order { attempt: None }, Some(7), None, None).expect("no epoch was asked for")
+        &reservation::Order { attempt: None }, Some(7), None).expect("no epoch was asked for")
 }
 
 fn record(db: &mut MemoryDatabase, request: &Submit) -> DecidedSubmit { decide(db, request).1.expect("a decision that takes a position") }
@@ -68,9 +68,6 @@ fn denied_by_guard() -> Submit {
     }
 }
 
-
-fn closes_a_generation() -> Submit { submission(vec![erase_unit(&GenerationUnit { protection: [8; 32], generation: 4 }.to_unit())]) }
-
 fn too_late() -> Submit {
     Submit { within: Some(HistoryWindow::Before(Timestamp(3))), ..submission(vec![seat(2, "late-word", b"unit/new")]) }
 }
@@ -91,7 +88,6 @@ fn decisions() -> Vec<(&'static str, Submit)> {
         ("erase", submission(vec![erase_unit(b"unit/kept")])),
         ("erase of a unit no row carries", submission(vec![erase_unit(b"unit/of-no-row")])),
         ("erase beside a write", submission(vec![seat(2, "bob", b"unit/new"), erase_unit(b"unit/kept")])),
-        ("generation", closes_a_generation()),
     ]
 }
 
@@ -225,9 +221,8 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
 #[test]
 fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
     type Omission = fn(&mut DecidedSubmit);
-    let omissions: [(&str, Submit, Omission); 6] = [
+    let omissions: [(&str, Submit, Omission); 5] = [
         ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
-        ("the raised floors", closes_a_generation(), |decided| decided.arm.floors.clear()),
         ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
         ("the folds a decision read", denied_by_capacity(), |decided| decided.folded = Folded::default()),
         ("the custody position", submission(vec![seat(2, "bob", b"unit/new")]), |decided| decided.cover = None),

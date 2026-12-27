@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_typed_model::{generation_floor::GenerationFloor, submit as tx};
+use rtdb_typed_model::submit as tx;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
@@ -10,7 +10,7 @@ use crate::typed as typed_wire;
 #[path = "submit_refusal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_refusal_step;
-use submit_refusal_step::{Gap, Named, Report, Unnamed, binding_coordinates};
+use submit_refusal_step::{Gap, Named, Report, Unnamed};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_refusal_w37_step;
@@ -23,12 +23,6 @@ pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
         position: Some(head.cut.through.0),
         time_micros: head.time.map(|time| time.0),
     }
-}
-
-/// The refusal of the binding at `reference` in the operation `mutation`, by what stands at its place.
-fn binding_conflict(mutation: usize, reference: usize, standing: Standing) -> Reason {
-    let (mutation_index, place) = binding_coordinates(mutation, reference);
-    Reason::Conflict(refusal::Conflict { mutation_index, places: place.into_iter().collect(), standing: Some(standing) })
 }
 
 /// The refusal of the operation `mutation`, or the `unnamed` one where its ordinal does not fit on the wire.
@@ -47,20 +41,10 @@ fn window_side(side: tx::WindowSide) -> refusal::outside_window::Side {
     }
 }
 
-/// The least generation that a protection still takes, if it takes one.
-fn minimum_generation(floor: GenerationFloor) -> Option<u64> {
-    match floor {
-        GenerationFloor::AtLeast(minimum) => Some(minimum),
-        GenerationFloor::Exhausted => None,
-    }
-}
-
 fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {
     let index = submit_refusal_step::ordinal;
     let unresolved = |gap| match submit_refusal_step::report(gap) {
         Report::Unavailable => Reason::Unavailable(Empty {}),
-        Report::EraseRetired => Reason::EraseRetired(Empty {}),
-        Report::Busy => Reason::Busy(refusal::Busy::default()),
         Report::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
     };
     match *refusal {
@@ -121,7 +105,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }),
         tx::Refusal::StageHeld { mutation, ref owner } => naming(mutation, Unnamed::Request, |mutation_index| {
             Reason::Conflict(refusal::Conflict {
-                mutation_index: Some(mutation_index), standing: Some(Standing::Owner(Bytes::copy_from_slice(owner))), ..Default::default()
+                mutation_index: Some(mutation_index), standing: Some(Standing::Owner(Bytes::copy_from_slice(owner))),
             })
         }),
         tx::Refusal::RetryUnverifiable { position } => {
@@ -132,12 +116,6 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
-        tx::Refusal::GenerationBelowFloor { mutation, protection, generation, floor } => {
-            Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
-                mutation_index: index(mutation), protection: Bytes::copy_from_slice(&protection), generation: Some(generation),
-                minimum_generation: minimum_generation(floor),
-            })
-        }
         tx::Refusal::Duplicate { ref table, index: ref name, mutation } => Reason::Duplicate(refusal::Duplicate {
             table: Some(typed_wire::table_to_wire(table)), index: name.clone(), mutation_index: mutation.and_then(index),
         }),
@@ -164,24 +142,12 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
         tx::Refusal::GlobalChanged => Reason::AssertFailed(Default::default()),
         tx::Refusal::GlobalChangedAt { guard } => Reason::AssertFailed(refusal::AssertFailed { guard_index: index(guard), ..Default::default() }),
-        tx::Refusal::BindingClosed { mutation, binding_ref_index, .. } => {
-            binding_conflict(mutation, binding_ref_index, Standing::Nothing(Empty {}))
-        }
-        tx::Refusal::BindingProposalExpired { mutation, .. } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
-        tx::Refusal::BindingProbeRetired => unresolved(Gap::RetiredProbe),
-        tx::Refusal::DescendantBindingUnread { .. } => unresolved(Gap::UnreadDescendant),
-        tx::Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
-            binding_conflict(mutation, binding_ref_index, Standing::Unit(current.bytes().into()))
-        }
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
-        tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey => unresolved(Gap::InvalidKey),
         // No request on the wire has a fence, so this is no answer to one.
         tx::Refusal::Fence(_) | tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
-        tx::Refusal::BindingUnread { .. } => unresolved(Gap::Binding),
-        tx::Refusal::BindingParked => unresolved(Gap::ParkedBinding),
         tx::Refusal::HistoryRegressed { head } => {
             Reason::LogRegressed(refusal::LogRegressed {
                 head: Some(submit_cut_to_wire(database, head)),
@@ -221,7 +187,7 @@ pub fn submit_refusal_to_wire(database: DatabaseId, refusal: &tx::Refusal) -> Re
 
 /// Reads what [`submit_refusal_to_wire`] says of a request. `None` for a reason that judges no request, such as missing evidence,
 /// for one that leaves out the operation it is about, and for a conflict that does not name its judgement. [`crate::status::refused`]
-/// reads those. A moved generation comes back as the failed guard that it is, and a proposal minted too long ago as expired.
+/// reads those. A moved generation comes back as the failed guard that it is.
 pub fn submit_refusal_from_wire(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
     submit_refusal_received(reason)
 }
@@ -354,18 +320,7 @@ fn hold_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
             let Some(mutation) = cause.mutation_index else { return Ok(None) };
             tx::Refusal::Erased { mutation: index(mutation), unit: cause.unit.to_vec() }
         }
-        Reason::GenerationBelowFloor(cause) => return generation_received(cause),
         _ => return Ok(None),
-    }))
-}
-
-fn generation_received(cause: &refusal::GenerationBelowFloor) -> Result<Option<tx::Refusal>, Status> {
-    let Some(mutation) = cause.mutation_index else { return Ok(None) };
-    Ok(Some(tx::Refusal::GenerationBelowFloor {
-        mutation: submit_refusal_w37_step::index(mutation),
-        protection: cause.protection.as_ref().try_into().map_err(|_| malformed())?,
-        generation: cause.generation.ok_or_else(malformed)?,
-        floor: cause.minimum_generation.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast),
     }))
 }
 
@@ -390,7 +345,6 @@ fn caller_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
         Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
-        Reason::UnitIdTooShort(_) => tx::Refusal::UnitIdTooShort,
         _ => return Ok(None),
     }))
 }
@@ -399,7 +353,6 @@ fn caller_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
 mod tests {
     use rtdb_value::error::public;
     use super::*;
-    use typed_wire::append::binding_refs;
 
     #[test]
     fn a_recorded_refusal_keeps_its_signed_class_on_the_wire() {
@@ -414,68 +367,6 @@ mod tests {
         }
         let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &Refusal::KeyConflict);
         assert_eq!(recorded_refusal_class(&reason), None);
-    }
-
-    #[test]
-    fn ordered_binding_wire_requires_exact_proposals_and_tells_what_stands_at_the_refused_reference() {
-        use rtdb_typed_model::erase::binding::{BindingIntent, BoundUnit};
-
-        let unit = BoundUnit::new_dated(54, 100, [3; 10]).unwrap();
-        let binding = proto::UnitBindingRef {
-            place: b"singleton".as_slice().into(),
-            subject: vec![4; 32].into(),
-            proposed_unit: unit.bytes().into(),
-            must_exist: Some(true),
-            attach_only: Some(false),
-            descendant: None,
-        };
-        let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();
-        assert_eq!(decoded[0].subject, [4; 32]);
-        assert_eq!(decoded[0].intent, BindingIntent::Existing(unit));
-        assert!(binding_refs(&[proto::UnitBindingRef { proposed_unit: Default::default(), ..binding.clone() }]).is_err());
-        assert!(binding_refs(&[proto::UnitBindingRef { subject: vec![4; 31].into(), ..binding.clone() }]).is_err());
-        assert_eq!(
-            submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingClosed {
-                mutation: 2, binding_ref_index: 1, binding_ref: decoded[0].clone(),
-            }),
-            Reason::Conflict(refusal::Conflict {
-                mutation_index: Some(2), places: vec![1], standing: Some(Standing::Nothing(Empty {})),
-            }),
-        );
-        let current = BoundUnit::new_dated(54, 100, [6; 10]).unwrap();
-        assert_eq!(
-            submit_refusal(DatabaseId([1; 16]), &tx::Refusal::BindingConflict {
-                mutation: 2, current, binding_ref_index: 1, binding_ref: decoded[0].clone(),
-            }),
-            Reason::Conflict(refusal::Conflict {
-                mutation_index: Some(2), places: vec![1], standing: Some(Standing::Unit(current.bytes().into())),
-            }),
-        );
-    }
-
-    #[test]
-    fn a_refused_binding_omits_only_the_coordinate_that_does_not_fit() {
-        let max = u32::MAX as usize;
-        let Some(too_large) = max.checked_add(1) else { return };
-        for (mutation, reference, mutation_index, places) in [
-            (max, too_large, Some(u32::MAX), vec![]), (too_large, 0, None, vec![0]),
-        ] {
-            assert_eq!(binding_conflict(mutation, reference, Standing::Nothing(Empty {})), Reason::Conflict(refusal::Conflict {
-                mutation_index, places, standing: Some(Standing::Nothing(Empty {})),
-            }));
-            let expired = tx::Refusal::BindingProposalExpired { mutation, binding_ref_index: reference };
-            let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &expired);
-            assert_eq!(reason, Reason::Expired(refusal::Expired { mutation_index }));
-        }
-    }
-
-    #[test]
-    fn a_retired_probe_is_distinct_from_unavailable_evidence_and_a_parked_binding() {
-        let database = DatabaseId([1; 16]);
-        assert_eq!(submit_refusal(database, &tx::Refusal::BindingProbeRetired), Reason::EraseRetired(Empty {}));
-        for cause in [tx::Refusal::BindingParked, tx::Refusal::EvidenceUnavailable] {
-            assert_eq!(submit_refusal(database, &cause), Reason::IncompleteHistory(Empty {}));
-        }
     }
 
     #[test]
@@ -542,8 +433,6 @@ mod tests {
             Refusal::IncompatibleDefinition { mutation: 1, table: table.clone() }, Refusal::StageHeld { mutation: 1, owner: vec![5] },
             Refusal::RetryUnverifiable { position: Version(4) }, Refusal::KeyConflict, Refusal::KeyExpired, Refusal::Unauthorized,
             Refusal::Erased { mutation: 0, unit: vec![7; 16] }, Refusal::Duplicate { table, index: "by_name".into(), mutation: Some(1) },
-            Refusal::GenerationBelowFloor { mutation: 0, protection: [3; 32], generation: 2, floor: GenerationFloor::AtLeast(5) },
-            Refusal::GenerationBelowFloor { mutation: 0, protection: [3; 32], generation: 2, floor: GenerationFloor::Exhausted },
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: None })),
             Refusal::CapacityExceeded(Box::new(tx::Capacity { disclosure: Some(disclosure) })),
         ] {
@@ -556,7 +445,7 @@ mod tests {
 
     #[test]
     fn a_reason_that_judges_no_request_is_no_submit_refusal() {
-        for refusal in [tx::Refusal::EvidenceUnavailable, tx::Refusal::BindingProbeRetired] {
+        for refusal in [tx::Refusal::EvidenceUnavailable] {
             let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
         }

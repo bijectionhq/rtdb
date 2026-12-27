@@ -12,7 +12,7 @@ mod opened_step;
 
 use std::sync::{Arc, OnceLock};
 
-use rtdb_typed_model::{generation_floor::GenerationFloors, submit::{batch_digest, Evidence}};
+use rtdb_typed_model::{submit::{batch_digest, Evidence}};
 use rtdb_value::error::Result;
 
 use super::{Recorded, ResolvedTransact};
@@ -111,22 +111,10 @@ impl ResolvedTransact {
             _ => None,
         };
         if restored.is_some() { self.decoded_request()?; }
-        let floors = restored_floors(restored.as_ref(), || self.decoded_request())?;
-        let expected = opened_step::expected_floors(floors.is_empty(), &floors);
-        if !opened_step::agrees(self.receipt.adapter == restored, self.metadata.generation_floors() == expected) {
+        if self.receipt.adapter != restored {
             return Err(invalid_record());
         }
         Ok(())
     }
 }
 
-/// The generation floors a decoder restores of a record: no section carries them, and they follow from the erases of the
-/// arm its request applied.
-pub(super) fn restored_floors<'a>(
-    evidence: Option<&Evidence>, request: impl FnOnce() -> Result<&'a Recorded>,
-) -> Result<GenerationFloors> {
-    let Some(Evidence::Applied { erasures, .. }) = evidence else { return Ok(GenerationFloors::default()) };
-    if erasures.is_empty() { return Ok(GenerationFloors::default()); }
-    let ops = request()?.submission().and_then(|submission| submission.applied_ops()).ok_or_else(invalid_record)?;
-    Ok(GenerationFloors::of_arm(ops))
-}

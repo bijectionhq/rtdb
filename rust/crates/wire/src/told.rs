@@ -1,5 +1,4 @@
-//! What a message says, for the messages where a slip destroys something: what an order may end, which cut it names,
-//! which generation is closed.
+//! What a message says, for the messages where a slip destroys something: what an order may end, which cut it names.
 //!
 //! The generated structs give a field that was left out as zero, as empty or as absent. Here each message has a form of our
 //! own with the same fields, one writer and one reader, and [`field`] is the one place that refuses a field for what it
@@ -10,6 +9,5 @@ pub mod cut;
 pub mod disposal;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod table;
-pub mod unit;
 
 pub use rtdb_value::needed as field;

@@ -33,7 +33,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::InvalidReadWitness(_) | Reason::IncompatibleDefinition(_)
             | Reason::ZeroVector(_)
             | Reason::Unindexed(_) | Reason::IndexBuilding(_)
-            | Reason::UnitIdTooShort(_) | Reason::Unsupported(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_)
+            | Reason::Unsupported(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_)
             | Reason::ConstraintAboveWriter(_)
             // The state of the database.
             | Reason::NotSeat(_) | Reason::Withdrawn(_) | Reason::Suspended(_) | Reason::Terminal(_) | Reason::Overloaded(_)

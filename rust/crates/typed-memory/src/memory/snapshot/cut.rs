@@ -10,7 +10,7 @@
 use imbl::{ordmap::DiffItem, ordset::DiffItem as SetDiff};
 use rtdb_index::section::{Sign, SignedEntry, WideSummary};
 use rtdb_typed_model::{
-    checkpoint::Catalog, generation_floor::GenerationFloor, instant::{Op, Reduction, Sample},
+    checkpoint::Catalog, instant::{Op, Reduction, Sample},
 };
 use {rtdb_value::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
@@ -157,7 +157,6 @@ fn encode_registers(before: &State, state: &State, tables: &[TableEdit<'_>], out
     };
     snapshot_write!(out, (state.ancestry.0, state.time, state.incarnation, state.custody_edep));
     snapshot_write!(out, catalog.encode().map_err(|_| invalid())?);
-    Edits::of_map(before.generation_floors.entries(), state.generation_floors.entries()).write(out)?;
     Edits::of(&before.named_globals, &state.named_globals).write(out)?;
     let mut expiries = (Vec::new(), Vec::new());
     for item in before.expiries.diff(&state.expiries) {
@@ -170,7 +169,6 @@ fn encode_registers(before: &State, state: &State, tables: &[TableEdit<'_>], out
     Edits::between(dropped(before), dropped(state)).write(out)
 }
 
-
 fn dropped(state: &State) -> impl Iterator<Item = (&TableName, (&Option<ScopeTagColumn>, bool))> {
     state.dropped.iter().map(|(name, left)| (name, (&left.visibility, left.placed)))
 }
@@ -179,7 +177,6 @@ fn dropped(state: &State) -> impl Iterator<Item = (&TableName, (&Option<ScopeTag
 fn decode_registers(input: &mut &[u8], state: &mut State, at: u64) -> Result<Vec<Defined>> {
     decode_clock(input, state, at)?;
     let definitions = decode_catalog(input)?;
-    turn_floors(state, Edits::read(input)?)?;
     turn_globals(state, Edits::read(input)?, at)?;
     let (gone, put): (Vec<(i64, TableName, Vec<u8>)>, Vec<(i64, TableName, Vec<u8>)>) = snapshot_read!(input);
     turn_expiries(state, gone, put)?;
@@ -208,21 +205,9 @@ fn turn_globals(state: &mut State, globals: Edits<Vec<u8>, Version>, at: u64) ->
     Ok(())
 }
 
-
 fn turn_dropped(state: &mut State, dropped: Edits<TableName, (Option<ScopeTagColumn>, bool)>) -> Result<()> {
     for name in &dropped.gone { state.dropped.remove(name).ok_or_else(invalid)?; }
     state.dropped.extend(dropped.put.into_iter().map(|(name, (visibility, placed))| (name, Dropped { visibility, placed })));
-    Ok(())
-}
-
-
-/// A register only raises its floors, and a restore can bring lower ones back, so changed floors are made again.
-fn turn_floors(state: &mut State, edits: Edits<[u8; 32], GenerationFloor>) -> Result<()> {
-    if edits.is_empty() { return Ok(()); }
-    let mut held = state.generation_floors.entries().clone();
-    edits.turn(&mut held)?;
-    state.generation_floors = Default::default();
-    for (protection, floor) in held { state.generation_floors.raise(protection, floor); }
     Ok(())
 }
 

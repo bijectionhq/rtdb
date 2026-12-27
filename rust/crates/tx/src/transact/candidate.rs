@@ -112,7 +112,6 @@ pub(super) struct Candidate<'a> {
     closing: BTreeSet<[u8; 32]>,
 }
 
-
 /// What one arm decided: its metadata, its effects in the order its record carries them, and who wrote them.
 #[derive(Default)]
 pub(super) struct Decided {
@@ -216,13 +215,9 @@ impl<'a> Candidate<'a> {
         })
     }
 
-
-
-
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
     }
-
 
     /// `table`'s placement class: the one this arm declared, else the head's.
     fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass {
@@ -357,12 +352,6 @@ impl<'a> Candidate<'a> {
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
-        if let Some(name) = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
-            && let Some(def) = rtdb_typed_model::erase::binding::system_definition(&name)
-        {
-            let def = rtdb_typed_model::model::Defined::fresh(def);
-            super::adapter_resolve::require_vacant_unit_binding(self.view, &def, id, cut.system_time)?;
-        }
         // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
         let definition = if rtdb_typed_engine::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
         self.check_adapter_put_visibility(&definition, cells, valid)?;
@@ -472,44 +461,6 @@ impl<'a> Candidate<'a> {
             }
         }
         Ok(cells_by_key)
-    }
-
-    fn partition_binding_verdicts<'v>(
-        verdicts: &'v [rtdb_typed_model::erase::binding::CarrierBinding],
-    ) -> (Vec<&'v rtdb_typed_model::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed_model::erase::binding::CarrierBinding, rtdb_typed_model::erase::binding::BindingDecision, Option<rtdb_value::coord::DatabaseId>)>) {
-        use rtdb_typed_model::erase::binding::CarrierBindingVerdict;
-        let mut lineage = Vec::new();
-        let mut attached = BTreeSet::new();
-        let mut premises = Vec::new();
-        for verdict in verdicts {
-            match &verdict.verdict {
-                CarrierBindingVerdict::LineageAttach(attach) => {
-                    if attached.insert((attach.unit, attach.descendant)) { lineage.push(attach); }
-                }
-                CarrierBindingVerdict::Binding { decision, adopted_from } if adopted_from.is_some() =>
-                    premises.push((verdict, *decision, *adopted_from)),
-                CarrierBindingVerdict::Binding { .. } => {}
-            }
-        }
-        (lineage, premises)
-    }
-
-    pub(super) fn record_binding_premises(
-        &mut self, verdicts: &[rtdb_typed_model::erase::binding::CarrierBinding],
-    ) -> Result<()> {
-        let (lineage, verdicts) = Self::partition_binding_verdicts(verdicts);
-        self.effects.extend(lineage.into_iter().map(|attach| Effect::LineageAttach(attach.clone())));
-        if verdicts.is_empty() { return Ok(()); }
-        let carriers: BTreeSet<_> = verdicts.iter().map(|(verdict, _, _)| &verdict.carrier).collect();
-        let cells_by_key = self.collect_carrier_cells(&carriers)?;
-        let mut recorded = BTreeSet::new();
-        for (verdict, decision, adopted_from) in verdicts {
-            let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(crate::errors::invalid_record)?;
-            if recorded.insert((carrier, verdict.point, adopted_from)) {
-                self.effects.push(Effect::BindingPremise { carrier, point: verdict.point, decision, adopted_from });
-            }
-        }
-        Ok(())
     }
 
     fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_typed_model::model::Defined>> {
@@ -1476,7 +1427,6 @@ pub(super) fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
     })
 }
 
-
 fn invalid_label() -> Anomaly {
     Anomaly::from_code(crate::errors::SCOPE_LABEL, "The declared visibility column requires a nonempty binary label")
 }
@@ -1489,8 +1439,6 @@ fn labelled_time_error() -> Anomaly {
     Anomaly::from_code(crate::errors::LABELLED_TIME, "Labelled rows require explicit valid time and literal cells")
 }
 
-/// SHARD-v2 §5.1 K2, K3 (R56): a put's registration of the units it lands, over the anchor and marker reads at the decision's
-/// predecessor.
 #[cfg(test)]
 mod registration_tests {
     use std::sync::Arc;
@@ -1499,9 +1447,6 @@ mod registration_tests {
     use rtdb_fold_persisted::head::HeadState;
 
     use super::*;
-
-
-
 
     fn head() -> HeadState {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1518,10 +1463,10 @@ mod registration_tests {
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
         let typed = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
         for table in [
-        rtdb_fold_core::temporal::time_map::receipts_table(),
+            rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
             typed.table_ref(), rtdb_typed_model::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
-            rtdb_typed_model::erase::binding::table().table_ref(), TableRef::new("rtdb", "bounds"),
+            TableRef::new("rtdb", "bounds"),
         ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
                 id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),
@@ -1585,24 +1530,17 @@ mod registration_tests {
     #[test]
     fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
         use rtdb_typed_engine::erase::ErasedUnits;
-        use rtdb_typed_model::erase::binding::BoundUnit;
 
         let head = head();
-        let unit = BoundUnit::new_dated(0x0102_0304_0000_0005, 0, [8; 10]).unwrap();
+        let unit = vec![0, 8];
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-        assert!(candidate.is_erased(&unit.bytes()).is_err());
-        candidate.closing.insert(unit.anchor().digest().0);
-        assert!(candidate.is_erased(&unit.bytes()).unwrap());
+        assert!(candidate.is_erased(&unit).is_err());
+        candidate.closing.insert(rtdb_value::key_id::KeyId::of(&unit).0);
+        assert!(candidate.is_erased(&unit).unwrap());
     }
-
-
-
-
-
-
 
 }
 

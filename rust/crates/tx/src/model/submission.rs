@@ -13,7 +13,7 @@ use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_va
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::model::{AnswerFloor, BindingRetirement, FenceAdmission, FenceGate, Guard, OpenedWitness, Window, effects::Effects};
+use crate::model::{AnswerFloor, FenceAdmission, FenceGate, Guard, OpenedWitness, Window, effects::Effects};
 use rtdb_tx_contract::premises::FencePremises;
 
 #[derive(Clone, Copy)]
@@ -36,8 +36,6 @@ pub struct AdapterSubmission {
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
     pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
-    /// Request-local authority for generation key wrapping at the ordered moment.
-    pub(crate) generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
@@ -72,12 +70,9 @@ pub struct AdapterSubmission {
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
-    pub(crate) binding_retirement: Option<BindingRetirement>,
-    pub(crate) binding_adoption: Option<Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>>,
     /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
     pub(crate) looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
-
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
 /// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
@@ -122,16 +117,8 @@ impl AdapterSubmission {
 
     pub closed spec fn deciding(self, decision: Option<rtdb_typed_model::submit::decision::Binding>) -> Self { Self { decision, ..self } }
 
-    pub closed spec fn leasing(self, lease: Option<rtdb_typed_model::generation_floor::GenerationLease>) -> Self {
-        Self { generation_lease: lease, ..self }
-    }
-
     pub closed spec fn spanning(self, span: bool) -> Self {
         Self { span: if span { Some(Span::Requested) } else { None }, ..self }
-    }
-
-    pub closed spec fn retiring(self, retirement: Option<BindingRetirement>) -> Self {
-        Self { binding_retirement: retirement, ..self }
     }
 
     /// Every ancestor of the database has ended or is disposed of.
@@ -162,13 +149,7 @@ impl AdapterSubmission {
 
     pub closed spec fn answered(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
 
-    pub closed spec fn adopting(self, evidence: Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>) -> Self {
-        Self { binding_adoption: Some(evidence), ..self }
-    }
-
     pub closed spec fn turned(self, turn: rtdb_typed_model::reservation::Turn) -> Self { Self { turn, ..self } }
-
-    pub closed spec fn leased(self) -> bool { self.generation_lease is Some }
 
     pub closed spec fn premises(self) -> FencePremises { self.fences }
 
@@ -199,25 +180,6 @@ impl GuardedWrite {
             None => None,
         };
         self
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == self.submitting(match self.adapter { Some(held) => Some(held.leasing(lease)), None => None }),
-    ))]
-    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed_model::generation_floor::GenerationLease>) -> Self {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { generation_lease: lease, ..held }),
-            None => None,
-        };
-        self
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.adapter matches Some(held) && held.leased())))]
-    pub fn has_generation_lease(&self) -> bool {
-        match &self.adapter {
-            Some(adapter) => adapter.generation_lease.is_some(),
-            None => false,
-        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => Some(&held.premises()), None => None }))]
@@ -259,17 +221,6 @@ impl GuardedWrite {
             Some(adapter) => adapter.publication_live_until,
             None => None,
         }
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == self.submitting(match self.adapter { Some(held) => Some(held.retiring(retirement)), None => None }),
-    ))]
-    pub fn with_binding_retirement(mut self, retirement: Option<BindingRetirement>) -> Self {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { binding_retirement: retirement, ..held }),
-            None => None,
-        };
-        self
     }
 
     /// Admit erasure by a fork after the writer observes the end or disposal of every ancestor.
@@ -428,17 +379,6 @@ impl GuardedWrite {
     pub fn with_looked_up(mut self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { looked_up: Some(own), ..held }),
-            None => None,
-        };
-        self
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == self.submitting(match self.adapter { Some(held) => Some(held.adopting(evidence)), None => None }),
-    ))]
-    pub fn with_binding_adoption(mut self, evidence: Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>) -> Self {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { binding_adoption: Some(evidence), ..held }),
             None => None,
         };
         self

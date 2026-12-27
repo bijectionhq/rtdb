@@ -49,8 +49,6 @@ pub use limits::{LedgerRoom, SUBJECT_BYTES};
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
 
-
-
 pub fn overtaken_refusal() -> Anomaly {
     Anomaly::from_code(crate::errors::PUBLISH_LEDGER_OVERTAKEN,
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
@@ -121,9 +119,6 @@ pub struct Entry {
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
-    /// Highest exact generation purged per protection digest, for descendants' commit admission.
-    #[serde(default, skip_serializing_if = "rtdb_value::key_id::PurgedGenerations::is_empty")]
-    pub purged_generations: rtdb_value::key_id::PurgedGenerations,
     /// The custody dependency in the authenticated mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
@@ -208,7 +203,6 @@ impl Entry {
         }
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
-        erased.close_generations(&self.purged_generations);
         erased.due_units(self.units.iter().copied(), self.removal_due());
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.erase_by, self.units.iter().copied());
@@ -1300,7 +1294,7 @@ fn hash_table_versions(hash: &mut sha2::Sha256, versions: &BTreeMap<TableRef, BT
     }
 }
 
-/// Binds the committed closure and version selectors under the hold-and-generation attachment rule.
+/// Binds the committed closure and version selectors under the scope key attachment rule.
 pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSubjects) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
@@ -1334,7 +1328,7 @@ async fn write(
     let number = 1 + listed(sealing, domain, issuer).await?.into_iter().filter(|&at| at < position).count() as u64;
     write_entry(
         sealing, domain, issuer, position, number, t_e, erase_by, None, erased, versions, &BTreeSet::new(), units, resolves, scope,
-        inflight, BTreeSet::new(), Default::default(), custody_edep, BTreeSet::new(), false, None,
+        inflight, BTreeSet::new(), custody_edep, BTreeSet::new(), false, None,
     ).await
 }
 
@@ -1397,7 +1391,7 @@ pub(crate) async fn enter_units(
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, number, Timestamp(60), Timestamp(95), None, &[], &[], &BTreeSet::new(), units, &[], &[issuer],
-        EraseInflight::DEFAULT, BTreeSet::new(), Default::default(), None, BTreeSet::new(), false, None,
+        EraseInflight::DEFAULT, BTreeSet::new(), None, BTreeSet::new(), false, None,
     ).await
 }
 
@@ -1408,7 +1402,6 @@ async fn write_entry(
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>, rows_owed: bool, part_of: Option<([u8; 16], u64)>,
 ) -> Result<()> {
     let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
@@ -1420,7 +1413,7 @@ async fn write_entry(
     let resolves = each_once(resolves);
     ciborium::into_writer(&Entry {
         number, tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
-        kept_totals, purged_generations, custody_edep, page_set, rows_owed, part_of, requested_at,
+        kept_totals, custody_edep, page_set, rows_owed, part_of, requested_at,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -1535,7 +1528,7 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default(), None).await
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), None).await
     }
 
     /// Seals the applied carry confirmations in the same entry as the erase. Without masking marks no erase is entered: no
@@ -1543,7 +1536,6 @@ impl EraseLedger {
     pub async fn write_with_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-        purged_generations: rtdb_value::key_id::PurgedGenerations,
             custody_edep: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
@@ -1561,7 +1553,7 @@ impl EraseLedger {
         };
         write_entry(
             sealing, &self.domain, self.database, owed.position, number, owed.t_e, owed.erase_by, owed.requested_at, owed.erased, owed.versions, owed.places, owed.units,
-            owed.resolves, &owed.scope, owed.inflight, kept_totals, purged_generations, custody_edep, owed.erase_ordinals,
+            owed.resolves, &owed.scope, owed.inflight, kept_totals, custody_edep, owed.erase_ordinals,
             owed.rows_owed, owed.part_of,
         ).await
     }
@@ -2233,7 +2225,6 @@ impl ErasureReader {
         let mut masks = LineageErasures::default();
         if let Some(through) = retired {
             masks.retire_through(*db.as_bytes(), through);
-            masks.close_generations(&retirement::generations(self.store.as_ref(), &self.domain, db).await?);
         }
         Ok(CapturedLedger { positions: Vec::new(), retired, masks, left: None, relied, runs: None })
     }
@@ -2429,7 +2420,6 @@ async fn read_chain_ledger(
 ) -> Result<()> {
     let (retired, positions) = retained_positions(store, domain, db).await?;
     if retirement::through(retired) > through { return Err(retirement::erase_retired()); }
-    if retired.is_some() { erased.close_generations(&retirement::generations(store, domain, db).await?); }
     record_chain_through(is_own, db, through, erased);
     let newest = read_chain_entries(store, domain, db, is_own, through, retired, positions, erased).await?;
     if let Some(through) = through && !limits::suffix_reached_through(Some(through), newest) { return Err(gap(db, through)); }
@@ -2453,7 +2443,6 @@ fn gap(issuer: Uuid, position: u64) -> Anomaly {
 #[cfg(test)]
 mod tests {
 
-
     #[test]
     fn each_kind_of_discharge_is_evidence_of_its_own_kind() {
         use rtdb_typed_model::purge::MemberDischarge;
@@ -2470,7 +2459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_family_mask_digest_binds_each_exact_generation_and_subject_coordinate() {
+    fn a_family_mask_digest_binds_each_scope_key_and_subject_coordinate() {
         let issuer = Uuid::from_bytes([1; 16]);
         let table = TableRef::new("app", "records");
         let iid = Iid([2; 16]);
@@ -2479,10 +2468,8 @@ mod tests {
             t_e: Timestamp(20), version: 4, tables: BTreeMap::new(),
             versions: [(table.clone(), [(iid, [mark].into())].into())].into(),
         };
-        let a = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 };
-        let b = rtdb_value::key_id::GenerationUnit { protection: [9; 32], generation: 1 };
-        let next = rtdb_value::key_id::GenerationUnit { generation: 2, ..b };
-        let digest = |unit: rtdb_value::key_id::GenerationUnit| rtdb_value::key_id::KeyId::of(&unit.to_unit()).0;
+        let (a, b, next) = ([8, 0], [9, 0], [9, 1]);
+        let digest = |unit: [u8; 2]| rtdb_value::key_id::KeyId::of(&unit).0;
         let bound = family_mask_digest(issuer, &[digest(a), digest(b)], &subjects);
         assert_eq!(bound, family_mask_digest(issuer, &[digest(b), digest(a)], &subjects));
         assert_ne!(bound, family_mask_digest(issuer, &[digest(a), digest(next)], &subjects));
@@ -2571,7 +2558,7 @@ mod tests {
             let entry = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
                 inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(), rows_owed: false, part_of: None,
-                kept_totals: BTreeSet::new(), purged_generations: Default::default(),
+                kept_totals: BTreeSet::new(),
                 custody_edep: None, page_set: 0, requested_at: None,
             };
             let mut bytes = ENTRY.to_vec();
@@ -2743,7 +2730,7 @@ mod tests {
             }
             let standing = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs.clone(), 3)], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
-                inflight_micros: 3_600_000_000, units: Vec::new(), purged_generations: Default::default(),
+                inflight_micros: 3_600_000_000, units: Vec::new(),
                 custody_edep: None, page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
             };
             let bytes = cbor(ENTRY, &|out| ciborium::into_writer(&standing, out).unwrap());
@@ -3009,7 +2996,7 @@ mod tests {
             let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, Some(marks));
             let base = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
-                inflight_micros: 3_600_000_000, units: vec![[9; 32]], purged_generations: Default::default(),
+                inflight_micros: 3_600_000_000, units: vec![[9; 32]],
                 custody_edep: None, page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
             };
             use ciborium::value::Value;
@@ -4227,7 +4214,7 @@ mod tests {
             for (number, (position, erase_by, versions, units, resolves, rows_owed, part_of)) in (1..).zip(entries) {
                 write_entry(
                     store.as_ref(), "test", root, position, number, Timestamp(30), Timestamp(erase_by), None, &[], versions, &BTreeSet::new(), units, resolves,
-                    &[root], EraseInflight::default(), BTreeSet::new(), Default::default(), None, BTreeSet::new(), rows_owed, part_of,
+                    &[root], EraseInflight::default(), BTreeSet::new(), None, BTreeSet::new(), rows_owed, part_of,
                 ).await.unwrap();
                 marks.advance(&store, root, position).await.unwrap();
                 let masks = reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
@@ -4259,7 +4246,7 @@ mod tests {
             for (number, (position, part_of)) in (1..).zip([(3, None), (4, Some((*parent.as_bytes(), 2)))]) {
                 write_entry(
                     store.as_ref(), "test", fork, position, number, Timestamp(30), Timestamp(60), None, &[], &row(number as u8), &BTreeSet::new(), &[], &[],
-                    &[fork], EraseInflight::default(), BTreeSet::new(), Default::default(), None, BTreeSet::new(), false, part_of,
+                    &[fork], EraseInflight::default(), BTreeSet::new(), None, BTreeSet::new(), false, part_of,
                 ).await.unwrap();
                 marks.advance(&store, fork, position).await.unwrap();
             }

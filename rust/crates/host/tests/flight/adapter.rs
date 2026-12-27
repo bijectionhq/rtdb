@@ -124,7 +124,6 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
         Err(rtdb_trust::trust_roots::unavailable())
     }
 
-
 }
 
 #[tokio::test]
@@ -181,9 +180,7 @@ impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
         self.0.observed()?.require_policy(digest)
     }
 
-
 }
-
 
 /// A Flight SQL handshake on `server` naming `tenant`, carrying `token` and, when given, `authorization`.
 async fn token_handshake(server: &FlightServer, token: &str, authorization: Option<&str>) -> Status {
@@ -1690,12 +1687,11 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";
-    // The eight-byte Home prefix keeps these units on the fixture writer.
 
-    const ERASED_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xfferased";
-    const KEPT_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffkept";
-    const PRIVATE_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffprivate";
-    const OTHER_UNIT: &[u8] = b"\xff\xff\xff\xff\xff\xff\xff\xffother";
+    const ERASED_UNIT: &[u8] = b"erased";
+    const KEPT_UNIT: &[u8] = b"kept";
+    const PRIVATE_UNIT: &[u8] = b"private";
+    const OTHER_UNIT: &[u8] = b"other";
 
     fn definition() -> TableDef {
         TableDef {
@@ -1734,10 +1730,11 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     fn puts(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
-        let mutations = (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: Some(u32::try_from(row).unwrap()), terms: vec![], generation_units: vec![],
+        let mut images = rows.to_vec();
+        let mutations = images.iter_mut().enumerate().map(|(row, image)| proto::mutation::Op::Put(proto::Put {
+            table: Some(table()), row: Some(u32::try_from(row).unwrap()), terms: vec![], scope_keys: std::mem::take(&mut image.units).into_iter().map(Bytes::from).collect(),
         })).collect();
-        let arrow_ipc = typed_rows::encode(&definition(), rows, None).unwrap();
+        let arrow_ipc = typed_rows::encode(&definition(), &images, None).unwrap();
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc }])
     }
 
@@ -1745,16 +1742,17 @@ use rtdb_adapter_services::data::service::DataRoutes;
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
         let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
-        mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: Some(u32::try_from(index).unwrap()), terms: vec![], generation_units: vec![],
+        let mut images = rows.to_vec();
+        mutations.extend(images.iter_mut().enumerate().map(|(index, image)| proto::mutation::Op::Put(proto::Put {
+            table: Some(table()), row: Some(u32::try_from(index).unwrap()), terms: vec![], scope_keys: std::mem::take(&mut image.units).into_iter().map(Bytes::from).collect(),
         })));
-        let encoded = typed_rows::encode(&definition, rows, None).unwrap();
+        let encoded = typed_rows::encode(&definition, &images, None).unwrap();
         submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc: encoded }])
     }
 
     fn erase(retry: u8, units: &[&[u8]]) -> proto::SubmitRequest {
         submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
-            generation_units: vec![], units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+            units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
             requested_micros: None, listed: Some(units.len() as u64),
         })], vec![])
@@ -2126,7 +2124,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
         running.stop().await;
     }
 
-
     #[tokio::test]
     async fn database_erase_status_stays_pending_with_coverage_while_a_regional_keyring_lags() {
         use std::{collections::BTreeSet, sync::{Mutex, atomic::{AtomicBool, Ordering}}};
@@ -2349,7 +2346,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let mut mixed = erase(10, &[ERASED_UNIT]);
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(table()), id: b"b".to_vec().into(), place: PLACE.to_vec().into(),
-        }), units: Vec::new() })) });
+        }), scope_keys: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.fence_cut.and_then(|cut| cut.position), Some(fence));

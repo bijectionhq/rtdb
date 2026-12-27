@@ -2,51 +2,46 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+#[cfg(test)]
 use bytes::Bytes;
 use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed_model::{
-    erase::binding::{BindingIntent, BindingRef, BoundUnit}, model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
+    model::{MAX_KEY_BYTES, TableName},
     submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
 use rtdb_wire::status::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
-use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_w38_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod append_w41_step;
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
 }
 
-
-
 fn mutations(
     mutations: &[proto::Mutation],
 ) -> Result<(), AppendEnvelopeError> {
-    let mut mutation_index = 0;
     for mutation in mutations {
-        well_formed(mutation, mutation_index)?;
+        well_formed(mutation)?;
         operation(mutation)?;
-        mutation_index = append_w41_step::following(mutation_index);
     }
     Ok(())
 }
 
 /// The shape of each kind of mutation. Each kind stands in one of the four, and a new one has to be placed in all of them.
-fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+fn well_formed(mutation: &proto::Mutation) -> Result<(), Status> {
     require(mutation.op.is_some(), "missing adapter mutation")?;
     schema_shape(mutation)?;
-    row_shape(mutation, mutation_index)?;
-    change_shape(mutation, mutation_index)?;
+    row_shape(mutation)?;
+    change_shape(mutation)?;
     upkeep_shape(mutation)
 }
 
@@ -64,21 +59,17 @@ fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
             permit(&drop.permit_digest)?;
         }
         None | Some(
-            Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
+            Op::Put(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
             | Op::AtomicAdd(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
     Ok(())
 }
 
-fn row_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+fn row_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::Put(put)) => table(put.table.as_ref())?,
-        Some(Op::PutBound(bound)) => {
-            table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
-            ordered_bindings(&bound.bindings, mutation_index)?;
-        }
         Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
         Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
         None | Some(
@@ -90,14 +81,14 @@ fn row_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Stat
 }
 
 /// An edit of what a row already holds.
-fn change_shape(mutation: &proto::Mutation, _mutation_index: u32) -> Result<(), Status> {
+fn change_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
         Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
         Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_)
+            | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_)
         ) => {}
     }
     Ok(())
@@ -110,7 +101,7 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         Some(Op::Erase(erase)) => {
             permit(&erase.permit_digest)?;
             require(
-                append_step::names_unit(erase.units.len(), erase.generation_units.len()),
+                !erase.units.is_empty(),
                 "an erase names at least one unit",
             )?;
         }
@@ -120,23 +111,10 @@ fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
         }
         None | Some(
             Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
-            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
+            | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::AtomicAdd(_)
         ) => {}
     }
     Ok(())
-}
-
-/// A carrier's ordered bindings: compatible intents, then well-formed references.
-fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> Result<(), Status> {
-    if bindings.iter().any(|binding| {
-        !append_step::intent_compatible(binding.must_exist == Some(true), binding.descendant.is_some(), binding.attach_only == Some(true))
-    }) {
-        let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
-        let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
-        return Err(Status::with_details(rtdb_wire::status::Code::InvalidArgument, "Incompatible binding intent fields",
-            refusal.encode_to_vec().into()));
-    }
-    binding_refs(bindings).map(drop)
 }
 
 fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
@@ -319,19 +297,16 @@ impl AppendMeter {
         measure(request, request.encoded_len(), &self.0)
     }
 
-    /// Keep a retry on the same route even when its lease, epoch, basis
+    /// Keep a retry on the same route even when its epoch, basis
     /// and blinding change. Restore all fields on every return path.
     pub fn inline(
-        &self, request: &mut proto::SubmitRequest, lease_bytes: usize,
+        &self, request: &mut proto::SubmitRequest,
     ) -> Result<AppendUsage, AppendEnvelopeError> {
-        require(append_step::lease_fits(request.generation_lease.len(), lease_bytes), "a lease exceeds its reserved width")?;
-        let lease = std::mem::take(&mut request.generation_lease);
         let epoch = request.bound.take();
         let basis = request.basis_generation.take();
         let blinding = request.blinding.take();
-        let bytes = append_step::inline_bytes(request.encoded_len(), lease_bytes);
+        let bytes = append_step::inline_bytes(request.encoded_len());
         let measured = measure(request, bytes, &self.0);
-        request.generation_lease = lease;
         request.bound = epoch;
         request.basis_generation = basis;
         request.blinding = blinding;
@@ -427,7 +402,6 @@ fn charge_named_rows_with(
     for mutation in arms {
         let put = match &mutation.op {
             Some(Op::Put(put)) => Some(put),
-            Some(Op::PutBound(bound)) => bound.carrier.as_ref(),
             _ => None,
         };
         let Some(put) = put else { continue };
@@ -443,42 +417,6 @@ fn charge_named_rows_with(
         ).ok_or(AppendEnvelopeError::EnvelopeExceeded)?;
     }
     Ok(charged)
-}
-
-pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingRef, Status> {
-    let invalid = || invalid_request_status("invalid ordered unit binding");
-    if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES {
-        return Err(invalid());
-    }
-    let BindingFlags { must_exist, attach_only } = binding_flags(binding);
-    Ok(BindingRef {
-        place: binding.place.to_vec(),
-        subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
-        intent: BindingIntent::from_unit(
-            BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
-            present("binding.must_exist", must_exist).map_err(field_refused)?,
-            binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
-            present("binding.attach_only", attach_only).map_err(field_refused)?,
-        ).ok_or_else(invalid)?,
-    })
-}
-
-pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
-    proto::UnitBindingRef {
-        place: Bytes::copy_from_slice(&binding.place),
-        subject: Bytes::copy_from_slice(&binding.subject),
-        proposed_unit: binding.intent.unit().bytes().into(),
-        must_exist: Some(matches!(binding.intent, BindingIntent::Existing(_))),
-        descendant: binding.intent.descendant().map(|id| Bytes::copy_from_slice(&id.0)),
-        attach_only: Some(binding.intent.attach_only()),
-    }
-}
-
-pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef>, Status> {
-    if !append_step::counted_within(bindings.len(), MAX_ROW_UNITS) {
-        return Err(invalid_request_status("invalid ordered unit binding"));
-    }
-    bindings.iter().map(binding_ref_from_wire).collect()
 }
 
 #[cfg(test)]
@@ -535,60 +473,17 @@ mod tests {
         let wire = |submit: &Submit| crate::typed::submit_to_wire(submit, database, "test", Some(7), None).unwrap();
         let mut request = wire(&submit);
         let before = request.clone();
-        let usage = meter.inline(&mut request, 0).unwrap();
+        let usage = meter.inline(&mut request).unwrap();
         assert_eq!(request, before);
-        request.generation_lease = Bytes::from_static(&[1; 16]);
-        let leased = request.clone();
-        assert!(matches!(meter.inline(&mut request, 15), Err(AppendEnvelopeError::Malformed(_))));
-        assert_eq!(request, leased);
-        assert_eq!(meter.inline(&mut request, 16).unwrap().bytes, usage.bytes + 16);
-        assert_eq!(request, leased);
         assert_eq!(usage.mutations, submit.records().mutations);
         assert_eq!(submit.local_plan(false), SubmissionPlan::Inline);
         submit.ops.push(erase(SUBMIT_ENVELOPE.max_mutations));
         let mut request = wire(&submit);
-        request.generation_lease = Bytes::from_static(&[7; 16]);
         request.blinding = Some(Bytes::from_static(&[9; 32]));
         let before = request.clone();
-        assert!(matches!(meter.inline(&mut request, 16), Err(AppendEnvelopeError::EnvelopeExceeded)));
+        assert!(matches!(meter.inline(&mut request), Err(AppendEnvelopeError::EnvelopeExceeded)));
         assert_eq!(request, before);
         assert_eq!(submit.local_plan(false), SubmissionPlan::Exceeded);
     }
 
-    #[test]
-    fn undated_binding_references_are_refused_in_every_intent() {
-        let dated = BoundUnit::new_dated(54, 100, [7; 10]).unwrap();
-        let mut undated = dated.bytes();
-        undated[8..16].copy_from_slice(b"RTDBIND1");
-        for (must_exist, descendant, attach_only) in [
-            (false, None, false),
-            (true, None, false),
-            (false, Some(Bytes::from_static(&[9; 16])), false),
-            (false, Some(Bytes::from_static(&[9; 16])), true),
-        ] {
-            let mut reference = proto::UnitBindingRef {
-                place: Bytes::from_static(b"place"),
-                subject: Bytes::from_static(&[4; 32]),
-                proposed_unit: dated.bytes().into(),
-                must_exist: Some(must_exist),
-                descendant,
-                attach_only: Some(attach_only),
-            };
-            assert_eq!(binding_ref_from_wire(&reference).unwrap().intent.unit(), dated);
-            let silent = proto::UnitBindingRef { must_exist: None, ..reference.clone() };
-            assert_eq!(binding_ref_from_wire(&silent).unwrap_err().message(), "binding.must_exist is missing");
-            let silent = proto::UnitBindingRef { attach_only: None, ..reference.clone() };
-            assert_eq!(binding_ref_from_wire(&silent).unwrap_err().message(), "binding.attach_only is missing");
-            reference.proposed_unit = undated.clone().into();
-            let refusal = binding_ref_from_wire(&reference).unwrap_err();
-            assert_eq!(refusal.code(), rtdb_wire::status::Code::InvalidArgument);
-            assert_eq!(
-                proto::Refusal::decode(refusal.details()).unwrap(),
-                proto::Refusal::new(
-                    proto::refusal::Reason::InvalidRequest(Default::default()),
-                    proto::RefusalEffect::NotApplied,
-                ),
-            );
-        }
-    }
 }

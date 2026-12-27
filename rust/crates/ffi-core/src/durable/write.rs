@@ -171,12 +171,11 @@ fn mutation(change: wire::Change) -> Answer<Mutation> {
             let row = delete.row.ok_or_else(|| crate::invalid("The delete names no row"))?;
             Mutation::Delete {
                 table: typed::table(row.table.as_ref()).map_err(malformed)?, place: row.place.to_vec(), id: row.id.to_vec(),
-                units: delete.units.iter().map(|unit| unit.to_vec()).collect(),
+                units: delete.scope_keys.iter().map(|unit| unit.to_vec()).collect(),
             }
         }
         Change::Erase(erase) => {
             erase.whole().map_err(|_| crate::invalid("The erase does not count its lists, or counts them wrongly"))?;
-            if !erase.generation_units.is_empty() { return Err(unsupported("An embedded database erases by unit and not by generation")); }
             Mutation::Erase(EraseUnits {
                 units: erase.units.iter().map(|unit| unit.to_vec()).collect(), permit: digest(&erase.permit_digest)?,
                 requested_at: erase.requested_micros.map(Timestamp),

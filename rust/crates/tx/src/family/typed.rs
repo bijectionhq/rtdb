@@ -13,7 +13,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
 use rtdb_tx_contract::proto;
-use super::{array, each_once, invalid, known, listed, kept_fields::{self, BindingFlags, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
+use super::{array, each_once, invalid, known, listed, kept_fields::{self, DeltaFields, Ends, PutTimes, SelectorRow, TotalForm, ValidEnds}, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
@@ -623,7 +623,7 @@ fn put_row(row: &PutRow) -> proto::PutRow {
     proto::PutRow {
         id: Some(row.id.clone()),
         place: Some(row.place.clone()),
-        units: set(&row.units),
+        scope_keys: set(&row.units),
         valid_from: row.valid_from.map(instant),
         valid_to: row.valid_to.map(instant),
         expires: row.expires.map(instant),
@@ -655,41 +655,13 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     Ok(PutRow {
         id: required(row.id, "a put's id")?,
         place: required(row.place, "a put's place")?,
-        units: set_of(row.units, "a put's units")?,
+        units: set_of(row.scope_keys, "a put's units")?,
         valid_from: valid_from.map(instant_of).transpose()?,
         valid_to: valid_to.map(instant_of).transpose()?,
         expires: expires.map(instant_of).transpose()?,
         columns,
     })
 }
-
-fn binding_ref(binding: &rtdb_typed_model::erase::binding::BindingRef) -> proto::mutation::BindingRef {
-    proto::mutation::BindingRef {
-        place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
-        proposed_unit: Some(binding.intent.unit().bytes()),
-        must_exist: matches!(binding.intent, rtdb_typed_model::erase::binding::BindingIntent::Existing(_)).into(),
-        descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
-        attach_only: Some(binding.intent.attach_only()),
-    }
-}
-
-fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtdb_typed_model::erase::binding::BindingRef>> {
-    use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-    bindings.into_iter().map(|binding| {
-        let BindingFlags { must_exist, attach_only } = kept_fields::binding_flags(&binding);
-        let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
-            .ok_or_else(|| invalid("A binding proposal must be a dated RTDBIND2 unit"))?;
-        Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
-            place: required(binding.place, "a binding place")?,
-            subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-            intent: BindingIntent::from_unit(unit, required(must_exist, "whether a binding must exist")?,
-                binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
-                required(attach_only, "whether a binding only attaches")?,
-            ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
-        })
-    }).collect()
-}
-
 
 pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
     proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
@@ -745,16 +717,12 @@ fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
     use proto::mutation::{Delete, Kind, Put, Retract};
     Some(match mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
-        Mutation::PutBound { table: put, row, bindings } => Kind::PutBound(proto::mutation::PutBound {
-            carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
-            bindings: bindings.iter().map(binding_ref).collect(),
-        }),
         Mutation::Delete { table: deleted, place, id, units } => Kind::Delete(Delete {
-            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()), units: set(units),
+            table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()), scope_keys: set(units),
         }),
         Mutation::Retract { table: retracted, place, id, from, to, units } => Kind::Retract(Retract {
             table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
-            from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), units: set(units),
+            from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), scope_keys: set(units),
         }),
         Mutation::AtomicAdd(d) => Kind::AtomicAdd(proto::AtomicAdd {
             table: Some(table(&d.table)), place: Some(d.place.clone()), id: Some(d.id.clone()),
@@ -841,7 +809,7 @@ fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation
     Ok(Mutation::Retract {
         table: table_name_of(retract.table)?, place: required(retract.place, "a retract's place")?,
         id: required(retract.id, "a retract's id")?, from: limit("a retract's start", from)?,
-        to: limit("a retract's end", to)?, units: removal_units(retract.units)?,
+        to: limit("a retract's end", to)?, units: removal_units(retract.scope_keys)?,
     })
 }
 
@@ -849,13 +817,9 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
     use proto::mutation::Kind;
     Ok(match kind {
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
-        Kind::PutBound(bound) => {
-            let carrier = required(bound.carrier, "a bound put's carrier")?;
-            Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings: binding_refs_of(bound.bindings)? }
-        }
         Kind::Delete(delete) => Mutation::Delete {
             table: table_name_of(delete.table)?, place: required(delete.place, "a delete's place")?,
-            id: required(delete.id, "a delete's id")?, units: removal_units(delete.units)?,
+            id: required(delete.id, "a delete's id")?, units: removal_units(delete.scope_keys)?,
         },
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::AtomicAdd(d) => {
@@ -923,7 +887,6 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     })
 }
 
-
 pub(crate) fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
     words::window_said(required(window.kind, "a history window's kind")?, |sides: proto::history_window::Between| -> Result<HistoryWindow> {
         let not_before = Timestamp(required(sides.not_before, "a history window's start")?);
@@ -950,7 +913,6 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
         values: values_of(condition.values)?,
     })
 }
-
 
 pub(crate) fn submit(submit: &Submit) -> proto::Submit {
     proto::Submit {
@@ -1001,7 +963,6 @@ pub(crate) fn add_result_of(add: proto::AddResult) -> Result<AddResult> {
         effective_delta: required(add.effective_delta, "an add's effective delta")?,
     })
 }
-
 
 /// The columns of a row, each under its own name.
 fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> { columns_said(columns).map_err(invalid) }
@@ -1474,43 +1435,6 @@ mod tests {
     }
 
     #[test]
-    fn the_transaction_family_refuses_an_undated_binding_in_each_intent() {
-        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-        use rtdb_value::coord::DatabaseId;
-
-        let unit = BoundUnit::new_dated(54, 100, [7; 10]).unwrap();
-        let descendant = DatabaseId([6; 16]);
-        for intent in [
-            BindingIntent::Propose(unit),
-            BindingIntent::Existing(unit),
-            BindingIntent::Adopt { unit, descendant },
-            BindingIntent::Attach { unit, descendant },
-        ] {
-            let op = Mutation::PutBound {
-                table: notes(),
-                row: PutRow {
-                    id: b"a".to_vec(), place: b"p".to_vec(), units: Default::default(),
-                    valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-                },
-                bindings: vec![BindingRef { place: b"p".to_vec(), subject: [3; 32], intent }],
-            };
-            let mut encoded = mutation(&op);
-            assert_eq!(mutation_of(encoded.clone()).unwrap(), op);
-            let Some(proto::mutation::Kind::PutBound(bound)) = encoded.kind.as_mut() else { unreachable!() };
-            for first in [true, false] {
-                let mut silent = bound.clone();
-                let flags = &mut silent.bindings[0];
-                if first { flags.must_exist = None } else { flags.attach_only = None }
-                let silent = proto::Mutation { kind: Some(proto::mutation::Kind::PutBound(silent)) };
-                assert_eq!(mutation_of(silent).unwrap_err().code, invalid("").code, "a lost flag is not read as false");
-            }
-            bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
-            assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
-
-        }
-    }
-
-    #[test]
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
         sent.ops = vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
@@ -1530,10 +1454,6 @@ mod tests {
         assert_eq!(received, sent);
         assert_eq!(submit(&received).encode_to_vec(), bytes);
     }
-
-
-
-
 
     #[test]
     fn a_stored_delete_says_how_far_they_reach() {
@@ -1591,12 +1511,12 @@ mod tests {
         let mut twice = submit(&submit_value());
         let Some(proto::mutation::Kind::Put(put)) = &mut twice.ops[1].kind else { panic!("a put") };
         let row = put.row.as_mut().unwrap();
-        row.units.push(row.units[0].clone());
+        row.scope_keys.push(row.scope_keys[0].clone());
         let mut unknown_schema = submit(&submit_value());
         unknown_schema.guards.clear();
         unknown_schema.ops = vec![proto::Mutation { kind: Some(proto::mutation::Kind::Delete(proto::mutation::Delete {
             table: Some(proto::TypedTable { schema: Some("other".into()), name: Some("notes".into()) }),
-            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()), units: Vec::new(),
+            place: Some(b"p".to_vec()), id: Some(b"a".to_vec()), scope_keys: Vec::new(),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
             assert_eq!(submit_of(Some(refused)).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);

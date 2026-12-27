@@ -20,13 +20,8 @@ package rtdb.data.v1;
 // Query.PrimaryRows.include_system_from is true; null for staged rows),
 // and, in a ranked answer, _score: Float64.
 //
-// _units names the erasure units of the row. The name of a unit must not be
-// guessable: never an e-mail address or a phone number, nor a plain digest of
-// one. A dated unit name as BoundUnit::new_dated makes it has 10 random bytes
-// and is enough. A name of your own holds at least 10 random bytes. RTDB stores
-// a plain digest of the name in a few records that no key protects, where a
-// guess can be tested.
-//
+// _units returns the opaque scope keys of a read row. Leave it empty on Submit.
+// Choose unguessable identifiers because some records expose their digests.
 // A unit covers the row versions that carry it, and no other version of the
 // row. A version written before the row had its unit stays readable in the
 // history after an erase of the unit, index entries included. A later write
@@ -561,32 +556,6 @@ message ValidSelect {
     // The reader's present from this instant on; a guard over it is judged at its commit's own instant.
     sint64 present_micros = 4;
   }
-}
-
-message UnitBindingRef {
-  bytes place = 1;
-  bytes subject = 2;  // 32-byte opaque subject at this place.
-  reserved 3;
-  reserved "expected_unit_digest";
-  // 32 bytes: an 8-byte big-endian R97 cell, ASCII RTDBIND2, 6 big-endian
-  // bytes of Unix milliseconds and 10 bytes of entropy.
-  // A malformed binding reference is refused InvalidRequest before ordering.
-  bytes proposed_unit = 4;
-  // Require a live match even on vacancy. Required: one that is left out is refused.
-  optional bool must_exist = 5;
-  // Adopt the exact unit from this 16-byte descendant database ID. Mutually exclusive with must_exist.
-  optional bytes descendant = 6;
-  // Attach a descendant-issued unit to this carrier without creating a local binding.
-  // Requires descendant and is mutually exclusive with must_exist. Required: one that is left out is refused.
-  optional bool attach_only = 7;
-}
-
-// An exact generation of a caller-assigned protection identity.
-// RTDB carries this unit unchanged through copies and inherited history.
-message GenerationUnit {
-  bytes protection = 1; // 32 bytes.
-  // Required, also when it is zero: the generation decides which rows an erase takes. A unit without it is refused.
-  optional uint64 generation = 2;
 }
 
 enum Overflow {

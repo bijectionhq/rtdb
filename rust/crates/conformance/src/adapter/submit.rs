@@ -11,11 +11,10 @@ use rtdb_value::{
 use tonic::Status;
 
 use super::{Adapter, Reason, status_reason};
-use crate::{Batch, Conflict, Decision, Receipt, Result};
+use crate::{Batch, Decision, Receipt, Result};
 
 /// The part of an encoded batch seal that signing it again keeps: everything before its commit and signature.
 const SEAL_ORIGINAL_BYTES: usize = 112;
-
 
 pub(super) enum SubmitTerminal {
     RefusalStatus(Status),
@@ -82,14 +81,11 @@ impl Adapter {
             ops: batch.ops.clone(),
             within: batch.within,
         };
-        let mut body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
-        if let Some(lease) = batch.generation_lease(database.0) {
-            body.generation_lease = lease.encode().into();
-        }
+        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
         let (reply, decided) = match self.submit_terminal(body).await? {
             SubmitTerminal::Reply(reply, decided) => (reply, decided),
             SubmitTerminal::RefusalStatus(status) => {
-                return refused(status_reason(&status)?, None);
+                return refused(status_reason(&status)?);
             }
         };
         Ok(
@@ -166,18 +162,13 @@ fn refused(reason: Reason) -> Result<Decision> {
         return Ok(Decision::Refused(refusal));
     };
     let mutation = conflict.mutation_index.ok_or("a conflict of a submission names no mutation")? as usize;
-    let unit = match conflict.standing.ok_or("a conflict of a submission does not say what stands")? {
-        Standing::Nothing(_) => None,
-        Standing::Unit(unit) => Some(unit.to_vec()),
+    match conflict.standing.ok_or("a conflict of a submission does not say what stands")? {
         Standing::Owner(owner) => {
             let refusal = Refusal::StageHeld { mutation, owner: owner.to_vec() };
             return Ok(Decision::Refused(refusal));
         }
-        other @ (Standing::Version(_) | Standing::Lineage(_)) => return Err(format!("unexpected submit conflict {other:?}").into()),
-    };
-    if conflict.places.is_empty() { return Err("a conflict of a submission names no place".into()); }
-    let places = conflict.places.into_iter().map(|place| place as usize).collect();
-    Ok(Decision::Conflicted(Conflict { mutation, places, unit }))
+        other => Err(format!("unexpected submit conflict {other:?}").into()),
+    }
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {
@@ -252,18 +243,10 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::KeyConflict(_) => Refusal::KeyConflict,
         Reason::KeyExpired(_) => Refusal::KeyExpired,
         Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
-        Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
-        Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
-            mutation: ordinal(reason.mutation_index)?,
-            protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,
-            generation: reason.generation.ok_or("missing refused generation")?,
-            floor: reason.minimum_generation.map_or(rtdb_typed_model::generation_floor::GenerationFloor::Exhausted, rtdb_typed_model::generation_floor::GenerationFloor::AtLeast),
-        },
         Reason::Erased(reason) => Refusal::Erased {
             mutation: ordinal(reason.mutation_index)?,
             unit: reason.unit.to_vec(),
         },
-        Reason::EraseRetired(_) => Refusal::BindingProbeRetired,
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Refusal::HistoryRegressed {
@@ -324,35 +307,6 @@ mod tests {
     use crate::{RefusalKind, refusal_catalogue};
 
     use super::*;
-
-    #[test]
-    fn a_binding_conflict_tells_its_place_and_what_stands_there() {
-        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-        use wire::refusal::conflict::Standing;
-
-        let binding_ref = BindingRef {
-            place: b"singleton".to_vec(),
-            subject: [42; 32],
-            intent: BindingIntent::Existing(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
-        };
-        let current = BoundUnit::new_dated(54, 0, [2; 10]).unwrap();
-        let conflict = |standing| wire::refusal::Conflict { mutation_index: Some(2), places: vec![0], standing: Some(standing) };
-        for (standing, refusal) in [
-            (Standing::Nothing(wire::Empty {}), Refusal::BindingClosed { mutation: 2, binding_ref_index: 0, binding_ref: binding_ref.clone() }),
-            (Standing::Unit(current.bytes().into()), Refusal::BindingConflict { mutation: 2, current, binding_ref_index: 0, binding_ref }),
-        ] {
-            let reason = typed::submit_refusal_to_wire(DatabaseId([1; 16]), &refusal.clone());
-            assert_eq!(reason, Reason::Conflict(conflict(standing.clone())));
-            assert!(refused(reason).unwrap().refuses(&refusal));
-            for incomplete in [
-                wire::refusal::Conflict { mutation_index: None, ..conflict(standing.clone()) },
-                wire::refusal::Conflict { places: Vec::new(), ..conflict(standing.clone()) },
-                wire::refusal::Conflict { standing: None, ..conflict(standing) },
-            ] {
-                assert!(refused(Reason::Conflict(incomplete), None).is_err());
-            }
-        }
-    }
 
     #[test]
     fn server_carries_the_refusal_catalogue_and_its_structured_payloads() {

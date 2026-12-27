@@ -97,7 +97,6 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     assert!(checked.owner.time.is_some_and(|time| time > before.system_time));
 }
 
-
 #[tokio::test(flavor = "multi_thread")]
 async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter, peer_protocol};
@@ -167,7 +166,6 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     reader.kill().await;
     owner.kill().await;
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).
@@ -3381,7 +3379,6 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     second.kill().await;
 }
 
-
 // A dropped parent of a live fork child.
 // Setup: one cell, one node.
 // Actions and assertions:
@@ -4413,8 +4410,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let writer = seat.handle();
     let writer_epoch = writer.adapter_writer().await.unwrap().epoch;
     let table = TableName::new("app", "rows").unwrap();
-    let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
-    let unit = |id| [home.as_slice(), &[id]].concat();
+    let unit = |id| vec![id];
     let define = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],

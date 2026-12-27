@@ -15,6 +15,6 @@ Readers with masking marks admit only the prefix covered by the observed mark an
 The create-only purge archive preserves the first complete, durable receipt at the issuer's erase cut.
 The active retirement journal commits a digest-linked prefix under a monotone head before collection removes ledger entries or selector pages.
 Exact access distinguishes a retired position from an absent entry, including during an interrupted sweep.
-The head preserves the protection-generation floors and retirement-policy extrema needed for later admission.
+The head preserves the retirement-policy extrema needed for later admission.
 
 link:../../../spec/erasure.allium[Erasure specification]

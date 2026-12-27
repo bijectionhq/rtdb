@@ -54,14 +54,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn global_generation(&self, record: &GlobalRef) -> Option<Version>;
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
-    fn binding_time(&self) -> rtdb_typed_model::erase::binding::BindingTime;
-    fn binding_adoption(&self) -> Option<&rtdb_typed_model::erase::binding::AdoptionEvidence>;
-    fn unit_binding(&self, _binding: &rtdb_typed_model::erase::binding::BindingRef, _carrier: &Key)
-        -> Result<rtdb_typed_model::erase::binding::BindingEvidence, Refusal>
-    {
-        Err(Refusal::EvidenceUnavailable)
-    }
-    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed_model::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     /// Check every live label the edit would displace, including a put's implicit point removal.
     fn require_series_labels(

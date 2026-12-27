@@ -173,69 +173,6 @@ fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
     assert_eq!(denied(decide(&view, &request)), capacity(true, &[1], (1, 0)));
 }
 
-/// A full bound names a scope of the arm it denies, to the caller and in the log, so a binding of that arm is judged first.
-#[test]
-fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
-    use rtdb_typed_model::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
-    use {rtdb_domain::scope::WriteLabels, rtdb_value::timestamp::Timestamp};
-
-    let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32],
-        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()) };
-    let full = |evidence| {
-        let mut view = view(0, "amount", &[]);
-        view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-        view.label_columns.insert(binding::table(), "_place".into());
-        view.binding_time = BindingTime::new(Some(Timestamp(NOW)), None);
-        view.bindings.insert(binding.key(), evidence);
-        view
-    };
-    let request = || {
-        let Mutation::Put { table, row } = put_seat(b"bound", 1) else { unreachable!("a put") };
-        submit(vec![Mutation::PutBound { table, row, bindings: vec![binding.clone()] }])
-    };
-    let open = full(BindingEvidence::Vacant { point: binding.point(54) });
-    assert!(matches!(denied(decide(&open, &request())), Refusal::CapacityExceeded(_)));
-
-    let closed = full(BindingEvidence::Closed);
-    let elsewhere = DecisionScope::unrestricted().with_write_labels(WriteLabels::Only([b"elsewhere".to_vec()].into()));
-    let submission = request();
-    let refused = decide(&closed, &submission).unwrap_err();
-    assert_eq!(refused, &Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, binding_ref: binding.clone() });
-    let hidden = super::Judge::judge_at(&open, &elsewhere, super::PRINCIPAL, &submission, Timestamp(NOW),
-        super::super::fingerprint, |_| Ok(Timestamp(NOW)));
-    assert_eq!(hidden.unwrap_err(), Refusal::ProtectedRowUnreadable);
-    // Once a closure is retired, only the proposal's date tells the unit from an open one.
-    let mut retired = full(BindingEvidence::Vacant { point: binding.point(54) });
-    retired.binding_time = BindingTime::new(Some(Timestamp(NOW)),
-        Some((Timestamp(40_000_000), std::time::Duration::from_secs(12), std::time::Duration::from_secs(2))));
-    assert_eq!(decide(&retired, &submission).unwrap_err(),
-        &Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
-
-    // Another live unit at the point is no closure, so the refusal is answered without another round.
-    let other = BoundUnit::new_dated(54, 0, [4; 10]).unwrap();
-    let conflicting = full(BindingEvidence::Live { point: binding.point(54), unit: other });
-    assert!(matches!(denied(decide(&conflicting, &request())), Refusal::CapacityExceeded(_)));
-
-    // An existing unit is open only while it is the live one. Here it was erased, its closure is retired and another unit
-    // is live at its point, or an earlier write of the arm creates that other unit.
-    let bind = |id: &[u8], intent| {
-        let Mutation::Put { table, row } = put_seat(id, 1) else { unreachable!("a put") };
-        Mutation::PutBound { table, row, bindings: vec![BindingRef { intent, ..binding.clone() }] }
-    };
-    let existing = BindingIntent::Existing(binding.intent.unit());
-    for (view, before) in [(&conflicting, Vec::new()), (&open, vec![bind(b"first", BindingIntent::Propose(other))])] {
-        let mutation = before.len();
-        let ops = before.iter().cloned().chain([bind(b"bound", existing)]).collect();
-        let refused = decide(view, &Submit { ops, ..request() }).unwrap_err();
-        assert_eq!(refused, &Refusal::BindingConflict {
-            mutation, current: other, binding_ref_index: 0, binding_ref: BindingRef { intent: existing, ..binding.clone() },
-        });
-    }
-
-    // An undecided erase parks the attempt before anything is answered.
-    assert_eq!(decide(&full(BindingEvidence::Freezing), &request()).unwrap_err(), &Refusal::BindingParked);
-}
-
 #[test]
 fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_local_add() {
     let empty = view(10, "", &[]);

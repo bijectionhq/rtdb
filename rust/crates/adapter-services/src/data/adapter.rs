@@ -5,7 +5,6 @@
 //! followed replica; a writer call binds only a catalog attachment, the one that serves the adapter's lifecycle verbs
 //! (feed holds, erase status) and its erasures.
 
-
 use rtdb_value::error::public;
 use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
@@ -214,7 +213,6 @@ pub(crate) struct Call<D> {
     pub(crate) cancellation: CancellationToken,
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
-    pub(super) descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     /// Whether the verb table says that the verb of the call changes state ([`WriteCall::permit_change`]).
     changes: bool,
 
@@ -262,7 +260,7 @@ impl Call<()> {
     ) -> Self {
         Self {
             monotonic, wall, database: (), capability_scope: None, principal, cancellation, writer_epoch,
-            descendant_reader: None, changes: false,
+            changes: false,
             #[cfg(test)]
             captured: None,
         }
@@ -287,13 +285,13 @@ impl Call<()> {
 
     fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
-            monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, descendant_reader, changes,
+            monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, changes,
             #[cfg(test)]
             captured,
         } = self;
         let capability_scope = capability_permit(&principal, database.serving(), RightSet::only(needed), wall.now())?;
         Ok(Call {
-            monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, descendant_reader, changes,
+            monotonic, wall, database, capability_scope, principal, cancellation, writer_epoch, changes,
             #[cfg(test)]
             captured,
         })
@@ -1052,9 +1050,7 @@ impl ReadCall {
         Ok(RowChangeResponse::Page(page))
     }
 
-
 }
-
 
 impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
@@ -1168,7 +1164,6 @@ impl WriteCall {
             }),
             require_dedicated_turn: false,
             basis_generation,
-            generation_lease: order.generation_lease,
             // No mutation that the wire carries belongs to a stable actor.
             fence_actor: None,
             decided: Some(decided),
@@ -1183,7 +1178,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, grant,
-                visibility, work, options, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
+                visibility, work, options, fences, order.custody_edep, &self.cancellation,
             ).await;
         self.finish_submit(writer, principal, retry_key, order.commit_requirement, expected_versions, result).await
     }
@@ -1498,7 +1493,6 @@ impl WriteCall {
         self.authorize(rights)
     }
 
-
 }
 
 fn refusal_of(error: &Anomaly) -> Reason {
@@ -1537,7 +1531,6 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed_model::submit::Submi
         erases: cap.rights().contains(Right::Erase),
     })
 }
-
 
 /// Has the pool signer of the capability the call was admitted under state an answer. A call under a configured principal,
 /// and one to a pool that has no signer, is answered without a statement; a capability call whose pool signer is not open
@@ -1654,7 +1647,6 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
-
 
     #[test]
     fn a_read_keeps_its_snapshot_and_only_a_current_scope_can_reveal_its_outcome() {
@@ -2244,9 +2236,7 @@ mod tests {
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
             let unit_id = |id| {
-                let mut bytes = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
-                bytes.push(id);
-                bytes
+                vec![id]
             };
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
@@ -2906,7 +2896,6 @@ mod tests {
             let stale = proto::InterestAuthority { writer_epoch: Some(epoch + 1), ..Default::default() };
             assert!(matches!(port.admit_authority(&stale).await.err(), Some(Reason::WriterEpochStale(_))));
         }
-
 
         /// A swap seals the ledger before it, so a writer of some labels is refused by the typed reason for a missing right.
         #[tokio::test]

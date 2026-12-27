@@ -59,61 +59,6 @@ entity UnitErase {
     }
 }
 
-entity WrappingGenerationFloor {
-    protection: Bytes
-    minimum: Integer
-
-    invariant FloorWithinGenerationSpace {
-        -- The successor of the largest generation denotes exhaustion.
-        minimum >= 0 and minimum <= 18446744073709551616
-    }
-}
-
--- Each owner's generation floor starts at zero and takes the maximum of all admitted raises for that protection.
--- Recovery derives raises from the original applied arm before any receipt redaction.
--- A refused branch, restore, inherited visibility mask or receipt expiry contributes no local raise and cannot cancel one.
--- The family notice records the greatest closed generation per protection of this arm alone, before joining the predecessor.
--- Zero as a closed generation raises the minimum to one, and exhaustion projects back to the largest closed generation.
--- Neither the maximum nor the floor replaces exact unit identities for masking, holds or unfinished purge work.
--- Ordered series erasure projects those exact digests from the original marker puts and family resolution effects.
--- Purging a replacement preserves the previous slot’s retraction.
--- Checkpoints carry every non-initial floor, and restore and compaction preserve the current floor.
--- A fork inherits the floor at its birth root even when it selects an older row cut.
--- A Submit's generation lease admits its units only at a decision time strictly before the lease's exclusive end, judged by Logkeeper's "not yet" rule at that decision time (rtdb_domain::lapse::before), which the writer assigns at or after its round's witnessed upper bound.
--- The issuer arms the end at a keeper-witnessed lower bound taken before it read the generations (Bijection timebase::arm_within over ReadPage.witnessed_lo), so an admitted write truly lands within one lease window of the issue under X-7 alone; no host wall clock issues or judges it, and no X-19 skew enters the bound.
-
-entity WrappingGenerationWrite {
-    generation: Integer
-    floor_at_commit: Integer
-    landed: Boolean
-    refused_below_floor: Boolean
-    publication_live: Boolean
-    published_open: Boolean
-    published_generation: Integer
-
-    invariant OnlyPublishedGenerationCommits {
-        landed implies (publication_live and published_open and generation = published_generation)
-    }
-
-    invariant BelowFloorNeverCommits {
-        generation < floor_at_commit implies (not landed and refused_below_floor)
-    }
-}
-
--- The owner judges every wrapping unit of a put or add against the floor at commit, including raises of the selected arm.
--- The trusted submitting adapter supplies the open protections from one committed ledger position with an exclusive deadline.
--- Absence from a live publication denotes closure, and missing or expired evidence cannot authorize even generation zero.
--- The adapter is responsible for authenticating the ledger and bounding the lifetime of the publication.
--- An exact generation purge raises the floor of its protection to at least the successor of the purged generation, in the same decision.
--- The committed family erase ledger carries the highest exact generation purged under each protection digest.
--- An already-born descendant or loss successor uses the maximum of its local floor and the successor of any generation purged in its captured family ledger.
--- An explicit raise uses the requested inclusive minimum and requires unrestricted database authority.
--- An accepted explicit raise in the selected arm orders an applied cut even when it emits no row writes or leaves the minimum unchanged.
--- A fresh submission of the same or a lower minimum keeps the higher floor and records its own applied receipt.
--- Refusing a write also refuses its floor raises, and a retry of an already committed write returns its original receipt.
--- Held puts and captures retain the original image, whose exact generation attachments are selectors for generation purge.
--- The floor controls admission and does not select versions for masking or purge.
-
 entity ClosedUnitWrite {
     -- Typed submits, plain and SQL writes, and grouped writes all check unit closure.
     -- A missing page answer refuses the decision until the opened runs have fetched it or a reader has established it directly.
@@ -286,7 +231,6 @@ rule EraseByUnit {
 
 rule ErasedUnitsStayClosed {
     -- The guarantee is per incarnation: an erased incarnation stays closed and a later write of the same subject uses a fresh, unrelated unit.
-    -- A deployment retiring closed digests mints each unit once and admits use of an existing unit only through its live incarnation.
     -- The ordered decision writes a marker in xt.erased_units keyed by the unit's domain-separated SHA-256 digest.
     -- Only an erase by unit may write these markers.
     -- An erase-only submit's closure markers are erasure-derived effects and can commit during suspension under the admission rules in writer.allium.
@@ -315,14 +259,10 @@ entity RecordedRequest {
         -- The record keeps the operations of the arm that was applied, whose closed units were read at its own position.
         -- It keeps a SHA-256 commitment, bound to the retry key, to every other part: the guards, the condition and each other arm. A refused request keeps no arm.
         -- The one exception is an arm a bound had no room for, which a follower checks the named bound against. The judge reads that arm's closed units before it settles the bounds, at the same position.
-        -- Every unit and write label of a batch is judged before the batch is denied, those of its bindings included. So a closed unit wins over a full bound, over a fit that fails and over a taken unique tuple, whether the unit is written on a row or named by a binding.
-        -- After a closure is retired, the date of a proposal and the evidence of a descendant are what tells the unit from an open one, so an expired proposal and an unproven adoption are refused first as well.
-        -- An existing unit has neither. It is open only while it is the live unit at its point, so any other live unit there refuses it first, including one created by the batch.
-        -- A binding refusal leaves no receipt, so the next attempt under the retry key is judged afresh.
+        -- The judge checks all scope keys and write labels before settling bounds or uniqueness.
         -- A request that armed a history pin is the exception: its refusal settles the pin, and where that frees a live placement it fences the key until the placement would have expired, so an attempt before then is a key conflict (history.allium HistoryPinRequestRefused). The hosted log and the register keep a digest of the receipt key for it, and nothing else of the request.
         -- A unit erased later is covered too, because the frame then lies below that erase's bound.
         -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
-        -- A record that withholds an arm says whether the whole request names a binding point, which replay needs to route it, and nothing of which.
         -- The record's message has no field for a withheld part, and a record that says more does not open, so no writer can log one.
         -- A frame that commits after a member resolved an erase therefore holds no content under a unit the erase closed. This is the premise of EraseFrameDestruction.
         not unjudged_part_kept and parts_committed
@@ -345,20 +285,12 @@ entity RecordedRequest {
     -- A repeated erase and a native Erased refusal can still name a closed unit without retaining its content.
 }
 
--- R97 derives the logical anchor cell at the decision cut from the first eight unit bytes in big-endian R57 cell order.
--- HOME_UNIT_PREFIX denotes Home for unit anchors.
-    -- The minter uses PlaceReply.unit_prefix for row-backed units and Capabilities.home_unit_prefix for standalone units (HP-4).
-    -- All suffixes at the same prefix name the same anchor cell.
-    -- The decoded UnitAnchorKey cell is a logical coordinate at the decision cut.
-    -- The key carries both the cell and the full closure digest.
-    -- The writer closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
-    -- Submit and Stage refuse UnitIdTooShort before recording any decision if a put, removal or erase selector names fewer than eight bytes.
-    -- A put may attach up to 64 exact wrapping generations in addition to its 64 ordinary units.
-    -- A row names at most one generation of each wrapping protection.
-    -- Its exact unit is the fixed tag, 32-byte protection identity and big-endian generation concatenated, so two generations of one protection identity have unequal unit bytes.
-    -- Resealing writes a whole replacement row naming every current wrapping generation.
-    -- Erasing any one of the old exact attachments removes that version and leaves the successor live unless another of its units is closed.
-    -- A fork and a restore keep the version's original attachment and inherit the family mask.
+-- Put, Delete and Retract each carry a flat set of at most 64 opaque erasure-key IDs in scope_keys.
+-- The empty set carries no erasure dependency.
+-- Compare the complete bytes for equality and derive closure digests over those same bytes.
+-- Scope keys confer no authority and have no placement or time interpretation.
+-- A fork or restore retains each version's original set and inherits the family mask.
+-- Erasing any member of a set covers that version and leaves versions with disjoint sets untouched.
 
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
@@ -766,7 +698,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- The set over-approximates: an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.
 -- In particular a write into a table with a capacity bound loses its recorded answer at the next erase that names a row of that table, also where the total keeps erased contributions.
 -- An erase that names no version of a table, because the contributing row's history had already left it, closes no aggregate of that table.
--- A receipt attachment is no application row's: it registers no unit at an anchor, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
+-- A receipt attachment is no application row's: it registers no application unit, owes no erase ledger entry, is never checked against closed units and counts in no written-unit set (tx record_effect::written_units).
 -- The embedded host keeps the units and folded tables beside each retained receipt, with the family's erase epoch at its decision.
 -- It keeps no subject entry, because its every erase closes a unit of the rows it names, so it covers the same disclosures.
 -- It records the tables an erase reached in its issuer alone, so an inherited erase closes every fold of a descendant.
@@ -970,56 +902,9 @@ invariant ReplacedRegionIsOutstanding {
 -- A logged section is logical evidence, which readers and recovery honour; destruction is the settled and lapsed drop of each segment holding such a frame (reclamation.allium EraseFrameDestruction).
 -- Until then the line stays Pending, the receipt is not archived, and near the legal deadline an incident names the hold (P5-10-log-frame-destruction).
 
----- Ordered unit bindings and staged custody
+---- Staged custody
 
--- The writer can reuse an authenticated binding premise and a matching carrier marker at the ordered predecessor.
--- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
--- AtomicAdd preserves the live row's units and checks their closure before changing the counter.
--- The premise is keyed by the exact cell and a digest of the complete binding key.
--- The committed carrier records the point, unit and create or existing verdict alongside the attachment.
--- Folding or adopting a closure deletes the unit's premise in the same transition.
--- Retiring a closure cannot make a premise live again.
--- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
--- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
--- Every binding unit encodes the big-endian R97 cell, the RTDBIND2 tag, an unsigned six-byte Unix millisecond mint time and ten bytes of fresh minter entropy.
--- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
--- Binding records, receipts, staged parts, snapshots and probe evidence admit only RTDBIND2.
--- Every binding creation requires a witnessed lower bound and checks the mandatory mint time against that bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
--- A descendant is probed outside the ordered attempt, and the reply carries the erase marks under which the descendant read.
--- The next ordered attempt reads the family mask first and the retirement frontiers after it, both afresh, and refuses a reply whose marks lie below a frontier (rtdb.typed AdoptionEvidence::witness).
--- So a family erase that closes the unit after the probe is found in the mask, or its retirement refuses the reply.
--- A binding that only the descendant ends after the probe does not refuse the adoption, which is ordered before that end.
--- The judge checks the write grants for every selected binding label before returning an expiry, point or closure judgment.
--- A positive binding verdict supplies ordered liveness, subject to family and same-arm closure checks.
-
--- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
--- A live binding equal to the proposal attaches idempotently.
--- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
--- A binding conflict or settled closure returns the selected arm's original refusal without settling any part or retiring a staged payload.
--- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
--- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness when either the caller's deadline or X8 plus one failover ends the park.
--- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.
--- A missing local binding read loads the selected carrier's exact binding at the same predecessor.
--- A closure encountered by the selected carrier during candidate admission returns to the binding judge only if it names a unit in the selected verdicts.
--- A later append or Publish rejudges the same exact proposal under an advanced closure and never substitutes another unit.
--- A settled erase refuses the closed proposal, and a fresh proposal can bind at the vacant point.
--- A required match on a vacant point refuses closed, including after retirement of the erase record.
--- Closed proposals are checked against the local marker independently of the active binding.
--- A binding creation is create-only and commits together with the selected carrier's attachment.
--- The binding owner's copy rechecks create-only vacancy against its predecessor and faults before applying a conflicting share.
--- The live binding row carries its own unit, so a family erase masks it with its carriers.
--- Binding creation records the subject and original issuance position in the same commit, and bound puts retain their wrapping-generation attachments subject to the same floor.
--- BindingClosed identifies the closed reference by mutation ordinal and exact submitted value at its zero-based index.
--- The adapter tells a refused binding as a Conflict with the mutation index, the zero-based place of the reference in PutBound.bindings and what stands there.
--- BindingClosed says that nothing usable stands, which does not claim an erasure, and BindingConflict gives the current unit.
-
--- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in the batch.
--- Local Stage checks the exact proposed units for an undecided anchor freeze both before allocation and before installing its root.
--- A frozen staged proposal parks under the same bound as Submit without publishing a part, a receipt or a binding refusal.
--- The install shares the order point with its anchor checks and the custodian receives the only directory edit.
--- A settled proposal closure at either check returns BindingClosed for the first closed reference in part order, primary arm followed by fallback.
--- A closed unit that no binding reference of the part names, such as one that a staged row carries itself, returns Erased and names the unit.
--- Publish rejudges the selected binding at the ordered cut before settling the staged parts.
+-- Stage checks the submitted scope keys and Publish checks them again at its deciding predecessor.
 -- A local unit closure and its staged-carrier stock release are one ordered record.
 -- The staged directory accounts for each removed part once even when several unit custody entries name it.
 -- StagedErased retains the pre-discard manifest, the closing position and the exact removed stock.
@@ -1534,68 +1419,20 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The active retirement journal removes erase ledger entries and selector pages after checked family and time eligibility.
 -- An entry that names versions of a row also waits while a database of the family has a deadline of that row. Whether such a deadline ended is asked of the time of the erase, and a retired entry gives none.
 -- Retirement is opt-in through domainStorage.eraseRetirement, which sets witnessWindow, decisionLease and skew.
--- EnabledRetirement::authorize checks producer readiness and refuses FormatUnsupported unless typed.unit-binding-adoption is configured.
--- It refuses with it too while one of its conditions is open (OPEN_CONDITIONS), and the refusal names what is.
+-- EnabledRetirement::authorize refuses FormatUnsupported while any condition in OPEN_CONDITIONS remains open.
 -- The units of a retired erase stay refused, also in a fork cut before it and in a restored database: whoever takes a new version asks the runs of closed units, and is told to come back until the page was read.
 -- The rights and the guards of a write are judged before it is told so.
 -- The hosted and collection setters and the eligibility check require that authority.
 -- An authenticated denial inventory may group in-memory closures by their 16-bit digest prefixes.
 -- A coverage stamp commits to every selected bucket and every issuer retirement and open-run watermark.
 -- A bucket hit never establishes a denial, and a pending run lookup never establishes absence.
--- A deployment retiring closed digests mints every incarnation once and admits reused units only with positive liveness.
 -- Its policy bounds must cover all outstanding witnesses and leases, including those admitted under earlier settings.
 -- A window that is too short makes a guard, a witness or a feed from before a retired erase read again. It never lets one pass over the rows that the erase took.
 
 ---- CU0 no scan of a family
 
 -- RTDB names the units of an erase by digest and follows them itself through every history of the fork family. It never looks for units under a subject on behalf of a caller.
--- No call reads the bindings or the lineage attachments of a family by subject, and no answer lists the members of a family.
--- Whoever proposed, attached or adopted a unit holds it, and names it in EraseUnits at the root.
--- The admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
--- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
--- A serving writer supplies a hot member's linearizable head.
--- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
--- A descendant whose route names another pool has no receiver for the probe, so its adoption is refused unless the birth route admits it.
-
----- CU1 proposal horizon and adoption
-
--- Hosted policy or a committed retirement head on any issuer in the lineage activates the proposal horizon.
--- A committed head keeps the horizon active after policy removal.
--- Embedded admission judges the same horizon at its deciding timestamp when a proposal window is configured.
--- The configured embedded window follows forks and remains in force across restores.
--- Submit and Publish refuse Propose before reading binding state when mint time is below the commit time minus the minimum witness window plus five seconds and maximum skew.
--- BindingProposalExpired identifies the mutation and binding reference, requiring a newly minted unit and resealed carrier before retry.
--- The adapter tells it as Expired with the mutation index.
-
--- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
--- A disposal admission disqualifies the descendant from either adoption route.
--- The birth route requires a mint time strictly later than the witnessed t_birth_hi in the descendant's Parent record plus the format allowance.
--- The birth route also requires every deciding lineage ledger's frontier at or below the descendant's birth cut, projected through the shared source prefixes.
--- If the witnessed date or projected frontier check fails, the writer probes the member through its authorized member-read route.
--- The member reopens the delegated grant, checks its own database audience and the binding's write label before reading the point (AD2).
--- Each owner re-admits the signed Write delegation, member audience and label before reading the exact binding and its anchor at that ceiling.
--- A live probe reports only the exact unit and an issuance version strictly above the member's birth cut and at or below the member ceiling.
--- Its ledger marks come from the admitted family mask, with the member's own mark bounded by that ceiling.
--- A live single-log answer with an issuance or local ledger mark above that ceiling invalidates the entire batch.
--- Marks from other histories retain their own version coordinates.
--- The batch checks the member and every admitted owner's retained history before releasing its results.
--- The member reports Freezing for a freezing binding, and a proven missing, closed or inherited binding refuses BindingClosed at the decision.
--- A missing receiver, Unsupported, unavailable owner, transport error, incomplete proof, failed re-admission or Freezing produces a typed refusal without recording probe results or retrying.
--- Submit and staged Publish re-enter the decision only after every requested point proves Live or NotLive.
--- A staged Publish that needs a member read releases the ordered attempt and keeps its reservation and staged parts.
--- The deciding predecessor requires every retirement frontier at or below the probe's marks.
--- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
--- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
-
--- Lineage attachment (LW) requires a point, a descendant and attach_only, and has the same write-label, linked-descendant, birth-or-probe and parent closure admission as Adopt.
--- The selected journal carrier registers the exact unit by K3 and creates a masked rtdb.unit_lineage_attachments row without changing the parent's live binding.
--- The row is keyed by logical place and unit digest and stores the subject, unit, original parent issuance position and descendant.
--- A repeat attachment of the same unit at that point preserves the original record.
--- Only the ordered binding judge creates the record, and the Adopt verdict that creates the live binding removes the corresponding record atomically.
--- Replay consumes the exact recorded lineage-attachment verdict with its unit, descendant, birth-or-probe route and ledger marks.
--- An embedded deciding predecessor uses its held family directory and member state to supply the common adoption evidence under the authorized write label.
--- An embedded fork without a witnessed birth upper bound requires the same positive exact-point proof with issuance after birth, including after restore.
--- Lost evidence never fabricates a probe outcome or falls back to Propose.
+-- The caller names the exact keys in EraseUnits at the root.
 
 ---- Archive, eligibility and retirement journal
 
@@ -1745,8 +1582,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A positive scan keeps ordered collection pending at this cut and a failed scan grants no authority.
 -- An interrupted fence can refuse old forks but never authorizes selector removal or a retirement receipt.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
--- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.
--- Binding admission applies the maximum of the commit time and retired-through timestamp against the proposal horizon.
+-- The head preserves the monotone witnessed retired-through timestamp and RetirementWindows before removal.
 -- Clean audit reads checkpoint in sealed AuditedBatch records so repeated passes and status reads avoid per-file object reads.
 -- The verdict that a replaced or hidden object is punctured is a clean read too, because a puncture is final.
 -- So each pass spends its page budget only on objects that no earlier pass read clean, and an audit of any size ends after finitely many passes.
@@ -1760,7 +1596,6 @@ rule FamilyEraseCompletesInTwoPhases {
 ---- Target retirement (E1/E2/E4 FamilyHead, gated)
 
 -- This section is a target. No writer records dated mint evidence and no retirement reads it yet, so no guarantee rests on it.
--- The retirement that runs rests on the mint time inside each unit, on binding liveness and on the producers that its policy declares.
 -- E1 requires an authenticated dated admission for every fresh use of erasable work covered by the retirement rule.
 -- First mint evidence binds the exact written unit digest, founder, ordered origin and fixed class expiry to the committed transaction's R127 system time.
 -- Opening a committed transaction verifies the recorded origin and unit and preserves the original expiry.
@@ -1792,7 +1627,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A different winner requires fresh admission, while unavailable quorum leaves the original attempt unresolved.
 -- Fresh registration and use check the original admission and request expiries against both the fresh keeper lower bound and the committed retired-through time.
 -- Fresh registration proves its source within the admitted cut and checks closure at both source and target.
--- Historical binding opens from its carried issuance proof after loss of the source suffix.
 
 -- E2 orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
 -- A regional preparation registers custody before acquiring exact digest objects.

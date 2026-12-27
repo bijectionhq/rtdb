@@ -125,7 +125,6 @@ fn a_scope_is_retired_by_one_erase_under_the_callers_key() {
 #[test]
 fn a_refusal_that_judges_nothing_is_no_decision() {
     assert!(matches!(Decision::of(Err(Refusal::EvidenceUnavailable)), Err(SubmitError::NotApplied(_))));
-    assert!(matches!(Decision::of(Ok(Evidence::Unrecorded(Refusal::BindingParked))), Err(SubmitError::NotApplied(_))));
     assert!(matches!(Decision::of(Err(Refusal::KeyExpired)), Err(SubmitError::Forgotten(_))));
     assert!(matches!(Decision::of(Err(Refusal::RetryUnverifiable { position: Version(3) })), Err(SubmitError::Forgotten(_))));
 }

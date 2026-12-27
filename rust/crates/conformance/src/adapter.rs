@@ -222,7 +222,6 @@ impl Adapter {
         }
     }
 
-
     fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
         self.route.target(&mut request);
@@ -255,10 +254,6 @@ impl Runner for Adapter {
             Database::Fork => self.child.as_ref().ok_or("adapter fork was not attached")?,
         };
         Ok(DatabaseId(target.id))
-    }
-
-    fn binding_cell(&self, _place: &[u8], _subject: &[u8; 32]) -> Result<u64> {
-        Err("binding cell lookup requires the embedded engine".into())
     }
 
     async fn seal(&mut self) -> Result<()> {
@@ -429,7 +424,6 @@ impl Runner for Adapter {
         self.feed(after, through, target, true).await
     }
 
-
     async fn await_coverage(&mut self, query: &Query, until: Timestamp) -> Result<()> {
         loop {
             let read = self.read(Database::Parent, None, query).await?;
@@ -545,9 +539,7 @@ impl crate::HostedCase {
             Self::RefusalQueryWork => adapter.refusal_query_work().await,
             Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
             Self::AnswerRecipeBudget => adapter.shared_answer_recipe_budget().await,
-            Self::OrderedUnitBindingProposals => adapter.ordered_proposals().await,
-            Self::UnitBindingLineage => adapter.binding_lineage().await,
-            Self::UnitBindingAdoption => adapter.binding_adoption().await,
+            Self::FamilyScopeKeys => adapter.family_scope_keys().await,
             Self::UnwitnessedRead => adapter.unwitnessed_read().await,
             Self::Join => adapter.join().await,
         }

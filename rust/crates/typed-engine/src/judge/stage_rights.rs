@@ -35,8 +35,8 @@ impl<'a> UnitWrite<'a> {
     /// `None` for a mutation that names no unit.
     pub fn of(op: &'a Mutation) -> Option<Self> {
         match op {
-            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } =>
-                step::unit_write(step::names_bound_units(row.units.len(), op.binding_refs().len()),
+            Mutation::Put { table, row } =>
+                step::unit_write(!row.units.is_empty(),
                     Self { table, place: &row.place, id: &row.id, change: Change::Put(row) }),
             Mutation::Delete { table, place, id, units } =>
                 step::unit_write(step::names_units(units.len()), Self { table, place, id, change: Change::Delete }),

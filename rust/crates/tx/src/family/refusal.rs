@@ -1,7 +1,6 @@
 //! Protobuf codec for adapter refusals carried by submit frames and stored receipts.
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed_model::generation_floor::GenerationFloor;
 use rtdb_typed_model::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
 use rtdb_value::{
     coord::Version as LogVersion,
@@ -29,7 +28,7 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::OutsideWindow(_) | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar | Refusal::ClockExhausted
         | Refusal::RetryUnverifiable { .. } => clock_kind(cause),
         Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
-        | Refusal::GenerationBelowFloor { .. } | Refusal::Erased { .. } | Refusal::Fence(_) => barrier_kind(cause),
+        | Refusal::Erased { .. } | Refusal::Fence(_) => barrier_kind(cause),
         Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::Expired { .. }
         | Refusal::InvalidMutation { .. } => mutation_kind(cause),
         Refusal::KeyConflict | Refusal::KeyExpired | Refusal::InvalidKey | Refusal::EvidenceUnavailable | Refusal::ReservationDeferred { .. } => key_kind(cause),
@@ -39,9 +38,8 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
         | Refusal::ConstraintAboveWriter | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
-        | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
-        | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
-        | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort => Err(unrecorded()),
+        | Refusal::Unauthorized | Refusal::Unsupported { .. }
+        | Refusal::InvalidPredicate { .. } => Err(unrecorded()),
     }
 }
 
@@ -74,11 +72,6 @@ fn barrier_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::BasisRetired { guard, floor } => Kind::BasisRetired(guard_version(guard, floor)),
         Refusal::BasisAfterPredecessor { guard, predecessor } => Kind::BasisAfterPredecessor(guard_version(guard, predecessor)),
         Refusal::AssertFailed { guard, .. } => Kind::AssertFailed(ordinal(guard)),
-        Refusal::GenerationBelowFloor { mutation, protection, generation, floor } => {
-            Kind::GenerationBelowFloor(proto::adapter_refusal::GenerationBelowFloor {
-                mutation: Some(ordinal(mutation)), protection: Some(protection.to_vec()), generation: Some(generation), minimum: minimum(floor),
-            })
-        }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(ordinal(mutation)), unit: Some(unit.clone()) }),
         Refusal::Fence(cause) => Kind::Fence(fences::refusal(cause)),
         _ => return Err(unrecorded()),
@@ -124,14 +117,6 @@ fn table_kind(cause: &Refusal) -> Result<Kind> {
     })
 }
 
-/// A floor past the last generation is stored as none.
-fn minimum(floor: GenerationFloor) -> Option<u64> {
-    match floor {
-        GenerationFloor::AtLeast(minimum) => Some(minimum),
-        GenerationFloor::Exhausted => None,
-    }
-}
-
 fn index_kind(cause: &Refusal) -> Result<Kind> {
     use crate::family::words::table;
     Ok(match *cause {
@@ -165,7 +150,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
 fn cause_of(kind: Kind) -> Result<Refusal> {
     match kind {
         Kind::OutsideWindow(_) | Kind::NotAfterPredecessor(_) | Kind::LeadsTooFar(_) | Kind::ClockExhausted(_) | Kind::RetryUnverifiable(_) => clock_cause(kind),
-        Kind::BasisRetired(_) | Kind::BasisAfterPredecessor(_) | Kind::AssertFailed(_) | Kind::GenerationBelowFloor(_)
+        Kind::BasisRetired(_) | Kind::BasisAfterPredecessor(_) | Kind::AssertFailed(_)
         | Kind::Erased(_) | Kind::Fence(_) => barrier_cause(kind),
         Kind::CounterBound(_) | Kind::CounterType(_) | Kind::ZeroVector(_) | Kind::Expired(_)
         | Kind::InvalidMutation(_) => mutation_cause(kind),
@@ -207,22 +192,12 @@ fn barrier_cause(kind: Kind) -> Result<Refusal> {
             Refusal::BasisAfterPredecessor { guard, predecessor }
         }
         Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")?, competitor: None },
-        Kind::GenerationBelowFloor(denied) => generation_below_floor_of(denied)?,
         Kind::Erased(erased) => Refusal::Erased {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,
         },
         Kind::Fence(cause) => Refusal::Fence(fences::refusal_of(cause)?),
         _ => return Err(misread()),
-    })
-}
-
-fn generation_below_floor_of(denied: proto::adapter_refusal::GenerationBelowFloor) -> Result<Refusal> {
-    Ok(Refusal::GenerationBelowFloor {
-        mutation: index(required(denied.mutation, "a generation refusal's mutation index")?, "refused mutation")?,
-        protection: array(required(denied.protection, "a generation refusal's protection")?, "wrapping protection")?,
-        generation: required(denied.generation, "the refused generation")?,
-        floor: denied.minimum.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast),
     })
 }
 

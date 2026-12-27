@@ -69,18 +69,9 @@ message Put {
   Table table = 1;
   optional uint32 row = 2;
   repeated CommitTerm terms = 3;
-  reserved 4;
-  reserved "generation_unit";
-  // One exact generation per wrapping protection, up to 64.
-  // A reseal writes a whole replacement row with the new set.
-  repeated GenerationUnit generation_units = 5;
-}
-
-// Attach the exact units the carrier was sealed under.
-// Each binding owner judges its proposal at the ordered predecessor.
-message PutBound {
-  Put carrier = 1;
-  repeated UnitBindingRef bindings = 2;
+  reserved 4, 5;
+  // Opaque erasure-key IDs for this version. The Arrow row's _units must be empty.
+  repeated bytes scope_keys = 6;
 }
 
 // A row is its table, place and id: the same id at two places names two rows.
@@ -105,8 +96,8 @@ message Retract {
   RowId row = 1;
   ValidTimeBound from = 2;
   ValidTimeBound to = 3;
-  // What the removal depends on, as a delete's units.
-  repeated bytes units = 4;
+  // Opaque erasure-key IDs this removal depends on.
+  repeated bytes scope_keys = 4;
 }
 
 // End the live row. Its units are judged whether or not the row exists, and a
@@ -114,7 +105,7 @@ message Retract {
 // admission evidence, and the row stays absent.
 message Delete {
   RowId row = 1;
-  repeated bytes units = 2;
+  repeated bytes scope_keys = 2;
 }
 
 // Update only an existing live Int64 field. Bounds are inclusive.
@@ -168,12 +159,10 @@ message Mutation {
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
-    // Requires typed.ordered-unit-binding-proposals.
-    PutBound put_bound = 22;
     Delete delete_row = 28;
     InstantSeriesEdit instant_series = 29;
   }
-  reserved 5, 21, 26, 30;
+  reserved 5, 21, 22, 26, 30;
   reserved "add", "observe", "bound_debits", "delta";
 }
 
@@ -259,8 +248,7 @@ message SubmitRequest {
   optional uint64 custody_edep = 27;
   reserved 30, 31;
   reserved "dedicated_turn", "reserve_dedicated_turn_before_micros";
-  // Ordered generation admission evidence. Empty means absent.
-  bytes generation_lease = 33;
+  reserved 33;
   reserved 34, 35;
   reserved "fence_lineage", "expect_epochs";
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.

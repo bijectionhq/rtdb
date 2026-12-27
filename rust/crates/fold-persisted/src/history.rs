@@ -28,7 +28,6 @@ mod fence_floors;
 mod fences_enrolled;
 pub(crate) mod folded_fields;
 mod fork_child;
-mod generation_floors;
 mod global_generations;
 mod index_rows;
 mod owner_counters;
@@ -96,7 +95,6 @@ pub use table_versions::{
 pub use cold_archive::ColdArchiveIndex;
 pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
 pub use decided_through::DecidedThrough;
-pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use index_rows::IndexRows;
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -121,7 +119,6 @@ pub use restore::{MAX_RESTORES, Restore, RestoreCoverage};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
 pub use witness::{HeadWitness, inherited_bound};
-
 
 use std::sync::Arc;
 
@@ -168,7 +165,6 @@ pub struct IndexHead {
     pub(crate) staging: StagingRoot,
     pub(crate) catalog: CatalogHead,
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
-    pub(crate) generation_floors: GenerationFloorSection,
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
     custody_edep: CustodyEdepHistory,
@@ -364,7 +360,6 @@ impl IndexHead {
         CatalogHead::NAME,
         LiveRows::NAME,
         StagingRoot::NAME,
-        GenerationFloorSection::NAME,
         FenceFloors::NAME,
         PrincipalRevocationCheckpoint::NAME,
         GlobalGenerations::NAME,
@@ -406,7 +401,6 @@ impl IndexHead {
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
-            generation_floors: GenerationFloorSection::default(),
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
             custody_edep: CustodyEdepHistory::default(),
@@ -548,7 +542,6 @@ impl IndexHead {
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
 
     pub fn catalog(&self) -> &CatalogHead { &self.catalog }
-
 
     /// The cut that a definition lookup at `basis` reads at.
     pub(crate) fn lookup_basis(&self, basis: Cut) -> Cut { named_cut::reads_at(self.cut.basis, basis) }
@@ -868,12 +861,9 @@ impl IndexHead {
     }
 
     fn push_optional_snapshots_b(&self, sections: &mut Vec<Section>) -> Result<()> {
-        let Self { custody_edep, generation_floors, revocations, fence_floors, .. } = self;
+        let Self { custody_edep, revocations, fence_floors, .. } = self;
         if !custody_edep.is_empty() {
             sections.push(Framed::encode(custody_edep)?);
-        }
-        if !generation_floors.0.is_empty() {
-            sections.push(Framed::encode(generation_floors)?);
         }
         if !revocations.is_empty() {
             sections.push(Framed::encode(revocations)?);
@@ -909,7 +899,7 @@ impl IndexHead {
     fn snapshots(&self) -> Result<Vec<Section>> {
         let Self {
             cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
-            row_addresses: _, staging: _, catalog, generation_floors: _, global_generations: _, owner_counters: _,
+            row_addresses: _, staging: _, catalog, global_generations: _, owner_counters: _,
             custody_edep: _, revocations: _, fence_floors: _, live, limits: _, table_versions: _,
             decided_through: _, index_rows: _, cold_index: _, instant_series: _,
         } = self;
@@ -1037,7 +1027,6 @@ impl IndexHead {
             row_addresses,
             staging,
             catalog: snapshot(snapshots)?,
-            generation_floors: optional_snapshot(snapshots)?,
             global_generations,
             owner_counters,
             custody_edep,
@@ -1216,20 +1205,12 @@ impl Head<HostRegisters> {
 
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
-
-
-
     pub fn census(&self) -> &CensusHostRegister { &self.rest.0 }
 
     pub(crate) fn census_mut(&mut self) -> &mut CensusHostRegister { &mut self.rest.0 }
 
     /// The durable journal of reservation turns, redemptions and restore fences.
     pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.1 }
-
-
-
-
-
 
     /// Folds the durable reservation event without changing the cut or placement. A conflict decided below the raised floor
     /// or under an incarnation that a restore ended is refused before the book is asked, so the book may drop its receipt.
@@ -1239,11 +1220,6 @@ impl Head<HostRegisters> {
         next.rest.1 = self.rest.1.folded(record, closed)?;
         Ok(next)
     }
-
-
-
-
-
 
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
     /// never falls, and the pins it passes expire.
@@ -1307,7 +1283,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         // A raw fold cannot interpret the canonical request and branch inside an opaque batch.
         // Application replay must go through the transaction owner before taking a snapshot.
-        if entry.any_in(SectionFamily::needs_transaction) || entry.section(GenerationFloorSection::NAME).is_some() {
+        if entry.any_in(SectionFamily::needs_transaction) {
             return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));
         }
         if !history_step::fold_edep_valid(entry.section(CustodyEdep::NAME).is_some(), entry.section(Restored::NAME).is_some()) {
@@ -1895,7 +1871,6 @@ mod tests {
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::base_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
     }
-
 
     /// A head whose writer signs its row addresses.
     fn signing(inventory: &SchemaInventory) -> Head<()> {

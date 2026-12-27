@@ -28,9 +28,9 @@ pub open spec fn untyped_schema(schema: Seq<char>) -> bool {
     schema == "public"@ || schema == "store"@ || schema == "xt"@ || schema == "information_schema"@ || schema == "pg_catalog"@
 }
 
-/// The typed tables of [`OWN`]: the bindings of erasure units and the ledgers of the bounds.
+/// The typed tables of [`OWN`]: the ledgers of the bounds.
 pub open spec fn own_table(name: Seq<char>) -> bool {
-    name == "unit_bindings"@ || name == "unit_lineage_attachments"@ || name == "bounds"@ || name == "bound_blocks"@
+    name == "bounds"@ || name == "bound_blocks"@
         || name == "bound_times"@ || name == "bound_ends"@ || name == "bound_seeds"@
 }
 
@@ -51,7 +51,7 @@ pub fn is_application_schema(schema: &str) -> bool {
 /// Whether `name` is a typed table of [`OWN`].
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == own_table(name@)))]
 pub fn is_own_table(name: &str) -> bool {
-    name == "unit_bindings" || name == "unit_lineage_attachments" || name == "bounds" || name == "bound_blocks"
+    name == "bounds" || name == "bound_blocks"
         || name == "bound_times" || name == "bound_ends" || name == "bound_seeds"
 }
 
@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn only_the_engine_s_own_typed_tables_are_in_its_schema() {
-        for name in ["unit_bindings", "unit_lineage_attachments", "bounds", "bound_blocks", "bound_times", "bound_ends", "bound_seeds"] {
+        for name in ["bounds", "bound_blocks", "bound_times", "bound_ends", "bound_seeds"] {
             assert!(typed_table(OWN, name), "{name}");
         }
         for name in ["receipts", "batches", "_tables", "held", "held$units", "notes"] { assert!(!typed_table(OWN, name), "{name}"); }

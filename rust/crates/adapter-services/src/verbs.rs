@@ -1016,7 +1016,6 @@ pub async fn pool_envelope(
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
 }
 
-
 /// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
 pub async fn route_changes(
     backend: &BoundHeads, request: proto::RouteChangesRequest,
@@ -1264,17 +1263,12 @@ pub(crate) fn data_features() -> &'static [String] {
     })
 }
 
-pub(crate) fn advertises_home_unit_prefix() -> bool {
-    data_features().iter().any(|name| name == "units.home-prefix")
-}
-
 /// The adapter's limits and advertised contracts. What the caller may do is for the service to add, which knows the caller.
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
         revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
         features: data_features().to_vec(),
-        home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::key_id::HOME_UNIT_PREFIX),
         logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
         caller: None,
     }
@@ -1287,8 +1281,6 @@ pub async fn pool_watch(
     let decoded = DecodedPoolWatch::try_from(request)?;
     Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
 }
-
-
 
 pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
     use proto::pool_watch_reply::Outcome;

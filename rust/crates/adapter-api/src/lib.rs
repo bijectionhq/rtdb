@@ -39,7 +39,7 @@ pub mod data {
         use rtdb_value::reach::{Reach, limit_of, reach};
 
         listed! {
-            EraseUnits { units, generation_units }, "erase.listed";
+            EraseUnits { units }, "erase.listed";
         }
 
         impl SubmitRequest {

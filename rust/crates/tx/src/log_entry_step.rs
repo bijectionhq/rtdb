@@ -203,18 +203,6 @@ pub fn extension_singleton_valid(section_count: usize) -> bool {
     section_count == 1
 }
 
-/// Generation floor metadata commits beyond erasure when no decoded submission accompanies it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (has_generation_floors && !has_submission),
-))]
-pub fn tx_generation_floors_commit_beyond(
-    has_generation_floors: bool,
-    has_submission: bool,
-) -> bool {
-    has_generation_floors && !has_submission
-}
-
 /// Whether a transaction's effects require inspecting erasure-derived tables.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

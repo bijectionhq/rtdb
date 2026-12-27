@@ -8,7 +8,7 @@ use super::predecessor_step;
 use super::*;
 use std::borrow::Cow;
 use rtdb_typed_model::{
-    erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch}, submit::{VersionAt, WitnessError},
+    submit::{VersionAt, WitnessError},
 };
 
 /// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
@@ -61,8 +61,6 @@ pub(super) struct PredecessorView<'a> {
     changes: BTreeMap<Version, BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>>,
     indexed_guards: BTreeMap<Option<Version>, BTreeMap<&'a Predicate, Result<IndexedGuardSelection, IndexedGuardError>>>,
     units: Vec<UnitVersion>,
-    adoption: AdoptionEvidence,
-    binding_time: BindingTime,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
     read_units: std::cell::RefCell<BTreeSet<KeyId>>,
@@ -173,43 +171,19 @@ impl<'a> PredecessorView<'a> {
         }));
     }
 
-    fn collect_adoption_evidence(
-        db: &MemoryDatabase,
-        submit: &Submit,
-        family: &purge::Family,
-        visibility: &DecisionScope,
-    ) -> AdoptionEvidence {
-        let births = submit.binding_points().filter(|binding| visibility.admits_write_label(&binding.place))
-            .filter_map(|binding| binding.intent.descendant())
-            .collect::<BTreeSet<_>>().into_iter()
-            .filter_map(|descendant| Some((descendant, family.adoption_birth(DatabaseId(db.id), descendant)?)))
-            .collect();
-        AdoptionEvidence { births, ..Default::default() }
-    }
-
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &'a Submit,
         erased: &'a BTreeSet<KeyId>, family: &'a purge::Family, visibility: &'a DecisionScope,
-        binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
+        principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
         let units = Self::collect_erased_unit_versions(db, &submit.erased_units(), erased);
-        let adoption = Self::collect_adoption_evidence(db, submit, family, visibility);
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
-            units, adoption, binding_time, read_units: Default::default(), folded: Default::default(),
+            units, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.all_guards());
         Ok(view)
-    }
-
-    pub(super) fn prove_bindings(
-        &mut self, bindings: &[rtdb_typed_model::erase::binding::BindingRef], visibility: &DecisionScope,
-    ) -> Result<(), Refusal> {
-        let results = self.family.probe_bindings(self.db, visibility, bindings)?;
-        check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;
-        self.adoption.probes.extend(bindings.iter().cloned().zip(results));
-        Ok(())
     }
 
     fn record_guard_events(&self, table: &TableName, data: &Table, events: &EventList) {
@@ -549,42 +523,12 @@ impl Predecessor for PredecessorView<'_> {
         Ok(())
     }
 
-
-    fn binding_time(&self) -> BindingTime { self.binding_time }
-
-    fn binding_adoption(&self) -> Option<&AdoptionEvidence> { Some(&self.adoption) }
-
-    fn unit_binding(
-        &self, binding: &rtdb_typed_model::erase::binding::BindingRef, _: &rtdb_typed_model::submit::Key,
-    ) -> Result<rtdb_typed_model::erase::binding::BindingEvidence, Refusal> {
-        use rtdb_typed_model::erase::binding::{self, BindingEvidence};
-
-        let proposed = binding.intent.unit();
-        let point = binding.point(self.db.binding_cell(&binding.place, &binding.subject));
-        if predecessor_step::unit_binding_closed_at_anchor(
-            proposed.anchor().cell_number() == point.cell,
-            self.erased.contains(&proposed.anchor().digest()),
-        ) {
-            return Ok(BindingEvidence::Closed);
-        }
-        let rows = self.versions(&binding::table(), &binding.key())?;
-        let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
-        match binding::stored_unit(&rows, time, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)? {
-            Some(unit) => Ok(BindingEvidence::Live { point, unit }),
-            None => Ok(BindingEvidence::Vacant { point }),
-        }
-    }
+    fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
 
     fn global_generation(&self, record: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> {
         self.db.state.global_generation(record)
     }
 
-
-    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed_model::generation_floor::GenerationFloor {
-        self.db.state.generation_floors.get(protection)
-            .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
-    }
-    fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }

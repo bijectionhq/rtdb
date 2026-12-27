@@ -1,48 +1,39 @@
-//! Live binding decisions over a capability-authenticated cell ingress.
+//! Family erasure over a capability-authenticated cell ingress.
 use super::{Adapter, Channel, Decision, Metadata, Result, Target, now};
 use crate::{HostedCase, vectors::{Fixture, row}};
 use rtdb_domain::names::PoolName;
-use rtdb_typed_model::{erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, submit::{Mutation, Refusal}};
-use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::grpc::pool;
 use tonic::Request;
-
-type BindingCell = std::sync::Arc<dyn Fn(&[u8], &[u8]) -> u64 + Send + Sync>;
+use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal};
 
 pub(super) enum Route {
     Direct,
-    Member(PoolName, BindingCell),
-    Root { pool: PoolName, local: Box<Adapter>, cell: BindingCell },
+    Member(PoolName),
+    Root { pool: PoolName, local: Box<Adapter> },
 }
 
 impl Route {
     pub(super) fn target<T>(&self, request: &mut Request<T>) {
         match self {
             Self::Direct => {}
-            Self::Member(name, _) | Self::Root { pool: name, .. } => pool::target(request, name),
+            Self::Member(name) | Self::Root { pool: name, .. } => pool::target(request, name),
         }
     }
 }
 
 fn fixture() -> Fixture { Fixture { epoch: now() } }
 
-fn place(tag: u8) -> Vec<u8> { [b"family\0".as_slice(), &[tag]].concat() }
-
-fn reference(tag: u8, intent: BindingIntent) -> BindingRef {
-    BindingRef { place: place(tag), subject: [tag; 32], intent }
-}
-
 fn applied(decision: Decision) -> Result<u64> {
     match decision {
         Decision::Applied(receipt) => Ok(receipt.position),
-        other => Err(format!("expected a committed binding decision, got {other:?}").into()),
+        other => Err(format!("expected a committed decision, got {other:?}").into()),
     }
 }
 
 impl Adapter {
     /// A fresh family forked at genesis with one child in the pool of its root.
     pub async fn family(
-        channel: Channel, metadata: Metadata, root: Target, local: Target, home_pool: &str, cell: BindingCell,
+        channel: Channel, metadata: Metadata, root: Target, local: Target, home_pool: &str,
     ) -> Result<Self> {
         let home = PoolName::try_from(home_pool.to_owned())?;
         let features = HostedCase::ALL.into_iter().filter(HostedCase::requires_family)
@@ -50,72 +41,29 @@ impl Adapter {
         let open = async |target, route| -> Result<Self> {
             let mut adapter = Self::new(channel.clone(), target, metadata.clone(), &features)?;
             adapter.route = route;
-            let governed = |def| Mutation::DefineGoverned {
-                def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
-            };
-            let setup = fixture().batch(0, vec![
-                Mutation::Define(fixture().def("unit_bindings")),
-                governed(rtdb_typed_model::erase::binding::definition()), governed(rtdb_typed_model::erase::binding::attachment_definition()),
-            ]);
+            let setup = fixture().batch(0, vec![Mutation::Define(fixture().def("scopes"))]);
             applied(adapter.submit_batch(&setup).await.map_err(|error| format!("define on {}: {error}", adapter.target.name))?)?;
             Ok(adapter)
         };
-        let local = Box::new(open(local, Route::Member(home.clone(), cell.clone())).await?);
-        open(root, Route::Root { pool: home, local, cell }).await
+        let local = Box::new(open(local, Route::Member(home.clone())).await?);
+        open(root, Route::Root { pool: home, local }).await
     }
 
-    async fn mint(&mut self, tag: u8, nonce: u8) -> Result<BoundUnit> {
-        let cell = match &self.route {
-            Route::Root { cell, .. } | Route::Member(_, cell) => cell(&place(tag), &[tag; 32]),
-            Route::Direct => return Err("missing family fixture".into()),
+    pub(super) async fn family_scope_keys(&mut self) -> Result<()> {
+        let key = vec![0, 255];
+        let put = |retry, scope| {
+            let mut image = row(b"place", retry, "scoped");
+            image.units = [scope].into();
+            fixture().batch(retry, vec![Mutation::Put { table: fixture().def("scopes").table, row: image }])
         };
-        BoundUnit::new_dated(cell, u64::try_from(now().0 / 1000)?, [nonce; 10])
-            .ok_or_else(|| "invalid binding mint time".into())
-    }
-
-    async fn put_bound(&mut self, retry: u8, binding: BindingRef) -> Result<Decision> {
-        let batch = fixture().batch(retry, vec![Mutation::PutBound {
-            table: fixture().def("unit_bindings").table,
-            row: row(&binding.place, retry, "bound"),
-            bindings: vec![binding],
-        }]);
-        self.submit_batch(&batch).await.map_err(|error| format!("{} put {retry}: {error}", self.target.name).into())
-    }
-
-    async fn propose(&mut self, tag: u8) -> Result<BoundUnit> {
-        let unit = self.mint(tag, tag).await?;
-        applied(self.put_bound(tag, reference(tag, BindingIntent::Propose(unit))).await?)?;
-        Ok(unit)
-    }
-
-    pub(super) async fn ordered_proposals(&mut self) -> Result<()> {
-        let current = self.propose(1).await?;
-        applied(self.put_bound(2, reference(1, BindingIntent::Propose(current))).await?)?;
-        let binding_ref = reference(1, BindingIntent::Propose(self.mint(1, 2).await?));
-        let refused = self.put_bound(3, binding_ref.clone()).await?;
-        assert!(refused.refuses(&Refusal::BindingConflict { mutation: 0, current, binding_ref_index: 0, binding_ref }), "{refused:?}");
-        Ok(())
-    }
-
-    async fn descendant(&mut self, tag: u8) -> Result<(DatabaseId, BoundUnit)> {
         let Route::Root { local, .. } = &mut self.route else { return Err("missing local child".into()) };
-        Ok((DatabaseId(local.target.id), local.propose(tag).await?))
-    }
-
-    pub(super) async fn binding_lineage(&mut self) -> Result<()> {
-        let (descendant, unit) = self.descendant(4).await?;
-        applied(self.put_bound(4, reference(4, BindingIntent::Attach { unit, descendant })).await?)?;
-        let delete = fixture().batch(5, vec![Mutation::Delete {
-            table: binding::attachment_table(), place: place(4), id: unit.anchor().digest().0.to_vec(), units: Default::default(),
-        }]);
-        assert_eq!(self.submit_batch(&delete).await?, Decision::Refused(Refusal::InvalidMutation { mutation: 0 }));
-        Ok(())
-    }
-
-    pub(super) async fn binding_adoption(&mut self) -> Result<()> {
-        let (descendant, unit) = self.descendant(6).await?;
-        applied(self.put_bound(6, reference(6, BindingIntent::Adopt { unit, descendant })).await?)?;
-        applied(self.put_bound(7, reference(6, BindingIntent::Existing(unit))).await?)?;
+        applied(local.submit_batch(&put(1, key.clone())).await?)?;
+        let erase = Mutation::Erase(EraseUnits { units: [key.clone()].into(), permit: [7; 32], requested_at: None });
+        applied(self.submit_batch(&fixture().batch(2, vec![erase])).await?)?;
+        let Route::Root { local, .. } = &mut self.route else { return Err("missing local child".into()) };
+        let refused = local.submit_batch(&put(3, key.clone())).await?;
+        assert!(refused.refuses(&Refusal::Erased { mutation: 0, unit: key }), "{refused:?}");
+        applied(local.submit_batch(&put(4, vec![0, 255, 0])).await?)?;
         Ok(())
     }
 }

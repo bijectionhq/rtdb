@@ -795,24 +795,6 @@ mod tests {
         })
     }
 
-    fn assert_retired_generation_attachment_is_refused<M: Name + Default>(tags: &[u32]) {
-        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: Some(9) };
-        let old_field = nested_fields(&[4], &unit.encode_to_vec());
-        let frame = nested_fields(tags, &old_field);
-        assert!(M::decode(frame.clone()).is_ok());
-        let status = decode_checked_request::<M>(frame, &DecodeMemory::alone()).err().unwrap();
-        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-    }
-
-    #[test]
-    fn retired_generation_attachment_refuses_a_submit() {
-        for tags in [&[5, 3][..], &[5, 22, 1], &[6, 3, 3], &[6, 3, 22, 1]] {
-            assert_retired_generation_attachment_is_refused::<proto::SubmitRequest>(tags);
-        }
-    }
-
     fn assert_retired_field_is_refused<M: Name + Default>(tags: &[u32]) {
         assert_retired_frame_is_refused::<M>(nested_fields(tags, &[]));
     }
@@ -825,6 +807,12 @@ mod tests {
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 
+    #[test]
+    fn retired_scope_fields_refuse_a_submit() {
+        for tags in [&[5, 3, 4][..], &[5, 3, 5], &[5, 22], &[5, 6, 4], &[5, 6, 6], &[33]] {
+            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
+        }
+    }
 
     #[test]
     fn retired_custody_fields_refuse_a_submit() {
@@ -868,11 +856,10 @@ mod tests {
     }
 
     #[test]
-    fn repeated_generation_attachment_survives_write_frame_admission() {
-        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: Some(9) };
-        let put = proto::Put { generation_units: vec![unit], ..Default::default() };
+    fn repeated_scope_key_survives_write_frame_admission() {
+        let put = proto::Put { scope_keys: vec![Bytes::from_static(b"opaque")], ..Default::default() };
         let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
-        let old_field = nested_fields(&[4], &put.generation_units[0].encode_to_vec());
+        let old_field = nested_fields(&[4], &put.scope_keys[0]);
         frame.extend_from_slice(&nested_fields(&[10, 2], &old_field));
         let decoded = decode_checked_request::<proto::SubmitRequest>(frame.into(), &DecodeMemory::alone()).unwrap();
         assert_eq!(decoded.mutations[0].op.as_ref(), Some(&proto::mutation::Op::Put(put)));
@@ -1133,8 +1120,6 @@ mod tests {
         let totals = [proto::TableStorageTotalsQuery { database_id: zero, expected_head_version: Some(1) }];
         assert_eq!(DecodedTotalsRequest::try_from(TotalsBatch(&totals)).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
-
-
 
     #[test]
     fn an_archive_answers_an_exact_read_of_a_named_database_and_nothing_of_its_writer() {

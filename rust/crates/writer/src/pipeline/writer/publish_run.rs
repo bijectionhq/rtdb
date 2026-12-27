@@ -26,18 +26,11 @@ pub enum Ask<T, D> {
     Retire,
 }
 
-/// What a sent decision gave.
-pub struct Decided<R> {
-    pub receipt: R,
-    /// The caller asks again with more evidence. The writer only judged the publication, so there is nothing to settle.
-    pub again: bool,
-}
-
 /// `Unknown` says that an earlier send may have been applied, or this one. The other failures exclude both.
 pub enum Told<R, D, E> {
     Found(Outcome<Option<R>, E, E>),
     Prepared(Outcome<D, E, E>),
-    Decided(Outcome<Decided<R>, E, E>),
+    Decided(Outcome<R, E, E>),
     /// The answer to [`Ask::Settle`] and to [`Ask::Retire`].
     Settled(Outcome<(), E, E>),
 }
@@ -80,8 +73,6 @@ pub uninterp spec fn lost() -> bool;
 pub uninterp spec fn applied() -> bool;
 /// The receipt is the answer to this publication: what the log recorded, or a refusal that no record needs.
 pub uninterp spec fn answer_of<R>(receipt: R) -> bool;
-/// The writer judged the publication so for want of evidence, and recorded nothing.
-pub uninterp spec fn judged<R>(receipt: R) -> bool;
 /// The caller's order was checked, and the decision is the one for its parts.
 pub uninterp spec fn admitted<D>(decision: D) -> bool;
 /// The writer finished what the standing decision owes.
@@ -102,7 +93,7 @@ pub open spec fn answered<T, R, D, E>(ask: Ask<T, D>, told: Told<R, D, E>) -> bo
             &&& excluded(outcome) ==> !earlier()
         }
         (Ask::Decide(_), Told::Decided(outcome)) => {
-            &&& outcome matches Outcome::Done(decided) ==> if decided.again { judged(decided.receipt) } else { answer_of(decided.receipt) }
+            &&& outcome matches Outcome::Done(receipt) ==> answer_of(receipt)
             &&& excluded(outcome) ==> !applied()
         }
         (Ask::Settle, Told::Settled(outcome)) => outcome is Done ==> settled(),
@@ -145,7 +136,7 @@ impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publis
 
     open spec fn meets(goal: (), end: Result<R, Refusal<E>>) -> bool {
         match end {
-            Ok(receipt) => (answer_of(receipt) && settled()) || judged(receipt),
+            Ok(receipt) => answer_of(receipt) && settled(),
             Err(Refusal::NotSent(_)) => !earlier(),
             Err(Refusal::TurnedDown(_)) => !earlier() && !applied(),
             Err(Refusal::Open(_)) | Err(Refusal::Unsettled(_)) => true,
@@ -182,11 +173,8 @@ impl<T, R, D, E> Plan<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publi
                 Outcome::Unknown(why) => Next::Done(Err(Refusal::Open(why))),
             },
             (PublishRun::Deciding, Told::Decided(outcome)) => match outcome {
-                Outcome::Done(Decided { receipt, again }) => if again {
-                    Next::Done(Ok(receipt))
-                } else {
-                    Next::Ask(Ask::Retire, PublishRun::Settling { receipt, fresh: true })
-                },
+                Outcome::Done(receipt) =>
+                    Next::Ask(Ask::Retire, PublishRun::Settling { receipt, fresh: true }),
                 Outcome::Refused(why) | Outcome::NotDone(why) => Next::Done(Err(Refusal::TurnedDown(why))),
                 Outcome::Unknown(why) => Next::Done(Err(Refusal::Open(why))),
             },

@@ -7,9 +7,9 @@ use super::*;
 
 /// One table of each kind the engine reads as its own: the receipts, times and deadlines of the log, the constraint
 /// counts, the typed registry, a hold, a bound, a typed table and the index beside it.
-const OWNED: [&str; 11] = [
+const OWNED: [&str; 8] = [
     "rtdb.receipts", "rtdb.batches", "store.group_counts", "xt.txs", "rtdb._tables",
-    "rtdb.unit_bindings", "rtdb.bounds", "app.docs", "app.docs$changes",
+    "rtdb.bounds", "app.docs", "app.docs$changes",
 ];
 
 fn refused(name: &str, error: &Anomaly) {

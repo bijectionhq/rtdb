@@ -18,7 +18,7 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
     };
     Receipt {
         key: key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, decision: None, 
+        erasure: None, adapter: Some(evidence), reservation_guard: None, decision: None,
     }
 }
 
@@ -34,8 +34,6 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
     pub(in crate::transact) legal_erasure_bound: std::time::Duration,
-    /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
-    pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
@@ -44,7 +42,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_>) -> Result<Decision<'v>> {
-    let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
+    let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let principal = &adapter.principal;
     let submit = &adapter.submit;
@@ -116,20 +114,9 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
     let predecessor_through = judgment_step::read_through(request.validates_only(), position).map(Version);
     let mut predecessor = ViewPredecessor::read(
-        view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
+        view, request.key.clone(), adapter, assigned, answer_replays, predecessor_through,
     )?;
-    let binding_at = judgment_step::binding_clock(assigned.map(|time| time.0), view.cut.system_time.0);
-    let binding_commit = judgment_step::census_time(
-        census_moment.map(|time| time.0), binding_at, view.meta().census_fold().moment_time().0,
-    );
-    // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
-    predecessor.binding_time = rtdb_typed_model::erase::binding::BindingTime::new(witnessed_lower,
-        adapter.binding_retirement.map(|retirement| {
-            let commit = Timestamp(judgment_step::mint_clock(binding_commit, retirement.retired_through.map(|time| time.0)));
-            (commit, retirement.windows.w_floor, retirement.windows.skew_ceil)
-        }));
     predecessor.global_through = Version(position.saturating_sub(1));
-    let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
     let cached_fingerprint = std::cell::OnceCell::new();
     let fingerprint = |submit: &adapter::Submit| {
         cached_fingerprint
@@ -140,10 +127,8 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         predecessor.awaited.take();
         predecessor.lacking.take();
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,
-            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
+            Some(Version(position)), adapter.work.as_ref(),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
-            Err(Refusal::BindingUnread { binding, carrier }) =>
-                predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
             Err(Refusal::BoundUnread { keys }) => {
                 predecessor.read_bound_rows(view, keys)?;
             }
@@ -169,21 +154,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     };
     let resolution = match resolved {
         Ok(resolution) => resolution,
-        Err(Refusal::DescendantBindingUnread { bindings }) => {
-            use rtdb_typed_model::erase::binding::AdoptionRefusal;
-
-            let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or_else(invalid_record)?;
-            let evidence = predecessor.binding_adoption().ok_or_else(invalid_record)?;
-            let pending = submit.ops.iter()
-                .flat_map(adapter::Mutation::binding_refs).filter(|binding| {
-                binding.intent.descendant() == Some(descendant)
-                    && visibility.admits_write_label(&binding.place)
-                    && matches!(evidence.witness(binding, binding.intent.unit(), descendant), Err(AdoptionRefusal::ProbeRequired))
-            }).cloned().collect::<BTreeSet<_>>();
-            let refusal = Refusal::DescendantBindingUnread { bindings: pending.into_iter().collect() };
-            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-        }
-        Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
         Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_domain::scope::ProtectedRowUnreadable.into()),
         Err(refusal) => {
@@ -250,7 +220,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
-        BatchOutcome::Writes { writes, bindings, rows_owed, .. } => {
+        BatchOutcome::Writes { writes, rows_owed, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit.ops.as_slice());
@@ -261,14 +231,8 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                         .and_then(|table| submit.incompatible_definition(&table)).ok_or_else(invalid_record)?;
                     return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
                 }
-                Err(NotApplied::Failed(error)) => {
-                    let resolved = error.erased_unit().is_some_and(|unit| {
-                        bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
-                    });
-                    return Err(if resolved { crate::errors::binding_replan() } else { error });
-                }
+                Err(NotApplied::Failed(error)) => return Err(error),
             }
-            then.record_binding_premises(bindings)?;
             then.check_constraints(visibility)?;
             let mut decided = then.into_decided();
             let selected = submit.ops.as_slice();
@@ -284,7 +248,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 rtdb_fold_persisted::history::DbHead::require_owner_counter_retry_bound(&edit)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
             }
-            decided.metadata.set_generation_floors(rtdb_typed_model::generation_floor::GenerationFloors::of_arm(selected));
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
@@ -330,7 +293,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure,
-        adapter: Some(evidence), reservation_guard: None, decision: None, 
+        adapter: Some(evidence), reservation_guard: None, decision: None,
     };
     let census_moment = Timestamp(judgment_step::census_time(
         census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
@@ -347,7 +310,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
-            adapter_frame: Some(frame), 
+            adapter_frame: Some(frame),
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
         },
         typed: Some(typed),
@@ -398,17 +361,3 @@ fn index_building() -> Anomaly {
     Anomaly::from_code(crate::errors::INDEX_BUILDING, "A define names an index its table stages that is still being backfilled")
 }
 
-#[cfg(test)]
-#[test]
-fn a_binding_uses_the_grant_before_applying_the_retirement_bound() {
-    use judgment_step::{binding_clock, census_time, mint_clock};
-    let clock = binding_clock(Some(-8), 3);
-    assert_eq!(clock, -8);
-    assert_eq!(binding_clock(None, 3), 3);
-    assert_eq!(census_time(None, clock, 1), 1);
-    let granted = census_time(Some(-3), clock, 1);
-    assert_eq!(granted, -3);
-    assert_eq!(mint_clock(granted, Some(-2)), -2);
-    assert_eq!(mint_clock(granted, Some(-4)), -3);
-    assert_eq!(mint_clock(i64::MIN, None), i64::MIN);
-}

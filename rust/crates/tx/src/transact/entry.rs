@@ -17,14 +17,13 @@ use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_typed_model::instant::Edit;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, FenceEdits, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::DecisionBinding;
-use rtdb_typed_model::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -45,7 +44,6 @@ pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
     staging: Option<StagingRootEdit>,
-    generation_floors: Option<GenerationFloors>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
@@ -67,10 +65,9 @@ impl Metadata {
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
     pub fn is_empty(&self) -> bool {
-        entry_step::metadata_is_empty(self.has_stored_edits(), self.generation_floors.is_some())
+        !self.has_stored_edits()
     }
 
-    // The applied branch and request bind the raises even when there are no owner sections.
     fn has_stored_edits(&self) -> bool {
         entry_step::metadata_has_stored_edits(
             self.has_non_staging_edits(),
@@ -94,22 +91,6 @@ impl Metadata {
         self.custody_edep = cover
             .filter(|_| entry_step::custody_edep_applicable(writes_edep(effects), self.instant_edits().is_empty()))
             .map(CustodyEdep);
-    }
-
-    pub fn generation_floors(&self) -> Option<&GenerationFloors> {
-        self.generation_floors.as_ref()
-    }
-
-    pub(super) fn set_generation_floors(&mut self, floors: GenerationFloors) {
-        self.generation_floors = (!floors.is_empty()).then_some(floors);
-    }
-
-    pub(super) fn check_generation_floors(&self, ops: &[rtdb_typed_model::submit::Mutation]) -> Result<()> {
-        let expected = GenerationFloors::of_arm(ops);
-        if self.generation_floors() != (!expected.is_empty()).then_some(&expected) {
-            return Err(invalid_record());
-        }
-        Ok(())
     }
 
     pub fn owner_counter_edit(&self) -> Option<&OwnerCounterEdit> { self.owner_counter_edit.as_ref() }
@@ -190,9 +171,6 @@ impl Metadata {
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
         }
-        if let Some(raised) = self.generation_floors() {
-            head = head.with_generation_floors(raised);
-        }
         if let Some(edits) = self.fence_edits() {
             let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
             head = head.with_fence_floors(folded.register);
@@ -227,7 +205,6 @@ impl Metadata {
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
             staging: self.staging.clone(),
-            generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
@@ -303,7 +280,6 @@ impl Metadata {
             defines,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
-            generation_floors: None,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
             instant_series: message.instant_series.map(owner_section_of).transpose()?,
@@ -388,7 +364,6 @@ pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     hold: Option<ScopedHoldEdit>,
     staging: Option<StagingRootEdit>,
-    generation_floors: Option<GenerationFloors>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
@@ -418,7 +393,6 @@ impl MetadataSections {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             staging: self.staging.clone(),
-            generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
@@ -458,7 +432,6 @@ impl MetadataSections {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
             staging: entry.decode_section()?,
-            generation_floors: derived.generation_floors.clone(),
             fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
             instant_series: entry.decode_section()?,
@@ -477,7 +450,6 @@ fn writes_edep(effects: &[Effect]) -> bool {
         effect.written_table().is_some() || effect.is_erase()
     })
 }
-
 
 impl ResolvedTransact {
     fn check_erasure_marker_effects(&self) -> Result<()> {
@@ -551,7 +523,6 @@ impl ResolvedTransact {
                 || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
     }
 
-
     pub fn custody_edep(&self) -> Option<u64> {
         self.metadata.custody_edep.map(|section| section.0)
     }
@@ -581,8 +552,6 @@ impl ResolvedTransact {
         Ok(())
     }
 
-
-
 }
 
 impl ResolvedTransact {
@@ -602,7 +571,6 @@ impl ResolvedTransact {
     /// Finalizes the staged root after the selected effects have named the units they close.
     /// Returns the metadata sections of the settled record, which [`Self::settled_entry`] encodes.
     pub(crate) fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<MetadataSections> {
-        if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
         let mut metadata = MetadataSections::from_entry(entry, &self.metadata)?;
         metadata.staging = Some(edit.clone());
         self.metadata.settle_staging(edit);
@@ -751,10 +719,8 @@ impl EntryBatch {
         entry: &Entry, admit_trust: impl FnOnce() -> Result<()>,
     ) -> Result<Option<Self>> {
         match entry_step::entry_section_gate(
-            entry.section(GenerationFloorSection::NAME).is_some(),
             entry.section("rtdb.fold.AnchorAttempts").is_some(),
         ) {
-            entry_step::EntrySectionGate::InvalidRecord => return Err(invalid_record()),
             entry_step::EntrySectionGate::ExtensionUnsupported => return Err(rtdb_format::log_record::extension_unsupported()),
             entry_step::EntrySectionGate::Ok => {}
         }

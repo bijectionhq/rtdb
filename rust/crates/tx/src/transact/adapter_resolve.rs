@@ -43,7 +43,6 @@ use rtdb_index::section::{SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};
 use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 
-
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.
 pub use rtdb_domain::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;
 
@@ -68,7 +67,6 @@ fn entity_id(id: &[u8]) -> EntityId {
 mod adapter_resolve_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis_held;
-mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -89,16 +87,12 @@ mod predecessor_step;
 mod read_pieces;
 mod replay;
 
-pub use binding::probe_single_log_descendant_bindings;
-pub(super) use binding::require_vacant_unit_binding;
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{Lowered, LoweredOp, closed_units, lower};
 pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
 pub(super) use replay::check_record;
 
 use adapter_resolve_w35_step::{Miss, Retention, missed, shortest};
-use binding::{binding_unit_state, unit_binding_state};
-use predecessor_step::BindingUnitStatus;
 pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
 pub(super) use predecessor::Piece;

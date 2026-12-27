@@ -173,12 +173,6 @@ impl AnswerFloor {
 
 pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
-#[derive(Clone, Copy, Debug)]
-pub struct BindingRetirement {
-    pub windows: rtdb_erase_ledger::retirement::RetirementWindows,
-    pub retired_through: Option<Timestamp>,
-}
-
 /// Bind the client cover without changing the fingerprint of an unstamped order.
 pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest {
     if !model_step::should_bind_fingerprint(cover.is_some()) { return base; }
@@ -222,10 +216,6 @@ impl GuardedWrite {
     pub fn settle_publication(self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
         let (next, held) = (edit.next.charged_bytes(), edit.predecessor.charged_bytes());
         Ok(self.releasing(edit, next, held)?)
-    }
-
-    pub fn binding_adoption(&self) -> Option<&rtdb_typed_model::erase::binding::AdoptionEvidence> {
-        self.adapter.as_ref()?.binding_adoption.as_deref()
     }
 
     /// The closed units that this write looked up.
@@ -321,7 +311,6 @@ impl Cell {
         }
     }
 }
-
 
 fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
     let require_unique_op = adapter.submit.all_ops()

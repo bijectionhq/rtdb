@@ -145,7 +145,6 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/kept_evidence.rs` | `floor_raised` | `let Ok(Some(..)) else return` | How much evidence may go? | safe | All of it stays. |
 | `writer/src/pipeline/erasure.rs` | `due_report` | `Err(_) => true` | Is collection pending? | safe | Pending. |
 | `writer/src/pipeline/erasure.rs` | `report_due`, `resolve_after_burst` | `let Ok else return` | Is this still the writer? | safe | Nothing is reported or resolved. |
-| `writer/src/pipeline/erasure/adoption.rs` | `admit_unit_bindings` | `Err(_) => unavailable` | Can this birth be read? | safe | Recorded as its own answer, `unavailable_births`. |
 | `writer/src/pipeline/flush.rs` | `prepare`, `resident` | `published_table(..).ok()` | When was this table last erased? | safe | The table is not registered. The catalog step refuses the publication, and both reads compare the same way. |
 | `writer/src/pipeline/flush.rs` | `job_root`, `job_root_leased` | `.ok()?` | Is there a root to build on? | safe | No job is prepared. |
 | `writer/src/pipeline/fork.rs` | `still_applies` | `let Ok else false` | Does the scan still apply? | safe | It is scanned again. |

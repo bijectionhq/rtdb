@@ -43,10 +43,6 @@
     "typed.describe",
     "typed.family-admission",
     "typed.fuse-source-projection",
-    "typed.generation-floor",
-    "typed.generation-lease",
-    "typed.generation-units",
-    "typed.generation-units-multi",
     "typed.held-answer",
     "typed.held-answer-interest",
     "typed.held-unit-erasure",
@@ -55,7 +51,6 @@
     "typed.live-section-repair",
     "typed.observation-standing",
     "typed.on-expire-fold",
-    "typed.ordered-unit-binding-proposals",
     "typed.place-set-exact-destination",
     "typed.place-set-indexed-guard",
     "typed.place-set-indexed-interest",
@@ -75,17 +70,14 @@
     "typed.refusal-query-work",
     "typed.refusal-submit-work",
     "typed.rows-end-early",
+    "typed.scope-keys",
     "typed.shared-answer-recipe-budget",
     "typed.speculative-read",
     "typed.stage-lease",
     "typed.table-versions",
     "typed.total-frame",
-    "typed.unit-binding-adoption",
-    "typed.unit-binding-lineage",
-    "typed.unit-id-minimum",
     "typed.unwitnessed-read",
     "typed.vector-closed-distance",
-    "typed.vector-route",
-    "units.home-prefix"
+    "typed.vector-route"
   ]
 }

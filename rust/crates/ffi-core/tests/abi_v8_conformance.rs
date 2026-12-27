@@ -339,7 +339,7 @@ fn an_erased_unit_is_gone_for_every_later_read() {
     assert_eq!(read(database).len(), 2);
 
     let erase = |listed| change(wire::change::Change::Erase(data::EraseUnits {
-        units: vec![unit.to_vec().into()], permit_digest: vec![1; 32].into(), generation_units: vec![],
+        units: vec![unit.to_vec().into()], permit_digest: vec![1; 32].into(),
         requested_micros: None, listed,
     }));
     let write = write(database, 4);

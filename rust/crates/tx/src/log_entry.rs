@@ -64,7 +64,7 @@ pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
             Effect::EraseVersions { .. } | Effect::RowsOwed { .. } => HoldMask::Unbound,
             | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. }
             | Effect::EraseIid { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. }
-            | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => continue,
+            | Effect::FoldExpired { .. } => continue,
         };
         mask = log_entry_step::hold_mask(mask, next);
     }
@@ -777,14 +777,8 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     changes_beyond_erasure(tx)
 }
 
-/// Whether the generation floors or the effects of `tx` commit anything beyond erasure.
+/// Whether the effects of `tx` commit anything beyond erasure.
 fn changes_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
-    if log_entry_step::tx_generation_floors_commit_beyond(
-        tx.metadata().generation_floors().is_some(),
-        tx.decoded_request().ok().and_then(|request| request.submission()).is_some(),
-    ) {
-        return true;
-    }
     if !log_entry_step::tx_effects_need_erasure_check(
         tx.effects().iter().any(Effect::commits_beyond_erasure),
         tx.is_router_retirement(),
@@ -899,7 +893,6 @@ mod tests {
     use rtdb_value::coord::Version;
 
     use super::*;
-
 
     #[test]
     fn hold_gate_resolves_exact_erase_units_only_from_its_own_family_erase_batch() {

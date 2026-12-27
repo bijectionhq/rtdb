@@ -57,10 +57,7 @@ fn lags_an_erase(error: &Anomaly) -> bool {
 }
 
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
-    let has_bound_or_binding = request.adapter_submit().is_some_and(|(_, submit)| {
-        submit.all_ops().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
-    });
-    decision_step::needs_erasure_admit_flags(request.uses_erasure(), has_bound_or_binding)
+    request.uses_erasure()
 }
 
 /// Residual read work handed back from Resolve when a non-pinned member misses its snapshot.
@@ -765,13 +762,12 @@ impl Writes<'_> {
     async fn fresh_census_moment(&mut self, request: &GuardedWrite, upper: Timestamp) -> Result<Timestamp> {
         use decision_step::CensusSource;
 
-        match decision_step::census_source(request.publication_live_until().map(|t| t.0), request.has_generation_lease()) {
+        match decision_step::census_source(request.publication_live_until().map(|t| t.0)) {
             CensusSource::Live(cutoff) => {
                 let at = self.database.publication_decision_time(upper)?;
                 self.database.require_live_publication_time(at, Timestamp(cutoff)).await?;
                 Ok(at)
             }
-            CensusSource::Publication => self.database.publication_decision_time(upper),
             CensusSource::Ordinary => self.database.census_moment_at(upper),
         }
     }
@@ -1491,7 +1487,6 @@ impl WriterCore {
 
     /// Recovers the writer from a failed decision. `Ok` asks for another attempt, and an error is the answer.
     async fn recover_or_answer(&mut self, error: Anomaly, started: bijection_effects::Tick) -> Result<()> {
-        if error.code == rtdb_tx::errors::BINDING_REPLAN { return Err(error); }
         Box::pin(self.writes().recover_after_failure()).await;
         let retries = match decisions_w31_step::after_failure(error.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
             decisions_w31_step::Failed::Waits => self.waits_for_reserve(started).await,
@@ -1655,7 +1650,6 @@ impl WriterCore {
         self.require_ordered_authority(request, order, require_dedicated_turn).await
     }
 
-
     /// Checks the grant or the bound epoch of a typed order, and the dedicated turn that it asks for.
     async fn require_ordered_authority(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, require_dedicated_turn: bool,
@@ -1774,11 +1768,6 @@ impl WriterCore {
         // (Forks::refuse_pin_request). A validation arms nothing.
         self.forks().refuse_pin_request(request.key.as_bytes()).await?;
         let receipt = unsent.answer(self).await?;
-        if matches!(&receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Unrecorded(
-            rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },
-        ))) {
-            return Ok(SerialReceipt { receipt, new_position: None });
-        }
         self.end_serial_attempt(request, receipt.replayed).await?;
         Ok(self.finish_transaction_replay(receipt).await?)
     }
@@ -2484,7 +2473,6 @@ pub(super) mod tests {
         assert_eq!(footprints[0].position(), grant.version.0);
         assert_eq!(effects.len(), 1);
     }
-
 
     #[tokio::test]
     async fn decide_group_rebinds_multi_row_batches_identically_to_fresh_dispatch() {

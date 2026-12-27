@@ -32,7 +32,7 @@ use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_typed_model::{
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, instant::{self, Op, Sample},
+    instant::{self, Op, Sample},
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
@@ -116,15 +116,15 @@ impl Markers {
         blob
     }
 
-    fn needles(&self, claimed: &BoundUnit) -> Needles {
+    fn needles(&self, claimed: &[u8]) -> Needles {
         let mut needles = Needles::default();
         for name in TEXTS.into_iter().chain(FORK_TEXTS).chain([KEPT, "unit"]) { needles.text(name, &self.bytes(name)); }
         needles.digest("row.key digest", &Sha256::digest(adapter_key(&self.bytes("row.key"))));
         needles.digest("unit digest", &Sha256::digest(self.unit()));
         needles.text("claim.unit", &self.claimed_unit());
-        needles.digest("claim.unit digest", &Sha256::digest(claimed.bytes()));
+        needles.digest("claim.unit digest", &Sha256::digest(claimed));
         needles.digest(STAYS[0], &KeyId::of(&self.unit()).0);
-        needles.digest(STAYS[1], &KeyId::of(&claimed.bytes()).0);
+        needles.digest(STAYS[1], &KeyId::of(claimed).0);
         needles.number("row.lon", self.degrees("row.lon", 170.0).to_bits());
         needles.number("row.lat", self.degrees("row.lat", 80.0).to_bits());
         needles.number("row.amount", self.amount() as u64);
@@ -474,7 +474,8 @@ async fn write(schedule: Schedule) -> Written {
     let mut root = world.cell.writer(DATABASE, 1).await;
     root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
     let epoch = root.writes().adapter_writer().await.unwrap().epoch;
-    let (unit, place) = (markers.unit(), ScopeTagColumn { column: "_place".into() });
+    let unit = markers.unit();
+    let claimed = markers.claimed_unit();
 
     world.cell.at(10 * DAY);
     let mut valid = indexed_by_value();
@@ -488,7 +489,6 @@ async fn write(schedule: Schedule) -> Written {
         // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
         adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNT.to_owned()].into() },
         adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
-        adapter::Mutation::DefineGoverned { def: rtdb_typed_model::erase::binding::definition(), visibility: place },
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.
     let mut pair = put_unit(&markers.bytes("pair.key"), b"pair", &unit);
@@ -499,15 +499,8 @@ async fn write(schedule: Schedule) -> Written {
         slice(&markers), sample(&markers), text_row(&markers, "one"), put_value(b"kept", &markers.bytes(KEPT)),
     ]).await;
 
-    let (claim, subject) = (b"singleton".to_vec(), *markers.bytes("claim.subject").first_chunk::<32>().unwrap());
-    let key = rtdb_value::place::row_key(&claim, &subject);
-    let rtdb_domain::cell::Cell::At(at) = rtdb_tx::typed::placer::place_row(&root.head(), &binding::table(), &key).unwrap()
-        else { panic!("a binding has a numeric cell") };
-    let claimed = BoundUnit::new_dated(at, (10 * DAY / 1_000) as u64, markers.claimed_unit()).unwrap();
-    let adapter::Mutation::Put { table, row } = put_value(b"carrier", &markers.bytes("claim.carrier")) else { unreachable!() };
-    let bindings = vec![BindingRef { place: claim, subject, intent: BindingIntent::Propose(claimed) }];
     let blind = ScopeFilter::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
-    let request = submission(&world.cell, &root, 3, vec![], vec![adapter::Mutation::PutBound { table, row, bindings }]);
+    let request = submission(&world.cell, &root, 3, vec![], vec![put_unit(&markers.bytes("claim.subject"), &markers.bytes("claim.carrier"), &claimed)]);
     let bound = root.writes().adapter_submit(epoch, PRINCIPAL, request, blind).await.unwrap();
     assert!(matches!(bound.adapter, Some(Evidence::Applied { .. })), "{bound:?}");
 
@@ -556,7 +549,7 @@ async fn write(schedule: Schedule) -> Written {
         writer.forks().retained_root(None).await.unwrap();
         fork = Some(writer);
     }
-    Written { needles: markers.needles(&claimed), world, root, fork, epoch, erased: [unit, claimed.bytes().to_vec()].into() }
+    Written { needles: markers.needles(&claimed), world, root, fork, epoch, erased: [unit, claimed.to_vec()].into() }
 }
 
 impl Written {

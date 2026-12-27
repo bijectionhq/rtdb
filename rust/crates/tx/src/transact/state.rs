@@ -201,25 +201,14 @@ fn adapter_staged_and_witnesses_plain(adapter: &AdapterSubmission) -> bool {
     )
 }
 
-fn adapter_binding_plain(adapter: &AdapterSubmission) -> bool {
-    adapter.binding_retirement.is_none()
-        && adapter.binding_adoption.as_ref().is_none_or(|adoption| {
-            rebind_step::empty_adoption(
-                adoption.frontiers.is_empty(), adoption.births.is_empty(),
-                adoption.probes.is_empty(), adoption.unavailable_births.is_empty(),
-            )
-        })
-}
-
 fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
     let fences_pub = state_step::plain_adapter_fences_and_pub(
-        adapter.span.is_none(), adapter.custody_edep.is_none(), adapter.generation_lease.is_none(),
+        adapter.span.is_none(), adapter.custody_edep.is_none(),
         adapter_fences_plain(adapter), adapter.work.is_none(), adapter_publication_plain(adapter),
     );
     let guards = state_step::plain_adapter_guards(
         adapter_staged_and_witnesses_plain(adapter),
         rebind_step::plain_turn(adapter.turn.attempt.is_none(), adapter.closed_ancestors),
-        adapter_binding_plain(adapter),
     );
     fences_pub && guards
 }
@@ -472,11 +461,11 @@ fn adapter_frame_write_rebindable(
 
 fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed_model::submit::Write>> {
     use rtdb_typed_model::judge::BatchOutcome;
-    let BatchOutcome::Writes { writes, bindings, erasures, .. } = frame.outcome() else {
+    let BatchOutcome::Writes { writes, erasures, .. } = frame.outcome() else {
         return None;
     };
     let clean = rebind_step::clean_outcome(
-        !writes.is_empty(), bindings.is_empty(), erasures.is_empty(),
+        !writes.is_empty(), erasures.is_empty(),
     );
     clean.then_some(writes)
 }
@@ -1111,7 +1100,6 @@ impl RebindableAppend {
     pub fn catalog_matches(&self, meta: &DbHead) -> bool {
         meta.changed_catalog() == self.prepared.meta.changed_catalog()
             && meta.admitted_schemas() == self.prepared.meta.admitted_schemas()
-            && meta.generation_floors() == self.prepared.meta.generation_floors()
             && meta.last_restore_marker() == self.prepared.meta.last_restore_marker()
             && meta.raised_floor() == self.prepared.meta.raised_floor()
             && meta.history_window() == self.prepared.meta.history_window()
@@ -2057,7 +2045,7 @@ impl TransactState {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_domain::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -2326,9 +2314,7 @@ fn attach_notice_metadata(
     };
     let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;
     // Every adoption path checked the arm and its erase ordinals before staging this notice.
-    // The post-commit head would also include closes from unrelated earlier decisions.
-    let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
-    Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
+    Ok(notice.with_erase_ordinals(ordinals).with_custody_edep(tx.custody_edep())
         .with_places(erased_places(effects, keys)))
 }
 
@@ -2395,8 +2381,6 @@ pub(crate) struct Input<'a> {
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
     pub(crate) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
-    /// Locates a typed row's place name under its table (SHARD-v2 R33).
-    pub(crate) typed_places: crate::typed::placer::TypedPlaces,
     /// The bound an erase's receipt stamps its legal deadline with ([`TransactState::legal_erasure_bound`]).
     pub(crate) legal_erasure_bound: std::time::Duration,
 }
@@ -2435,7 +2419,6 @@ pub(crate) fn bind_decision(decision: &mut super::decide::Decision<'_>, request:
     tx.receipt.decision = state_w47_step::receipt_binding(request.adapter.as_ref().map(|adapter| adapter.decision));
     tx.check_owner_sections()
 }
-
 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet, decide: impl Decide,
@@ -2479,7 +2462,6 @@ fn decision_misses<T>(reads: &Reads<'_>, result: &Result<T>) -> Option<BTreeSet<
     let misses = reads.misses();
     state_step::retry_decision(misses.len(), result.as_ref().is_err_and(db_writer::needs_reads), misses)
 }
-
 
 fn check_decision_time(tx: &ResolvedTransact, granted: Timestamp) -> Result<()> {
     if !keeps_grant(tx.receipt.system_time.0, granted.0) { return Err(invalid_record()); }

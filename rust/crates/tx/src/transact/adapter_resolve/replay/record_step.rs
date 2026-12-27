@@ -16,17 +16,6 @@ pub(super) enum Placing {
     Refused,
 }
 
-/// Whether a premise may say what it does. `created` tells of the binding that it names whether this batch created it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (created is Some && (says_created ==> created == Some(true))),
-))]
-pub(super) fn premise_holds(created: Option<bool>, says_created: bool) -> bool {
-    match created {
-        Some(created) => created || !says_created,
-        None => false,
-    }
-}
-
 /// Whether the settlement of a stage only gives bytes back, and at no time of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (timed || predecessor <= next),

@@ -15,9 +15,6 @@ The purge archive compares the same time and ordinals again before retiring the 
 The ledger and mark readers refuse retired fields, including anchor lists and historical publisher marks.
 Router retirement follows the original issuer's erase and waits for issuer coverage, judged landings and regional settlement.
 The due queue accepts only canonical Home router-retirement and hold-close invitations for these erase duties.
-A recovery journal can use a lineage attachment for a descendant-issued unit under the same ordered evidence as Adopt.
-The parent records the unit and subject in `rtdb.unit_lineage_attachments` until an Adopt creates the live binding.
-Family subject pages walk the two relations in order at each member's fixed intake cut under its current erase mask.
 
 See [the erasure specification](../../spec/erasure.allium).
 
@@ -306,7 +303,6 @@ The independent mask deadline participates even for an empty suffix.
 A nonempty minimum requires a fresh keeper upper bound strictly before the cutoff less the delivery margin.
 
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
-It preserves the joined protection-generation floors when retiring exact-generation evidence.
 For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.
 An application entry and an owner share both carry the recorded request and the submit frame.
 The recorded request (`family/request/recorded.rs`) retains the mutations applied or judged against a full bound.
@@ -340,7 +336,7 @@ No scan of older requests is needed at reopen.
 
 `db_writer::stage_over` applies the ordered series edits before `InstantSeriesManifest::close_at` rewrites samples and feed events.
 The exact set comes from `record_effect::closed_by` over marker puts and the family resolution bound to its issuer and position.
-A replacement closing unit A preserves the prior retraction, while closing B can leave that replacement visible under the same generation floor.
+A replacement closing unit A preserves the prior retraction, while closing B can leave that replacement visible.
 An inherited resolution has no adapter frame and needs no series metadata.
 This removes 34 bytes per distinct digest from the series delta and all section framing on a closure-only turn.
 For E effects and U emitted digests the projection costs O(E + U log(U + 2)) plus marker key decoding, with O(U) temporary space.
@@ -348,26 +344,14 @@ Rewriting still scans the retained series blocks and feed, checks each attachmen
 A failed rewrite leaves the prior head installed.
 The independent family ledger, markers and checkpointed retraction bits survive for their own observers.
 
-`GenerationFloors::purged` projects the arm before joining the predecessor, so a preceding close at 9 cannot turn this arm's close at 4 into a notice for 9.
-Exhaustion projects to the largest generation and an absent entry contributes nothing.
-Checkpoint, capped fork and restore retain the joined minimum even when the visible rows coincide.
-An old live lease for generation zero distinguishes an empty register from a close at zero.
-Keep this fence while a delayed write or restored owner can name the protection.
-Reusing the identity after dropping the fence can authorize an old wrapping, and reusing it with the fence can deny a new one.
-Exact unit digests and unpaid notices have separate observers and retirement conditions.
-A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
 ### The setting that shortens a ledger
 
 `domainStorage.eraseRetirement` is off, and it can't be switched on yet: a start whose configuration sets it is refused, and the refusal names the conditions that are open (`OPEN_CONDITIONS` in `rtdb_erase_ledger::retirement`). A condition leaves that list only by the commit that closes it. The rest of this section says what holds then.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
-Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares `typed.unit-binding-adoption` in `producers`.
-Startup returns `rtdb/format-unsupported` when it is missing.
 The conditions that a retirement rests on, each with its check, stand at `EnabledRetirement`.
 The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`).
 Both retirement setters and the retirement eligibility check require the checked authority.
-Retirement relies on landing adoption that proves unit liveness.
-An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
 A retired closure survives in the marker row of the database that ordered the erase, and in the runs. A fork cut before the erase, or a database restored to a cut before it, has no such row and asks the runs.
 There a write that names such a unit waits while the writer reads its page between two turns, and so does one whose free unit a filter admits by mistake, about one in a hundred for each run. A recovery image knows only its own closures and asks no run. The rights and the guards of the write are judged before.
 An erase that names a held unit names its own unit beside it, so both are in one marker decision and one ledger entry, and no database forgets the unit before its held unit.
@@ -1335,67 +1319,14 @@ A ledger that was lost together with its mark, before the end, looks like one th
 
 An end closes the masking mark before its disposal is admitted, also where no erase was ever issued and where the birth record is gone. So a publisher that was delayed adds no erase that the disposal did not judge. `require_ended_mark` holds every end to it: it refuses a mark that is still open, and tells an operator. Only a mark that was lost is let through, because nobody can close it, and the end flagged the relatives for it.
 
-## Ordered unit bindings
+## Erasure scope keys
 
-The shared binding judgement takes positive liveness at the append's predecessor.
-The caller seals the carrier under an exact unit and sends those same bytes as its proposal.
-The unit encodes the big-endian R97 cell, the ASCII tag `RTDBIND2`, six big-endian bytes of Unix milliseconds and ten bytes of minter entropy.
-Submit and Stage refuse an undated binding reference as `InvalidRequest` with `NotApplied`, regardless of intent.
-Replay, binding storage and descendant evidence require the dated format.
-Standalone units and units minted for Home rows use the big-endian `HOME_UNIT_PREFIX` published by the Data API.
-A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the cross-owner attachment path.
-A vacancy creates the proposed unit, and a live match attaches idempotently.
-A live mismatch in Submit or Publish returns the current unit, the selected mutation ordinal, and the zero-based index and exact value of the conflicting reference in that carrier's `PutBound.bindings`.
-The caller can use those coordinates to reseal the affected unit when the carrier has several bindings.
-An exact-match-only request refuses on vacancy.
-Wrapping-generation attachments retain their separate domain and floor.
-The create verdict requires a create-only live binding in the same decision as the carrier attachment.
-`typed.ordered-unit-binding-proposals` advertises the proposed-unit contract for `Mutation.put_bound`.
-Conflict coordinates then index the add's `bindings`.
-The database declares `rtdb.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.
-The create records the deciding position in `issued`.
-The declaration indexes both `by_unit` and `by_subject_issued_unit`.
-An erase names its units, and RTDB follows each one through every member of the fork family. No call looks for the units of a subject, and `rtdb.unit_bindings` is read only by the ordered judge and by the [descendant probe](#the-descendant-binding-probe).
-The batch can read or create this point internally, under the write grant for its binding label.
-The ordered judge checks every binding label in that batch before returning an expiry, point or closure judgment for any of its bindings.
-The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
-The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
-Stage checks and indexes the sealed proposal with the carrier's explicit attachments so a closure can refuse or retire those staged bytes.
-The closed refusal reports the mutation ordinal and echoes the exact submitted reference at its zero-based index in the carrier.
-An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
-A parked binding stays an internal replan.
-Local Stage checks the supplied proposals' anchor freezes before writing their bodies and again before installing the staging root.
-It preserves the existing closed-unit refusal for supplied bytes after closure and leaves the binding-point judgement to Publish.
-Home coordinates the install with the relevant anchor owners and the custodian.
-Only the custodian's share carries the directory edit, and Stage answers once the custodian has installed it.
-Publish rejudges only the selected binding before settling the parts.
-The judge reads the missing binding at the same predecessor using the selected carrier and its exact reference.
-A unit closure during candidate execution returns to the judge only when it names a unit in the selected binding verdicts.
-Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
-The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
-Once the erase commits and masks the binding, the proposal for the closed unit refuses and a fresh proposal can create the next incarnation.
-The marker row supplies closed-unit evidence after the live binding disappears.
-The applied arm in the recorded request names each proposal and the applied batch records only carriers with those exact attachments.
-Embedded derives the binding key's numeric cell from the fork-shared row IID key and supplies the same judge with its ordered row and family mask.
-The carrier share records the exact binding point and create or existing verdict after its marker.
-
-### The descendant binding probe
-
-`DescendantBindingProbe` is the one call that a node makes about another member of a fork family. The writer of a parent asks it before it adopts or attaches a unit that the birth of the descendant doesn't admit.
-It goes to a node of the same pool. The pool signature attests the authenticated principal, presented grant chain, canonical request digest, addressed member and deadline.
-The member verifies its pool's signature with expiry slack, opens the chain under its own pool roots and checks its tenancy, audience and catalog visibility.
-A hot member answers through its serving writer. A cold or ended one is read from its checked root and settled suffix through the read-only opener, and stays parked.
-A descendant in another pool has no receiver. Its adoption is refused with nothing recorded.
-The carrier can reuse a premise with a marker for its own carrier place.
-An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
-CU1 checks every binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
-Embedded databases use the same check against their explicit time witness and apply the same proposal horizon when opened with a witness window and maximum skew.
-Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
-An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
-The read checks member Write authority, member audience and write label, then opens the binding at the retained cut under the admitted family mask.
-Submit and Publish re-enter the decision only after the entire probe proves Live or NotLive for every requested point.
-Transport failure or incomplete coverage returns a typed refusal without publishing probe results.
-The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.
+Put, Delete and Retract supply a set of opaque byte strings in `scope_keys`.
+A key identifies the versions that carry exactly those bytes anywhere in the fork family.
+The writer checks every key at the deciding predecessor and refuses a closed key even on a removal with no matching row.
+The key bytes participate in the retry commitment and the stored version carries the same set.
+Row placement depends only on the ordinary row address.
+The caller retains its keys and names them directly in EraseUnits at the family root.
 
 ## Family-head proof preparation
 
@@ -1481,7 +1412,6 @@ The same control entry rewrites inherited samples even when the child accepts no
 `Work::batchable` and grant timing share `GuardedWrite::uses_erasure`.
 Native Erase and ErasePlaced in either arm and typed Erase in ops exclude foreground bursts, pre-publication bursts, concurrent intake and fill.
 A mixed request can have Write admission while still requiring serial resolution.
-PutBound and binding references need admission checks but do not issue erases.
 An exact retry must match the retained body, while a redacted key stays occupied and cannot supply an outcome.
 A firing refusal commits no erase.
 

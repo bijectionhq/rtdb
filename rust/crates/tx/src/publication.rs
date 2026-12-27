@@ -7,10 +7,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed_model::{
-    erase::binding::BindingRef, fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
+    fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
 use rtdb_typed_engine::judge::stage_rights::UnitWrite;
-use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, key_id::{UnitAnchorKey, KeyId}}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, key_id::KeyId}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;
@@ -77,18 +77,15 @@ pub enum StageLease {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PartError {
-    UnitIdTooShort,
     WriterControl,
     InvalidEncoding,
     MissingIncarnation,
     CellMismatch,
 }
 
-/// The units that the staged rows of one part carry, those that its binding references name included.
+/// The units that the staged rows of one part carry.
 pub struct StageUnits {
     units: BTreeSet<Vec<u8>>,
-    /// The unit of each binding reference, in part order.
-    bound: Vec<(crate::anchors::StageBindingLocation, Vec<u8>)>,
     /// What the Stage of the part looked up of them.
     looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
@@ -103,9 +100,6 @@ impl StageUnits {
 
     pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.units.iter() }
 
-    pub(crate) fn bound(&self) -> impl Iterator<Item = (crate::anchors::StageBindingLocation, &Vec<u8>)> {
-        self.bound.iter().map(|(location, unit)| (*location, unit))
-    }
 }
 
 fn is_writer_control(op: &Mutation) -> bool {
@@ -159,7 +153,6 @@ impl Part {
         self.guards.iter()
     }
 
-
     /// The canonical typed payload for durable part storage. Its enclosing stage record binds the publication and name.
     pub fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
@@ -178,9 +171,7 @@ impl Part {
 
     /// Units carried by rows this part can create and by removals it can make, including the condition's counter creations.
     pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
-        let mut units = rtdb_typed_model::submit::new_units(self.ops());
-        units.extend(self.stage_binding_refs().map(|(_, binding)| binding.intent.unit().bytes()));
-        units
+        rtdb_typed_model::submit::new_units(self.ops())
     }
 
     /// Stable custody keys for the newly staged row bytes.
@@ -192,16 +183,6 @@ impl Part {
         self.primary.iter()
     }
 
-    /// Binding references in part mutation order, with their index in each carrier.
-    pub fn stage_binding_refs(&self) -> impl Iterator<Item = (crate::anchors::StageBindingLocation, &BindingRef)> {
-        use crate::anchors::StageBindingLocation;
-        self.ops().enumerate().flat_map(|(ordinal, op)| {
-            op.binding_refs().iter().enumerate().map(move |(index, binding)| {
-                (StageBindingLocation { mutation_ordinal: ordinal as u32, binding_ref_index: index as u32 }, binding)
-            })
-        })
-    }
-
     /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
     pub fn reads_rows(&self) -> bool {
         !self.guards.is_empty() || rtdb_typed_model::submit::reads_rows(&self.primary)
@@ -210,7 +191,6 @@ impl Part {
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }
-
 
     pub(crate) fn unit_writes(&self) -> impl Iterator<Item = UnitWrite<'_>> {
         self.ops().filter_map(UnitWrite::of)
@@ -228,23 +208,16 @@ impl Part {
         if self.carries_erasure() {
             return Err(PartError::WriterControl);
         }
-        rtdb_typed_model::submit::validate_unit_ids(self.ops()).map_err(|_| PartError::UnitIdTooShort)?;
         self.validate_cell(snapshot, scope)?;
         let mut units = BTreeSet::new();
         for op in self.ops() {
             match op {
-                Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
+                Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
                 Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
                 _ => {}
             }
         }
-        let bound = self.stage_binding_refs().map(|(location, binding)| {
-            let unit = binding.intent.unit().bytes();
-            units.insert(unit.clone());
-            (location, unit)
-        }).collect();
-        if units.iter().any(|unit| UnitAnchorKey::of(unit).is_err()) { return Err(PartError::UnitIdTooShort); }
-        Ok(StageUnits { units, bound, looked_up: None })
+        Ok(StageUnits { units, looked_up: None })
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.

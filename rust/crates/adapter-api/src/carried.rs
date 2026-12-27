@@ -23,7 +23,7 @@ use crate::{
     data::v1::{
         changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
         ChangesOpen, ChangesRestored, Cut, Empty, AtomicAdd, HistoryWindow, NamedCut,
-        AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
+        AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, ValidTimeBound,
         read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
@@ -109,12 +109,6 @@ pub struct TotalForm<'a> {
     pub on_expire: Option<i32>,
     /// `Everything` lets every spend through.
     pub bound: Option<Reach<&'a BoundOfTotal>>,
-}
-
-#[derive(Clone, Copy)]
-pub struct BindingFlags {
-    pub must_exist: Option<bool>,
-    pub attach_only: Option<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -271,7 +265,7 @@ fn bound(wire: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
 /// The stretch of a row's history that a removal takes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
 pub fn retract(wire: &Retract) -> Ends<Instant> {
-    let Retract { row: _, from, to, units: _ } = wire;
+    let Retract { row: _, from, to, scope_keys: _ } = wire;
     Ends { from: bound(*from), to: bound(*to) }
 }
 
@@ -389,12 +383,6 @@ pub fn total(wire: &Total) -> TotalForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
-pub fn binding_flags(wire: &UnitBindingRef) -> BindingFlags {
-    let UnitBindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
-    BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
@@ -503,7 +491,7 @@ pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency
     let FootprintRow { rows: SelectorRow { places, families }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
     ReadFootprint {
         table: Some(table), places, families, text_statistics_partition_limit: Some(statistics_limited),
-        count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, 
+        count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest,
         text_scores_may_be_sampled: Some(may_be_sampled), dependency: Some(dependency),
     }
 }

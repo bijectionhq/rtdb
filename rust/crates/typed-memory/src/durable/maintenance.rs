@@ -63,7 +63,7 @@ impl ExpiryPage {
         Ok(order(LocalSubmission {
             authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionScope::unrestricted(),
-            stamp: self.stamp, witness: Some(self.witness), cover: None, lease: None, versions: None,
+            stamp: self.stamp, witness: Some(self.witness), cover: None, versions: None,
         }))
     }
 }

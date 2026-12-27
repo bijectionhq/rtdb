@@ -248,7 +248,6 @@ fn request_leaf(reason: &Reason) -> Option<Code> {
 fn limit_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
         Reason::RowPageUnbounded(_) => Kind::Incorrect(IncorrectKind::RowPageUnbounded).code(),
-        Reason::UnitIdTooShort(_) => public::UNIT_ID_TOO_SHORT.code(),
         Reason::ErasedAggregateField(_) => public::ERASED_AGGREGATE_FIELD.code(),
         Reason::LimitExceeded(limit) => Kind::Incorrect(IncorrectKind::LimitExceeded(
             received_w42_step::resolve(table::refused_limit_of(limit.kind), LimitKind::RequestSize),

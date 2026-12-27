@@ -84,7 +84,6 @@ pub const UNIT_ERASED_SINCE_DECISION: Detail = Detail(137);
 pub const ERASURE_BEHIND: Detail = Detail(138);
 pub const ERASE_STAGING_HELD: Detail = Detail(139);
 pub const GENERATION_BELOW_FLOOR: Detail = Detail(142);
-pub const UNIT_ID_TOO_SHORT: Detail = Detail(144);
 pub const FENCE_VALUE_CHANGED: Detail = Detail(145);
 pub const FENCES_UNCONFIRMED: Detail = Detail(146);
 pub const FENCES_UNENROLLED: Detail = Detail(147);
@@ -228,7 +227,6 @@ const fn declaration(number: u8) -> Option<(&'static str, Family)> {
         ERASURE_BEHIND => ("rtdb.error/busy-erasure-behind", Family::Busy),
         ERASE_STAGING_HELD => ("rtdb.error/busy-erase-staging-held", Family::Busy),
         GENERATION_BELOW_FLOOR => ("rtdb.error/conflict-generation-below-floor", Family::Conflict),
-        UNIT_ID_TOO_SHORT => ("rtdb.error/incorrect-unit-id-too-short", Family::Incorrect),
         FENCE_VALUE_CHANGED => ("rtdb/fenced", Family::Conflict),
         FENCES_UNCONFIRMED => ("rtdb/fences-unconfirmed", Family::Conflict),
         FENCES_UNENROLLED => ("rtdb/fences-unenrolled", Family::Busy),

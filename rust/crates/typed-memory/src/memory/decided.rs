@@ -321,7 +321,6 @@ impl MemoryDatabase {
         Ok((state, effects))
     }
 
-
     /// Records the erase of `decided` in the ledger of the family. Answers the units that it closed.
     fn record_erase(
         &mut self, decided: &DecidedSubmit, state: &State, effects: &mut Effects, family: &mut purge::Family, erasures: &[[u8; 16]],
@@ -338,7 +337,7 @@ impl MemoryDatabase {
             add_held_series(&mut reached, entry, &own_closed);
         }
         family.record(self.timed_cut(position.0, state), decided.arm.erase_requested, erasures, own_closed.clone(), reached,
-            std::mem::take(&mut effects.kept_totals), decided.arm.raised().purged(),
+            std::mem::take(&mut effects.kept_totals),
             decided.cover).map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(own_closed)
     }
@@ -350,7 +349,6 @@ impl MemoryDatabase {
         let head = decided.head();
         let position = head.cut.through;
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
-        state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
         let erasures = decided.own_erasures();
         let own_closed = match erasures {

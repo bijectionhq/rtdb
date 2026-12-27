@@ -103,10 +103,9 @@ fn predicate(json: &Json) -> Predicate {
 }
 
 fn units(json: &Json) -> BTreeSet<Vec<u8>> {
-    let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
     json.as_array().map(|units| units.iter().map(|unit| {
         let name = unit.as_str().expect("a vector unit name");
-        [home.as_slice(), name.as_bytes()].concat()
+        name.as_bytes().to_vec()
     }).collect()).unwrap_or_default()
 }
 

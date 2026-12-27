@@ -43,7 +43,7 @@ pub const MAX_COLUMNS: usize = 1024;
 pub const MAX_INDEXES: usize = 64;
 /// The longest `_id`, place or unit, in bytes.
 pub use model_step::MAX_KEY_BYTES;
-/// The cap on ordinary row units and, independently, on exact wrapping generations.
+/// The cap on distinct scope keys per mutation.
 pub const MAX_ROW_UNITS: usize = 64;
 /// The most terms one filter holds, counting every node.
 pub const MAX_FILTER_TERMS: usize = 1024;
@@ -1129,20 +1129,9 @@ fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
     recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0) && model.is_none_or(|m| !m.is_empty())
 }
 
-/// A row can attach one exact generation per wrapping protection, up to the unit cap.
+/// One limit covers all opaque keys attached to a version.
 pub fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    use rtdb_value::key_id::GenerationUnit;
-
-    let mut protections = BTreeSet::new();
-    let mut ordinary = 0;
-    for unit in units {
-        if let Some(generation) = GenerationUnit::from_unit(unit) {
-            if !protections.insert(generation.protection) { return false; }
-        } else {
-            ordinary += 1;
-        }
-    }
-    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS
+    units.len() <= MAX_ROW_UNITS
 }
 
 #[cfg(test)]
@@ -1393,20 +1382,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod wrapping_generation_tests {
-    use super::*;
-    use rtdb_value::key_id::GenerationUnit;
-
-    #[test]
-    fn a_row_refuses_two_generations_of_one_protection_or_more_than_the_generation_cap() {
-        let old = GenerationUnit { protection: [7; 32], generation: 1 };
-        let next = GenerationUnit { generation: 2, ..old };
-        assert!(!admitted_row_units(&BTreeSet::from([old.to_unit(), next.to_unit()])));
-
-        let protections: BTreeSet<_> = (0..=MAX_ROW_UNITS).map(|id| {
-            GenerationUnit { protection: [id as u8; 32], generation: 1 }.to_unit()
-        }).collect();
-        assert!(!admitted_row_units(&protections));
-    }
-}

@@ -27,8 +27,6 @@ pub enum EffectKind {
     CensusIndex,
     FoldExpired,
     Place,
-    BindingPremise,
-    LineageAttach,
 }
 
 /// How an effect changes the one row that it names.
@@ -103,8 +101,6 @@ pub open spec fn ledger_of(kind: EffectKind, marks: bool) -> LedgerPart {
         EffectKind::CensusIndex => LedgerPart::Keeps,
         EffectKind::FoldExpired => LedgerPart::Keeps,
         EffectKind::Place => LedgerPart::Places,
-        EffectKind::BindingPremise => LedgerPart::Keeps,
-        EffectKind::LineageAttach => LedgerPart::Keeps,
     }
 }
 
@@ -125,8 +121,6 @@ pub open spec fn entry_of(kind: EffectKind, marks: bool, keyed: bool) -> Entry {
         EffectKind::CensusIndex => Entry::Keeps,
         EffectKind::FoldExpired => Entry::Keeps,
         EffectKind::Place => Entry::Places,
-        EffectKind::BindingPremise => Entry::Keeps,
-        EffectKind::LineageAttach => Entry::Keeps,
     }
 }
 
@@ -161,7 +155,7 @@ impl EffectKind {
             Self::Erase | Self::EraseIid => Some(RowChange::Row),
             Self::EraseVersions => Some(RowChange::Versions),
             Self::FamilyErase | Self::RowsOwed | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::BindingPremise | Self::LineageAttach => None,
+            | Self::Place => None,
         }
     }
 
@@ -178,8 +172,7 @@ impl EffectKind {
             Self::Erase | Self::EraseIid | Self::EraseVersions => Entry::Erases,
             Self::FamilyErase | Self::RowsOwed => Entry::Closes,
             Self::Place => Entry::Places,
-            Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::BindingPremise
-            | Self::LineageAttach => Entry::Keeps,
+            Self::CountGroup | Self::CensusIndex | Self::FoldExpired => Entry::Keeps,
         }
     }
 
@@ -192,7 +185,7 @@ impl EffectKind {
             Self::FamilyErase | Self::RowsOwed => LedgerPart::Closes,
             Self::Place => LedgerPart::Places,
             Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup | Self::CensusIndex
-            | Self::FoldExpired | Self::BindingPremise | Self::LineageAttach => LedgerPart::Keeps,
+            | Self::FoldExpired => LedgerPart::Keeps,
         }
     }
 
@@ -202,7 +195,7 @@ impl EffectKind {
         match self {
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => true,
             Self::EraseVersions | Self::FamilyErase | Self::RowsOwed | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::BindingPremise | Self::LineageAttach => false,
+            | Self::Place => false,
         }
     }
 
@@ -212,7 +205,7 @@ impl EffectKind {
         match self {
             Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::BindingPremise | Self::LineageAttach => false,
+            | Self::Place => false,
         }
     }
 
@@ -222,8 +215,7 @@ impl EffectKind {
         match self {
             Self::FamilyErase | Self::RowsOwed => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::EraseVersions
-            | Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::Place
-            | Self::BindingPremise | Self::LineageAttach => false,
+            | Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::Place => false,
         }
     }
 
@@ -233,8 +225,7 @@ impl EffectKind {
         match self {
             Self::CountGroup | Self::CensusIndex | Self::FoldExpired => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::EraseVersions
-            | Self::FamilyErase | Self::RowsOwed | Self::Place | Self::BindingPremise
-            | Self::LineageAttach => false,
+            | Self::FamilyErase | Self::RowsOwed | Self::Place => false,
         }
     }
 
@@ -244,8 +235,7 @@ impl EffectKind {
         match self {
             Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed
             | Self::CountGroup | Self::FoldExpired => false,
-            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex | Self::Place | Self::BindingPremise
-            | Self::LineageAttach => true,
+            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex | Self::Place => true,
         }
     }
 }

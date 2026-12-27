@@ -38,7 +38,6 @@ pub struct AdapterSubmitOptions {
     pub require_dedicated_turn: bool,
     pub span: bool,
     pub basis_generation: Option<rtdb_value::coord::SpeculativeGeneration>,
-    pub generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
     /// The authenticated stable actor that owns the submission's named fence lineage and the counters it adds to; never a
     /// request field.
     pub fence_actor: Option<rtdb_typed_model::fence::FenceActor>,

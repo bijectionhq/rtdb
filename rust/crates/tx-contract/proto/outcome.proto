@@ -218,6 +218,7 @@ message CensusRow {
 
 // One effect of a resolved transaction on its rows.
 message Effect {
+  reserved 15, 16;
   message Put {
     optional TableRef table = 1;
     optional ValidInterval valid = 2;
@@ -358,31 +359,6 @@ message Effect {
   message Closure {
     repeated bytes units = 1;
   }
-  // The carrier owner's record of an ordered binding verdict.
-  message BindingPremise {
-    optional uint64 binding_cell = 1;
-    optional bytes subject = 2;
-    optional bytes unit = 3;
-    optional bool created = 4;
-    optional uint64 carrier_cell = 5;
-    optional bytes adopted_from = 6;
-  }
-  message LineageAttach {
-    enum Route {
-      ROUTE_UNSPECIFIED = 0;
-      BIRTH = 1;
-      PROBE = 2;
-    }
-    message LedgerMark {
-      optional bytes ledger = 1;
-      optional uint32 partition = 2;
-      optional uint64 mark = 3;
-    }
-    optional bytes unit = 1;
-    optional bytes descendant = 2;
-    Route route = 3;
-    repeated LedgerMark marks = 4;
-  }
   oneof kind {
     Put put = 1;
     Delete delete = 2;
@@ -399,8 +375,6 @@ message Effect {
     Anchor anchor = 12;
     Marker marker = 13;
     Closure closure = 14;
-    BindingPremise binding_premise = 15;
-    LineageAttach lineage_attach = 16;
     RowsOwed rows_owed = 17;
   }
 }
@@ -485,14 +459,8 @@ message AddResult {
 
 // Why an adapter submission was refused.
 message AdapterRefusal {
-  reserved 29;
+  reserved 27, 29;
   reserved "escrow_unauthorized";
-  message GenerationBelowFloor {
-    optional uint64 mutation = 1;
-    optional bytes protection = 2;
-    optional uint64 generation = 3;
-    optional uint64 minimum = 4;
-  }
   message GuardVersion {
     optional uint64 guard = 1;
     optional uint64 version = 2;
@@ -566,7 +534,6 @@ message AdapterRefusal {
     // Empty it was: an empty message decodes as the bound named by nothing, which no record holds.
     CapacityExceeded capacity_exceeded = 25;
     Duplicate duplicate = 26;
-    GenerationBelowFloor generation_below_floor = 27;
     FenceRefusal fence = 28;
     uint64 zero_vector = 30;
   }
@@ -1159,7 +1126,7 @@ message TermColumn {
 message PutRow {
   optional bytes id = 1;
   optional bytes place = 2;
-  repeated bytes units = 3;
+  repeated bytes scope_keys = 3;
   optional Instant valid_from = 4;
   optional Instant valid_to = 5;
   optional Instant expires = 6;
@@ -1209,6 +1176,7 @@ message UniqueCondition {
 // Retired P9 scopes: EscrowTenure and EscrowReceipt, including their nested messages.
 
 message Mutation {
+  reserved 19;
   reserved 11;
   reserved "move_bounds";
   reserved 16;
@@ -1251,25 +1219,11 @@ message Mutation {
     optional TypedTable table = 1;
     optional PutRow row = 2;
   }
-  message BindingRef {
-    optional bytes place = 1;
-    optional bytes subject = 2;
-    reserved 3;
-    reserved "expected_unit_digest";
-    optional bytes proposed_unit = 4;
-    optional bool must_exist = 5;
-    optional bytes descendant = 6;
-    optional bool attach_only = 7;
-  }
-  message PutBound {
-    optional Put carrier = 1;
-    repeated BindingRef bindings = 2;
-  }
   message Delete {
     optional TypedTable table = 1;
     optional bytes place = 2;
     optional bytes id = 3;
-    repeated bytes units = 4;
+    repeated bytes scope_keys = 4;
   }
   message Retract {
     optional TypedTable table = 1;
@@ -1279,7 +1233,7 @@ message Mutation {
     // Both are required. A bound that is lost never makes a removal of the whole history.
     optional RetractBound from = 7;
     optional RetractBound to = 8;
-    repeated bytes units = 6;
+    repeated bytes scope_keys = 6;
   }
   // The writer's bounded page of expiry-index entries (transaction.allium SweepExpiredRows).
   message SweepExpired {
@@ -1303,7 +1257,6 @@ message Mutation {
     UniqueCondition require_unique = 12;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
-    PutBound put_bound = 19;
     ExpireIndexStage expire_index_stage = 20;
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
@@ -1683,6 +1636,7 @@ message SubmitCommitments {
 // holds a guard, a condition or an arm that was not applied. The one refusal that keeps an arm is a bound's, whose judge
 // had already read that arm's closed units.
 message RecordedSubmission {
+  reserved 18;
   optional bytes principal = 1;
   optional bytes database_id = 2;
   optional bytes retry_key = 3;
@@ -1705,8 +1659,6 @@ message RecordedSubmission {
   // The value that blinds the commitment to the kept arm, made one-way from the requester's. It opens no other commitment.
   // Absent where the request had no blinding value or no arm is kept.
   optional bytes blinding = 17;
-  // Whether the submitted operations name a binding point, even when withheld.
-  optional bool names_binding = 18;
 }
 
 // An ordinary request keeps no part: its effects are the record's own.

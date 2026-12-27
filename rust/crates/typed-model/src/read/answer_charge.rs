@@ -1,6 +1,6 @@
 //! One logical charge per output answer. Physical Arrow buffers, serialized envelopes and the
 //! workspace taken by an executor have separate bounds. The row image is the RTDB projection,
-//! before a client hides generation units, strips witness columns or converts the result.
+//! before a client strips witness columns or converts the result.
 
 #[path = "answer_charge_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

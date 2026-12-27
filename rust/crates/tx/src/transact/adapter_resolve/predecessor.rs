@@ -16,25 +16,6 @@ use crate::transact::left_counts::LeftCounts;
 /// which admission grants the writer epoch alone, seeks a whole table or its whole change index.
 /// What these reads reveal (a family's member places, the rows a change, unit or expiry entry names, the tables an
 /// erase reaches) the next round reads.
-fn add_binding_and_removable_keys(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass,
-    submit: &adapter::Submit,
-    system_time: Timestamp,
-    keys: &mut BTreeSet<ReadKey>,
-) {
-    let binding_table = rtdb_typed_model::erase::binding::table().table_ref();
-    let attachment_table = rtdb_typed_model::erase::binding::attachment_table().table_ref();
-    for binding in submit.binding_points() {
-        keys.insert(typed_row(lineage_keys, &class(&binding_table), &binding_table, &binding.key(), system_time));
-        if binding.intent.descendant().is_some() {
-            keys.insert(typed_row(lineage_keys, &class(&attachment_table), &attachment_table, &binding.attachment_key(), system_time));
-        }
-        let proposed = binding.intent.unit().bytes();
-        keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
-    }
-}
-
 fn add_guard_rows_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys,
     class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass,
@@ -97,7 +78,6 @@ pub(in crate::transact) fn read_keys(
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
-    add_binding_and_removable_keys(lineage_keys, class, submit, meta.head().system_time, keys);
     for guard in submit.all_guards() {
         add_guard_read_keys(lineage_keys, class, request, guard, meta, keys);
     }
@@ -198,7 +178,6 @@ impl std::fmt::Display for Piece {
 
 pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
-    generation_floors: rtdb_typed_model::generation_floor::GenerationFloors,
     pub(super) global_through: Version,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
@@ -208,9 +187,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
     unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
-    bindings: BTreeMap<rtdb_typed_model::erase::binding::BindingRef, rtdb_typed_model::erase::binding::BindingEvidence>,
-    pub(super) binding_time: rtdb_typed_model::erase::binding::BindingTime,
-    binding_adoption: Option<std::sync::Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     pub(super) unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
@@ -273,14 +249,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         ));
         Self {
             view,
-            generation_floors: view.meta().generation_floors().clone(),
             global_through: head.cut.through,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
             definitions: std::sync::Arc::new(BTreeMap::new()), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
-            bindings: BTreeMap::new(),
-            binding_time: Default::default(),
-            binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             coverage: BTreeMap::new(), row_ends: Default::default(),
@@ -335,7 +307,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     }
 
     pub(super) fn read(
-        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
+        view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission, assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         predecessor_through: Option<Version>,
     ) -> Result<Self> {
@@ -348,7 +320,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor.definitions = definitions_arc(view)?;
         let Some(assigned) = assigned else { return Ok(predecessor) };
         let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
-        Self::read_assigned_state(&mut predecessor, request, assigned, typed_places, answer_replays)?;
+        Self::read_assigned_state(&mut predecessor, request, assigned, answer_replays)?;
         Ok(predecessor)
     }
 
@@ -356,7 +328,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor: &mut Self,
         request: &super::super::AdapterSubmission,
         assigned: Option<Timestamp>,
-        typed_places: crate::typed::placer::TypedPlaces,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<()> {
         let submit = &request.submit;
@@ -369,10 +340,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
         predecessor.read_erasure(submit, assigned)?;
         Self::read_closed_units(predecessor, submit)?;
-        if let Some(time) = assigned {
-            let locator = crate::typed::placer::Locator::new(view.head, typed_places);
-            predecessor.preload_unit_bindings(submit, &locator, time)?;
-        }
         Ok(())
     }
 
@@ -592,141 +559,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn now(&self) -> i64 { read_pieces::clock(self.head.time.map(|time: Timestamp| time.0)) }
 
-    fn preload_unit_bindings(
-        &mut self, submit: &adapter::Submit, locator: &crate::typed::placer::Locator, time: Timestamp,
-    ) -> Result<()> {
-        use rtdb_typed_model::erase::binding;
-
-        if !self.definitions.contains_key(&binding::table()) { return Ok(()); }
-        let table_ref = binding::table().table_ref();
-        let bindings: BTreeSet<&binding::BindingRef> = submit.all_ops()
-            .flat_map(adapter::Mutation::binding_refs)
-            .filter(|binding| view_step::preload_binding_eligible(
-                binding.place.is_empty(),
-                binding.place.len(),
-                rtdb_typed_model::model::MAX_KEY_BYTES,
-                self.bindings.contains_key(*binding),
-                matches!(locator.cell(&table_ref, &binding.key()), rtdb_domain::cell::Cell::At(_)),
-            ))
-            .collect();
-        if bindings.is_empty() { return Ok(()); }
-        let loaded = all_read(bindings.into_iter().map(|binding| {
-            Ok((binding.clone(), if_known(self.load_unit_binding(binding, locator, time))?))
-        }))?;
-        // The judge asks again for a binding whose unit is not known, once it comes to it.
-        for (binding, entry) in loaded {
-            if let Some(entry) = entry { self.apply_unit_binding(binding, entry); }
-        }
-        Ok(())
-    }
-
-    fn binding_state_evidence(
-        point: rtdb_typed_model::erase::binding::BindingPoint,
-        state: rtdb_typed_model::erase::binding::BindingState,
-    ) -> rtdb_typed_model::erase::binding::BindingEvidence {
-        use rtdb_typed_model::erase::binding::{BindingEvidence, BindingState};
-
-        match state {
-            BindingState::Vacant => BindingEvidence::Vacant { point },
-            BindingState::Live(unit) => BindingEvidence::Live { point, unit },
-            BindingState::Freezing => BindingEvidence::Freezing,
-            BindingState::Closed => BindingEvidence::Closed,
-        }
-    }
-
-    fn resolve_binding_evidence(
-        &self,
-        point: rtdb_typed_model::erase::binding::BindingPoint,
-        state: rtdb_typed_model::erase::binding::BindingState,
-        proposed: rtdb_typed_model::erase::binding::BoundUnit,
-    ) -> Result<rtdb_typed_model::erase::binding::BindingEvidence> {
-        use rtdb_typed_model::erase::binding::{BindingEvidence, BindingState};
-
-        let current = Self::binding_state_evidence(point, state);
-        if matches!(state, BindingState::Vacant | BindingState::Live(_)) && state != BindingState::Live(proposed) {
-            predecessor_step::binding_evidence(binding_unit_state(self.view, proposed), current, BindingEvidence::Closed)
-        } else {
-            Ok(current)
-        }
-    }
-
-    fn load_binding_attachment(
-        &self,
-        binding: &rtdb_typed_model::erase::binding::BindingRef,
-    ) -> Result<Option<(TableName, Vec<u8>, Vec<typed::Row>)>> {
-        let attachment_table = rtdb_typed_model::erase::binding::attachment_table();
-        let Some(def) = binding.intent.descendant().and_then(|_| self.definitions.get(&attachment_table)) else {
-            return Ok(None);
-        };
-        let akey = binding.attachment_key();
-        Ok(Some((attachment_table, akey.clone(), entity_rows(self.view, def, &akey)?)))
-    }
-
-    fn load_unit_binding(
-        &self, binding: &rtdb_typed_model::erase::binding::BindingRef,
-        locator: &crate::typed::placer::Locator, time: Timestamp,
-    ) -> Result<(
-        Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
-        Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
-        Option<Vec<u8>>,
-        rtdb_typed_model::erase::binding::BindingEvidence,
-    )> {
-        use rtdb_typed_model::erase::binding::{self, BindingEvidence, BindingState};
-        use rtdb_domain::cell::Cell;
-
-        let table = binding::table();
-        let table_ref = table.table_ref();
-        let key = binding.key();
-        let Cell::At(cell) = locator.cell(&table_ref, &key) else { return Err(invalid_record()); };
-        let point = binding.point(cell);
-        let proposed = binding.intent.unit();
-        if proposed.anchor().cell_number() != cell {
-            // The common judge checks the complete proposal before it can create or use this point.
-            return Ok((None, None, None, BindingEvidence::Vacant { point }));
-        }
-        let loaded_attachment = self.load_binding_attachment(binding)?;
-        let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
-        let rows = entity_rows(self.view, def, &key)?;
-        let state = unit_binding_state(self.view, &rows, time, Some(point))?;
-        let evidence = self.resolve_binding_evidence(point, state, proposed)?;
-        let open_unit = view_step::binding_unit_is_open(
-            matches!(evidence, BindingEvidence::Live { .. }),
-            matches!(evidence, BindingEvidence::Vacant { .. }),
-        ).then(|| proposed.bytes());
-        let rows = if state == BindingState::Vacant { Vec::new() } else { rows };
-        Ok((loaded_attachment, Some((table, key, rows)), open_unit, evidence))
-    }
-
-    fn apply_unit_binding(
-        &mut self, binding: rtdb_typed_model::erase::binding::BindingRef,
-        (attachment, binding_rows, open_unit, evidence): (
-            Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
-            Option<(TableName, Vec<u8>, Vec<typed::Row>)>,
-            Option<Vec<u8>>,
-            rtdb_typed_model::erase::binding::BindingEvidence,
-        ),
-    ) {
-        if let Some((table, key, rows)) = attachment {
-            self.rows.insert((table, key), rows);
-        }
-        if let Some(unit) = open_unit {
-            self.erased.insert(unit, false);
-        }
-        if let Some((table, key, rows)) = binding_rows {
-            self.rows.insert((table, key), rows);
-        }
-        self.bindings.insert(binding, evidence);
-    }
-
-    pub(super) fn read_unit_binding(
-        &mut self, binding: &rtdb_typed_model::erase::binding::BindingRef, _carrier: &adapter::Key,
-        locator: &crate::typed::placer::Locator, time: Timestamp,
-    ) -> Result<()> {
-        let entry = self.load_unit_binding(binding, locator, time)?;
-        self.apply_unit_binding(binding.clone(), entry);
-        Ok(())
-    }
-
     /// Read the judge's missing bound rows at the same predecessor. Each round must add evidence.
     pub(super) fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>) -> Result<()> {
         read_bound_rows(view, &self.definitions, keys, &mut self.rows)
@@ -808,16 +640,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(())
     }
 
-
-    fn binding_time(&self) -> rtdb_typed_model::erase::binding::BindingTime { self.binding_time }
-    fn binding_adoption(&self) -> Option<&rtdb_typed_model::erase::binding::AdoptionEvidence> { self.binding_adoption.as_deref() }
-
-    fn unit_binding(&self, binding: &rtdb_typed_model::erase::binding::BindingRef, carrier: &adapter::Key)
-        -> std::result::Result<rtdb_typed_model::erase::binding::BindingEvidence, Refusal>
-    {
-        read_pieces::binding(&self.bindings, binding, || (binding.clone(), carrier.clone()))
-    }
-
     fn global_generation(&self, record: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> {
         self.view.meta().global_generation_at(record, self.global_through)
     }
@@ -825,11 +647,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> {
         // The deciding view judges the assembled Submit, including all manifest parts at Publish.
         Some(index)
-    }
-
-
-    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed_model::generation_floor::GenerationFloor {
-        self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))
     }
 
     fn head(&self) -> Head {
@@ -915,7 +732,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
         read_pieces::piece(&self.coverage, &(table.clone(), *identity), || self.lacks(Piece::Coverage, table)).copied()
     }
-
 
 }
 

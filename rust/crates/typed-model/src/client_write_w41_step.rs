@@ -21,6 +21,6 @@ pub(super) open spec fn versioned(owner: Owner) -> bool { owner is Typed || owne
 pub(super) fn is_versioned(owner: Owner) -> bool {
     match owner {
         Owner::Typed | Owner::Untyped => true,
-        Owner::Engine | Owner::Registry | Owner::Index | Owner::Bounds | Owner::Bindings => false,
+        Owner::Engine | Owner::Registry | Owner::Index | Owner::Bounds => false,
     }
 }

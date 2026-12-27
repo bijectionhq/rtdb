@@ -395,8 +395,7 @@ rule ReleaseAbandonedPublication {
 -- Together with the descriptor digest this costs 99 bytes plus the cell and name for a perpetual receipt, or 106 bytes plus the cell and name for a bounded receipt.
 -- Stage, replacement, ordered release, scoped erasure and restore compute the same charge from the encoded key. Overflow refuses the edit.
 -- Stage indexes the protected units of the submitted row data.
--- A bound put contributes every sealed proposal as well as its explicit attachments, at its carrier's writing cell.
--- Stage checks closure and registers custody for those bytes without judging or creating the binding; Publish judges the batch at its predecessor.
+-- Stage checks closure and registers custody for those bytes before Publish judges the batch at its predecessor.
 -- Stage supplies the protected unit digests and their exact writing cells to the registration coordinator.
 -- A protected unit occurring in two cells of one place can require a marker at each cell's owner.
 -- Only Publish can carry an erase alongside staged writes.
@@ -564,10 +563,9 @@ use "./read.allium" as read
 -- The lineage of the applied head names those databases, so the rule holds for every writer that opens the database.
 -- A regional replacement keeps no line of the database it replaces and refuses such a ticket as invalid.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
--- A deferred or binding-replanned submission waits on the writer's monotonic clock for the applied head to move or its deferral to lapse.
+-- A deferred submission waits on the writer's monotonic clock for the applied head to move or its deferral to lapse.
 -- Every such wait of one submission shares the deadline its first wait fixed, so no refusal orders a submission again forever.
--- Past that deadline a deferral ends with its own typed refusal and a binding replan with its incomplete refusal.
--- A submission takes at most eight rounds of descendant probes before it is refused incomplete.
+-- Past that deadline a deferral ends with its own typed refusal.
 -- An idle family hold lease that fails to end is retried a lease later while the writer goes on serving.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A dedicated submission that would invalidate an earlier live intersecting turn defers, including a submission without a ticket.
@@ -1548,13 +1546,12 @@ entity HoldFenceWait {
 }
 
 entity Reordering {
-    -- One submission's waits before it is ordered again after a binding replan, a reservation deferral or a descendant probe.
+    -- One submission's waits before it is ordered again after a reservation deferral or an erase lookup.
     waited_micros: Integer
     deadline_micros: Integer
-    probe_rounds: Integer
 
     invariant ReorderingIsBounded {
-        waited_micros <= deadline_micros and probe_rounds <= 8
+        waited_micros <= deadline_micros
     }
 }
 
@@ -1762,12 +1759,11 @@ entity CensusFencedTenure {
 -- Each commit that writes at least one row of a table advances that table's version by exactly one, however many rows it writes, and so does a put, a delete, an erase, a definition or a drop.
 -- A table that no commit wrote has version 0, and an expectation of 0 for it holds.
 -- A table that is dropped keeps its version, and a table made later under the name counts on from it.
--- The tables that only the database writes have no version: the catalogs, the receipts, the index tables, the bounds, the bindings and what else the engine keeps for itself (rtdb_typed_model::client_write::keeps_version).
+-- The tables that only the database writes have no version: the catalogs, the receipts, the index tables, the bounds and what else the engine keeps for itself (rtdb_typed_model::client_write::keeps_version).
 -- An expectation from the wire that names one of these tables is refused InvalidRequest, because an expected 0 would hold whatever its rows are.
 -- A record that defines or drops a table, or fixes a placement class, advances catalog.
--- A record that erases advances erasure, and so does a lineage mask that takes effect on the head, a write of legal hold storage, or a delete, erase or malformed put of the unit binding or lineage attachment tables.
+-- A record that erases advances erasure, and so does a lineage mask that takes effect on the head or a write of legal hold storage.
 -- A lineage mask advances erasure once whether its record corrects text statistics or not, so every fold of one log reaches the same version.
--- Creating a live unit binding or lineage attachment row does not advance erasure.
 -- The samples of a series are rows of their table for this: a commit that adds or removes a sample by an edit advances the table.
 -- Samples and rows without a readable key that end because their unit is closed advance erasure and not their table.
 -- If neither the version of a table nor erasure advanced between two cuts, no record between them changed the table, so every read of it answers at a time what it answered at that time before (RTDB.Read.EpochSlice.whole_unchanged).

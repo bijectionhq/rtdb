@@ -217,7 +217,7 @@ impl Adapter {
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         };
         let batch = Batch {
-            at: super::now(), retry: 1, guards: Vec::new(), within: None, generation_lease: None,
+            at: super::now(), retry: 1, guards: Vec::new(), within: None,
             ops: vec![
                 Mutation::Define(def),
                 Mutation::Put { table: table.clone(), row: Self::work_row(&table, 1) },
@@ -231,10 +231,8 @@ impl Adapter {
     }
 
     fn work_row(table: &TableName, id: u8) -> PutRow {
-        let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
-        unit.extend_from_slice(table.name.as_bytes());
         PutRow {
-            id: vec![id], place: PLACE.to_vec(), units: [unit].into(), valid_from: None, valid_to: None, expires: None,
+            id: vec![id], place: PLACE.to_vec(), units: [table.name.as_bytes().to_vec()].into(), valid_from: None, valid_to: None, expires: None,
             columns: [("body".into(), Term::Value(Value::Utf8("work".into())))].into(),
         }
     }

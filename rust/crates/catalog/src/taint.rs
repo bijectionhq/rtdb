@@ -56,7 +56,6 @@ pub struct OwedNotice {
     /// The erase by unit whose rows it names in part, by its issuer and position.
     part_of: Option<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
-    purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
     /// The place of each row the record's erases name, by its keyed digest.
@@ -68,7 +67,7 @@ impl ErasedRows {
     pub fn due(self, erase_by: Timestamp, requested_at: Option<Timestamp>) -> OwedNotice {
         OwedNotice {
             rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
-            kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None,
+            kept_totals: BTreeSet::new(), custody_edep: None,
             erase_ordinals: BTreeSet::new(), places: BTreeSet::new(),
         }
     }
@@ -153,13 +152,6 @@ impl OwedNotice {
     pub fn in_parts(self, rows_owed: bool, part_of: Option<([u8; 16], u64)>) -> Self { Self { rows_owed, part_of, ..self } }
 
     pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
-
-    pub fn purged_generations(&self) -> &rtdb_value::key_id::PurgedGenerations { &self.purged_generations }
-
-    pub fn with_purged_generations(mut self, purged: rtdb_value::key_id::PurgedGenerations) -> Self {
-        self.purged_generations = purged;
-        self
-    }
 
     pub fn with_kept_totals(mut self, totals: BTreeSet<KeptTotalIdentity>) -> Self {
         self.kept_totals = totals;

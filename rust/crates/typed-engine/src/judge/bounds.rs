@@ -853,7 +853,7 @@ impl OrderedWrites<'_> {
         self.seed_if_nonempty(&mut plan, initial)?;
         for (i, &(op, start)) in self.mutation_starts.iter().enumerate() {
             let end = self.mutation_starts.get(i + 1).map_or(self.writes.len(), |entry| entry.1);
-            let client = matches!(op, Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. });
+            let client = matches!(op, Mutation::Put { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. });
             let writes = self.writes.get(start..end).ok_or(Refusal::EvidenceUnavailable)?;
             plan.record(writes, client, i)?;
         }

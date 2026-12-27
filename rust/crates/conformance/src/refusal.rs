@@ -27,9 +27,7 @@ pub enum RefusalKind {
     KeyConflict,
     KeyExpired,
     InvalidKey,
-    UnitIdTooShort,
     Erased,
-    GenerationBelowFloor,
     HistoryRegressed,
     EvidenceUnavailable,
     StoredContradiction,
@@ -48,10 +46,6 @@ pub enum RefusalKind {
     FencesUnenrolled,
     IncarnationChanged,
     GlobalChanged,
-    BindingClosed,
-    BindingConflict,
-    BindingProposalExpired,
-    BindingProbeRetired,
 }
 
 impl From<&Refusal> for RefusalKind {
@@ -77,12 +71,10 @@ impl From<&Refusal> for RefusalKind {
             Refusal::KeyConflict => Self::KeyConflict,
             Refusal::KeyExpired => Self::KeyExpired,
             Refusal::InvalidKey => Self::InvalidKey,
-            Refusal::UnitIdTooShort => Self::UnitIdTooShort,
             Refusal::Erased { .. } => Self::Erased,
-            Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
-            | Refusal::BindingUnread { .. } | Refusal::BindingParked => Self::EvidenceUnavailable,
+            => Self::EvidenceUnavailable,
             Refusal::StoredContradiction { .. } => Self::StoredContradiction,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
@@ -100,11 +92,6 @@ impl From<&Refusal> for RefusalKind {
                 rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
             },
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
-            Refusal::BindingClosed { .. } => Self::BindingClosed,
-            Refusal::BindingConflict { .. } => Self::BindingConflict,
-            Refusal::BindingProposalExpired { .. } => Self::BindingProposalExpired,
-            Refusal::BindingProbeRetired => Self::BindingProbeRetired,
-            Refusal::DescendantBindingUnread { .. } => Self::EvidenceUnavailable,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
         }
     }
@@ -136,10 +123,6 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::LeadsTooFar, Refusal::LeadsTooFar),
-        (Kind::GenerationBelowFloor, Refusal::GenerationBelowFloor {
-            mutation: 1, protection: [4; 32], generation: 3,
-            floor: rtdb_typed_model::generation_floor::GenerationFloor::AtLeast(4),
-        }),
         (Kind::ClockExhausted, Refusal::ClockExhausted),
         (
             Kind::BasisRetired,
@@ -204,7 +187,6 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::KeyConflict, Refusal::KeyConflict),
         (Kind::KeyExpired, Refusal::KeyExpired),
         (Kind::InvalidKey, Refusal::InvalidKey),
-        (Kind::UnitIdTooShort, Refusal::UnitIdTooShort),
         (
             Kind::Erased,
             Refusal::Erased {

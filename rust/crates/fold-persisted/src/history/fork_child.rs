@@ -119,7 +119,6 @@ impl DbHead {
             row_addresses, // kept: versions go on in the source's line, and each record names the database that signed it
             staging, // dropped: it names pages no image ships
             catalog: _, // kept: it names the source's root by digest, which nothing opens
-            generation_floors: _, // kept
             global_generations: _, // kept
             owner_counters: _, // kept
             custody_edep: _, // kept
@@ -257,7 +256,6 @@ impl DbHead {
             owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
             global_generations, // (1): the definitions of named globals at the selected cut
             custody_edep, // (1): the owner custody dependency history at the selected cut
-            generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             revocations, // The parent carries its terminal Control facts at the authenticated head.
             fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
 
@@ -366,7 +364,6 @@ impl DbHead {
         let rest = HostRegisters(fresh_census, fresh_reservations);
         let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
         meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
-            .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
             .and_then(|mut child| {
                 let opening = child.fork_line_start(Lsn(1))?;
@@ -789,7 +786,6 @@ mod tests {
         Ok(())
     }
 
-
     #[test]
     fn a_fork_child_holds_none_of_its_parents_feed_holds() -> Result<()> {
         let hold = crate::sections::HistoryPin {
@@ -911,7 +907,6 @@ mod tests {
         assert_eq!(child.lineage().fork_caps(), []);
         Ok(())
     }
-
 
     #[test]
     fn a_cut_above_the_root_or_of_another_database_id_is_refused() -> Result<()> {

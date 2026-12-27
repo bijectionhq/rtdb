@@ -294,12 +294,11 @@ pub(super) fn busy_class<T>(detail: Option<T>, family: T) -> T {
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum QueryLeaf {
-    ShortId, Predicate, Unbounded, Witness, Aggregate, Pin, Bound,
+    Predicate, Unbounded, Witness, Aggregate, Pin, Bound,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if detail == Some(public::UNIT_ID_TOO_SHORT) { QueryLeaf::ShortId }
-        else if detail == Some(public::INVALID_PREDICATE) { QueryLeaf::Predicate }
+    out == if detail == Some(public::INVALID_PREDICATE) { QueryLeaf::Predicate }
         else if unbounded { QueryLeaf::Unbounded }
         else if detail == Some(public::INVALID_READ_WITNESS) { QueryLeaf::Witness }
         else if detail == Some(public::ERASED_AGGREGATE_FIELD) { QueryLeaf::Aggregate }
@@ -308,7 +307,6 @@ pub(super) enum QueryLeaf {
 ))]
 pub(super) fn query_leaf(detail: Option<public::Detail>, unbounded: bool) -> QueryLeaf {
     match detail {
-        Some(public::UNIT_ID_TOO_SHORT) => QueryLeaf::ShortId,
         Some(public::INVALID_PREDICATE) => QueryLeaf::Predicate,
         _ if unbounded => QueryLeaf::Unbounded,
         Some(public::INVALID_READ_WITNESS) => QueryLeaf::Witness,

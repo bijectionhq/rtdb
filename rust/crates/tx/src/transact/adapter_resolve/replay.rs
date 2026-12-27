@@ -1,9 +1,8 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
-use rtdb_value::{coord::{DatabaseId, HOME_OWNER}, id::{Iid, PlacementClass}};
+use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_domain::retry_identity::same_slot;
 use super::*;
-use rtdb_typed_model::erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit};
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
 
 use crate::transact::erasure_ids as erasures;
@@ -17,9 +16,6 @@ mod record_step;
 mod replay_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w32_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod replay_w41_step;
-use replay_w41_step::stands_once;
 use replay_w32_step::Page;
 
 fn owner_of(table: &TableName) -> rtdb_typed_model::client_write::gate::Owner {
@@ -96,14 +92,10 @@ impl<'a> Asked<'a> {
     }
 
     /// Whether an operation asks for a delete of the row over `valid`. The deciding view chooses the all-time span for a table
-    /// without valid time, and the span from the commit for one with it. `check_binding_writes` matches each ended attachment
-    /// with its adoption.
+    /// without valid time, and the span from the commit for one with it.
     fn ends(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, valid: &adapter::DeleteValidTime, time: Timestamp) -> bool {
         match valid {
-            adapter::DeleteValidTime::All => replay_w32_step::names_delete(
-                binding::is_system_table(table), *table == binding::attachment_table(), self.deletes(table, key, units),
-            ),
-            adapter::DeleteValidTime::FromCommit => self.deletes(table, key, units),
+            adapter::DeleteValidTime::All | adapter::DeleteValidTime::FromCommit => self.deletes(table, key, units),
             adapter::DeleteValidTime::Interval(valid) => self.retracts(table, key, units, *valid, time),
         }
     }
@@ -144,7 +136,6 @@ pub(in crate::transact) fn check_record(
     if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
-            || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
@@ -218,7 +209,6 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             let ops = adapter.applied_ops().ok_or_else(invalid_record)?;
-            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view)?;
             let operations = super::super::fences::selected_fence_operations(ops);
             let namespace = adapter.fence_namespace();
             match (tx.metadata.fence_edits(), frame.fences()) {
@@ -238,7 +228,6 @@ pub(in crate::transact) fn check_record(
                 (None, None) if operations.is_empty() => {}
                 _ => return Err(invalid_record()),
             }
-            tx.metadata.check_generation_floors(ops)?;
             let unexplained = check_changes(
                 adapter.sole(), ops, writes, receipt.system_time, occasion,
             )?;
@@ -478,8 +467,7 @@ pub(in crate::transact) fn check_record(
                 return Err(invalid_record());
             }
             if tx.effects.iter().any(|effect| replay_w31_step::is_stray(effect.written_table().is_some(), effect.is_tally(),
-                matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
-                   )))
+                matches!(effect, Effect::RowsOwed { .. })))
             {
                 return Err(invalid_record());
             }
@@ -634,9 +622,7 @@ fn check_changes<'w>(
     if let Some(entries) = page { check_sweep(entries, writes)?; }
     let reclaimed = sole.and_then(adapter::Submit::bound_reclaim);
     if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
-    if ops.iter().any(|op| matches!(op, adapter::Mutation::AtomicAdd(_))) {
-        check_atomic_adds(ops, writes, time)?;
-    }
+    check_put_images(ops, writes, time)?;
     let ended = Ended::by(writes);
     let asked = Asked::by(ops);
     let mut rulings = Rulings { by: decided_by(page.is_some(), reclaimed.is_some()), occasion, unexplained: BTreeSet::new() };
@@ -647,14 +633,14 @@ fn check_changes<'w>(
 }
 
 /// Consume row images in mutation order so an earlier put cannot stand in for an add on the same key.
-fn check_atomic_adds(ops: &[adapter::Mutation], writes: &[adapter::Write], time: Timestamp) -> Result<()> {
+fn check_put_images(ops: &[adapter::Mutation], writes: &[adapter::Write], time: Timestamp) -> Result<()> {
     let mut puts = writes.iter().filter_map(|write| match write {
         adapter::Write::Put { table, row } => Some((table, row)),
         _ => None,
     });
     for op in ops {
         let (table, place, id) = match op {
-            adapter::Mutation::Put { table, row } | adapter::Mutation::PutBound { table, row, .. } =>
+            adapter::Mutation::Put { table, row } =>
                 (table, &row.place, &row.id),
             adapter::Mutation::AtomicAdd(add) => (&add.table, &add.place, &add.id),
             _ => continue,
@@ -662,8 +648,10 @@ fn check_atomic_adds(ops: &[adapter::Mutation], writes: &[adapter::Write], time:
         let (_, row) = puts.find(|(target, row)| {
             change_step::put_target(*target == table, &row.place == place, &row.id == id)
         }).ok_or_else(invalid_record)?;
-        if let adapter::Mutation::AtomicAdd(add) = op {
-            check_added_row(add, row, time)?;
+        match op {
+            adapter::Mutation::Put { row: requested, .. } if requested.units != row.units => return Err(invalid_record()),
+            adapter::Mutation::AtomicAdd(add) => check_added_row(add, row, time)?,
+            _ => {}
         }
     }
     Ok(())
@@ -818,7 +806,7 @@ fn check_bound_crossing(
     }
     for &ordinal in &disclosure.contributors.mutations {
         let table = match ops.get(ordinal as usize).ok_or_else(invalid_record)? {
-            Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
+            Mutation::Put { table, .. }
             | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
             Mutation::AtomicAdd(add) => &add.table,
             _ => return Err(invalid_record()),
@@ -833,6 +821,21 @@ mod tests {
     use super::*;
     use super::super::licence::Licence;
     use adapter::Mutation;
+
+    #[test]
+    fn replay_requires_the_exact_put_scope_keys() {
+        let table = TableName::new("app", "stock").unwrap();
+        let ops = [Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
+            place: vec![1], id: vec![2], units: [vec![0, 1]].into(), valid_from: None, valid_to: None,
+            expires: None, columns: Default::default(),
+        } }];
+        let image = |unit| adapter::Write::Put { table: table.clone(), row: typed::Row {
+            place: vec![1], id: vec![2], units: [unit].into(), valid: typed::ValidTime::ALWAYS, expires: None,
+            columns: Default::default(),
+        } };
+        assert!(check_put_images(&ops, &[image(vec![0, 1])], Timestamp(10)).is_ok());
+        assert!(check_put_images(&ops, &[image(vec![0, 2])], Timestamp(10)).is_err());
+    }
 
     #[test]
     fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
@@ -851,10 +854,10 @@ mod tests {
             columns: [("count".into(), typed::Value::Int64(value))].into(),
         } };
         let at = Timestamp(10);
-        assert!(check_atomic_adds(&ops, &[image(4, None), image(5, None)], at).is_ok());
-        assert!(check_atomic_adds(&ops, &[image(4, None)], at).is_err());
-        assert!(check_atomic_adds(&ops, &[image(4, None), image(6, None)], at).is_err());
-        assert!(check_atomic_adds(&ops, &[image(4, None), image(5, Some(10))], at).is_err());
+        assert!(check_put_images(&ops, &[image(4, None), image(5, None)], at).is_ok());
+        assert!(check_put_images(&ops, &[image(4, None)], at).is_err());
+        assert!(check_put_images(&ops, &[image(4, None), image(6, None)], at).is_err());
+        assert!(check_put_images(&ops, &[image(4, None), image(5, Some(10))], at).is_err());
     }
 
     #[test]
@@ -892,7 +895,6 @@ mod tests {
             assert_eq!(ruling(Occasion::Recorded, licensed(By::Batch, owner_of(&table), change, false, bare)), Ruling::Refuse);
         }
         assert_eq!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true), Licence::Given);
-        assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed_model::erase::binding::table()), Change::Put, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
         for by in [By::Batch, By::Sweep, By::Refusal] {
@@ -981,226 +983,6 @@ fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Inte
         None => Ok(from_commit),
         Some(_) => Err(invalid_record()),
     }
-}
-
-/// The bindings that the operations of a batch ask for. A client chooses how many units its batch binds, so each lookup is by
-/// key and the check stays linear.
-#[derive(Default)]
-struct Bindings<'a> {
-    issued: BTreeMap<(Vec<u8>, BoundUnit), &'a BindingRef>,
-    attaches: BTreeMap<Vec<u8>, Vec<&'a BindingRef>>,
-    adopts: BTreeMap<Vec<u8>, Vec<&'a BindingRef>>,
-    expected: BTreeSet<(BoundUnit, DatabaseId)>,
-}
-
-impl<'a> Bindings<'a> {
-    fn of(ops: &'a [adapter::Mutation]) -> Self {
-        let Self { mut issued, mut attaches, mut adopts, mut expected } = Self::default();
-        for binding in ops.iter().flat_map(adapter::Mutation::binding_refs) {
-            match binding.intent {
-                BindingIntent::Propose(unit) => { issued.entry((binding.key(), unit)).or_insert(binding); }
-                BindingIntent::Adopt { unit, .. } => {
-                    issued.entry((binding.key(), unit)).or_insert(binding);
-                    adopts.entry(binding.attachment_key()).or_default().push(binding);
-                }
-                BindingIntent::Attach { unit, descendant } => {
-                    attaches.entry(binding.attachment_key()).or_default().push(binding);
-                    expected.insert((unit, descendant));
-                }
-                BindingIntent::Existing(_) => {}
-            }
-        }
-        Self { issued, attaches, adopts, expected }
-    }
-}
-
-/// A write that carries bindings: its table, the key of its row, the bindings, and the units that it names itself.
-type Carrier<'a> = (&'a TableName, Vec<u8>, &'a Vec<BindingRef>, &'a BTreeSet<Vec<u8>>);
-
-/// The first stored put of each row, and every put of the frame. A batch without a carrier has a use for neither: any write of
-/// a binding in it is refused.
-#[derive(Default)]
-struct Puts<'a> {
-    stored: BTreeMap<(&'a TableRef, &'a [u8]), &'a StructFields<Value>>,
-    framed: BTreeMap<(&'a TableName, Vec<u8>), Vec<&'a typed::Row>>,
-}
-
-impl<'a> Puts<'a> {
-    fn of(effects: &'a [Effect], writes: &'a [adapter::Write]) -> Self {
-        let mut puts = Self::default();
-        for effect in effects {
-            if let Effect::Put { table, cells, .. } = effect && let Some(Value::Binary(id)) = cells.get("_id") {
-                puts.stored.entry((table, id.as_slice())).or_insert(cells);
-            }
-        }
-        for write in writes {
-            if let adapter::Write::Put { table, row } = write { puts.framed.entry((table, row.key())).or_default().push(row); }
-        }
-        puts
-    }
-}
-
-fn check_binding_writes(
-    ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
-    head: &rtdb_fold_persisted::head::HeadState,
-) -> Result<()> {
-    let bindings = Bindings::of(ops);
-    let carriers: Vec<_> = ops.iter().filter_map(|op| match op {
-        adapter::Mutation::PutBound { table, row, bindings } =>
-            Some((table, rtdb_value::place::row_key(&row.place, &row.id), bindings, &row.units)),
-        _ => None,
-    }).collect();
-    let puts = if carriers.is_empty() { Puts::default() } else { Puts::of(effects, writes) };
-    let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
-    let created = created_bindings(&bindings, &puts, writes, position)?;
-    check_attachments(&bindings, &puts, &created, writes, position)?;
-    let held = adopted_from(effects, bindings.expected)?;
-    let premises = premises_of(carriers, &puts, &created, &held, head)?;
-    check_premises(effects, &premises)
-}
-
-/// The bindings that the record creates, each by its key. Each is one that the batch issued, and is stored as it was issued.
-fn created_bindings(
-    bindings: &Bindings<'_>, puts: &Puts<'_>, writes: &[adapter::Write], position: i64,
-) -> Result<BTreeMap<Vec<u8>, BoundUnit>> {
-    let table = binding::table();
-    let live_storage = table.table_ref();
-    let mut created = BTreeMap::new();
-    for write in writes {
-        let adapter::Write::Put { table: target, row } = write else { continue; };
-        if *target != table { continue; }
-        let Some(typed::Value::Binary(bytes)) = row.columns.get(binding::UNIT) else { return Err(invalid_record()); };
-        let unit = BoundUnit::from_bytes(bytes).ok_or_else(invalid_record)?;
-        let key = row.key();
-        let named = bindings.issued.get(&(key.clone(), unit)).ok_or_else(invalid_record)?;
-        let cells = puts.stored.get(&(&live_storage, key.as_slice())).ok_or_else(invalid_record)?;
-        let fits = stores_binding(named, row, cells, unit, position);
-        if !stands_once(fits, created.insert(key, unit).is_some()) { return Err(invalid_record()); }
-    }
-    Ok(created)
-}
-
-/// Whether the frame and the stored cells both hold `named` with `unit`, issued at `position`.
-fn stores_binding(named: &BindingRef, row: &typed::Row, cells: &StructFields<Value>, unit: BoundUnit, position: i64) -> bool {
-    replay_w31_step::stores_binding(
-        *row == named.live_row(unit, position),
-        matches!(cells.get(binding::UNIT), Some(Value::Binary(value)) if *value == unit.bytes()),
-        matches!(cells.get(binding::SUBJECT), Some(Value::Binary(value)) if value.as_slice() == named.subject.as_slice()),
-        matches!(cells.get(binding::ISSUED), Some(Value::I64(value)) if *value == position),
-        erased_units::row_units(cells.get(typed::UNITS)) == vec![unit.bytes()],
-    )
-}
-
-/// Checks each attachment that the record writes or ends, each of them once.
-fn check_attachments(
-    bindings: &Bindings<'_>, puts: &Puts<'_>, created: &BTreeMap<Vec<u8>, BoundUnit>, writes: &[adapter::Write], position: i64,
-) -> Result<()> {
-    let attachments = binding::attachment_table();
-    let storage = attachments.table_ref();
-    let (mut attached, mut removed) = (BTreeSet::new(), BTreeSet::new());
-    for write in writes {
-        let stands = match write {
-            adapter::Write::Put { table, row } if *table == attachments => {
-                let key = row.key();
-                let stored = puts.stored.get(&(&storage, key.as_slice())).copied();
-                stands_once(stores_attachment(bindings, stored, row, &key, position)?, !attached.insert(key))
-            }
-            adapter::Write::Delete { table, key, valid, units } if *table == attachments => {
-                let ends = replay_w31_step::ends_attachment(
-                    units.is_empty(), *valid == adapter::DeleteValidTime::All, is_adopted(bindings, created, key),
-                );
-                stands_once(ends, !removed.insert(key))
-            }
-            _ => true,
-        };
-        if !stands { return Err(invalid_record()); }
-    }
-    Ok(())
-}
-
-/// Whether the attachment in `row` is one that the batch asked for, and its `stored` cells hold it.
-fn stores_attachment(
-    bindings: &Bindings<'_>, stored: Option<&StructFields<Value>>, row: &typed::Row, key: &[u8], position: i64,
-) -> Result<bool> {
-    let asked = bindings.attaches.get(key).into_iter().flatten().any(|binding| binding.intent.descendant()
-        .is_some_and(|descendant| *row == binding.attachment_row(descendant, position)));
-    if !asked { return Ok(false); }
-    let physical = cells::cells(row)?;
-    Ok(stored.is_some_and(|cells| physical.iter().all(|(name, value)| cells.get(name) == Some(value))))
-}
-
-/// Whether the record creates a binding that adopts the attachment at `key`.
-fn is_adopted(bindings: &Bindings<'_>, created: &BTreeMap<Vec<u8>, BoundUnit>, key: &[u8]) -> bool {
-    bindings.adopts.get(key).into_iter().flatten().any(|binding| created.get(&binding.key()) == Some(&binding.intent.unit()))
-}
-
-type Adopted = (rtdb_domain::cell::Cell, BindingPoint, BoundUnit, DatabaseId);
-
-/// The premises that adopt a unit from a descendant, once the record is found to attach exactly the units that were `expected`.
-fn adopted_from(effects: &[Effect], expected: BTreeSet<(BoundUnit, DatabaseId)>) -> Result<BTreeSet<Adopted>> {
-    let mut recorded = BTreeSet::new();
-    let mut held = BTreeSet::new();
-    for effect in effects {
-        match effect {
-            Effect::LineageAttach(attach) => {
-                if !recorded.insert((attach.unit, attach.descendant)) { return Err(invalid_record()); }
-            }
-            Effect::BindingPremise { carrier, point, decision, adopted_from: Some(from) } => {
-                held.insert((*carrier, *point, decision.unit(), *from));
-            }
-            _ => {}
-        }
-    }
-    if recorded != expected { return Err(invalid_record()); }
-    Ok(held)
-}
-
-/// What a premise may say: the carrier's cell, the binding, and whether this batch created it.
-type Premises = BTreeMap<(rtdb_domain::cell::Cell, BindingPoint, BoundUnit, Option<DatabaseId>), bool>;
-
-/// What the premises of a record may say of its `carriers`.
-fn premises_of(
-    carriers: Vec<Carrier<'_>>, puts: &Puts<'_>, created: &BTreeMap<Vec<u8>, BoundUnit>, held: &BTreeSet<Adopted>,
-    head: &rtdb_fold_persisted::head::HeadState,
-) -> Result<Premises> {
-    let mut premises = Premises::new();
-    for carrier in carriers {
-        check_carrier(&carrier, &puts.framed)?;
-        let (table, key, bindings, _) = carrier;
-        let carrier_table = table.table_ref();
-        if !puts.stored.contains_key(&(&carrier_table, key.as_slice())) { continue; }
-        let carrier = crate::typed::placer::declared_cell(head, &carrier_table, &key);
-        for binding in bindings.iter().filter(|binding| !binding.intent.attach_only()) {
-            let unit = binding.intent.unit();
-            let point = binding.point(unit.anchor().cell_number());
-            let descendant = binding.intent.descendant();
-            if let Some(from) = descendant && !held.contains(&(carrier, point, unit, from)) { return Err(invalid_record()); }
-            let creates = created.get(&binding.key()) == Some(&unit);
-            *premises.entry((carrier, point, unit, descendant)).or_insert(false) |= creates;
-        }
-    }
-    Ok(premises)
-}
-
-/// A batch may put one row more than once, so some put of the row carries these units and not each. The effects match the
-/// writes one by one, with their units.
-fn check_carrier(carrier: &Carrier<'_>, puts: &BTreeMap<(&TableName, Vec<u8>), Vec<&typed::Row>>) -> Result<()> {
-    let (table, key, bindings, units) = carrier;
-    let bound: BTreeSet<_> = bindings.iter().map(|binding| binding.intent.unit().bytes()).collect();
-    let exact: BTreeSet<_> = units.union(&bound).cloned().collect();
-    if bindings.is_empty() || !puts.get(&(*table, key.clone())).into_iter().flatten().any(|applied| applied.units == exact) {
-        return Err(invalid_record());
-    }
-    Ok(())
-}
-
-fn check_premises(effects: &[Effect], premises: &Premises) -> Result<()> {
-    for effect in effects {
-        let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };
-        let created = premises.get(&(*carrier, *point, decision.unit(), *adopted_from)).copied();
-        if !record_step::premise_holds(created, matches!(decision, BindingDecision::Create(_))) { return Err(invalid_record()); }
-    }
-    Ok(())
 }
 
 /// Checks the payload of a frame put, which its record carries once.

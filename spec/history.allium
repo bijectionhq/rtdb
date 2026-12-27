@@ -50,7 +50,7 @@
 -- Neither collector resamples expiry, and both keep the floor itself including all answer digests there.
 -- Each retained cut preserves its winning valid slices, occupancy extents, change evidence and table versions.
 -- Reopening authenticates the complete frame under the original token key before installing any state.
--- The erase ledger, generation floors, retry outcomes, reservations and pin register survive reopening.
+-- The erase ledger, retry outcomes, reservations and pin register survive reopening.
 -- Linked families require coordinated recovery and refuse a standalone checkpoint.
 -- An in-memory string column encodes each row independently with its own column dictionary of up to 255 symbols of one to eight bytes.
 -- Code 255 escapes the following literal byte and longest matching symbols take precedence.
@@ -1294,7 +1294,7 @@ rule RecordInPlaceRestore {
     -- In-place restore is the succession of a line by itself; fork and declared loss are births of another line.
     -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
-    -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
+    -- The kept registers are forgetting state (erasure, grouped carries, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
     -- A restore rewinds every row except retry receipts.
     -- The census counts receipts at the head and all other rows at the cut.
     -- The receipts stay because until a bounded key's horizon is reached the row is the only evidence that its key was used, and no cap of a restore covers a file of that table in a read or a rewrite.

@@ -18,13 +18,8 @@ pub(super) enum Reach<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn put_action(bound: bool) -> Act {
-    if bound { Act::PutBound } else { Act::Put }
-}
-
 pub(super) open spec fn permitted(owner: Owner, act: Act) -> bool {
-    owner is Typed || (owner is Bindings && act is Define)
-        || (owner is Hold && (act is Put || act is Remove))
+    owner is Typed
 }
 }
 
@@ -64,10 +59,10 @@ pub(super) fn counter<T>(table: T) -> Reach<T> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == Reach::Table(table, put_action(bound)),
+    ensures out == Reach::Table(table, Act::Put),
 ))]
-pub(super) fn put<T>(table: T, bound: bool) -> Reach<T> {
-    Reach::Table(table, if bound { Act::PutBound } else { Act::Put })
+pub(super) fn put<T>(table: T) -> Reach<T> {
+    Reach::Table(table, Act::Put)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

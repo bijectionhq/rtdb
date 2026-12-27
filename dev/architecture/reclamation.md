@@ -763,24 +763,6 @@ A batch in a log whose commit time lies before its census moment would break the
 The retained size of the files is not read at the same cut: a cut of an awake database lies above its newest root, and only a root names files.
 
 
-## Wrapping generation floors
-
-An owner's fold keeps a durable admission floor per wrapping protection (Bijection R80).
-Each update joins by the maximum for that protection, including an exhausted floor after the last representable generation.
-A checkpoint records every non-initial floor, and a fork inherits the floor at its birth root even if it reads an older cut of that root.
-Restoring rows to an earlier cut and compacting their history preserve this register.
-The shared typed judge uses the ordered owner's floor and the exact purges of the selected arm for every unit of a new wrapped put or add.
-No writer raises a floor directly: only an exact generation purge raises one.
-A floor is never removed. The register holds one entry of about 40 bytes for each protection of which a generation was purged, and stays small: Bijection purges a generation only when an operator orders it for a leaked key, while the erase of a person closes ordinary units and adds no floor.
-Each purge also closes its generation as a unit in the family ledger, so `domainStorage.eraseLedgerBytes` refuses further purges by default at 350,000 purges of one unit each at the latest, and earlier where erases also named rows, unless `domainStorage.eraseRetirement` is on. A producer that purged one generation for each erased person would need a rule by which floors end first.
-A new wrapped unit also needs the trusted adapter's live generation publication naming its exact generation at the ordered time.
-An exact generation purge orders the successor of that generation in the same decision, even if it finds no matching row.
-The committed family erase ledger names the largest purged generation by protection digest.
-An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.
-The transaction stages its floor metadata with its other effects.
-A legal-hold put or capture keeps its original image.
-Its hold unit, held units and exact generation attachments select the applicable purges, and its image generations do not enter new-wrapping admission.
-
 ## Purge exactness across regions
 
 Physical erasure is exact only across every region: the erase job settles every keyring it punctures through the key home (`Keyrings::settle`), which answers only once the recovery region's copy holds the serving region's revision, and records the set it confirmed; the erase status stays pending until it has (spec/erasure.allium, `PunctureReachesEveryRegion`).
@@ -915,11 +897,7 @@ Each needs its own settled receipt and witnessed expiry, which later family inta
 The store must preserve tags and the sealed name, and producers must register obligations before destructive work and stop on refusal.
 Disposal progress requires this receipt and a keeper witness past its lease deadline.
 
-Native puts can carry up to 64 generation attachments alongside up to 64 ordinary units.
-Each wrapping protection contributes at most one exact generation.
-The attachment encodes a fixed tag, the caller's 32-byte protection identity and one big-endian generation.
-A reseal replaces the whole row with the current wrapping generations.
-Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
+A version carries up to 64 opaque erasure scope keys.
 Fork and restore preserve the original bytes and the inherited closure.
 R53 patches the actual matching versions in each retained file view, including views inherited across fork and restore.
 A clear claim checks those same retained roots for negative unit evidence.

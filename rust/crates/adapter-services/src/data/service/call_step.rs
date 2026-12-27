@@ -156,7 +156,6 @@ pub(super) enum Needed {
     /// Every data listener serves it.
     Nothing,
     OwnerFeeds,
-    FamilyMembers,
 }
 
 /// What a listener has beside the common features.
@@ -165,19 +164,16 @@ pub(super) enum Needed {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Listener {
     pub(super) owner_feeds: bool,
-    pub(super) family_members: bool,
 }
 
 /// Whether the listener serves the feature. It advertises the same ones that it lets a request require.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (needed is Nothing || needed is OwnerFeeds && listener.owner_feeds
-        || needed is FamilyMembers && listener.family_members),
+    out == (needed is Nothing || needed is OwnerFeeds && listener.owner_feeds),
 ))]
 pub(super) fn has(listener: Listener, needed: Needed) -> bool {
     match needed {
         Needed::Nothing => true,
         Needed::OwnerFeeds => listener.owner_feeds,
-        Needed::FamilyMembers => listener.family_members,
     }
 }
 

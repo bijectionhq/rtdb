@@ -15,12 +15,11 @@ use rtdb_value::{
 };
 
 use rtdb_typed_model::{
-    changes::{ChangeAction, EditSeen}, erase::binding::{BindingRef, BindingState, BindingObservation},
+    changes::{ChangeAction, EditSeen},
     index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
     model::{PLACE, Row, TableName}, purge::{ErasureState, PurgeFacts},
     submit::{erasure_of, Refusal, Write},
 };
-use rtdb_typed_model::erase::binding::{self, AdoptionBirth};
 use rtdb_typed_engine::judge::StoredRows;
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 
@@ -174,7 +173,6 @@ struct Member {
     terminal: Option<Terminal>,
     closed_units: Shared<BTreeSet<KeyId>>,
     mask_cover: Option<u64>,
-    purged_generations: Shared<rtdb_value::key_id::PurgedGenerations>,
 }
 
 /// Weak access to the retained cuts while their database is alive.
@@ -313,7 +311,7 @@ impl Family {
         let member = Arc::new(MemberHistory::default());
         self.members.insert(id, Member {
             parent, lease: Arc::downgrade(&member), terminal: None,
-            closed_units: Shared::default(), mask_cover: None, purged_generations: Shared::default(),
+            closed_units: Shared::default(), mask_cover: None,
         });
         Ok(member)
     }
@@ -450,90 +448,6 @@ impl Family {
     /// Whether `id` has no ancestor whose erase could mask it without a commit of its own.
     pub(super) fn independent(&self, id: DatabaseId) -> bool { self.members[&id].parent.is_none() }
 
-    pub(super) fn adoption_birth(&self, parent: DatabaseId, descendant: DatabaseId) -> Option<AdoptionBirth> {
-        let (_, through) = self.members.get(&descendant)?.parent?;
-        if parent == descendant { return None; }
-        for (id, member) in self.lineage(descendant) {
-            if id == parent {
-                // Memory forks take a retained cut and have no witnessed wall-clock upper bound for birth.
-                return Some(AdoptionBirth { through, t_birth_hi: None, basis: BTreeMap::new() });
-            }
-            if !purge_step::history_retained(member.lease.strong_count()) { return None; }
-        }
-        None
-    }
-
-    fn descendant_erase_basis(&self, descendant: DatabaseId, position: Version) -> BTreeMap<DatabaseId, Version> {
-        let lineage: BTreeSet<_> = self.lineage(descendant).map(|(issuer, _)| issuer).collect();
-        self.erases.keys().filter(|(issuer, through)| {
-            lineage.contains(issuer) && (*issuer != descendant || *through <= position)
-        }).copied().collect()
-    }
-
-    fn validate_probe_target(
-        &self,
-        parent: &MemoryDatabase,
-        visibility: &rtdb_domain::scope::DecisionScope,
-        bindings: &[BindingRef],
-    ) -> Result<(DatabaseId, AdoptionBirth, Version, Arc<State>), Refusal> {
-        let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or(Refusal::EvidenceUnavailable)?;
-        if bindings.iter().any(|binding| binding.intent.descendant() != Some(descendant) || !visibility.admits_write_label(&binding.place)) {
-            return Err(Refusal::ProtectedRowUnreadable);
-        }
-        let birth = self.adoption_birth(DatabaseId(parent.id), descendant).ok_or(Refusal::EvidenceUnavailable)?;
-        let member = self.members[&descendant].lease.upgrade().ok_or(Refusal::EvidenceUnavailable)?;
-        let (position, state) = member.latest().ok_or(Refusal::EvidenceUnavailable)?;
-        Ok((descendant, birth, position, state))
-    }
-
-    fn prepare_binding_probe<'a>(
-        parent: &MemoryDatabase,
-        table: &'a Table,
-        erased: &BTreeSet<KeyId>,
-        time: Timestamp,
-        binding: &BindingRef,
-    ) -> Result<(Cow<'a, [Row]>, BindingState), Refusal> {
-        let rows = match table.rows.get(&binding.key()) {
-            Some(events) => table.row_versions(events, erased),
-            None => Cow::Borrowed(&[][..]),
-        };
-        let point = binding.point(parent.binding_cell(&binding.place, &binding.subject));
-        let state = binding::stored_unit(&rows, time.0, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)?
-            .map_or(BindingState::Vacant, BindingState::Live);
-        Ok((rows, state))
-    }
-
-    fn check_binding_issued(result: BindingObservation, position: Version) -> Result<BindingObservation, Refusal> {
-        if let BindingObservation::Live { issued, .. } = result
-            && !purge_step::probe_binding_issued_valid(issued.0, position.0)
-        {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        Ok(result)
-    }
-
-    pub(super) fn probe_bindings(
-        &self, parent: &MemoryDatabase, visibility: &rtdb_domain::scope::DecisionScope,
-        bindings: &[BindingRef],
-    ) -> Result<Vec<BindingObservation>, Refusal> {
-        let (descendant, birth, position, state) = self.validate_probe_target(parent, visibility, bindings)?;
-        let Some(table) = state.tables.get(&rtdb_typed_model::erase::binding::table()) else {
-            return Ok(vec![BindingObservation::NotLive; bindings.len()]);
-        };
-        if table.def.def != binding::definition() || table.visibility.as_ref().is_none_or(|v| v.column != PLACE) {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        let erased = self.closed_units(descendant);
-        let basis = self.descendant_erase_basis(descendant, position);
-        let time = match state.time { Some(t) => t, None => Timestamp::MIN };
-        bindings.iter().map(|binding| {
-            let (rows, state) = Self::prepare_binding_probe(parent, table, &erased, time, binding)?;
-            let result = binding::descendant_probe(&rows, state, binding, time, birth.through, &basis)
-                .map_err(|_| Refusal::EvidenceUnavailable)?;
-            Self::check_binding_issued(result, position)
-        }).collect()
-    }
-
     /// Within one authenticated lineage each member's closure set is
     /// append-only. Its cardinality is therefore a monotone revision. Include
     /// the member identity as well, so a changed lineage cannot reuse it.
@@ -578,10 +492,6 @@ impl Family {
             self.erases.range((issuer, Version(0))..=(issuer, Version(u64::MAX)))
                 .any(|(_, erase)| purge_step::reached_since_erase(erase.sequence, epoch, issuer == id, folded.reached_by(&erase.tables)))
         })
-    }
-
-    pub(super) fn purged_generation(&self, id: DatabaseId, protection: &[u8; 32]) -> Option<u64> {
-        self.lineage(id).filter_map(|(_, member)| member.purged_generations.get(protection)).max()
     }
 
     pub(super) fn reflect<'s>(&self, id: DatabaseId, state: &'s State) -> Result<Cow<'s, CarryBook>> {
@@ -675,7 +585,7 @@ impl Family {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<KeyId>, tables: BTreeSet<TableName>,
-        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::key_id::PurgedGenerations, cover: Option<u64>,
+        kept_totals: BTreeSet<KeptTotalIdentity>, cover: Option<u64>,
     ) -> Result<()> {
         let from = Timestamp(purge_step::erase_deadline_origin(requested_at.map(|t| t.0), erased.system_time.0));
         let erase_by = legal_erase_by(from).ok_or_else(|| Anomaly::from_code(
@@ -688,7 +598,6 @@ impl Family {
         for unit in &units {
             issuer_member.closed_units.insert(*unit);
         }
-        issuer_member.purged_generations.join(&purged);
         let members = self.members.iter().filter(|(id, member)| purge_step::history_retained(member.lease.strong_count())
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
@@ -1122,7 +1031,6 @@ impl MemoryDatabase {
         }
     }
 
-
     fn purge_state_tables(state: &mut State, affected_tables: Vec<TableName>, versions: &BTreeSet<rtdb_index::projection::VersionId>) {
         for name in affected_tables {
             if let Some(table) = state.tables.get_mut(&name) {
@@ -1146,7 +1054,6 @@ impl MemoryDatabase {
             }
         }
     }
-
 
     fn affected_cut_tables(state: &State, versions: &BTreeSet<rtdb_index::projection::VersionId>) -> Vec<TableName> {
         state.tables.iter()
@@ -1216,7 +1123,7 @@ impl Family {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Linked databases require a family checkpoint"));
         }
-        snapshot_write!(out, (member.terminal.as_ref().map(Terminal::store), member.mask_cover, &*member.purged_generations, self.erases.len()));
+        snapshot_write!(out, (member.terminal.as_ref().map(Terminal::store), member.mask_cover, self.erases.len()));
         for erase in self.erases.values() {
             let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
                 return Err(super::snapshot::invalid());
@@ -1228,7 +1135,7 @@ impl Family {
     }
 
     pub(super) fn decode_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
-        let (terminal, cover, generations, count): (Option<StoredTerminal>, Option<u64>, _, usize) = snapshot_read!(input);
+        let (terminal, cover, count): (Option<StoredTerminal>, Option<u64>, usize) = snapshot_read!(input);
         let mut family = Self::default();
         let lease = family.join(id, None)?;
         let mut previous = 0;
@@ -1253,7 +1160,6 @@ impl Family {
         let member = family.members.get_mut(&id).ok_or_else(super::snapshot::invalid)?;
         member.terminal = terminal.map(|seal| Terminal::load(id.0, seal)).transpose()?;
         member.mask_cover = cover;
-        member.purged_generations = Shared(Arc::new(generations));
         Ok((family, lease))
     }
 
@@ -1285,7 +1191,6 @@ impl Family {
                 member.terminal.as_ref().map(Terminal::store),
                 &*member.closed_units,
                 member.mask_cover,
-                &*member.purged_generations,
             ));
         }
         snapshot_write!(out, self.erases.len());
@@ -1313,14 +1218,13 @@ impl Family {
     ) -> Result<BTreeMap<DatabaseId, Member>> {
         let mut members = BTreeMap::new();
         for _ in 0..member_count {
-            let (member_id, parent, terminal, closed_units, mask_cover, purged_generations): (
+            let (member_id, parent, terminal, closed_units, mask_cover): (
                 DatabaseId, Option<(DatabaseId, Version)>, Option<StoredTerminal>, BTreeSet<KeyId>, Option<u64>,
-                rtdb_value::key_id::PurgedGenerations,
             ) = snapshot_read!(input);
             let member = Member {
                 parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(),
                 terminal: terminal.map(|seal| Terminal::load(member_id.0, seal)).transpose()?,
-                closed_units: Shared(Arc::new(closed_units)), mask_cover, purged_generations: Shared(Arc::new(purged_generations)),
+                closed_units: Shared(Arc::new(closed_units)), mask_cover,
             };
             if members.insert(member_id, member).is_some() { return Err(super::snapshot::invalid()); }
         }

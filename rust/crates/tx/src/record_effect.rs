@@ -21,7 +21,6 @@ pub(crate) use kind::{EffectKind, RowChange};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_step;
-use effect_step::BindingTable;
 
 /// What staging an effect changes beside rows, with what it carries for it. [`LedgerPart`] says which part an effect may
 /// change.
@@ -101,15 +100,6 @@ pub enum Effect {
         table: rtdb_typed_model::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
     },
-    /// The binding point and verdict the carrier owner folds with its registered write.
-    BindingPremise {
-        carrier: rtdb_domain::cell::Cell,
-        point: rtdb_typed_model::erase::binding::BindingPoint,
-        decision: rtdb_typed_model::erase::binding::BindingDecision,
-        adopted_from: Option<rtdb_value::coord::DatabaseId>,
-    },
-    /// The recorded basis of a journal attachment, with no live binding premise.
-    LineageAttach(rtdb_typed_model::erase::binding::LineageAttach),
 }
 
 impl Effect {
@@ -120,14 +110,14 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::FoldExpired { .. } => None,
         }
     }
 
     /// The table and storage key signed in the commit for this row change.
     ///
     /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep
-    /// counts, places, bindings and the closure of a family. A series edit is no effect: the metadata carries it.
+    /// counts, places and the closure of a family. A series edit is no effect: the metadata carries it.
     pub fn changed_row(&self) -> Option<(&TableRef, &[u8])> {
         match self {
             Self::Put { table, cells, .. } => match cells.get("_id") {
@@ -141,7 +131,7 @@ impl Effect {
                 _ => None,
             },
             Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::FoldExpired { .. } => None,
         }
     }
 
@@ -160,8 +150,6 @@ impl Effect {
             Self::CensusIndex { .. } => EffectKind::CensusIndex,
             Self::FoldExpired { .. } => EffectKind::FoldExpired,
             Self::Place { .. } => EffectKind::Place,
-            Self::BindingPremise { .. } => EffectKind::BindingPremise,
-            Self::LineageAttach(_) => EffectKind::LineageAttach,
         }
     }
 
@@ -200,8 +188,7 @@ impl Effect {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
-            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::FoldExpired { .. }
-            | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::FoldExpired { .. } => None,
         }
     }
 
@@ -212,25 +199,22 @@ impl Effect {
 
 /// The versions a committed record advances (spec/writer.allium `TableVersions`), derived from what it actually writes: the
 /// catalog when it defines or drops a table or fixes a placement class, erasure when it erases,
-/// or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables (creating a live binding or
-/// lineage attachment row advances no erasure version), and the version of each table that it defines or drops, or a row of
-/// which it puts, deletes or erases. A table that only the database writes has no version
+/// and each table when it defines, drops or changes its rows. A table that only the database writes has no version
 /// ([`rtdb_typed_model::client_write::keeps_version`]). `instant_edits` are its samples, which no effect names. The samples that end
 /// with a closed unit advance erasure alone, as the rows that a family's erase does not name.
 /// The leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
 pub fn version_change(defines: &[(TableRef, BranchTable)], effects: &[Effect], instant_edits: &[Edit]) -> VersionMask {
     let mut mask = VersionMask::default();
-    let mut record = |entry: Entry, gates: bool, table: Option<&TableRef>| mask.record(entry, gates, table.filter(|table| keeps_version(table)));
+    let mut record = |entry: Entry, table: Option<&TableRef>| mask.record(entry, table.filter(|table| keeps_version(table)));
     for (table, _) in defines {
-        record(Entry::Defines, false, Some(table));
+        record(Entry::Defines, Some(table));
     }
     for edit in instant_edits {
-        record(Entry::Row, false, Some(&edit.table.table_ref()));
+        record(Entry::Row, Some(&edit.table.table_ref()));
     }
     for effect in effects {
         let (entry, table) = version_entry(effect);
-        let gates = table.is_some_and(|table| gates_erasure(table, effect));
-        record(entry, gates, table);
+        record(entry, table);
     }
     mask
 }
@@ -245,71 +229,10 @@ fn version_entry(effect: &Effect) -> (Entry, Option<&TableRef>) {
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } | Effect::Erase { table, .. }
         | Effect::EraseIid { table, .. } | Effect::EraseVersions { table, .. } => Some((table, true)),
         Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }
-        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. }
-        | Effect::LineageAttach(_) => None,
+        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } => None,
     };
     let keyed = effect_step::is_keyed(row.map(|(_, keyed)| keyed));
     (effect.kind().version_entry(marks, keyed), row.map(|(table, _)| table))
-}
-
-/// Whether `effect` on `table` changes non-live state of the unit binding or lineage
-/// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
-/// does not advance the erasure version.
-fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
-    let live_put = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
-        .filter(rtdb_typed_model::erase::binding::is_system_table)
-        .map(|name| is_live_binding_put(&name, effect));
-    live_put == Some(false)
-}
-
-fn is_live_binding_put(name: &rtdb_typed_model::model::TableName, effect: &Effect) -> bool {
-    let Effect::Put { valid, cells, .. } = effect else { return false };
-    if !effect_step::is_lasting(*valid == Interval::ALL, cells.get(rtdb_typed_model::model::EXPIRES).is_some()) {
-        return false;
-    }
-    let (Some(id), Some(unit), Some(subject)) = (placed_id(cells), bound_unit(cells), bound_subject(cells)) else { return false };
-    let is_anchor = effect_step::is_same(id, unit.anchor().digest().0.as_slice());
-    effect_step::is_keyed_live(binding_table(name), effect_step::is_same(id, subject), is_anchor, descendant_length(cells))
-}
-
-fn binding_table(name: &rtdb_typed_model::model::TableName) -> BindingTable {
-    use rtdb_typed_model::erase::binding;
-    if *name == binding::table() {
-        BindingTable::Bindings
-    } else if *name == binding::attachment_table() {
-        BindingTable::Attachments
-    } else {
-        BindingTable::Other
-    }
-}
-
-/// The id in the key of a binding row, whose place is the one that the row states.
-fn placed_id(cells: &StructFields<Value>) -> Option<&[u8]> {
-    let Some(Value::Binary(key)) = cells.get("_id") else { return None };
-    let (place, id) = rtdb_value::place::split_key(key)?;
-    let Some(Value::Binary(stated)) = cells.get(rtdb_typed_model::model::PLACE) else { return None };
-    (effect_step::place_fits(place.len(), rtdb_typed_model::model::MAX_KEY_BYTES) && effect_step::is_same(stated, place)).then_some(id)
-}
-
-/// The unit of a binding row that carries this unit and no other.
-fn bound_unit(cells: &StructFields<Value>) -> Option<rtdb_typed_model::erase::binding::BoundUnit> {
-    let Some(Value::Binary(bytes)) = cells.get(rtdb_typed_model::erase::binding::UNIT) else { return None };
-    let unit = rtdb_typed_model::erase::binding::BoundUnit::from_bytes(bytes)?;
-    (crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)) == vec![bytes.clone()]).then_some(unit)
-}
-
-fn bound_subject(cells: &StructFields<Value>) -> Option<&[u8]> {
-    use rtdb_typed_model::erase::binding;
-    let Some(Value::Binary(subject)) = cells.get(binding::SUBJECT) else { return None };
-    let issued = matches!(cells.get(binding::ISSUED), Some(Value::I64(_)));
-    effect_step::names_subject(subject.len(), issued).then_some(subject.as_slice())
-}
-
-fn descendant_length(cells: &StructFields<Value>) -> Option<usize> {
-    match cells.get(rtdb_typed_model::erase::binding::DESCENDANT) {
-        Some(Value::Binary(descendant)) => Some(descendant.len()),
-        _ => None,
-    }
 }
 
 /// The unit digests closed by marker puts or named by a member's `Effect::FamilyErase`.
@@ -322,7 +245,7 @@ pub fn closed_by(effects: &[Effect]) -> Vec<KeyId> {
     }).collect()
 }
 
-/// The units put into rows, or carried by deletes, and registered at a place or an anchor. A receipt row's `_units` attachment names the units
+/// The units put into rows, or carried by deletes, by the request. A receipt row's `_units` attachment names the units
 /// its receipt depends on, not units it writes, so it is never counted here (`spec/erasure.allium`
 /// ReceiptsRedactWhatErasureCovers).
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
@@ -388,83 +311,12 @@ mod tests {
             let own = TableRef::new(schema, name);
             assert!(written(&[put(&own, &row(b"k"))]).is_empty(), "{own}: only the database writes it");
         }
-        let binding = rtdb_typed_model::erase::binding::table().table_ref();
-        assert_eq!(written(&[delete(&binding, b"h")]), VersionMask::ERASURE_ONLY, "a unit binding changes what an erase reaches");
         // A put that names no readable row still changes its table.
         for cells in [&[("holder", Value::Utf8("alice".into()))][..], &[("_id", Value::Null)][..]] {
             assert_eq!(written(&[put(&grants, cells)]), advanced(&[&grants]));
-            assert_eq!(written(&[put(&binding, cells)]), VersionMask::ERASURE_ONLY);
         }
         assert_eq!(version_change(&[(grants.clone(), BranchTable::default())], &[], &[]),
             VersionMask::CATALOG_ONLY.union(&advanced(&[&grants])));
     }
 
-    #[test]
-    fn live_unit_binding_creation_does_not_advance_the_erasure_version() {
-        use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-        use rtdb_value::coord::DatabaseId;
-
-        let grants = TableRef::new("app", "grants");
-
-        let unit = BoundUnit::new_dated(7, 1_000, [3; 10]).unwrap();
-        let binding_ref = BindingRef {
-            place: b"tenant:1".to_vec(),
-            subject: [9; 32],
-            intent: BindingIntent::Propose(unit),
-        };
-        let lowered_put = |table: TableRef, row: &rtdb_typed_model::model::Row| {
-            let mut cells = crate::typed::cells::cells(row).unwrap();
-            cells.insert("_id".to_owned(), Value::Binary(row.key()));
-            Effect::Put { table, valid: Interval::ALL, cells }
-        };
-
-        let live_binding = lowered_put(binding::table().table_ref(), &binding_ref.live_row(unit, 42));
-        assert!(version_change(&[], std::slice::from_ref(&live_binding), &[]).is_empty(),
-            "creating a live unit binding must not advance erasure");
-
-        let carrier = Effect::Put {
-            table: grants.clone(), valid: Interval::ALL,
-            cells: StructFields::from([("_id".to_owned(), Value::Binary(b"g1".to_vec()))]),
-        };
-        assert_eq!(version_change(&[], &[live_binding.clone(), carrier], &[]),
-            VersionMask::table(grants),
-            "PutBound advances only the version of its carrier table");
-
-        let attach_ref = BindingRef {
-            intent: BindingIntent::Attach { unit, descendant: DatabaseId([2; 16]) },
-            ..binding_ref.clone()
-        };
-        let live_attachment = lowered_put(
-            binding::attachment_table().table_ref(),
-            &attach_ref.attachment_row(DatabaseId([2; 16]), 42),
-        );
-        assert!(version_change(&[], &[live_attachment], &[]).is_empty(),
-            "creating a live lineage attachment must not advance erasure");
-
-        let Effect::Put { table: binding_table, cells: mut bad_cells, .. } = live_binding.clone() else { unreachable!() };
-        bad_cells.remove(binding::UNIT);
-        assert_eq!(
-            version_change(&[], &[Effect::Put { table: binding_table.clone(), valid: Interval::ALL, cells: bad_cells }], &[]),
-            VersionMask::ERASURE_ONLY,
-            "a malformed unit binding put still fails closed to ERASURE_ONLY"
-        );
-        let Effect::Put { cells: live_cells, .. } = live_binding else { unreachable!() };
-        let finite = Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp(10)).unwrap();
-        assert_eq!(
-            version_change(&[], &[Effect::Put { table: binding_table.clone(), valid: finite, cells: live_cells }], &[]),
-            VersionMask::ERASURE_ONLY,
-            "a non-ALWAYS unit binding put still fails closed to ERASURE_ONLY"
-        );
-
-        let delete_binding = Effect::Delete {
-            table: binding_table.clone(),
-            id: EntityId::Binary(binding_ref.key()),
-            valid: Interval::ALL,
-            units: BTreeSet::new(),
-        };
-        assert_eq!(version_change(&[], &[delete_binding], &[]), VersionMask::ERASURE_ONLY);
-
-        let erase_binding = Effect::Erase { table: binding_table, id: EntityId::Binary(binding_ref.key()) };
-        assert_eq!(version_change(&[], &[erase_binding], &[]), VersionMask::ERASURE_ONLY);
-    }
 }

@@ -280,7 +280,7 @@ impl World {
                     table: Some(table(name)),
                     row: Some(index.try_into().unwrap()),
                     terms: vec![],
-                    generation_units: vec![],
+                    scope_keys: vec![],
                 })
             }));
         let body = data::SubmitRequest {

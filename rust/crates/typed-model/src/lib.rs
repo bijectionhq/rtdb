@@ -55,7 +55,6 @@ pub mod read;
 pub mod recorded_answer;
 pub mod erase;
 pub mod fence;
-pub mod generation_floor;
 pub mod judge;
 pub mod submit;
 pub mod summary_witness;

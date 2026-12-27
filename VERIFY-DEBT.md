@@ -12134,3 +12134,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Verify GCS conditional reads and writes with valid and malformed generation selectors.
   Verify the reserved pool feed field numbers and names, staging and marking prefixes, pool signer encoding and attested unreadability in the corresponding protocol and storage tests.
   The locked builds, targeted regressions and formal checks listed above remain owed for this revision.
+
+- refactor(erasure): replace unit proposals with opaque scope keys (unverified)
+  Run `cargo test --locked -p rtdb-adapter-api opaque_scope_keys`, `cargo test --locked -p rtdb-adapter-services scope_keys`, `cargo test --locked -p rtdb-adapter-services typed_submit_round_trips_atomic_add_and_puts_across_tables`, `cargo test --locked -p rtdb-typed-memory closing_an_opaque_key`, `cargo test --locked -p rtdb-tx an_erased_opaque_scope`, `cargo test --locked -p rtdb-tx replay_requires_the_exact_put_scope_keys` and `cargo test --locked -p rtdb-acceptance --test family_conformance`.
+  Run `cargo check --locked -p rtdb-writer -p rtdb-database -p rtdb-embedded -p rtdb-host --all-targets` and regenerate and review protocol descriptors, client bindings and the persisted-name inventory.
+  Verify exact scope membership through receipt replay, fork, restore, purge and physical destruction on fresh storage.
+  Replace retired binding and generation-floor proof obligations, links and controls with exact-key admission and closure checks in Lean and Verus.

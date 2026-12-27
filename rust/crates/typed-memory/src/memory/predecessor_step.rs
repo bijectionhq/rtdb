@@ -2,7 +2,7 @@
 //!
 //! Covers single-key probe dispatch, guard table scan skipping, unchanged-at-head short
 //! circuiting, empty history validation, expiring-row window bounds and qualification,
-//! unit-binding closure, receipt context validation, expiry timestamp clamping, unique
+//! receipt context validation, expiry timestamp clamping, unique
 //! slice upper bounds, layout witness context/unchanged checks, answer replay event triggers, and ended-deadline triggers.
 //!
 //! `verification/verus/w11_ttqel_steps` mounts this file and `rust/crates/typed-memory` verifies it in place.
@@ -81,15 +81,6 @@ pub(crate) fn expiring_row_qualifies(
     live_at_commit: bool,
 ) -> bool {
     admits_place && has_expires && live_at_since && !live_at_commit
-}
-
-/// Whether a proposed unit binding is already closed at its anchor cell.
-#[cfg_attr(verus_keep_ghost, verus_spec(closed =>
-    ensures
-        closed <==> (same_cell && anchor_erased),
-))]
-pub(crate) fn unit_binding_closed_at_anchor(same_cell: bool, anchor_erased: bool) -> bool {
-    same_cell && anchor_erased
 }
 
 /// Whether a `receipt` lookup matches this predecessor view's principal and retry key.
