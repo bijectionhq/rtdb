@@ -31,6 +31,8 @@ fn codec() -> impl Options {
 /// only be reported as absence when collected. Read errors must propagate.
 pub trait Capture: Sync {
     fn frontier(&self) -> Frontier;
+    /// The complete lineage closure revision at this same admitted head.
+    fn closure_revision(&self) -> Digest;
     fn closed(&self, dependencies: &BTreeSet<Digest>) -> Result<BTreeSet<Digest>, Refusal>;
     fn ancestry(&self, position: u64) -> impl Future<Output = Result<Option<Digest>, Refusal>> + Send;
     fn stamp(&self, position: u64) -> impl Future<Output = Result<TimedCut, Refusal>> + Send;
@@ -199,6 +201,54 @@ pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
         )
 }
 
+/// The immutable projection of a predecessor used for denial lookup.
+/// Its digest still commits to the complete selection. Only a signed
+/// destination index may choose which dependency page to look up.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ClosureBasis(SourceTip);
+
+impl ClosureBasis {
+    pub fn new(tip: &SourceTip) -> Self {
+        Self(SourceTip {
+            writer: tip.writer, database: tip.database, incarnation: tip.incarnation,
+            position: tip.position, timestamp_us: tip.timestamp_us, ancestry: tip.ancestry,
+            relations: tip.relations.clone(), digest: tip.digest, dependencies: BTreeSet::new(),
+        })
+    }
+
+    pub fn database(&self) -> [u8; 16] { self.0.database }
+    pub fn incarnation(&self) -> Option<[u8; 16]> { self.0.incarnation }
+    pub fn writer(&self) -> Digest { self.0.writer }
+    pub fn position(&self) -> u64 { self.0.position }
+    pub fn relations(&self) -> &[Relation] { &self.0.relations }
+}
+
+pub const CLOSURE_PAGE_UNITS: usize = 256;
+
+/// One bounded part of a custodian's immutable manifest. A terminal
+/// empty page is valid only for the empty selection.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClosurePage {
+    pub basis: ClosureBasis,
+    pub manifest: Digest,
+    pub ordinal: u64,
+    pub terminal: bool,
+    pub dependencies: BTreeSet<Digest>,
+}
+
+impl ClosurePage {
+    fn commitment(&self) -> Result<Digest, Refusal> {
+        let n = self.dependencies.len();
+        if !self.basis.0.dependencies.is_empty() || n > CLOSURE_PAGE_UNITS
+            || (!self.terminal && n != CLOSURE_PAGE_UNITS) || (n == 0 && self.ordinal != 0) {
+            return Err(Refusal::InvalidHistory);
+        }
+        let bytes = codec().serialize(self).map_err(|_| Refusal::TooLarge)?;
+        Ok(Sha256::new_with_prefix(b"rtdb/closure-page/v1\0").chain_update(bytes).finalize().into())
+    }
+}
+
 /// A private custody request. A resumed observation targets the head by
 /// default. A budget retry may explicitly ask for a smaller exact prefix.
 #[derive(Clone, Serialize, Deserialize)]
@@ -207,6 +257,7 @@ pub enum Request {
     Baseline { relations: Vec<Relation>, dependencies: BTreeSet<Digest> },
     Resume { prior: SourceTip, through: Option<u64> },
     Reconcile { prior: SourceTip },
+    ReconcilePage(ClosurePage),
 }
 
 pub type Advancement = Continuation<SourceTip, (SourceTip, Vec<Turn>)>;
@@ -217,6 +268,7 @@ pub enum Observation {
     Baseline { tip: SourceTip, baseline: Baseline },
     Resumed(Advancement),
     Reconciled { position: u64, closed: BTreeSet<Digest> },
+    ReconciledPage { request: Digest, revision: Digest, closed: BTreeSet<Digest> },
 }
 
 /// The current head and the requested view of history are sampled together.
@@ -250,6 +302,8 @@ impl HostedCapture {
             (Request::Baseline { .. }, Observation::Baseline { tip, .. }) => tip,
             (Request::Resume { .. }, Observation::Resumed(Continuation::Replaced)) => return Ok(()),
             (Request::Resume { prior, .. } | Request::Reconcile { prior }, _) => prior,
+            (Request::ReconcilePage(page), Observation::ReconciledPage { revision, .. })
+                if *revision == self.closure_revision => &page.basis.0,
             _ => return Err(Refusal::Corrupt),
         };
         if prior.writer != self.writer || prior.incarnation != Some(self.incarnation) {
@@ -288,6 +342,9 @@ impl Captured {
                 head.resumes(prior, through.unwrap_or(head.position), plan),
             (Request::Reconcile { prior }, Observation::Reconciled { position, closed }) =>
                 head.reconciles(prior, *position, closed),
+            (Request::ReconcilePage(page), Observation::ReconciledPage { request, closed, .. }) =>
+                page.basis.database() == head.database && page.basis.position() <= head.position
+                    && page.commitment()? == *request && closed.is_subset(&page.dependencies),
             _ => false,
         };
         if matches { Ok(()) } else { Err(Refusal::Corrupt) }
@@ -405,17 +462,29 @@ impl Request {
                 Ok(Observation::Resumed(result))
             }
             Self::Reconcile { prior } => reconciled(db, frontier, &prior).await,
+            Self::ReconcilePage(page) => {
+                let request = page.commitment()?;
+                admit_closures(db, frontier, &page.basis.0).await?;
+                let closed = db.closed(&page.dependencies)?;
+                if !closed.is_subset(&page.dependencies) { return Err(Refusal::Corrupt); }
+                Ok(Observation::ReconciledPage { request, revision: db.closure_revision(), closed })
+            }
         }
     }
 }
 
-async fn reconciled(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<Observation, Refusal> {
+async fn admit_closures(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<(), Refusal> {
     if !frontier.owns(prior) { return Err(Refusal::InvalidHistory); }
     let ancestry = if step::is_retained(true, prior.position, frontier.floor) {
         db.ancestry(prior.position).await?
     } else { None };
+    frontier.admit_custody(prior, |_| ancestry)
+}
+
+async fn reconciled(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<Observation, Refusal> {
+    admit_closures(db, frontier, prior).await?;
     let closed = db.closed(&prior.dependencies)?;
-    let closed = frontier.reconcile(prior, |_| ancestry, || closed)?;
+    if !closed.is_subset(&prior.dependencies) { return Err(Refusal::Corrupt); }
     Ok(Observation::Reconciled { position: frontier.head, closed })
 }
 
@@ -630,6 +699,40 @@ mod tests {
         assert_eq!(admission.admit(&held), Err(Refusal::SourceChanged));
         assert_eq!(sample(vec![turn(12)]).check(&request), Err(Refusal::Corrupt));
         assert_eq!(recovered.check(&Request::Resume { prior, through: None }), Err(Refusal::Corrupt));
+    }
+
+    #[test]
+    fn closure_pages_bind_the_exact_request_and_admitted_revision() {
+        use rtdb_value::{coord::Cut, timestamp::Timestamp};
+        let database = [7; 16];
+        let tip = SourceTip {
+            writer: [1; 32], database, incarnation: Some([2; 16]), ancestry: [3; 32],
+            dependencies: BTreeSet::new(), relations: vec![Relation { table: "app.orders".into(), place: vec![5] }],
+            position: 10, timestamp_us: 90, digest: [4; 32],
+        };
+        let mut page = ClosurePage {
+            basis: ClosureBasis::new(&tip), manifest: [8; 32], ordinal: 7, terminal: true,
+            dependencies: BTreeSet::from([[5; 32]]),
+        };
+        let mut answer = HostedCapture {
+            writer: tip.writer, incarnation: [2; 16], closure_revision: [9; 32],
+            capture: Captured {
+                head: TimedCut { basis: Cut::new(database, 16), system_time: Timestamp(100) },
+                observation: Observation::ReconciledPage {
+                    request: page.commitment().unwrap(), revision: [9; 32], closed: page.dependencies.clone(),
+                },
+            },
+        };
+        let request = Request::ReconcilePage(page.clone());
+        answer.check(&request).unwrap();
+        page.ordinal += 1;
+        assert!(answer.check(&Request::ReconcilePage(page.clone())).is_err());
+        answer.closure_revision = [6; 32];
+        assert!(answer.check(&request).is_err());
+        page.terminal = false;
+        assert!(page.commitment().is_err());
+        page.dependencies = (0..=CLOSURE_PAGE_UNITS).map(|i| unit_id(&i.to_be_bytes())).collect();
+        assert!(page.commitment().is_err());
     }
 
     #[test]

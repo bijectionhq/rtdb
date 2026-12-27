@@ -56,6 +56,12 @@ impl ObservationCapture<'_> {
 impl Capture for ObservationCapture<'_> {
     fn frontier(&self) -> Frontier { self.frontier }
 
+    fn closure_revision(&self) -> Digest {
+        let masks = self.head.fold().snapshot().lineage_erasures();
+        Sha256::new_with_prefix(b"rtdb/transition/closure/v2\0")
+            .chain_update(self.frontier.writer).chain_update(masks.closure_revision()).finalize().into()
+    }
+
     fn closed(&self, dependencies: &BTreeSet<Digest>) -> Observed<BTreeSet<Digest>> {
         use rtdb_erase_ledger::erase_ledger::closes_one;
         let masks = self.head.fold().snapshot().lineage_erasures();
@@ -168,17 +174,9 @@ impl HostedDatabase {
                         db: self, head: &head, files: &files, admission, report, frontier, pages: AtomicUsize::new(0),
                     };
                     let observation = request.clone().execute(&db, 256 << 10, 64).await.map_err(refused)?;
-                    let masks = head.fold().snapshot().lineage_erasures();
-                    let mut stamp = Sha256::new_with_prefix(b"rtdb/transition/closure/v1\0");
-                    stamp.update(writer);
-                    stamp.update(masks.read_fingerprint());
-                    for (issuer, through) in masks.retired() {
-                        stamp.update(issuer);
-                        stamp.update(through.to_be_bytes());
-                    }
                     Ok(HostedCapture {
                         writer, incarnation,
-                        closure_revision: stamp.finalize().into(),
+                        closure_revision: db.closure_revision(),
                         capture: Captured { head: head.cut(), observation },
                     })
                 }).await?;

@@ -2024,6 +2024,10 @@ invariant AlignedBirth {
 -- Derivation custody separates the source database, writer and incarnation from the destination birth, locator and signing authority.
 -- An unobserved reservation cannot acknowledge erasures.
 -- Observation coverage carries position and closure revision even for a stationary database.
+-- A denial query may project one authenticated dependency page from the predecessor, with at most 256 units.
+-- The answer binds the complete selection commitment, manifest, ordinal, terminal bit, page membership and closure revision.
+-- The custodian authenticates page order and completeness, including the empty terminal selection.
+-- A changing closure revision permits further denials but cannot justify a mixed-revision completion without independent proof of the affected population.
 -- A swept prefix survives unrelated closure changes only if the exact affected population still agrees.
 -- A lost predecessor refuses continuation. A step with no released edit still occupies its position.
 -- The local writer generation covers handoff. Signing, custody and publication remain with the host.

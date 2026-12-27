@@ -167,6 +167,7 @@ struct LocalCapture<'a> {
 
 impl Capture for LocalCapture<'_> {
     fn frontier(&self) -> Frontier { self.frontier }
+    fn closure_revision(&self) -> [u8; 32] { self.db.closure_index().revision() }
     fn closed(&self, dependencies: &BTreeSet<[u8; 32]>) -> Result<BTreeSet<[u8; 32]>, Refusal> {
         Ok(self.db.closure_index().affected(dependencies))
     }

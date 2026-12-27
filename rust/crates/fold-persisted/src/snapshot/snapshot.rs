@@ -283,6 +283,9 @@ impl Snapshot {
             Some(history) => project_masks(history, erased),
             None => erased,
         };
+        // Materialize the immutable admission commitment once per changed
+        // mask. A later closure page need only consult its own dependencies.
+        let _ = erased.closure_revision();
         self.visible = Arc::new(VisibleState { erased, admitted, ..(*self.visible).clone() });
         self
     }

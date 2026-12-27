@@ -38,6 +38,7 @@
     "typed.change-erased-address",
     "typed.change-projection",
     "typed.change-transition",
+    "typed.closure-page",
     "typed.complete-count-witness",
     "typed.complete-group-witness",
     "typed.count-contributor-cursor",

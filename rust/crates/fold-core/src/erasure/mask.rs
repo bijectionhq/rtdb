@@ -190,6 +190,7 @@ pub struct LineageErasures {
     /// Where each entry stands on the receiving history, once bound to it.
     projected_entries: Option<Arc<BTreeMap<([u8; 16], Version), Standing>>>,
     dependents: Dependents,
+    closure_stamp: ClosureStamp,
     custody_edeps: BTreeMap<([u8; 16], u64), u64>,
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
@@ -229,6 +230,18 @@ pub struct LineageErasures {
     /// The entries whose rows these masks do not hold, by issuer and table. Whoever asks for such a row reads them first.
     left_out: BTreeMap<LeftKey, LeftOut>,
 }
+
+/// Derived from the admission and retired watermarks. Reuse it across
+/// borrowed snapshots and history projections. Warming a stamp cannot
+/// change the identity or equality of the masks.
+#[derive(Clone, Debug, Default)]
+struct ClosureStamp(std::sync::OnceLock<[u8; 32]>);
+
+impl PartialEq for ClosureStamp {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl Eq for ClosureStamp {}
 
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
 #[derive(Debug, Default)]
@@ -473,6 +486,7 @@ impl LineageErasures {
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
     pub fn record_custody_edep(&mut self, issuer: [u8; 16], version: u64, dependency: u64) {
+        self.closure_stamp = ClosureStamp::default();
         note(&mut self.custody_edeps, (issuer, version), dependency, further);
     }
 
@@ -558,6 +572,7 @@ impl LineageErasures {
 
     /// Closes `units` under the bound recorded on the erase that closed them.
     pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, deadline: Timestamp) {
+        self.closure_stamp = ClosureStamp::default();
         for unit in units { note(&mut self.closed, unit, deadline, sooner); }
     }
 
@@ -661,6 +676,7 @@ impl LineageErasures {
         for (key, units) in &self.family {
             if !self.resolved.contains_key(key) {
                 for unit in units.0.iter() {
+                    masks.closure_stamp = ClosureStamp::default();
                     masks.closed.remove(unit);
                 }
             }
@@ -750,6 +766,7 @@ impl LineageErasures {
 
     /// Records that the ledger read resolved the family erase `issuer` issued at `position`.
     pub fn resolve(&mut self, issuer: [u8; 16], position: u64, local: Version) {
+        self.closure_stamp = ClosureStamp::default();
         note(&mut self.resolved, (issuer, position), local, earlier);
     }
 
@@ -776,6 +793,21 @@ impl LineageErasures {
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
         lacks(&captured.closed, &self.closed) || lacks(&captured.resolved, &self.resolved)
+    }
+
+    /// Compute once when installing a changed mask. A page at the same
+    /// admission reads this commitment without hashing all closed units.
+    pub fn closure_revision(&self) -> [u8; 32] {
+        *self.closure_stamp.0.get_or_init(|| {
+            use sha2::{Digest, Sha256};
+            let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/closure/v1\0");
+            stamp.update(self.read_fingerprint());
+            for (issuer, through) in self.retired() {
+                stamp.update(issuer);
+                stamp.update(through.to_be_bytes());
+            }
+            stamp.finalize().into()
+        })
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -865,6 +897,7 @@ impl LineageErasures {
 
     /// Records that the ledger of `issuer` retired every entry through `through`.
     pub fn retire_through(&mut self, issuer: [u8; 16], through: u64) {
+        self.closure_stamp = ClosureStamp::default();
         note(&mut self.retired, issuer, through, further);
     }
 
@@ -881,6 +914,7 @@ impl LineageErasures {
 
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
+        self.closure_stamp = ClosureStamp::default();
         // Each field is named, so that a new one has to say how it is joined.
         let Self {
             tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, purged_generations, due,
@@ -890,7 +924,7 @@ impl LineageErasures {
             // Whoever read a ledger records how far.
             own_read_through: _, read_through: _,
             // Derived for one history, or only for the reads of a resolution.
-            projected: _, projected_entries: _, dependents: _, found_postings: _,
+            projected: _, projected_entries: _, dependents: _, closure_stamp: _, found_postings: _,
         } = other;
         join(&mut self.retired, retired, further);
         for (&issuer, runs) in runs { self.open_runs(issuer, Arc::clone(&runs.0)); }
@@ -947,7 +981,10 @@ impl LineageErasures {
     }
 
     /// Records that the reading database's own ledger was read through its newest entry, `newest`.
-    pub fn read_own_through(&mut self, newest: Option<u64>) { self.own_read_through = newest; }
+    pub fn read_own_through(&mut self, newest: Option<u64>) {
+        self.closure_stamp = ClosureStamp::default();
+        self.own_read_through = newest;
+    }
 
     pub fn ancestor_read_through_entry(&self, database: [u8; 16]) -> Option<u64> {
         self.read_through.get(&database).copied()
@@ -962,6 +999,7 @@ impl LineageErasures {
 
     /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
     pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
+        self.closure_stamp = ClosureStamp::default();
         match mask_step::read_through_action(newest) {
             mask_step::ReadThroughAction::Set(newest) => { self.read_through.insert(database, newest); }
             mask_step::ReadThroughAction::Remove => { self.read_through.remove(&database); }
@@ -1871,4 +1909,36 @@ fn the_mask_commits_sorted_custody_scalar_coordinates_and_preserves_zero() {
     assert_eq!(mask.custody_edep([1; 16], 3), None);
     assert_eq!(mask.admitted_custody_edeps().max(), Some(99));
     assert_eq!(mask.read_fingerprint(), [0x1c, 0xc2, 0x71, 0x5c, 0x79, 0x26, 0x90, 0xaf, 0xd5, 0x99, 0xbc, 0xdb, 0xd1, 0x7e, 0xf3, 0x64, 0xc2, 0x05, 0x1d, 0xbe, 0x82, 0xf6, 0x58, 0xa0, 0x28, 0xad, 0x40, 0x44, 0x41, 0xb7, 0x74, 0xb0]);
+}
+
+#[cfg(test)]
+#[test]
+fn a_warmed_closure_revision_follows_every_part_of_the_admission() {
+    let mut mask = LineageErasures::default();
+    let mut revision = mask.closure_revision();
+    let mut change = |mask: &LineageErasures| {
+        let next = mask.closure_revision();
+        assert_ne!(next, revision);
+        let mut fresh = mask.clone();
+        fresh.closure_stamp = ClosureStamp::default();
+        assert_eq!(&fresh, mask);
+        assert_eq!(next, fresh.closure_revision());
+        revision = next;
+    };
+    mask.close_units([[1; 32]], Timestamp(3));
+    change(&mask);
+    mask.record_custody_edep([2; 16], 1, 2);
+    change(&mask);
+    mask.retire_through([2; 16], 1);
+    change(&mask);
+    mask.read_own_through(Some(3));
+    change(&mask);
+    mask.read_through([3; 16], Some(4));
+    change(&mask);
+    mask.resolve([4; 16], 2, Version(8));
+    change(&mask);
+    let mut inherited = LineageErasures::default();
+    inherited.close_units([[5; 32]], Timestamp(4));
+    mask.extend_inherited(&inherited);
+    change(&mask);
 }

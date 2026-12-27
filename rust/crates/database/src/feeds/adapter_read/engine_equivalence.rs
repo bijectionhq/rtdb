@@ -876,10 +876,10 @@ pub fn transition_observations<R: Reference>() {
         let reading = db.observe_transitions(&request, &ReaderScope::Unrestricted, &cancel).await.unwrap();
         let encoded = reading.render(|answer| observation::encode(&answer)).unwrap();
         let (bytes, _grants) = encoded.clear(&cancel).await.unwrap().into_parts();
-        let captured = observation::from_wire::<observation::HostedCapture>(&bytes).unwrap().capture;
-        assert_eq!(captured.head.basis.database_id(), *ID.as_bytes());
+        let captured = observation::from_wire::<observation::HostedCapture>(&bytes).unwrap();
+        assert_eq!(captured.capture.head.basis.database_id(), *ID.as_bytes());
         captured.check(&request).unwrap();
-        captured.observation
+        captured.capture.observation
     }
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -925,6 +925,16 @@ pub fn transition_observations<R: Reference>() {
             pair.embedded.observe(resume(local.clone())).await,
         ] {
             assert!(matches!(answer, Observation::Resumed(Continuation::Invalidated { closed }) if closed == affected));
+        }
+        let page = |tip| Request::ReconcilePage(observation::ClosurePage {
+            basis: observation::ClosureBasis::new(tip), manifest: [1; 32], ordinal: 0, terminal: true,
+            dependencies: affected.clone(),
+        });
+        for answer in [
+            hosted(&pair.hosted, page(&remote)).await,
+            pair.embedded.observe(page(&local)).await,
+        ] {
+            assert!(matches!(answer, Observation::ReconciledPage { closed, .. } if closed == affected));
         }
         for answer in [
             hosted(&pair.hosted, Request::Reconcile { prior: remote }).await,

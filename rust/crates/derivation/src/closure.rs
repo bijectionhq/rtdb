@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_history::archive::{Digest, Refusal, SourceTip};
-use rtdb_typed::replication::observation::{Observation, PublicationSource, Request};
+use rtdb_typed::replication::observation::{CLOSURE_PAGE_UNITS, ClosurePage, Observation, PublicationSource, Request};
 
 /// A private, immutable erasure lookup. The revision is stable for the
 /// same closure set within a source birth and changes on linked closure.
@@ -39,7 +39,7 @@ impl Index {
         let mut ids = dependencies.range((lower, Unbounded));
         let mut page = Vec::new();
         let mut last = None;
-        for id in ids.by_ref().take(256) {
+        for id in ids.by_ref().take(CLOSURE_PAGE_UNITS) {
             last = Some(*id);
             if (self.contains)(id) { page.push(*id); }
         }
@@ -48,8 +48,10 @@ impl Index {
 }
 
 /// A source that can lend an authoritative observation synchronously.
-/// Use this when the caller already holds an admitted member or database.
-pub trait Source {
+/// Only an admitted database or family member with a synchronous answer
+/// guard can lend this capability. A remote capture alone cannot stand in
+/// for the owner's loan when checkpointing or disclosing a result.
+pub trait Source: PublicationSource {
     fn with_closure_index<T>(
         &self, prior: &SourceTip, publish: impl FnOnce(u64, Index) -> T,
     ) -> Result<T, Refusal>;
@@ -57,6 +59,23 @@ pub trait Source {
     fn with_closures<T>(
         &self, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<Digest>) -> T,
     ) -> Result<T, Refusal>;
+}
+
+/// Observe one authenticated page of an independently signed dependency
+/// inventory. The answer commits to its manifest, ordinal and terminal bit.
+/// The custodian must retain the first revision until completing the walk.
+pub async fn observed_page<T>(
+    source: &(impl PublicationSource + ?Sized), page: ClosurePage,
+    publish: impl FnOnce(u64, Digest, BTreeSet<Digest>) -> T,
+) -> Result<T, Refusal> {
+    let request = Request::ReconcilePage(page);
+    source.with_capture(request.clone(), |capture| {
+        capture.check(&request)?;
+        let Observation::ReconciledPage { revision, closed, .. } = capture.observation else {
+            return Err(Refusal::Corrupt);
+        };
+        Ok(publish(capture.head.basis.position(), revision, closed))
+    }).await?
 }
 
 /// Issue one authenticated request without exposing a detached release
