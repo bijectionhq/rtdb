@@ -17,6 +17,14 @@ TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
 # What a proof outside this repository imports. It stands above every layer, so only the root may import it.
 CONTRACT = "RTDB.Contract"
+# What the contract may not name: the log service below RTDB, how it stores and places data, and the internal model of
+# the whole system. A word counts inside a longer name too, so `keeperQuorum` and `segment_end` are refused.
+CONTRACT_WORDS = {"logkeeper", "keeper", "segment", "pool"}
+CONTRACT_NAMES = {"Place", "PlaceClosure", "CellImage", "defaultMode"}
+CONTRACT_GUARANTEE = re.compile(r"[gG](?:[1-9]|1[0-9]|20)")
+# What leaves a statement of it without a proof that the kernel checks.
+UNPROVED = {"sorry", "admit", "axiom", "native_decide", "sorryAx", "ofReduceBool", "opaque", "unsafe"}
+NAME_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|clockslot|fund(?:ed|ing)")
 INSTALL = "RTDB.Reclaim.Concurrency"
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -171,6 +179,11 @@ def reachable(module, graph):
     return seen
 
 
+def hidden_from_the_contract(name):
+    words = {word.lower().removesuffix("s") for word in NAME_WORD.findall(name)}
+    return bool(words & CONTRACT_WORDS or name in CONTRACT_NAMES or CONTRACT_GUARANTEE.fullmatch(name))
+
+
 def fence_errors(sources):
     tokens = {module: list(lean_tokens(source)) for module, source in sources.items()}
     graph = {module: list(imports(words)) for module, words in tokens.items()}
@@ -198,6 +211,10 @@ def fence_errors(sources):
         if within(module, TEMPORAL):
             terms = sorted(name for name in names if TEMPORAL_TERMS.search(name.lower().replace("_", "")))
             violations.extend(f"{module}: forbidden temporal dependency {name}" for name in terms)
+        if module == CONTRACT:
+            hidden = sorted(filter(hidden_from_the_contract, names))
+            violations.extend(f"{module}: the contract may not name {name}" for name in hidden)
+            violations.extend(f"{module}: the contract may not rest on {name}" for name in sorted(names & UNPROVED))
     return violations
 
 
@@ -348,6 +365,24 @@ end StepSoundness
             "RTDB.Core.Example: forbidden import RTDB.System.Cut",
             "RTDB.System.Run: forbidden import RTDB.Contract",
         ])
+
+    def test_the_contract_names_nothing_internal(self):
+        source = """
+import Logkeeper.Basis
+/-- No keeper, Segment or Pool, and no sorry. -/
+def keeperQuorum (writer : Segments) (pool : Nat) := "PlaceClosure"
+theorem G20 (place : Place) : segment_end = CellImage.defaultMode := by sorry
+axiom g1 : PlaceClosure
+theorem G21 (spool replaced : Nat) : True := trivial
+"""
+        self.assertEqual(fence_errors({"RTDB.Contract": source}), [
+            *(f"RTDB.Contract: the contract may not name {name}" for name in (
+                "CellImage", "G20", "Logkeeper", "Place", "PlaceClosure", "Segments", "defaultMode", "g1",
+                "keeperQuorum", "pool", "segment_end")),
+            "RTDB.Contract: the contract may not rest on axiom",
+            "RTDB.Contract: the contract may not rest on sorry",
+        ])
+        self.assertEqual(fence_errors({"RTDB.Core.Example": source}), [])
 
 
 def main():

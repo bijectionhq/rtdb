@@ -2413,8 +2413,9 @@ The table says what is registered. A run record says what passed.
 ## The contract for proofs outside this repository
 
 [`RTDB.Contract`](RTDB/Contract.lean) is the one module that a proof outside this repository should import and name.
-Its statements cover the birth of a database, a read at a cut, the decision of a submit, a pinned history, a hold and an erase, and a takeover.
-They restate theorems of `Cell.FixedAudience`, `Read.Answer`, `Read.ReadNode`, `Core.DecidedOnce`, `Reclaim.HoldAdmission`, `Erase.HeldCopy`, `Erase.Physical` and `System.SuccessorCut`, and name neither the composed system nor Logkeeper.
+Its statements cover the birth and the end of a database, a read at a cut, the decision of a submit, a pinned history, a hold and an erase, a retired scope, a takeover, the pages of a feed, the times of commits and of a witness, and what a signed statement is worth.
+They rest on theorems of `Cell.FixedAudience`, `Read.Answer`, `Read.ReadNode`, `Read.Changes`, `Read.FeedPage`, `Core.DecidedOnce`, `Core.History.Time`, `Reclaim.HoldAdmission`, `Erase.ClosedUnits`, `Erase.HeldCopy`, `Erase.Physical`, `Erase.Receipts`, `Recovery.Image`, `System.CommittedRead`, `System.ErasedStays`, `System.RecordEffect` and `System.SuccessorCut`, and name neither the composed system nor Logkeeper.
+`audit_axioms.py` refuses in its code a name of the log service, of its storage or of the internal system model, and a `sorry` or an `axiom`, and reads the source alone for that.
 Lean's imports are transitive, so this boundary is a rule and not one that Lean enforces.
 They are laws of models: the tables below say what ties each model to production.
 The module says in its header which promises it does not state.
