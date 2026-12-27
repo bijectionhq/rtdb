@@ -469,7 +469,7 @@ async fn open_probed(
     ports: AzurePorts,
 ) -> Result<(Arc<AzureBlobStore>, ProviderProfile)> {
     let resolved = resolve_endpoint(config)?;
-    let prefix = config.object_prefix(&StorageRoot::root())?;
+    let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let mut container_url = resolved.endpoint.clone();
     container_url
         .path_segments_mut()

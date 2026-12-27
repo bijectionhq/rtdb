@@ -14,6 +14,8 @@ mod order;
 mod path;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod space;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefix_step;
 pub use space::FamilySpace;
 pub use path::ObjectKey;
 
@@ -105,6 +107,20 @@ impl StorageRoot {
 
     pub fn prefix(&self) -> Option<&ObjectKey> {
         self.prefix.as_ref()
+    }
+
+    /// Validate the provider prefix and place this root beneath it.
+    pub fn object_prefix(&self, prefix: Option<&str>) -> Result<Option<ObjectKey>> {
+        use prefix_step::Prefix;
+
+        let configured = prefix.and_then(|p| prefix_step::configured(p, p.len()));
+        let base = prefix_step::parsed(configured.map(ObjectKey::new))?;
+        match prefix_step::plan(base, self.prefix()) {
+            Prefix::Join(base, root) => prefix_step::present(base.join(root)),
+            Prefix::Base(base) => Ok(Some(base)),
+            Prefix::Root(root) => Ok(Some(root.clone())),
+            Prefix::Bare => Ok(None),
+        }
     }
 
     /// Construct a physical mount or its child using the exact byte extent.

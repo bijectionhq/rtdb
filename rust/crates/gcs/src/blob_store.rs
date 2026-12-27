@@ -418,7 +418,7 @@ async fn open_probed(
     if config.project_id.is_empty() || config.bucket.is_empty() {
         return Err(Error::probe_refused("gcs", "GCS requires a nonempty project_id and bucket"));
     }
-    let prefix = config.object_prefix(&StorageRoot::root())?;
+    let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let endpoint = resolve_endpoint(config.endpoint.as_deref())?;
     client.admit_origin(endpoint.as_str()).map_err(|error| Error::probe_refused("gcs", error.to_string()))?;
 

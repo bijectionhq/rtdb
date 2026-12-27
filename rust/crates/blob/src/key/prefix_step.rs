@@ -1,4 +1,4 @@
-//! S3 addressing defaults, optional key validation and prefix composition.
+//! Optional key validation and prefix composition.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -28,13 +28,6 @@ pub(crate) open spec fn composition<B, R>(base: Option<B>, root: Option<R>) -> P
 pub(crate) open spec fn validated<T, E>(key: Result<T, E>) -> Result<Option<T>, E> {
     match key { Ok(k) => Ok(Some(k)), Err(e) => Err(e) }
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out,
-))]
-pub(super) fn default_path_style() -> bool {
-    false
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(blob): compose provider prefixes on storage roots (unverified)
+  Run `cargo test --locked -p rtdb-blob key` and `cargo test --locked -p rtdb-s3 -p rtdb-gcs -p rtdb-azure --test config` and remount prefix proofs at their new owner.
+
 - fix(s3): classify invalid caller preconditions as unsent (unverified)
   Run `cargo test --locked -p rtdb-s3 conditional` and `cargo test --locked -p rtdb-s3 invalid_preconditions` and check that all three operations issue zero requests on local refusal.
 

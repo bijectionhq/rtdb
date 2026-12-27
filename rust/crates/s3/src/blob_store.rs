@@ -563,7 +563,7 @@ async fn open_probed(
     if config.bucket.is_empty() {
         return Err(Error::probe_refused("s3", "S3 bucket name is empty"));
     }
-    let prefix = config.object_prefix(&StorageRoot::root())?;
+    let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let endpoint = validate_endpoint(config.endpoint.as_deref())?;
     let region = config
         .region

@@ -9,9 +9,6 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod prefix_step;
-
 pub mod acts;
 pub mod registers;
 pub mod aws_credentials;
@@ -28,7 +25,7 @@ pub use version_step::valid_object_version;
 
 use std::sync::Arc;
 
-use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
+use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
 use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
 
@@ -52,20 +49,7 @@ impl S3Config {
             region: None,
             prefix: None,
             endpoint: None,
-            path_style_access_enabled: prefix_step::default_path_style(),
-        }
-    }
-
-    pub fn object_prefix(&self, storage_root: &StorageRoot) -> Result<Option<ObjectKey>> {
-        use prefix_step::Prefix;
-
-        let configured = self.prefix.as_deref().and_then(|p| prefix_step::configured(p, p.len()));
-        let base = prefix_step::parsed(configured.map(ObjectKey::new))?;
-        match prefix_step::plan(base, storage_root.prefix()) {
-            Prefix::Join(base, root) => prefix_step::present(base.join(root)),
-            Prefix::Base(base) => Ok(Some(base)),
-            Prefix::Root(root) => Ok(Some(root.clone())),
-            Prefix::Bare => Ok(None),
+            path_style_access_enabled: false,
         }
     }
 

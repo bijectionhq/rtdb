@@ -12,7 +12,7 @@ pub mod credential_port;
 
 use std::sync::Arc;
 
-use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
+use rtdb_blob::{IoRegion, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
 use rtdb_outbound::{HttpClient, Infrastructure};
 use serde::{Deserialize, Serialize};
 
@@ -46,19 +46,6 @@ impl AzureConfig {
             container: container.into(),
             prefix: None,
             storage_account_endpoint: None,
-        }
-    }
-
-    pub fn object_prefix(&self, storage_root: &StorageRoot) -> Result<Option<ObjectKey>> {
-        let base = match self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) {
-            Some(prefix) => Some(ObjectKey::new(prefix)?),
-            None => None,
-        };
-        match (base, storage_root.prefix()) {
-            (Some(base), Some(root)) => base.join(root).map(Some),
-            (Some(base), None) => Ok(Some(base)),
-            (None, Some(root)) => Ok(Some(root.clone())),
-            (None, None) => Ok(None),
         }
     }
 
