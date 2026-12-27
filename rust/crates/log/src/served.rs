@@ -439,7 +439,7 @@ impl Revocations {
     /// owed to the log, and a head that moved on past a tail's segment owes a walk back along its lineage. The settler
     /// ([`Self::settle_owed`]) appends both; the incident is raised when its record is in the log. The walk reads geneses
     /// of `database`, whose key home decides a tombstoned one ([`SegmentReads::genesis`]).
-    fn settle(&self, database: &DbRef, head: &Head) {
+    pub(crate) fn settle(&self, database: &DbRef, head: &Head) {
         let db = database.db;
         let mut owed = self.owed.lock();
         let ledger = self.ledger.lock();
