@@ -19,6 +19,10 @@
     "proof::due_queue_w41_step::rescheduled": "rust/crates/cell-due/src/due_queue/due_queue_w41_step.rs",
     "proof::query_w41_step::is_exact_page": "rust/crates/typed-model/src/query/query_w41_step.rs",
     "proof::seats_w41_step::predecessor": "rust/crates/cell/src/lifecycle/seats/seats_w41_step.rs",
+    "proof::rows_w41_step::image_known": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+    "proof::rows_w41_step::hidden_position": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+    "proof::rows_w41_step::erase_known": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+    "proof::rows_w41_step::gap_covered": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
     "proof::rows_w41_step::first_of": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
     "proof::laws::arms_keep_the_earliest_deadline": "verification/verus/w41_c08_steps/laws.rs",
     "proof::laws::a_renewal_is_passed_over": "verification/verus/w41_c08_steps/laws.rs",
@@ -29,6 +33,74 @@
     "proof::laws::only_a_loss_is_continued": "verification/verus/w41_c08_steps/laws.rs"
   },
   "controls": {
+    "tx_image_known": {
+      "defect": "A redaction with a complete mask history cannot be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "find": "    !redacted || explained\n}",
+          "replace": "    !redacted && explained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "function": "image_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_hidden_position": {
+      "defect": "An unresolved visible version loses its position error.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "find": "if hidden { Ok(None) } else { Err(error) }",
+          "replace": "if hidden { Err(error) } else { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "function": "hidden_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_erase_known": {
+      "defect": "An unselected erase with no position invalidates the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "find": "    !selected || positioned\n}",
+          "replace": "    positioned\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "function": "erase_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_gap_covered": {
+      "defect": "A row from an older generation also needs an erase to explain the missing version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "find": "    superseded || erased\n}",
+          "replace": "    superseded && erased\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
+          "function": "gap_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w41-c08-embedded-arity-of": {
       "defect": "Takes a function without parameters for no function.",
       "mutate": [

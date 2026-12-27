@@ -230,12 +230,12 @@ class TransactionShellTests(ShellCase):
             (posting, "versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)", "versions, expiries, None, *ends_visible, self.is_placed(table)"),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
-            (told, "Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
+            (told, "Masks::read(left(erasures.slot(&self.table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
             (told, "masks = masks.erased(since.0, at.0, slot_left(replacement));", ""),
             (basis, "EditAt::Untold => Err(ChangeError::untold(basis.basis.version(), latest)),", "EditAt::Untold => Ok(None),"),
             (basis, "at: at.map(|at| at.0), written: event", "at: None, written: event"),
-            (basis, "if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }",
-             "let _ = row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)?;"),
+            (basis, "if !row_images(changes, self.defined, id, since, self.basis.system_time, &stored, rows_w41_step::gap_covered(superseded, erased_since))? { return Ok(Err(untold)); }",
+             "let _ = row_images(changes, self.defined, id, since, self.basis.system_time, &stored, rows_w41_step::gap_covered(superseded, erased_since))?;"),
             (condition, "Ok(()) => Ok(Some(vec![])),", "Ok(()) => Ok(None),"),
             (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
             (edges, "changed_slices(stored, clock.0, since.0, superseded)", "changed_slices(stored, clock.0, since.0, true)"),
@@ -1861,7 +1861,7 @@ class TransactionShellTests(ShellCase):
             # An erase without an entry beside an older entry of the row.
             ("entered.chain(whole).chain(exact).collect()",
              ("if named.is_empty() { whole.into_iter().chain(exact).collect() } else { entered.collect() }",)),
-            ("Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),", ("Ok(_) => {}",)),
+            ("Ok(at) => changes.redacted = rows_w41_step::first_of(changes.redacted.map(|v| v.0), at).map(Version),", ("Ok(_) => {}",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
@@ -3567,7 +3567,7 @@ class TransactionShellTests(ShellCase):
             ("an add whose row would be expired at the commit refuses Expired",
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an unchanged guard's changes carry the shown rows that ended between its basis and the commit",
-             "changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;", ""),
+             "changes.expiring = rows_that_expired(view, self.defined, predicate, after, commit)?;", ""),
             ("the rows that ended since a basis are sought from its clock up to the commit",
              "expiring_keys(view, &defined.def.table, predicate, clock, Some(commit))?",
              "expiring_keys(view, &defined.def.table, predicate, commit, None)?"),

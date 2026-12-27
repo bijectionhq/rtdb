@@ -22,6 +22,33 @@ pub(crate) open spec fn first(held: Option<u64>, other: Option<u64>) -> Option<u
 
 }
 
+/// Only selected erases need a recorded position to distinguish an edit ahead of the head from lost history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (selected ==> positioned)))]
+pub(crate) fn erase_known(selected: bool, positioned: bool) -> bool {
+    !selected || positioned
+}
+
+/// Missing versions can be explained by an earlier generation or by an erase since the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!superseded && !erased)))]
+pub(crate) fn gap_covered(superseded: bool, erased: bool) -> bool {
+    superseded || erased
+}
+
+/// A persisted redaction needs the masks to account for the original version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (redacted ==> explained)))]
+pub(crate) fn image_known(redacted: bool, explained: bool) -> bool {
+    !redacted || explained
+}
+
+/// Only a version invisible at both ends may lack an edit position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    hidden ==> out == Ok(None),
+    !hidden ==> out == Err(error),
+))]
+pub(crate) fn hidden_position<T, E>(hidden: bool, error: E) -> Result<Option<T>, E> {
+    if hidden { Ok(None) } else { Err(error) }
+}
+
 /// The position of the first of two changes, or none where neither happened.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == first(held, other)))]
 pub(crate) fn first_of(held: Option<u64>, other: Option<u64>) -> Option<u64> {

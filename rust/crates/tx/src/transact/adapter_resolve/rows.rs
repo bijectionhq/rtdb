@@ -499,100 +499,189 @@ fn place_changes_after(
     let Ok(boundaries) = erasures.named_rows(&table, |left| ledger_erase_after(meta, left.issuer, left.position, since)) else {
         return Ok(Err(untold));
     };
-    let mut changes = TableChanges::default();
-    let erased_addresses = predicate.erased_addresses();
-    for (key, events) in changed_points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?, since)? {
-        let id = &key;
-        // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
-        // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
-        // basis reads as the tombstone it is from then on.
-        let masks = |event: &StoredEvent| {
-            let source = mark_of(event);
-            let mut masks = Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)));
-            if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
-                for boundary in boundaries {
-                    let Some(replacement) = meta.ledger_erase_slot(boundary, source) else { continue; };
-                    let at = meta.erase_on_history(boundary.issuer, boundary.version.0)?;
-                    judge_step::image_in_window(since.0, latest.0, at.0)?;
-                    masks = masks.erased(since.0, at.0, slot_left(replacement));
-                }
-            } else if let Some(erased) = erased {
-                // In-flight, unledgered masks were authored on this decision's own version line.
-                if let Some(mark) = erased.mark(event.iid).filter(|mark| mark.covers(source.time, source.version, source.ordinal)) {
-                    masks = masks.erased(since.0, mark.version, Left::Nothing);
-                }
-                if let Some((_, at)) = erased.tombstoned_at(event.iid, source.time, source.version, source.ordinal) {
-                    masks = masks.erased(since.0, at, Left::Empty);
-                }
+    let history = RowHistory { view, defined, table, basis, latest, generation, erased, boundaries, untold };
+    let keys = changed_rows(view, &def.table, predicate, changed_after)?;
+    history.scan_changes(keys, predicate, commit)
+}
+
+/// The two ends of the guard's history and the masks visible between them.
+struct RowHistory<'a, 'v> {
+    view: &'a View<'v>,
+    defined: &'a Defined,
+    table: TableRef,
+    basis: Cut,
+    latest: Version,
+    generation: u64,
+    erased: Option<&'a ErasedIids>,
+    boundaries: Option<&'a BTreeMap<Iid, RowBoundaries>>,
+    untold: ChangeError,
+}
+
+impl RowHistory<'_, '_> {
+    fn scan_changes(
+        &self, keys: BTreeSet<Vec<u8>>, predicate: &Predicate, commit: Timestamp,
+    ) -> Result<std::result::Result<TableChanges, ChangeError>> {
+        let since = self.basis.basis.version();
+        let mut changes = TableChanges::default();
+        let addresses = predicate.erased_addresses();
+        for (key, events) in changed_points(self.view, &self.table, keys, since)? {
+            if let Err(error) = self.add_row(&mut changes, &key, events, &addresses)? {
+                return Ok(Err(error));
             }
-            Some(masks)
-        };
-        let iid = match events.first() { Some(event) => event.iid, None => view.reads.entity_iid(&table, &entity_id(&key))? };
-        let named = boundaries.and_then(|rows| rows.get(&iid));
-        let erases = row_erases(meta, named, erased, iid, events, &key, &erased_addresses);
+        }
+        self.finish_changes(changes, predicate, commit)
+    }
+
+    fn row_redactions(
+        &self, id: &[u8], events: &[StoredEvent], addresses: &ErasedAddresses<'_>,
+    ) -> Result<Vec<RowErase>> {
+        let iid = match events.first() { Some(event) => event.iid, None => self.view.reads.entity_iid(&self.table, &entity_id(id))? };
+        let named = self.boundaries.and_then(|rows| rows.get(&iid));
+        Ok(row_erases(self.view.meta(), named, self.erased, iid, events, id, addresses))
+    }
+
+    fn add_row(
+        &self, changes: &mut TableChanges, id: &[u8], events: &[StoredEvent], addresses: &ErasedAddresses<'_>,
+    ) -> Result<std::result::Result<(), ChangeError>> {
+        let since = self.basis.basis.version();
+        let latest = self.latest;
+        let untold = self.untold;
+        let erases = self.row_redactions(id, events, addresses)?;
         match counted_erase::first_after(&erases, since.0, latest.0) {
-            Ok(at) => changes.redacted = changes.redacted.into_iter().chain(at.map(Version)).min(),
+            Ok(at) => changes.redacted = rows_w41_step::first_of(changes.redacted.map(|v| v.0), at).map(Version),
             // An erase after the version that is judged stays there only until it is decided.
-            Err(counted_erase::Unplaced) if erases.iter().all(|erase| !erase.selected || erase.at.is_some()) =>
+            Err(counted_erase::Unplaced) if erases.iter().all(|erase| rows_w41_step::erase_known(erase.selected, erase.at.is_some())) =>
                 return Ok(Err(ChangeError::Unavailable)),
             Err(counted_erase::Unplaced) => return Ok(Err(untold)),
         }
+        let (stored, superseded) = match self.read_versions(events)? {
+            Ok(versions) => versions,
+            Err(error) => return Ok(Err(error)),
+        };
+        // An erase after the basis can be all that the index names the row for: the version that it took shows at neither end, or a
+        // merge left it out. Where the guard selects that version, the erase already counts.
+        let erased_since = erases.iter().any(|erase| rows_w31_step::erased_after(erase.at, since.0));
+        // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
+        if !row_images(changes, self.defined, id, since, self.basis.system_time, &stored, rows_w41_step::gap_covered(superseded, erased_since))? { return Ok(Err(untold)); }
+        Ok(Ok(()))
+    }
+
+    /// The ledger names masks at their original positions. Staged masks use this decision's version line.
+    fn version_masks(&self, event: &StoredEvent) -> Option<Masks> {
+        let erasures = self.view.head.snapshot().lineage_erasures();
+        let meta = self.view.meta();
+        let since = self.basis.basis.version();
+        let latest = self.latest;
+        let source = mark_of(event);
+        let mut masks = Masks::read(left(erasures.slot(&self.table, event.iid, source.time, source.version, source.ordinal)));
+        if let Some(boundaries) = self.boundaries.and_then(|rows| rows.get(&event.iid)) {
+            for boundary in boundaries {
+                let Some(replacement) = meta.ledger_erase_slot(boundary, source) else { continue; };
+                let at = meta.erase_on_history(boundary.issuer, boundary.version.0)?;
+                judge_step::image_in_window(since.0, latest.0, at.0)?;
+                masks = masks.erased(since.0, at.0, slot_left(replacement));
+            }
+        } else if let Some(erased) = self.erased {
+            masks = staged_masks(masks, erased, event.iid, source, since);
+        }
+        Some(masks)
+    }
+
+    fn read_versions<'e>(
+        &self, events: &'e [StoredEvent],
+    ) -> Result<std::result::Result<(Vec<Stored<&'e StoredEvent>>, bool), ChangeError>> {
         let mut superseded = false;
         let mut stored = Vec::with_capacity(events.len());
         for event in events.iter().rev() {
-            let (kind, masks) = match &event.operation {
-                StoredOperation::Put(row) => {
-                    match rows_w31_step::standing_in(generation, cells::written_position(row)) {
-                        rows_w31_step::Standing::Current => {}
-                        rows_w31_step::Standing::Superseded => { superseded = true; continue; }
-                        rows_w31_step::Standing::Untold => return Ok(Err(untold)),
-                    }
-                    (Kind::Put { expires: cells::expiry(row)? }, masks(event))
-                }
-                StoredOperation::Delete(_) | StoredOperation::Redacted => (Kind::Blank, masks(event)),
-                StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
+            let (kind, masks) = match self.version_kind(event)? {
+                Ok(Some(version)) => version,
+                Ok(None) => { superseded = true; continue; }
+                Err(error) => return Ok(Err(error)),
             };
-            let Some(masks) = masks else { return Ok(Err(untold)); };
-            if rows_w31_step::erased_after(masks.later.map(|hidden| hidden.at), latest.0) { return Ok(Err(ChangeError::Unavailable)); }
-            // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
-            // no longer sees that it was a put.
-            if matches!(event.operation, StoredOperation::Redacted)
-                && !told(masks.basis, masks.later.map_or(Left::Whole, |hidden| hidden.left), masks.now)
-            {
-                return Ok(Err(untold));
-            }
-            let at = match change_position(event, basis, latest) {
-                Ok(position) => position,
-                // Neither end takes a version that was gone at the basis, wherever it was written.
-                Err(_) if masks.hidden_at_both_ends() => None,
+            let at = match self.image_position(event, masks) {
+                Ok(at) => at,
                 Err(error) => return Ok(Err(error)),
             };
             let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
             stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
-        // An erase after the basis can be all that the index names the row for: the version that it took shows at neither end, or a
-        // merge left it out. Where the guard selects that version, the erase already counts.
-        let erased_since = erases.iter().any(|erase| rows_w31_step::erased_after(erase.at, since.0));
-        // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        if !row_images(&mut changes, defined, id, since, after, &stored, superseded || erased_since)? { return Ok(Err(untold)); }
+        Ok(Ok((stored, superseded)))
     }
-    if def.expires {
-        changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;
+
+    fn version_kind(
+        &self, event: &StoredEvent,
+    ) -> Result<std::result::Result<Option<(Kind, Masks)>, ChangeError>> {
+        let untold = self.untold;
+        let (kind, masks) = match &event.operation {
+            StoredOperation::Put(row) => {
+                match rows_w31_step::standing_in(self.generation, cells::written_position(row)) {
+                    rows_w31_step::Standing::Current => {}
+                    rows_w31_step::Standing::Superseded => { return Ok(Ok(None)); }
+                    rows_w31_step::Standing::Untold => return Ok(Err(untold)),
+                }
+                (Kind::Put { expires: cells::expiry(row)? }, self.version_masks(event))
+            }
+            StoredOperation::Delete(_) | StoredOperation::Redacted => (Kind::Blank, self.version_masks(event)),
+            StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
+        };
+        let Some(masks) = masks else { return Ok(Err(untold)); };
+        Ok(Ok(Some((kind, masks))))
     }
-    // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
-    let registry = cells::definitions();
-    let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
-    let mut redefined = None;
-    for event in view.reads.since(&registry, iid, since.0)? {
-        match change_position(event, basis, latest) {
-            Ok(at) => redefined = rows_w41_step::first_of(redefined, at.map(|at| at.0)),
-            Err(error) => return Ok(Err(error)),
+
+    fn image_position(&self, event: &StoredEvent, masks: Masks) -> std::result::Result<Option<Version>, ChangeError> {
+        let latest = self.latest;
+        if rows_w31_step::erased_after(masks.later.map(|hidden| hidden.at), latest.0) { return Err(ChangeError::Unavailable); }
+        // This read takes no mask, but a file written after the erase holds the version as its redaction. `changed_slices` then
+        // no longer sees that it was a put.
+        let explained = told(masks.basis, masks.later.map_or(Left::Whole, |hidden| hidden.left), masks.now);
+        if !rows_w41_step::image_known(matches!(event.operation, StoredOperation::Redacted), explained) {
+            return Err(self.untold);
+        }
+        match change_position(event, self.basis, latest) {
+            Ok(position) => Ok(position),
+            // Neither end takes a version that was gone at the basis, wherever it was written.
+            Err(error) => rows_w41_step::hidden_position(masks.hidden_at_both_ends(), error),
         }
     }
-    let whole = whole_change(
-        &view.meta().restore_links().collect::<Vec<_>>(), |restore| restore.marker.0, view.meta().table(&table).map(|definition| definition.generation),
-        redefined, since.0,
-    );
-    changes.wholesale = whole.map(Version);
-    Ok(Ok(changes))
+
+    fn finish_changes(
+        &self, mut changes: TableChanges, predicate: &Predicate, commit: Timestamp,
+    ) -> Result<std::result::Result<TableChanges, ChangeError>> {
+        let view = self.view;
+        let def = &self.defined.def;
+        let basis = self.basis;
+        let since = basis.basis.version();
+        let latest = self.latest;
+        let after = basis.system_time;
+        if def.expires {
+            changes.expiring = rows_that_expired(view, self.defined, predicate, after, commit)?;
+        }
+        // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
+        let registry = cells::definitions();
+        let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
+        let mut redefined = None;
+        for event in view.reads.since(&registry, iid, since.0)? {
+            match change_position(event, basis, latest) {
+                Ok(at) => redefined = rows_w41_step::first_of(redefined, at.map(|at| at.0)),
+                Err(error) => return Ok(Err(error)),
+            }
+        }
+        let whole = whole_change(
+            &view.meta().restore_links().collect::<Vec<_>>(), |restore| restore.marker.0, view.meta().table(&self.table).map(|definition| definition.generation),
+            redefined, since.0,
+        );
+        changes.wholesale = whole.map(Version);
+        Ok(Ok(changes))
+    }
+}
+
+fn staged_masks(mut masks: Masks, erased: &ErasedIids, iid: Iid, source: EraseMark, since: Version) -> Masks {
+    // In-flight, unledgered masks were authored on this decision's own version line.
+    if let Some(mark) = erased.mark(iid).filter(|mark| mark.covers(source.time, source.version, source.ordinal)) {
+        masks = masks.erased(since.0, mark.version, Left::Nothing);
+    }
+    if let Some((_, at)) = erased.tombstoned_at(iid, source.time, source.version, source.ordinal) {
+        masks = masks.erased(since.0, at, Left::Empty);
+    }
+    masks
 }

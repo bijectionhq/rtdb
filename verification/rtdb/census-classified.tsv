@@ -35304,6 +35304,7 @@ rust/crates/tx/src/transact/adapter_resolve/replay.rs	seed_advances	shell	compar
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	seeds_only	shell	reads the seed and walks the ledger writes
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	stores_attachment	shell	compares an attachment with the bindings that ask for it and with its stored cells
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	stores_binding	shell	replay_w31_step::stores_binding decides; compares each stored cell
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	add_row	shell	Use first_after and first_of to record the earliest selected erase, then pass the version history and gap_covered result to row_images.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_basis_time	shell	retired_floor, retired_basis and window_micros decide; the exact cut of the basis gives its time
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	change_position	shell	maps stored events, masks and changed slices into typed images
@@ -35315,22 +35316,29 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	erased_rows	shell	reads sele
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	expiry_address	shell	decodes the index key and checks its coordinates and row evidence with rows_step
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	family_members	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	family_place	shell	collects read-set entries and opens the indexed rows selected by the predicate
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	finish_changes	shell	Read expiries and definition writes and combine restore and schema positions using whole_change and first_of.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	image_position	shell	Pass redaction evidence to image_known and resolve edits through change_position and hidden_position.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	ledger_names_mask	shell	Pass each ledger target and exact-version membership result to same_mask.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	left	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	mark_of	shell	projects the time, version and ordinal of an event
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	place_changes	shell	maps stored events, masks and changed slices into typed images
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	place_changes_after	shell	Resolve the original basis and ledger boundaries, then start the candidate key scan at the checked suffix.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	points	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	prefix_eligible	shell	projects retained cut and definition evidence into prefix selection
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	read_versions	shell	Walk the retained versions in transaction order, collecting their classified images and whether an older generation was skipped.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	row_erases	shell	Collect history positions from ledger entries and staged masks, consulting ledger_names_mask before adding an unrecorded erase.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	row_images	shell	maps stored events, masks and changed slices into typed images
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	row_redactions	shell	Resolve the entity identifier and gather ledger and staged erasures for the selected addresses.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	rows_since	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	rows_that_expired	shell	maps stored events, masks and changed slices into typed images
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	scan_changes	shell	Fetch changed points at the guard basis and accumulate their row images before applying table changes.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	seeks	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	selected_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	slot_left	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	sought_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	sought_versions	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	staged_absence_rows	shell	Projects absence_prefix, the current erase mask and retained cut into a full or changed-key seek. The staged-publication shell pins the fallbacks.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	staged_masks	shell	Apply the staged entity mask and exact tombstone to the stored version using the erasure index.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	staged_place_changes	shell	Supplies the mask and both prefix_span positions to the change scan, preserving errors and repeating a wholesale change at the original basis.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	standing	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	told_time	shell	reads the exact cut of the basis; needs_reads tells a missing read from a cut that is gone
@@ -35338,6 +35346,8 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	unit_keys	shell	walks the en
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unmasked	shell	reads selected versions and maps erase slots to visible rows or tombstones
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	unmasked_generation	shell	reads selected versions and maps erase slots to visible rows or tombstones
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	untold	shell	reads selected versions and maps erase slots to visible rows or tombstones
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	version_kind	shell	Use standing_in for stored puts, decode expiry and load the mask for each retained operation.
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	version_masks	shell	Read the slot mask and apply ledger replacements through image_in_window or the staged mask for a row without boundaries.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	version_selected	shell	Look up a stored valid interval, conservatively using the full interval for an absent version, and ask the address selector.
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	visible_points	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	witnesses_change	shell	decodes the index key and checks its coordinates and row evidence with rows_step

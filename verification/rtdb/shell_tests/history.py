@@ -2481,7 +2481,7 @@ class HistoryShellTests(ShellCase):
             ("a typed unchanged guard separates later writes and basis images by version",
              "at: at.map(|at| at.0), written: event", "at: at.filter(|at| at.0 > since.0 + 1).map(|at| at.0), written: event"),
             ("a typed unchanged guard separates later writes and basis images by version",
-             "Err(_) if masks.hidden_at_both_ends() => None,", "Err(_) => None,"),
+             "Err(error) => rows_w41_step::hidden_position(masks.hidden_at_both_ends(), error),", "Err(_) => Ok(None),"),
             ("a typed unchanged guard checks definition writes after its version",
              "for event in view.reads.since(&registry, iid, since.0)? {\n",
              "for event in view.reads.since(&registry, iid, since.0)?.iter().take(1) {\n"),
