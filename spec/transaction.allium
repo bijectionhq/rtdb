@@ -2676,10 +2676,11 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- Armed row deadlines identify each edit by the event UUID throughout receipts,
 -- fired pages and cancellation, independently of storage and transport.
 
--- A staged typed submission has one placement read cut. Shared guards precede
--- Home and span contributions, followed by terminal erases. Each arm keeps a
--- permutation back to its original mutation ordinals. Splitting preserves the
--- concatenated arm and the single fence claim. Resource failure stops planning.
+-- One Submit preserves the supplied order of both mutation arms in every host.
+-- An erase keeps its original ordinal even beside ordinary edits and deadlines.
+-- A reorder changes the compared body. Each response names only slots of its selected arm.
+-- Both codecs charge all erases against one aggregate erase allowance.
+-- An epoch premise selects the smaller profile for the whole request.
 
 -- Local family admission compares expiry and retained evidence before lending the
 -- writer. An exhausted intake still answers an immutable replay or expiry.

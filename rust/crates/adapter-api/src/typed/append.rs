@@ -9,7 +9,7 @@ use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed::{
     erase::binding::{BindingIntent, BindingRef, BoundUnit},
     model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
-    submit::{SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
+    submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
 use rtdb_wire::status::Status;
@@ -244,7 +244,7 @@ fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
 
 /// What the whole request may hold. A batch under an epoch premise is never divided.
 pub fn limits(expects_epochs: bool) -> SubmitEnvelope {
-    if expects_epochs { SUBMIT_ENVELOPE } else { SUBMIT_BATCH }
+    SubmitEnvelope::limits(expects_epochs)
 }
 
 /// Whether the erases of both arms fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
@@ -738,7 +738,7 @@ mod tests {
             ..Default::default()
         };
         let piece = SUBMIT_ENVELOPE.max_bytes as usize;
-        let batch = SUBMIT_BATCH.max_bytes as usize;
+        let batch = rtdb_typed::submit::SUBMIT_BATCH.max_bytes as usize;
         let exceeded = |request: &proto::SubmitRequest, bytes|
             matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
         assert_eq!(framing(&request, batch).unwrap().bytes, batch);

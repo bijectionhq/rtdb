@@ -12,7 +12,7 @@ pub(crate) mod edit_time;
 mod envelope;
 mod ordinal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod order;
+mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -50,7 +50,7 @@ use sorts::{Ask, Sort};
 use submit_w29_step::{BindingTables, binding_tables};
 pub use branch::Branch;
 pub use envelope::{PreparedSubmission, SubmissionPlan, SubmitRecords};
-pub use ordinal::{SubmissionOrdinals, SubmittedSlots};
+pub use ordinal::SubmissionOrdinals;
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
@@ -1054,7 +1054,14 @@ pub struct SubmitEnvelope {
 
 const MAX_SUBMIT_RECORDS: u32 = 4096;
 
-/// The limits of a piece that is never divided: one staged part, the erases of one batch, and a batch under an epoch premise.
+impl SubmitEnvelope {
+    /// An epoch premise uses the smaller envelope even for a single operation.
+    pub fn limits(expects_epochs: bool) -> Self {
+        if expects_epochs { SUBMIT_ENVELOPE } else { SUBMIT_BATCH }
+    }
+}
+
+/// The limits of the erases of one batch and of a batch under an epoch premise.
 pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_guards: MAX_SUBMIT_RECORDS / 2,
     max_mutations: MAX_SUBMIT_RECORDS - MAX_SUBMIT_RECORDS / 2,

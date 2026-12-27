@@ -913,7 +913,7 @@ At most 8192 guards and 8192 mutations count toward the append, including both a
 The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
 The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
 The caller sends it as one request of the `Submit` stream. The message limit of 64 MiB is above the batch limit, which `rtdb_adapter_server::protocol` checks at compile time, so nothing above HTTP/2 divides a batch.
-`SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for one staged part, for the erases of one batch and for a batch with `expect_epochs`.
+`SUBMIT_ENVELOPE` is the smaller limit of what is never divided: 2048 guards, 2048 mutations and 4 MiB for the erases of one batch and for a batch with `expect_epochs`.
 The server charges a call 32 times the bytes of its request, so a batch at the limit needs about 256 MiB of the node's execution memory, which is 512 MiB by default. A node without that room refuses the call for its memory.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
@@ -965,24 +965,18 @@ A scoped member uses the same kernel in a write-free derived Xact and publishes 
 Read admission applies the issuer's marked family mask without waiting for either form of local apply.
 Lowering emits a submit's `CloseUnits` before its rows, so a submit that both erases and puts a unit is refused whichever comes first.
 Regular expressions across SQL run in guaranteed linear time via `rtdb-lang::regex`.
-# Staged publication receipts
+# Submit receipts
 
 A typed arm numbers mutations and deadline edits in one input vector.
-The passive `rtdb_typed::submit::order` module selects exact increasing source slots in Home, span and terminal erase order.
-The standalone and hosted-in-process databases both take a `PreparedSubmission` over the local profile, which has no span.
-Its normalized request is the input to both the fresh decision and the retained comparison.
-Its admission binds the epoch premise and cannot be reused for a fresh decision after preparing a retry.
-The judgment of a schema change after a write to a placed table protects the hosted Home-before-span ordering.
-Local execution preserves ordinary edit order and requires no such transport restriction.
-
-Moving an erase past a normal edit leaves the same compared body, provided all other request and placement inputs stay fixed.
-Within each lane, order remains significant.
-For a comparable receipt, the same physical decision can therefore name different submitted slots on a resend.
-The database keeps the original physical evidence in its log.
-Only the response projects deadline edits, cancellations, adds and mutation refusals through the selected arm's checked inverse map.
+Embedded and hosted execution preserve that vector, including the position of each erase.
+Retry comparison uses the supplied order, and moving an erase changes the compared body.
+The local preparation borrows the submitted batch and binds its admission to the epoch premise.
+Preparing a retained request cannot authorize a fresh decision.
+Every response checks that mutation ordinals and disclosed contributors belong to the selected arm.
 Guard and condition indices live in separate sequences.
-Physical erase identifiers retain their positions, including any preceding deadlines.
-Erasure redaction always takes precedence over comparing a retained body.
+Erasure redaction takes precedence over comparing a retained body.
+
+# Internal staging directory
 
 No RPC stages, publishes or abandons. `Submit` takes every batch, as [the boundary to Bijection](bijection-boundary-endgame.md#one-submit-for-every-batch) says.
 The writer still has Stage, Publish and Abandon in its ordered queue, and nothing outside its own tests calls them.

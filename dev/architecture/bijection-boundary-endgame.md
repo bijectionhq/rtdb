@@ -118,6 +118,7 @@ That pool answers `Moved` with the route generation. The caller sends the genera
 `Submit` admits every batch up to `rtdb_typed::submit::SUBMIT_BATCH`, and the embedded database admits the same.
 The caller sends the batch once, repeats the same request after a lost answer, and gets one receipt.
 It holds no part, manifest, lease or cleanup.
+An erase retains its submitted slot on both hosts, including on a retained comparison.
 
 `AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are gone from the wire, the adapter and the database facade (built, unverified).
 They never served the message size.
@@ -135,7 +136,6 @@ What is left:
 
 - **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the refusals `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
 - **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
-- **An erase beside other edits** is executed last in the embedded database. The hosted `Submit` executes it where it stands.
 - **`rtdb-client` sends a batch as it is** ([client.md](client.md)). It is built and unverified, and no caller uses it yet.
 
 ## What the names hide
