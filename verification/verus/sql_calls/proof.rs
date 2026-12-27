@@ -15,7 +15,7 @@ mod aggregate_op;
 pub use aggregate_op::{AggregateOp, PercentileKind};
 #[path = "../../../rust/crates/sql-syntax/src/parser_step.rs"]
 mod parser_step;
-pub mod ast { pub use crate::parser_step::{NiladicFunction, PeriodPredicateKind}; }
+pub mod ast { pub use crate::parser_step::{IsTest, NiladicFunction, PeriodPredicateKind}; }
 #[path = "../../../rust/crates/sql/src/expression/expression_step.rs"]
 mod expression_step;
 #[path = "../../../rust/crates/sql/src/expression/lowering_step.rs"]

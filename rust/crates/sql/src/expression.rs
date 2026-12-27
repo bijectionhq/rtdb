@@ -4,7 +4,7 @@ use rtdb_plan::{
     AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction,
     PercentileKind, Relation, ScalarId as B, Schema, SortExpr, SqlNotice, SubscriptBase, UnaryOp, Unresolved,
 };
-use rtdb_sql_syntax::{Lexer, Span, ast};
+use rtdb_sql_syntax::{Lexer, Span, ast, ast::ExprKind as K};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -93,6 +93,61 @@ impl<'bind, 'input> ExpressionBinder<'bind, 'input> {
     pub(crate) fn new(state: &'bind mut ExpressionState<'input>, queries: &'bind mut dyn BindQuery<'input>) -> Self {
         Self { state, queries, setting_metadata: false, setting_effect_args: Vec::new() }
     }
+}
+
+fn with_negation(expr: Expr, negated: bool) -> Expr {
+    step::predicate(expr, negated, |value| Expr::unary(UnaryOp::Not, value))
+}
+
+fn is_test(expr: Expr, test: ast::IsTest) -> Expr {
+    use call_step::TruthTest;
+    let (test, negated) = call_step::truth_step(test);
+    let op = match test {
+        TruthTest::Null => UnaryOp::IsNull,
+        TruthTest::NotNull => UnaryOp::IsNotNull,
+        TruthTest::True => UnaryOp::IsTrue,
+        TruthTest::False => UnaryOp::IsFalse,
+        TruthTest::Unknown => UnaryOp::IsUnknown,
+    };
+    with_negation(Expr::unary(op, expr), negated)
+}
+
+fn scalar_unit<'a>(
+    name: &ast::ObjectName, modified: bool, units: Option<&'a ast::Ident>, treatment: bool,
+) -> Result<step::LengthUnit<&'a ast::Ident>> {
+    let raw = object_name_str(name);
+    let aggregate = aggregate_function(&raw).is_some() || percentile_kind(&raw).is_some();
+    step::scalar_syntax(aggregate, modified, units, treatment).map_err(|refusal| match refusal {
+        step::ScalarRefusal::Aggregate => error("Aggregates are not allowed in this context"),
+        step::ScalarRefusal::Modifier => grammar_rejected("A scalar function modifier"),
+    })
+}
+
+fn date_legs(source: &Expr) -> Option<LogicalType> {
+    let ty = source.data_type();
+    let has_date = ty.legs().iter().any(|leg| matches!(leg,
+        LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)
+    ));
+    has_date.then_some(ty)
+}
+
+fn binary_string(prefix: &str, hex: &str) -> Result<Expr> {
+    if !sql_step::hex_literal_len_valid(hex.len()) {
+        return Err(error(format!(
+            "Cannot parse binary string expr: {prefix}('{hex}') - failed with message Odd number of characters."
+        )));
+    }
+    let bytes = hex
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| {
+            std::str::from_utf8(pair)
+                .ok()
+                .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+                .ok_or_else(|| error(format!("Cannot parse binary string expr: {prefix}('{hex}')")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Expr::Literal(Value::Binary(bytes)))
 }
 
 impl ExpressionBinder<'_, '_> {
@@ -223,11 +278,9 @@ impl ExpressionBinder<'_, '_> {
         demand: EffectDemand,
     ) -> Result<Expr> {
         let occurrence = if let ast::ExprKind::Call { over, .. } = &expression.kind {
-            let key = if over.is_some() {
-                ReplacementKey::Window(expression.span)
-            } else {
-                ReplacementKey::Aggregate(expression.span)
-            };
+            let key = step::occurrence_step(
+                over.is_some(), ReplacementKey::Window(expression.span), ReplacementKey::Aggregate(expression.span),
+            );
             replacements.get(&key)
         } else {
             None
@@ -237,29 +290,60 @@ impl ExpressionBinder<'_, '_> {
         }) {
             return Ok(field.expression());
         }
-        let with_negation = |expr, negated| step::predicate(expr, negated, |value| Expr::unary(UnaryOp::Not, value));
-        let bound = match &expression.kind {
-            ast::ExprKind::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
-            ast::ExprKind::ArraySubquery(query) => self.query_value(query, input, SubqueryValue::Array)?,
-            ast::ExprKind::NestOne(query) => self.query_value(query, input, SubqueryValue::NestOne)?,
-            ast::ExprKind::NestMany(query) => self.query_value(query, input, SubqueryValue::NestMany)?,
-            ast::ExprKind::Exists { subquery, negated } => {
+        self.bind_form(&expression.kind, input, replacements, demand)
+    }
+
+    fn bind_form(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        let bound = match kind {
+            K::Binary { left, op, right } => return self.binary_value(left, *op, right, input, replacements),
+            K::Call { name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
+                let modified = step::is_modified(
+                    over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
+                );
+                let unit = scalar_unit(name, modified, units.as_ref(), null_treatment.is_some())?;
+                return self.scalar_value(name, args, unit, input, replacements, demand);
+            }
+            K::Subquery(_) | K::ArraySubquery(_) | K::NestOne(_) | K::NestMany(_)
+            | K::Exists { .. } | K::InSubquery { .. } | K::Quantified { .. } | K::Niladic(_)
+            | K::Ident(_) | K::CompoundIdent(_) | K::Parameter { .. } | K::BinaryString { .. }
+            | K::Literal(_) | K::Nested(_) | K::Unary { .. } | K::IsTest { .. }
+            | K::IsDistinctFrom { .. } | K::Between { .. } | K::InList { .. } | K::Like { .. }
+            | K::LikeRegex { .. } | K::PeriodPredicate { .. } | K::Cast { .. } | K::AtTimeZone { .. }
+            | K::Case { .. } | K::Extract { .. } | K::Array(_) | K::Record(_)
+            | K::FieldAccess { .. } | K::Subscript { .. } | K::Position { .. } | K::Substring { .. }
+            | K::Overlay { .. } | K::Trim { .. } | K::Period { .. } | K::Tuple(_) => {
+                self.query_or_scalar(kind, input, replacements, demand)?
+            }
+        };
+        rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
+    }
+
+    fn query_or_scalar(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Subquery(query) => self.query_value(query, input, SubqueryValue::Scalar)?,
+            K::ArraySubquery(query) => self.query_value(query, input, SubqueryValue::Array)?,
+            K::NestOne(query) => self.query_value(query, input, SubqueryValue::NestOne)?,
+            K::NestMany(query) => self.query_value(query, input, SubqueryValue::NestMany)?,
+            K::Exists { subquery, negated } => {
                 let expression = self.query_value(subquery, input, SubqueryValue::Exists)?;
                 with_negation(expression, *negated)
             }
-            ast::ExprKind::InSubquery { expr, subquery, negated } => {
+            K::InSubquery { expr, subquery, negated } => {
                 self.quantified_subquery(expr, subquery, BinaryOp::Eq, *negated, input, replacements)?
             }
-            ast::ExprKind::Quantified { left, op, all, right } => {
-                let op = binary_operator(*op)?;
-                let test = step::quantified_test(op, negated_operator(op)?, *all);
-                if let ast::ExprKind::Subquery(query) = &right.kind {
-                    self.quantified_subquery(left, query, test.0, test.1, input, replacements)?
-                } else {
-                    self.quantified_array(left, right, test, input, replacements)?
-                }
-            }
-            ast::ExprKind::Niladic(niladic) => {
+            _ => return self.named_or_scalar(kind, input, replacements, demand),
+        })
+    }
+
+    fn named_or_scalar(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Niladic(niladic) => {
                 let column = call_step::user_column(*niladic, || {
                     let name = rtdb_plan::Identifier { text: "user".into(), quoted: false };
                     input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &[name])
@@ -269,108 +353,92 @@ impl ExpressionBinder<'_, '_> {
                     None => call(niladic_function(*niladic), Vec::new())?,
                 }
             }
-            ast::ExprKind::Ident(name) => {
+            K::Ident(name) => {
                 let name = identifier(name);
                 self.identifier_value(std::slice::from_ref(&name), input, name.normalized() == "user")?
             }
-            ast::ExprKind::CompoundIdent(names) => {
+            K::CompoundIdent(names) => {
                 let names: Vec<_> = names.iter().map(identifier).collect();
                 self.identifier_value(&names, input, false)?
             }
-            ast::ExprKind::Parameter { index } => {
-                let idx = sql_step::parameter_one_based_to_zero_based(*index)
-                    .ok_or_else(|| error("Invalid parameter index"))?;
-                self.state.ids.parameter(
-                    idx,
-                    self.state
-                        .options
-                        .parameter_types
-                        .get(&idx)
-                        .cloned()
-                        .unwrap_or(LogicalType::Nothing),
-                )
-            }
-            ast::ExprKind::BinaryString { prefix, hex } => {
-                if !sql_step::hex_literal_len_valid(hex.len()) {
-                    return Err(error(format!(
-                        "Cannot parse binary string expr: {prefix}('{hex}') - failed with message Odd number of characters."
-                    )));
-                }
-                let bytes = hex
-                    .as_bytes()
-                    .chunks(2)
-                    .map(|pair| {
-                        std::str::from_utf8(pair)
-                            .ok()
-                            .and_then(|digits| u8::from_str_radix(digits, 16).ok())
-                            .ok_or_else(|| error(format!("Cannot parse binary string expr: {prefix}('{hex}')")))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                Expr::Literal(Value::Binary(bytes))
-            }
-            ast::ExprKind::Literal(lit) => self.literal_value(lit)?,
-            ast::ExprKind::Nested(expr) => self.expr_with_demand(expr, input, replacements, demand)?,
-            ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr }
-                if matches!(
-                    &expr.kind,
-                    ast::ExprKind::Literal(ast::Literal::Number(value)) if sql_step::minimum_magnitude(value)
-                ) =>
-            {
-                Expr::Literal(Value::I64(i64::MIN))
-            }
-            ast::ExprKind::Unary { op, expr } => {
-                let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
-                match op {
-                    ast::UnaryOp::Plus => expr,
-                    ast::UnaryOp::Minus => negated(expr)?,
-                    ast::UnaryOp::Not => Expr::unary(UnaryOp::Not, expr),
-                    ast::UnaryOp::BitNot => Expr::unary_operator(UnaryOp::BitNot, expr)?,
-                }
-            }
-            ast::ExprKind::Binary { left, op, right } => {
-                use crate::infix_step::Lowering;
-                let left = self.expr_bound(left, input, replacements)?;
-                let rhs = self.expr_bound(right, input, replacements)?;
-                match crate::infix_step::operator(*op) {
-                    Lowering::Json(access) => {
-                        drop(rhs);
-                        return access.lower(left, right);
-                    }
-                    Lowering::Regex { insensitive, negated } => {
-                        let flags = Expr::Literal(Value::Utf8(if insensitive { "i".into() } else { String::new() }));
-                        let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
-                        with_negation(matched, negated)
-                    }
-                    Lowering::Comparison(op) => comparison(op, left, rhs)?,
-                    Lowering::Arithmetic(op) => {
-                        let (left, rhs) = arithmetic_operands(left, rhs)?;
-                        Expr::operator(op, left, rhs)?
-                    }
-                    Lowering::Concat => {
-                        reject_array_concat(&left.data_type(), &rhs.data_type())?;
-                        Expr::operator(BinaryOp::Concat, left, rhs)?
-                    }
-                    Lowering::Direct(op) => Expr::operator(op, left, rhs)?,
-                }
-            }
-            ast::ExprKind::IsTest { expr, test } => {
-                let expr = self.expr_bound(expr, input, replacements)?;
-                match test {
-                    ast::IsTest::Null => Expr::unary(UnaryOp::IsNull, expr),
-                    ast::IsTest::NotNull => Expr::unary(UnaryOp::IsNotNull, expr),
-                    ast::IsTest::True => Expr::unary(UnaryOp::IsTrue, expr),
-                    ast::IsTest::NotTrue => Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsTrue, expr)),
-                    ast::IsTest::False => Expr::unary(UnaryOp::IsFalse, expr),
-                    ast::IsTest::NotFalse => Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, expr)),
-                    ast::IsTest::Unknown => Expr::unary(UnaryOp::IsUnknown, expr),
-                    ast::IsTest::NotUnknown => Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsUnknown, expr)),
-                }
-            }
-            ast::ExprKind::IsDistinctFrom { left, right, negated } => {
+            _ => return self.literal_or_scalar(kind, input, replacements, demand),
+        })
+    }
+
+    fn literal_or_scalar(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Parameter { index } => self.parameter_value(*index)?,
+            K::BinaryString { prefix, hex } => binary_string(prefix, hex)?,
+            K::Literal(lit) => self.literal_value(lit)?,
+            K::Nested(expr) => self.expr_with_demand(expr, input, replacements, demand)?,
+            K::Case { operand, branches, otherwise } => self.case_value(
+                operand.as_deref(), branches, otherwise.as_deref(), input, replacements, demand,
+            )?,
+            _ => return self.predicate_value(kind, input, replacements, demand),
+        })
+    }
+
+    fn parameter_value(&mut self, index: Option<usize>) -> Result<Expr> {
+        let idx = sql_step::parameter_one_based_to_zero_based(index)
+            .ok_or_else(|| error("Invalid parameter index"))?;
+        Ok(self.state.ids.parameter(
+            idx,
+            self.state
+                .options
+                .parameter_types
+                .get(&idx)
+                .cloned()
+                .unwrap_or(LogicalType::Nothing),
+        ))
+    }
+
+    fn predicate_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Unary { op, expr } => self.unary_value(*op, expr, input, replacements)?,
+            K::IsTest { expr, test } => is_test(self.expr_bound(expr, input, replacements)?, *test),
+            K::IsDistinctFrom { left, right, negated } => {
                 let op = crate::infix_step::distinct_operator(*negated);
                 Expr::binary(op, self.expr_bound(left, input, replacements)?, self.expr_bound(right, input, replacements)?)
             }
-            ast::ExprKind::Between { expr, low, high, negated, symmetric } => {
+            K::Quantified { left, op, all, right } => {
+                let op = binary_operator(*op)?;
+                let test = step::quantified_test(op, negated_operator(op)?, *all);
+                if let K::Subquery(query) = &right.kind {
+                    self.quantified_subquery(left, query, test.0, test.1, input, replacements)?
+                } else {
+                    self.quantified_array(left, right, test, input, replacements)?
+                }
+            }
+            _ => return self.range_predicate(kind, input, replacements, demand),
+        })
+    }
+
+    fn unary_value(
+        &mut self, op: ast::UnaryOp, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        if let (ast::UnaryOp::Minus, K::Literal(ast::Literal::Number(value))) = (op, &expr.kind)
+            && sql_step::minimum_magnitude(value)
+        {
+            return Ok(Expr::Literal(Value::I64(i64::MIN)));
+        }
+        let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+        Ok(match op {
+            ast::UnaryOp::Plus => expr,
+            ast::UnaryOp::Minus => negated(expr)?,
+            ast::UnaryOp::Not => Expr::unary(UnaryOp::Not, expr),
+            ast::UnaryOp::BitNot => Expr::unary_operator(UnaryOp::BitNot, expr)?,
+        })
+    }
+
+    fn range_predicate(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Between { expr, low, high, negated, symmetric } => {
                 let expr = self.expr_with_demand(expr, input, replacements, demand)?;
                 let low = self.expr_bound(low, input, replacements)?;
                 let high = self.expr_bound(high, input, replacements)?;
@@ -384,12 +452,20 @@ impl ExpressionBinder<'_, '_> {
                 );
                 with_negation(predicate, *negated)
             }
-            ast::ExprKind::InList { expr, list, negated } => {
+            K::InList { expr, list, negated } => {
                 let needle = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
                 let predicate = self.in_list(needle, list, input)?;
                 with_negation(predicate, *negated)
             }
-            ast::ExprKind::Like { expr, pattern, case_insensitive, negated, .. } => {
+            _ => return self.pattern_value(kind, input, replacements, demand),
+        })
+    }
+
+    fn pattern_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Like { expr, pattern, case_insensitive, negated, .. } => {
                 Expr::Like {
                     expr: Box::new(self.expr_bound(expr, input, replacements)?),
                     pattern: Box::new(self.expr_bound(pattern, input, replacements)?),
@@ -398,7 +474,7 @@ impl ExpressionBinder<'_, '_> {
                     negated: *negated,
                 }
             }
-            ast::ExprKind::LikeRegex { expr, pattern, flag, negated } => {
+            K::LikeRegex { expr, pattern, flag, negated } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let pat = self.expr_bound(pattern, input, replacements)?;
                 let flags = match flag {
@@ -408,134 +484,122 @@ impl ExpressionBinder<'_, '_> {
                 let matched = call(B::LikeRegex, vec![left, pat, flags])?;
                 with_negation(matched, *negated)
             }
-            ast::ExprKind::PeriodPredicate { left, kind, right } => {
+            K::PeriodPredicate { left, kind, right } => {
                 let left = self.expr_bound(left, input, replacements)?;
                 let right = self.expr_bound(right, input, replacements)?;
                 call(period_predicate(*kind), vec![left, right])?
             }
-            ast::ExprKind::Cast { expr, data_type } => Expr::written_cast(
+            _ => return self.temporal_value(kind, input, replacements, demand),
+        })
+    }
+
+    fn temporal_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Cast { expr, data_type } => Expr::written_cast(
                 self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
                 self.cast_target(data_type)?,
             )?,
-            ast::ExprKind::AtTimeZone { expr, zone } => {
+            K::AtTimeZone { expr, zone } => {
                 let left = self.expr_bound(expr, input, replacements)?;
                 let right = self.expr_bound(zone, input, replacements)?;
                 call(B::AtTimeZone, vec![left, right])?
             }
-            ast::ExprKind::Case { operand, branches, otherwise } => self.case_value(
-                operand.as_deref(), branches, otherwise.as_deref(), input, replacements, demand,
+            K::Extract { field, expr } => self.extract_value(*field, expr, input, replacements)?,
+            K::Period { from, to } => call(
+                B::Period,
+                vec![
+                    self.expr_bound(from, input, replacements)?,
+                    self.expr_bound(to, input, replacements)?,
+                ],
             )?,
-            ast::ExprKind::Call { name: fn_name, distinct, args, units, order_by, within_group, filter, null_treatment, over } => {
-                use step::{LengthUnit, ScalarRefusal};
-                let raw_name = object_name_str(fn_name);
-                let aggregate = aggregate_function(&raw_name).is_some() || percentile_kind(&raw_name).is_some();
-                let modified = step::is_modified(
-                    over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
-                );
-                let unit = match step::scalar_syntax(aggregate, modified, units.as_ref(), null_treatment.is_some()) {
-                    Err(ScalarRefusal::Aggregate) => return Err(error("Aggregates are not allowed in this context")),
-                    Err(ScalarRefusal::Modifier) => return Err(grammar_rejected("A scalar function modifier")),
-                    Ok(unit) => unit,
-                };
-                let explicit = !matches!(unit, LengthUnit::Default);
-                if !explicit
-                    && let Some(constant) = catalog_constant(&identifiers(fn_name), Some(args))?
-                {
-                    return Ok(constant);
-                }
-                let scalar = scalar_name(fn_name, args)?;
-                let mut bound_args = self.scalar_arguments(
-                    &scalar, args, explicit, input, replacements, demand,
-                )?;
-                let scalar = match unit {
-                    LengthUnit::Default => scalar,
-                    LengthUnit::Written(name) => ScalarName::Builtin(character_length_function(name)?),
-                    LengthUnit::InvalidTreatment => return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment")),
-                };
-                if call_step::default_space(scalar.builtin(), bound_args.len()) {
-                    bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
-                }
-                match scalar {
-                    ScalarName::PgSleep | ScalarName::PgSleepFor => {
-                        let Some(source) = bound_args.into_iter().next() else {
-                            return Err(error("PG_SLEEP requires one argument"));
-                        };
-                        let target = CastTarget::Duration {
-                            unit: rtdb_value::logical::TimeUnit::Millisecond,
-                            precision: None,
-                        };
-                        let source = Expr::written_cast(source, target)?;
-                        let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
-                        let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
-                        let args = vec![source];
-                        let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
-                            return Err(error("SLEEP requires an effect callable"));
-                        };
-                        match step::sleep_answer(demand, self.setting_metadata, result_type == LogicalType::Null) {
-                            SleepAnswer::Metadata => {
-                                self.setting_effect_args.extend(args);
-                                return Ok(Expr::Literal(Value::Null));
-                            }
-                            SleepAnswer::Attach => {
-                                let output = self.internal_field("_sleep".to_owned(), result_type)?;
-                                let value = output.expression();
-                                input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
-                                value
-                            }
-                            SleepAnswer::Null => Expr::Literal(Value::Null),
-                            SleepAnswer::Call => call(B::Sleep, args)?,
-                        }
-                    }
-                    ScalarName::Series(series) => self.series(series, bound_args)?,
-                    ScalarName::Builtin(id) => self.builtin_value(id, bound_args)?,
-                }
-            }
-            ast::ExprKind::Extract { field, expr } => {
-                use sql_step::Extraction;
-                let name = crate::types::extract_field_name(*field)?;
-                let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
-                let missing_offset = || source.data_type().legs().iter().any(has_no_offset);
-                let date = || {
-                    let ty = source.data_type();
-                    let has_date = ty.legs().iter().any(|leg| matches!(leg,
-                        LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)
-                    ));
-                    has_date.then_some(ty)
-                };
-                match sql_step::extraction(*field, missing_offset, date) {
-                    Extraction::MissingOffset => return Err(Anomaly::from_code(
-                        rtdb_lang::errors::INVALID_FIELD,
-                        format!("EXTRACT {name} requires a timestamp with a time zone"),
-                    )),
-                    Extraction::DateEpoch(ty) => return Err(Anomaly::from_code(
-                        rtdb_lang::errors::INVALID_FIELD,
-                        format!("EXTRACT {name} is unsupported for {ty:?}"),
-                    )),
-                    Extraction::Second => call(B::SqlSecond, vec![source])?,
-                    Extraction::Epoch => call(B::SqlEpoch, vec![source])?,
-                    Extraction::Named => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
-                }
-            }
-            ast::ExprKind::Array(elements) => {
+            _ => return self.collection_value(kind, input, replacements, demand),
+        })
+    }
+
+    fn extract_value(
+        &mut self, field: ast::DateTimeField, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        use sql_step::Extraction;
+        let name = crate::types::extract_field_name(field)?;
+        let source = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
+        let missing_offset = || source.data_type().legs().iter().any(has_no_offset);
+        Ok(match sql_step::extraction(field, missing_offset, || date_legs(&source)) {
+            Extraction::MissingOffset => return Err(Anomaly::from_code(
+                rtdb_lang::errors::INVALID_FIELD,
+                format!("EXTRACT {name} requires a timestamp with a time zone"),
+            )),
+            Extraction::DateEpoch(ty) => return Err(Anomaly::from_code(
+                rtdb_lang::errors::INVALID_FIELD,
+                format!("EXTRACT {name} is unsupported for {ty:?}"),
+            )),
+            Extraction::Second => call(B::SqlSecond, vec![source])?,
+            Extraction::Epoch => call(B::SqlEpoch, vec![source])?,
+            Extraction::Named => call(B::Extract, vec![Expr::Literal(Value::Utf8(name.into())), source])?,
+        })
+    }
+
+    fn collection_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Array(elements) => {
                 let element_demand = step::element_demand(demand);
                 Expr::List(elements.iter().map(|expr| self.expr_with_demand(expr, input, replacements, element_demand)).collect::<Result<_>>()?)
             }
-            ast::ExprKind::Record(fields) => Expr::Struct(
+            K::Record(fields) => Expr::Struct(
                 fields
                     .iter()
                     .map(|(k, v)| Ok((identifier(k).normalized(), self.expr_bound(v, input, replacements)?)))
                     .collect::<Result<_>>()?,
             ),
-            ast::ExprKind::FieldAccess { expr, field } => {
+            K::FieldAccess { expr, field } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 field_access(target, identifier(field).normalized())
             }
-            ast::ExprKind::Subscript { expr, index } => {
+            K::Subscript { expr, index } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 let index = self.expr_bound(index, input, replacements)?;
                 Expr::subscript(target, index, SubscriptBase::One)?
             }
-            ast::ExprKind::Position { needle, haystack, units } => {
+            _ => return self.string_value(kind, input, replacements),
+        })
+    }
+
+    fn trim_value(
+        &mut self, side: ast::TrimSide, chars: Option<&ast::Expr>, expr: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        let mut args = vec![self.expr_bound(expr, input, replacements)?];
+        args.push(match chars {
+            Some(what) => self.expr_bound(what, input, replacements)?,
+            None => Expr::Literal(Value::Utf8(" ".into())),
+        });
+        let name = match side {
+            ast::TrimSide::Leading => B::Ltrim,
+            ast::TrimSide::Trailing => B::Rtrim,
+            ast::TrimSide::Both => B::Trim,
+        };
+        call(name, args)
+    }
+
+    fn substring_value(
+        &mut self, expr: &ast::Expr, from: Option<&ast::Expr>, length: Option<&ast::Expr>,
+        input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        let start = from.ok_or_else(|| grammar_rejected("SUBSTRING without a start position"))?;
+        let mut args = vec![self.expr_bound(expr, input, replacements)?, self.expr_bound(start, input, replacements)?];
+        if let Some(length) = length {
+            args.push(self.expr_bound(length, input, replacements)?);
+        }
+        call(B::Substring, args)
+    }
+
+    fn string_value(
+        &mut self, kind: &K, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        Ok(match kind {
+            K::Position { needle, haystack, units } => {
                 let needle = self.expr_bound(needle, input, replacements)?;
                 let haystack = self.expr_bound(haystack, input, replacements)?;
                 let func = match units {
@@ -544,20 +608,10 @@ impl ExpressionBinder<'_, '_> {
                 };
                 call(func, vec![needle, haystack])?
             }
-            ast::ExprKind::Substring { expr, from, length, .. } => {
-                let Some(start) = from else {
-                    return Err(grammar_rejected("SUBSTRING without a start position"));
-                };
-                let mut args = vec![
-                    self.expr_bound(expr, input, replacements)?,
-                    self.expr_bound(start, input, replacements)?,
-                ];
-                if let Some(length) = length {
-                    args.push(self.expr_bound(length, input, replacements)?);
-                }
-                call(B::Substring, args)?
-            }
-            ast::ExprKind::Overlay { expr, placing, from, length, .. } => {
+            K::Substring { expr, from, length, .. } => self.substring_value(
+                expr, from.as_deref(), length.as_deref(), input, replacements,
+            )?,
+            K::Overlay { expr, placing, from, length, .. } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 let repl = self.expr_bound(placing, input, replacements)?;
                 let start = self.expr_bound(from, input, replacements)?;
@@ -567,27 +621,109 @@ impl ExpressionBinder<'_, '_> {
                 };
                 call(B::SqlOverlay, vec![target, repl, start, len])?
             }
-            ast::ExprKind::Trim { side, chars, expr } => {
-                let mut args = vec![self.expr_bound(expr, input, replacements)?];
-                args.push(match chars {
-                    Some(what) => self.expr_bound(what, input, replacements)?,
-                    None => Expr::Literal(Value::Utf8(" ".into())),
-                });
-                let name = match side {
-                    ast::TrimSide::Leading => B::Ltrim,
-                    ast::TrimSide::Trailing => B::Rtrim,
-                    ast::TrimSide::Both => B::Trim,
-                };
-                call(name, args)?
+            K::Trim { side, chars, expr } => self.trim_value(*side, chars.as_deref(), expr, input, replacements)?,
+            // The only non-scalar form admitted by bind_form is a row tuple.
+            _ => return Err(grammar_rejected("Row tuple expression")),
+        })
+    }
+
+    fn binary_value(
+        &mut self, left: &ast::Expr, op: ast::BinaryOp, right: &ast::Expr, input: &mut ExpressionInput<'_>, replacements: &Replacements,
+    ) -> Result<Expr> {
+        use crate::infix_step::Lowering;
+        let left = self.expr_bound(left, input, replacements)?;
+        let rhs = self.expr_bound(right, input, replacements)?;
+        let bound = match crate::infix_step::operator(op) {
+            Lowering::Json(access) => {
+                drop(rhs);
+                return access.lower(left, right);
             }
-            ast::ExprKind::Period { from, to } => call(
-                B::Period,
-                vec![
-                    self.expr_bound(from, input, replacements)?,
-                    self.expr_bound(to, input, replacements)?,
-                ],
-            )?,
-            ast::ExprKind::Tuple(_) => return Err(grammar_rejected("Row tuple expression")),
+            Lowering::Regex { insensitive, negated } => {
+                let flags = Expr::Literal(Value::Utf8(crate::infix_step::regex_flags_step(insensitive).into()));
+                let matched = call(B::LikeRegex, vec![left, rhs, flags])?;
+                with_negation(matched, negated)
+            }
+            Lowering::Comparison(op) => comparison(op, left, rhs)?,
+            Lowering::Arithmetic(op) => {
+                let (left, rhs) = arithmetic_operands(left, rhs)?;
+                Expr::operator(op, left, rhs)?
+            }
+            Lowering::Concat => {
+                reject_array_concat(&left.data_type(), &rhs.data_type())?;
+                Expr::operator(BinaryOp::Concat, left, rhs)?
+            }
+            Lowering::Direct(op) => Expr::operator(op, left, rhs)?,
+        };
+        rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
+    }
+
+    fn scalar_value(
+        &mut self, fn_name: &ast::ObjectName, args: &[ast::CallArg], unit: step::LengthUnit<&ast::Ident>,
+        input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
+    ) -> Result<Expr> {
+        use step::LengthUnit;
+        let explicit = !matches!(unit, LengthUnit::Default);
+        if !explicit
+            && let Some(constant) = catalog_constant(&identifiers(fn_name), Some(args))?
+        {
+            return Ok(constant);
+        }
+        let scalar = scalar_name(fn_name, args)?;
+        let bound_args = self.scalar_arguments(
+            &scalar, args, explicit, input, replacements, demand,
+        )?;
+        let scalar = match unit {
+            LengthUnit::Default => scalar,
+            LengthUnit::Written(name) => ScalarName::Builtin(character_length_function(name)?),
+            LengthUnit::InvalidTreatment => return Err(grammar_rejected("USING CHARACTERS/OCTETS with null treatment")),
+        };
+        self.finish_call(scalar, bound_args, input, demand)
+    }
+
+    fn finish_call(
+        &mut self, scalar: ScalarName, mut bound_args: Vec<Expr>, input: &mut ExpressionInput<'_>, demand: EffectDemand,
+    ) -> Result<Expr> {
+        if call_step::default_space(scalar.builtin(), bound_args.len()) {
+            bound_args.push(Expr::Literal(Value::Utf8(" ".into())));
+        }
+        let bound = match scalar {
+            ScalarName::PgSleep | ScalarName::PgSleepFor => return self.sleep_value(bound_args, input, demand),
+            ScalarName::Series(series) => self.series(series, bound_args)?,
+            ScalarName::Builtin(id) => self.builtin_value(id, bound_args)?,
+        };
+        rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
+    }
+
+    fn sleep_value(
+        &mut self, bound_args: Vec<Expr>, input: &mut ExpressionInput<'_>, demand: EffectDemand,
+    ) -> Result<Expr> {
+        let Some(source) = bound_args.into_iter().next() else {
+            return Err(error("PG_SLEEP requires one argument"));
+        };
+        let target = CastTarget::Duration {
+            unit: rtdb_value::logical::TimeUnit::Millisecond,
+            precision: None,
+        };
+        let source = Expr::written_cast(source, target)?;
+        let catalog = rtdb_lang::FunctionCatalog::shared_builtins();
+        let selected = catalog.select_scalar(B::Sleep, &[source.data_type()])?;
+        let args = vec![source];
+        let rtdb_lang::Selected::Effect { dispatch, result_type } = selected else {
+            return Err(error("SLEEP requires an effect callable"));
+        };
+        let bound = match step::sleep_answer(demand, self.setting_metadata, result_type == LogicalType::Null) {
+            SleepAnswer::Metadata => {
+                self.setting_effect_args.extend(args);
+                return Ok(Expr::Literal(Value::Null));
+            }
+            SleepAnswer::Attach => {
+                let output = self.internal_field("_sleep".to_owned(), result_type)?;
+                let value = output.expression();
+                input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
+                value
+            }
+            SleepAnswer::Null => Expr::Literal(Value::Null),
+            SleepAnswer::Call => call(B::Sleep, args)?,
         };
         rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
     }

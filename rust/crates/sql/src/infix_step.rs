@@ -162,3 +162,10 @@ impl JsonAccess {
         matches!(self, Self::FieldText | Self::PathText)
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == if insensitive { "i"@ } else { ""@ },
+))]
+pub(crate) fn regex_flags_step(insensitive: bool) -> &'static str {
+    if insensitive { "i" } else { "" }
+}

@@ -517,3 +517,38 @@ mod tests {
         assert_eq!(sql_rule(B::SqlArrayLower), B::SqlArrayLower);
     }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TruthTest { Null, NotNull, True, False, Unknown }
+
+/// IS NOT NULL has a direct operator. Other negative tests negate the positive predicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 is Null <==> (test is Null),
+    out.0 is NotNull <==> (test is NotNull),
+    out.0 is True <==> (test is True || test is NotTrue),
+    out.0 is False <==> (test is False || test is NotFalse),
+    out.0 is Unknown <==> (test is Unknown || test is NotUnknown),
+    out.1 <==> (test is NotTrue || test is NotFalse || test is NotUnknown),
+))]
+pub(super) fn truth_step(test: rtdb_sql_syntax::ast::IsTest) -> (TruthTest, bool) {
+    use rtdb_sql_syntax::ast::IsTest;
+    match test {
+        IsTest::Null => (TruthTest::Null, false),
+        IsTest::NotNull => (TruthTest::NotNull, false),
+        IsTest::True => (TruthTest::True, false),
+        IsTest::NotTrue => (TruthTest::True, true),
+        IsTest::False => (TruthTest::False, false),
+        IsTest::NotFalse => (TruthTest::False, true),
+        IsTest::Unknown => (TruthTest::Unknown, false),
+        IsTest::NotUnknown => (TruthTest::Unknown, true),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn negative_null_has_a_direct_operator_but_negative_unknown_needs_not() {
+    use rtdb_sql_syntax::ast::IsTest;
+    assert!(matches!(truth_step(IsTest::NotNull), (TruthTest::NotNull, false)));
+    assert!(matches!(truth_step(IsTest::NotUnknown), (TruthTest::Unknown, true)));
+}

@@ -101333,7 +101333,10 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::substring": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::trim": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
+        "rtdb_sql::expression::call_step::truth_step": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::infix_step::regex_flags_step": "rust/crates/sql/src/infix_step.rs",
+        "rtdb_sql::expression::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs"
       },
       "controls": {
         "session_promotes_read_only": {
@@ -102637,6 +102640,24 @@
           "file": "rust/crates/sql/src/role_membership_step.rs",
           "find": "    if targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n",
           "replace": "    if !targeted { None } else if grant { Some(RoleChange::Add) } else { Some(RoleChange::Remove) }\n"
+        },
+        "sql_not_unknown_loses_negation": {
+          "function": "rtdb_sql::expression::call_step::truth_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "IsTest::NotUnknown => (TruthTest::Unknown, true)",
+          "replace": "IsTest::NotUnknown => (TruthTest::Unknown, false)"
+        },
+        "sql_regex_ignores_case_sensitive": {
+          "function": "rtdb_sql::infix_step::regex_flags_step",
+          "file": "rust/crates/sql/src/infix_step.rs",
+          "find": "if insensitive { \"i\" } else { \"\" }",
+          "replace": "if insensitive { \"i\" } else { \"i\" }"
+        },
+        "sql_over_uses_aggregate_slot": {
+          "function": "rtdb_sql::expression::expression_step::occurrence_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if over { window } else { aggregate }",
+          "replace": "if over { aggregate } else { window }"
         }
       }
     },

@@ -6,6 +6,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A call with OVER reads the window namespace even if its function is also an aggregate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    over ==> out == window,
+    !over ==> out == aggregate,
+))]
+pub(super) fn occurrence_step<T>(over: bool, window: T, aggregate: T) -> T {
+    if over { window } else { aggregate }
+}
+
 /// A window or aggregate occurrence wins even when another occurrence has identical text.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires exact is None && populated ==> call_requires(by_text, ()),
