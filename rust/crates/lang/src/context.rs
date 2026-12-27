@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use logkeeper_effects::{Entropy, WallTime};
+use logkeeper_effects::Entropy;
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
@@ -19,10 +19,6 @@ mod statement_instant;
 pub use statement_instant::StatementInstant;
 
 impl StatementInstant {
-    pub fn observed(wall: WallTime, cut_floor: Option<Timestamp>) -> Self {
-        Self::observed_instant(rtdb_effects::query_instant(wall), cut_floor)
-    }
-
     pub fn observed_instant(wall: Instant, cut_floor: Option<Timestamp>) -> Self {
         Self::at_floor(wall, cut_floor.map(Instant::from))
     }

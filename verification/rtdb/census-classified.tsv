@@ -22577,7 +22577,6 @@ rust/crates/lang/src/context.rs	entropy	shell	Projects the entropy port or retur
 rust/crates/lang/src/context.rs	format_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	format_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	is_cancelled	shell	NeverCancelled is the constant inactive port used for folding and synchronous tests, with no external state to poll.
-rust/crates/lang/src/context.rs	observed	shell	Converts WallTime through query_instant and forwards the floor to observed_instant
 rust/crates/lang/src/context.rs	reserve	shell	the budget decides
 rust/crates/lang/src/context.rs	resolve_regclass	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
 rust/crates/lang/src/context.rs	resolve_regproc	shell	EmptyCatalogNames returns the absent catalog entry without a lookup
