@@ -3727,17 +3727,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-bitrot-scrubber"
-version = "0.1.0"
-dependencies = [
- "ed25519-dalek",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
-]
-
-[[package]]
 name = "rtdb-blob"
 version = "0.1.0"
 dependencies = [
@@ -3767,14 +3756,6 @@ dependencies = [
  "allocator-api2",
  "rtdb-value",
  "tokio",
-]
-
-[[package]]
-name = "rtdb-buffer-pool"
-version = "0.1.0"
-dependencies = [
- "parking_lot",
- "thiserror",
 ]
 
 [[package]]
@@ -4583,13 +4564,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-group-commit"
-version = "0.1.0"
-dependencies = [
- "thiserror",
-]
-
-[[package]]
 name = "rtdb-grpc"
 version = "0.1.0"
 dependencies = [
@@ -5023,17 +4997,6 @@ version = "0.1.0"
 dependencies = [
  "logkeeper-contract",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-lsm-compactor"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
 ]
 
 [[package]]
@@ -5608,13 +5571,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-shadow-pager"
-version = "0.1.0"
-dependencies = [
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "rtdb-sim"
 version = "0.1.0"
 dependencies = [
@@ -5709,15 +5665,6 @@ dependencies = [
  "rtdb-sql-ident",
  "rtdb-value",
  "stacker",
-]
-
-[[package]]
-name = "rtdb-sstable"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "sha2 0.10.9",
- "thiserror",
 ]
 
 [[package]]
@@ -5949,16 +5896,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-uring-shell"
-version = "0.1.0"
-dependencies = [
- "libc",
- "sha2 0.10.9",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "rtdb-value"
 version = "0.1.0"
 dependencies = [
@@ -5983,16 +5920,6 @@ dependencies = [
  "sha2 0.10.9",
  "unicode-normalization",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-vlog"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6109,15 +6036,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-zone-maps"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
 ]
 
 [[package]]

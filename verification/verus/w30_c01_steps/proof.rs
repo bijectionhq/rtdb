@@ -6,8 +6,6 @@ mod pages_step;
 mod read_w30_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs"]
 mod reader_w30_step;
-#[path = "../../../rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs"]
-mod scrubber_step;
 
 mod laws;
 

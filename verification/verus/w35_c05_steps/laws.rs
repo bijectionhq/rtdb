@@ -1,7 +1,7 @@
-//! Composition laws for bounds of a distance, the replay of a MANIFEST and the walk over ended bounds.
+//! Composition laws for bounds of a distance and the walk over ended bounds.
 
 use crate::{
-    bound_reclaim_w35_step::is_first_live, float::{in_order, number}, manifest_w35_step::rest,
+    bound_reclaim_w35_step::is_first_live, float::{in_order, number},
     predicates_w35_step::{lifted, spans_gap},
 };
 use vstd::prelude::*;
@@ -25,15 +25,6 @@ proof fn a_greater_gap_spans_as_well(from: f64, to: f64, gap: f64, wider: f64)
         in_order(between, gap, wider);
     }
     assert(crate::float::less(from, to, between));
-}
-
-/// Each record that a replay takes leaves less to read, so the replay ends, and it ends exactly at the end.
-proof fn a_replay_comes_to_its_end(offset: u64, end: u64, left: u64, taken: u64)
-    requires rest(offset, end) == Some(left), 1 <= taken <= left,
-    ensures
-        rest((offset + taken) as u64, end) is None <==> taken == left,
-        rest((offset + taken) as u64, end) matches Some(after) ==> after == left - taken,
-{
 }
 
 /// A page names one key as the next, whoever reads it.

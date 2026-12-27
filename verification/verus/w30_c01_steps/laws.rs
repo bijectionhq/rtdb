@@ -1,24 +1,8 @@
-//! Composition laws for the decisions of keeper trees, media scrubs, live nominations and costed seeks.
+//! Composition laws for the decisions of keeper trees, live nominations and costed seeks.
 
 use vstd::prelude::*;
 
 verus! {
-
-/// The lifetime count of repairs does not depend on the order of the ticks, also at its greatest number.
-proof fn repairs_count_in_any_order(held: u64, first: u64, second: u64)
-    ensures
-        scrub::capped(scrub::capped(held + first) + second) == scrub::capped(scrub::capped(held + second) + first),
-{
-}
-
-/// A certificate that a covered inventory gives is sound for that inventory. A lost segment takes the soundness away.
-proof fn a_covered_inventory_certifies_soundly(unchecked: u64, lost: u64, segments: u64, bytes: u64, oldest: u64, issued: u64)
-    requires 0 < segments <= bytes, oldest <= issued,
-    ensures
-        scrub::covered(unchecked, lost) ==> scrub::sound(true, segments, bytes, lost, oldest, issued),
-        lost > 0 ==> !scrub::sound(true, segments, bytes, lost, oldest, issued),
-{
-}
 
 /// A slot that stands keeps standing while the directory only advances and grows.
 proof fn a_standing_slot_stays(number: u64, revision: u64, next: u64, current: u64, later_next: u64, later: u64)

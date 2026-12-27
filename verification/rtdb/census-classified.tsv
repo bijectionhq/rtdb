@@ -2834,21 +2834,6 @@ rust/crates/auth/src/password.rs	simulation_salt	shell	fills a salt from the sou
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
-rust/crates/bitrot-scrubber/src/scrubber.rs	add	shell	counts one segment by its health; scrubber_step::oldest_read decides
-rust/crates/bitrot-scrubber/src/scrubber.rs	admission	shell	scrubber_step::required_budget and admission decide; notes the oldest deferred budget
-rust/crates/bitrot-scrubber/src/scrubber.rs	coverage	shell	counts every segment by its health
-rust/crates/bitrot-scrubber/src/scrubber.rs	digest	shell	hashes every signed field in order
-rust/crates/bitrot-scrubber/src/scrubber.rs	first_read	shell	names what one read of the media answered
-rust/crates/bitrot-scrubber/src/scrubber.rs	inventory_sha256	shell	hashes the inventory in the order of its ids
-rust/crates/bitrot-scrubber/src/scrubber.rs	issue_scrub_certificate	shell	scrubber_step::clock_regressed and is_covered decide; signs the digest
-rust/crates/bitrot-scrubber/src/scrubber.rs	matches	shell	compares the length and the digest with those of trusted custody
-rust/crates/bitrot-scrubber/src/scrubber.rs	register_segment	shell	scrubber_step::length_is_valid and inventory_bytes decide
-rust/crates/bitrot-scrubber/src/scrubber.rs	repair	shell	fetches, writes and reads back in order; matches decides on each copy
-rust/crates/bitrot-scrubber/src/scrubber.rs	rotate	shell	scrubber_step::next_tick gives the tick of the visited segments
-rust/crates/bitrot-scrubber/src/scrubber.rs	run_paced_tick	shell	scrubber_step::clock_regressed and Segment::admission decide; visits in the order of the schedule
-rust/crates/bitrot-scrubber/src/scrubber.rs	scrub	shell	first_read decides whether the repair runs
-rust/crates/bitrot-scrubber/src/scrubber.rs	verify	shell	scrubber_step::is_sound decides before the library checks the signature
-rust/crates/bitrot-scrubber/src/scrubber.rs	visit	shell	counts what one scrub answered
 rust/crates/blob/src/contract.rs	abort_seen	shell	names the variant of an abort answer; contract_step says which answers hold
 rust/crates/blob/src/contract.rs	aborts_for_good	shell	contract suite: stages and aborts an upload; contract_step judges both abort answers
 rust/crates/blob/src/contract.rs	completes_once	shell	contract suite: asserts that one completed upload publishes and its later abort tells of it
@@ -3273,28 +3258,6 @@ rust/crates/budget/src/shares.rs	take	shell	forwards the locked holder entry and
 rust/crates/budget/src/traffic_lane.rs	as_str	shell	budget-counters checks the canonical wire spelling of each lane against the three value constants
 rust/crates/budget/src/traffic_lane.rs	fmt	shell	writes the canonical lane spelling to the supplied formatter
 rust/crates/budget/src/traffic_lane.rs	try_acquire	shell	wraps the lane admitted by Lanes::take in a permit or formats the gate or lane refusal as an I/O overload
-rust/crates/buffer-pool/src/cms.rs	age	shell	ages each byte once is_over; halved and next_sample decide
-rust/crates/buffer-pool/src/cms.rs	columns	shell	extends the hash once for each row and takes its place by place_of
-rust/crates/buffer-pool/src/cms.rs	count	shell	stores the byte that counted gives in each row
-rust/crates/buffer-pool/src/cms.rs	door	shell	hashes a key and takes its bit by place_of
-rust/crates/buffer-pool/src/cms.rs	estimate	shell	folds the least counter; seen_bit, count_at and estimated decide
-rust/crates/buffer-pool/src/cms.rs	new	shell	allocates the door and the rows by width and period
-rust/crates/buffer-pool/src/cms.rs	open	shell	stores the byte that opened gives
-rust/crates/buffer-pool/src/cms.rs	record	shell	ages, opens the door, or counts
-rust/crates/buffer-pool/src/pool.rs	all_pinned	shell	pool_step::has_fresh_frame and one test over the guards of all frames
-rust/crates/buffer-pool/src/pool.rs	challenge	shell	pool_step::outranks decides between the estimates; a page of Main that wins goes back to the front
-rust/crates/buffer-pool/src/pool.rs	contains	shell	one lookup of the directory under the lock
-rust/crates/buffer-pool/src/pool.rs	install	shell	pool_step::{has_fresh_frame, enters_main} decide which frame is used and which queue the page enters
-rust/crates/buffer-pool/src/pool.rs	judge_small	shell	pool_step::small_turn decides; one arm for each turn
-rust/crates/buffer-pool/src/pool.rs	main_victim	shell	pool_step::main_turn decides over each page; one sweep for each credit and one more, or none after a sweep that spends nothing
-rust/crates/buffer-pool/src/pool.rs	new	shell	pool_step::{admits_capacity, main_limit} decide; starts every queue and count empty
-rust/crates/buffer-pool/src/pool.rs	pin	shell	looks up, loads without the lock and looks up again before State::install; pool_step::counted counts each first lookup
-rust/crates/buffer-pool/src/pool.rs	pin_count	shell	hands the reference count of the page to pool_step::guards
-rust/crates/buffer-pool/src/pool.rs	recycle	shell	removes the victim from the directory, writes the new bytes into its frame and counts the eviction
-rust/crates/buffer-pool/src/pool.rs	remember	shell	writes the key over the oldest slot, forgets the key that stood there and advances by pool_step::next_slot
-rust/crates/buffer-pool/src/pool.rs	remove	shell	clears the slot that the reverse index names for the key
-rust/crates/buffer-pool/src/pool.rs	stats	shell	copies the counts under the lock; pool_step::was_asked decides whether there is a ratio, which is a quotient of floats
-rust/crates/buffer-pool/src/pool.rs	victim	shell	pool_step::challenges_main decides whether Main is asked first; then visits each page of Small once
 rust/crates/catalog/src/cold_manifest.rs	corrupt	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	covers	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
 rust/crates/catalog/src/cold_manifest.rs	decode	shell	thin cold-manifest wrapper delegating pure source, time/count, settlement, wire-tag, read-through, and replace-summary decisions to cold_manifest_step/span/standing/recorded_sections
@@ -18774,31 +18737,6 @@ rust/crates/geometry/src/wkb.rs	view	shell	gives each value its view
 rust/crates/geometry/src/wkb.rs	wkb	shell	makes room for wkb_len and calls append_wkb
 rust/crates/geometry/src/wkb.rs	wkb_error	shell	constructs the typed refusal
 rust/crates/geometry/src/wkb.rs	wkb_len	shell	sums the parts; wkb_step decides the bytes of each
-rust/crates/group-commit/src/pipeline.rs	default	shell	the default caps and wait
-rust/crates/group-commit/src/pipeline.rs	enqueue	shell	maps the batch of an item to its ticket
-rust/crates/group-commit/src/pipeline.rs	enqueue_in_batch	shell	pipeline_step::next_ticket and joins_tail decide; appends to the tail or opens a batch
-rust/crates/group-commit/src/pipeline.rs	finish_sync	shell	frees the barrier slot of the named batch; pipeline_step::durable_after, batch_width and widest decide
-rust/crates/group-commit/src/pipeline.rs	mark_flush_failed	shell	frees the write slot of the named batch and reports the failure
-rust/crates/group-commit/src/pipeline.rs	mark_flushed	shell	moves the write slot of the named batch to written
-rust/crates/group-commit/src/pipeline.rs	mark_sync_failed	shell	frees the barrier slot of the named batch and reports the failure
-rust/crates/group-commit/src/pipeline.rs	mark_synced	shell	finishes the barrier and lists its tickets
-rust/crates/group-commit/src/pipeline.rs	metrics	shell	adds the mean batch size; pipeline_step::calls_saved decides the rest
-rust/crates/group-commit/src/pipeline.rs	next_flush_micros	shell	reads the oldest batch of a free write slot; pipeline_step::is_sealed and flush_time decide
-rust/crates/group-commit/src/pipeline.rs	tickets	shell	walks the inclusive ticket range of a batch
-rust/crates/group-commit/src/runner.rs	drive_ready	shell	committed_after counts; takes each ready batch with its completion, publishes the outcome and stops at the first failure
-rust/crates/group-commit/src/runner.rs	drop	shell	tells the waiters of an unfinished batch that the leader stopped
-rust/crates/group-commit/src/runner.rs	durable_ticket_watermark	shell	reads the watermark under the queue lock
-rust/crates/group-commit/src/runner.rs	enqueue	shell	opens_batch decides; queues the item and hands out the completion of its batch
-rust/crates/group-commit/src/runner.rs	flush	shell	may_stage and charged decide; stages the batch
-rust/crates/group-commit/src/runner.rs	from_failure	shell	names a failure that the pipeline reported, or a protocol error where it reported none
-rust/crates/group-commit/src/runner.rs	issue_barrier	shell	issues_barrier decides; frees the write slot and asks the pipeline for the barrier under one lock
-rust/crates/group-commit/src/runner.rs	metrics	shell	reads the metrics under the queue lock
-rust/crates/group-commit/src/runner.rs	next_flush_micros	shell	reads the next flush time under the queue lock
-rust/crates/group-commit/src/runner.rs	queue	shell	locks the queue and reports a poisoned lock as a stopped leader
-rust/crates/group-commit/src/runner.rs	sync	shell	charged, calls_after and injects_fault decide; moves the staged batch into the durable log
-rust/crates/group-commit/src/runner.rs	try_result	shell	reads the published outcome and names its ticket
-rust/crates/group-commit/src/runner.rs	wait	shell	waits for the published outcome and names its ticket
-rust/crates/group-commit/src/runner.rs	write_batch	shell	issue_barrier decides between the two writes; reports each I/O error to the pipeline
 rust/crates/grpc/src/admission.rs	actor_shares	shell	one_actor decides between one share and equal shares
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	call	shell	admits the call and runs its handler until its end
@@ -24075,49 +24013,6 @@ rust/crates/log/src/wall_gap.rs	vouched	shell	reads the last round and passes el
 rust/crates/log/src/writer_seal.rs	bytes	shell	projects the present batch and passes the complete genesis to codec::finish
 rust/crates/log/src/writer_seal.rs	decode	shell	supplies SegmentGenesis::decode to codec::decode and wraps both returned fields
 rust/crates/log/src/writer_seal.rs	opens_checkpoint	shell	rejects an absent seal or mismatched genesis header and delegates the signed cut to VerifiedSeal::for_checkpoint
-rust/crates/lsm-compactor/src/manifest.rs	add	shell	names the refusals; manifest_step::is_new_number, is_sound_file and free_after decide
-rust/crates/lsm-compactor/src/manifest.rs	append	shell	writes the fields in their order and syncs; manifest_step::is_payload_length decides the length
-rust/crates/lsm-compactor/src/manifest.rs	compaction_pointer	shell	one map lookup
-rust/crates/lsm-compactor/src/manifest.rs	contains	shell	compares the key with both ends; manifest_w35_step::holds_key decides
-rust/crates/lsm-compactor/src/manifest.rs	default	shell	builds the empty version at revision 0 with file number 1 free
-rust/crates/lsm-compactor/src/manifest.rs	edit	shell	collects the edits beside the current revision
-rust/crates/lsm-compactor/src/manifest.rs	files	shell	iterates the values of the file map
-rust/crates/lsm-compactor/src/manifest.rs	header_hash	shell	one SHA-256 over the chain, the magic and the length
-rust/crates/lsm-compactor/src/manifest.rs	install	shell	applies an already validated batch to the maps, one operation for each edit
-rust/crates/lsm-compactor/src/manifest.rs	level	shell	filters the files by equality of their level
-rust/crates/lsm-compactor/src/manifest.rs	point	shell	records the level; manifest_step::takes_pointer decides
-rust/crates/lsm-compactor/src/manifest.rs	read_expected	shell	reads what is there; manifest_step::present, begins_with and left_behind decide
-rust/crates/lsm-compactor/src/manifest.rs	read_length	shell	reads four bytes; manifest_step::left_behind decides
-rust/crates/lsm-compactor/src/manifest.rs	read_payload	shell	reads the payload; manifest_step::left_behind decides
-rust/crates/lsm-compactor/src/manifest.rs	read_record	shell	reads the fields in their order; manifest_step::is_payload_length decides the length
-rust/crates/lsm-compactor/src/manifest.rs	record_hash	shell	one SHA-256 over the header and the payload
-rust/crates/lsm-compactor/src/manifest.rs	remove	shell	looks the file up; manifest_step::is_live_input decides
-rust/crates/lsm-compactor/src/manifest.rs	replay	shell	loops over the records until the end or a torn tail, then syncs
-rust/crates/lsm-compactor/src/manifest.rs	require_current	shell	names the error of each answer; manifest_step::standing decides
-rust/crates/lsm-compactor/src/manifest.rs	require_disjoint	shell	sorts the files that stay and come by their smallest keys; manifest_w35_step::ends_before decides on each pair of neighbours
-rust/crates/lsm-compactor/src/manifest.rs	state_next	shell	refuses where Option::replace answers an earlier number
-rust/crates/lsm-compactor/src/manifest.rs	sync	shell	one sync of the file; the in-memory buffer has nothing to sync
-rust/crates/lsm-compactor/src/manifest.rs	take	shell	passes each kind of edit to its own check
-rust/crates/lsm-compactor/src/manifest.rs	truncate	shell	one truncation by the file or the in-memory buffer
-rust/crates/lsm-compactor/src/manifest.rs	validate	shell	runs each edit through Draft; manifest_step::next_number decides the next number; open callees: require_disjoint (this file)
-rust/crates/lsm-compactor/src/scheduler.rs	admits_outputs	shell	compares each output with the plan; may_end_in and admits_output decide
-rust/crates/lsm-compactor/src/scheduler.rs	admits_versions	shell	compares a key and its versions; descends and admits_key decide
-rust/crates/lsm-compactor/src/scheduler.rs	compact_key	shell	truncates the versions of a key; is_visible, drops_marker and kept decide
-rust/crates/lsm-compactor/src/scheduler.rs	component	shell	folds the files in key order; sweep decides
-rust/crates/lsm-compactor/src/scheduler.rs	default	shell	states the default thresholds
-rust/crates/lsm-compactor/src/scheduler.rs	finish	shell	names the edits of a plan whose outputs are admitted
-rust/crates/lsm-compactor/src/scheduler.rs	holds	shell	asks each input of a tier whether it covers a key
-rust/crates/lsm-compactor/src/scheduler.rs	is_tier	shell	passes the ends of a window of runs to is_one_tier
-rust/crates/lsm-compactor/src/scheduler.rs	new	shell	names the refusal of thresholds_agree, and takes the bounds and the outside files of a plan
-rust/crates/lsm-compactor/src/scheduler.rs	pick_leveled	shell	may_wait decides whether L0 is merged
-rust/crates/lsm-compactor/src/scheduler.rs	pick_next_compaction	shell	reads both upper levels and passes the plan to its style; is_full decides
-rust/crates/lsm-compactor/src/scheduler.rs	pick_range	shell	takes the component of the seed file
-rust/crates/lsm-compactor/src/scheduler.rs	pick_universal	shell	sorts the runs of L0; is_full and is_one_tier decide
-rust/crates/lsm-compactor/src/scheduler.rs	seed_of	shell	finds the first source file past the cursor, or the first of all
-rust/crates/lsm-compactor/src/scheduler.rs	sorted_files	shell	sorts the files of two levels by their first key
-rust/crates/lsm-compactor/src/scheduler.rs	target_bytes	shell	passes the number of a level to target_of
-rust/crates/lsm-compactor/src/scheduler.rs	total_bytes	shell	folds the sizes of some files through with_file
-rust/crates/lsm-compactor/src/scheduler.rs	write_stall	shell	counts the files of L0
 rust/crates/maintenance/src/compact/cold_tier.rs	cold_data_key	shell	wraps the canonical table data path in an object key
 rust/crates/maintenance/src/compact/cold_tier.rs	default	shell	assembles the published cold policy defaults
 rust/crates/maintenance/src/compact/cold_tier.rs	parquet_write_options	shell	maps canonical group sizes to the format presets and forwards custom sizes
@@ -30506,51 +30401,6 @@ rust/crates/session/src/visibility.rs	raw_start	shell	reads the cut of the curso
 rust/crates/session/src/visibility.rs	readable_images	shell	masks the images outside the scope and tells whether one was inside
 rust/crates/session/src/visibility.rs	show_backfills	shell	reads the cut that the page reaches and passes it to the source
 rust/crates/session/src/visibility.rs	stops	shell	reads the first erase and drop of the scope; erase_at and first_stop decide
-rust/crates/shadow-pager/src/device.rs	default	shell	a page of zeros, and a device of the standing capacity
-rust/crates/shadow-pager/src/device.rs	is_empty	shell	device_step::is_new_file and holds_nothing decide on the length of the file or on the queue and the images
-rust/crates/shadow-pager/src/device.rs	offset	shell	device_step::page_offset gives the offset, and none is an invalid input
-rust/crates/shadow-pager/src/device.rs	open	shell	creates and locks the file; the store refuses a second lock
-rust/crates/shadow-pager/src/device.rs	persist	shell	device_step::is_superblock and persisted_words say what a barrier stores of a page
-rust/crates/shadow-pager/src/device.rs	power_loss	shell	drops the queue and disarms the planted power loss
-rust/crates/shadow-pager/src/device.rs	queue	shell	takes the lock and maps a poisoned one to an error
-rust/crates/shadow-pager/src/device.rs	read_page	shell	reads one whole page at its offset or from the words of its slot; a missing one is an unexpected end
-rust/crates/shadow-pager/src/device.rs	slot	shell	device_step::slot_of gives the place
-rust/crates/shadow-pager/src/device.rs	sync	shell	one barrier of the file, or persist for each queued page in its order until the power is lost
-rust/crates/shadow-pager/src/device.rs	tear_next_superblock	shell	arms the planted power loss
-rust/crates/shadow-pager/src/device.rs	with_capacity	shell	makes the empty slots
-rust/crates/shadow-pager/src/device.rs	write_page	shell	writes one whole page at its offset, or queues it for a slot that the device has
-rust/crates/shadow-pager/src/format.rs	available_to_reader	shell	two lookups; format_step::is_available decides
-rust/crates/shadow-pager/src/format.rs	decode	shell	compares the digest; format_step::is_blank, is_in_slot and names_state decide the rest
-rust/crates/shadow-pager/src/format.rs	encode	shell	writes the four fields and their digest
-rust/crates/shadow-pager/src/format.rs	encode_node	shell	writes the head, the entries and the digest; format_step::taken decides how many
-rust/crates/shadow-pager/src/format.rs	fields	shell	reads four words in their order
-rust/crates/shadow-pager/src/format.rs	load	shell	follows the links of the chain; require_listable and node_fields check each node
-rust/crates/shadow-pager/src/format.rs	names_state	shell	passes the fields to format_step::names_state, which decides
-rust/crates/shadow-pager/src/format.rs	node_fields	shell	reads the head and the digest; format_step::is_node decides
-rust/crates/shadow-pager/src/format.rs	require_listable	shell	names the refusal; format_step::is_listable decides
-rust/crates/shadow-pager/src/format.rs	take_entries	shell	reads the entries; format_step::has_room and is_past decide
-rust/crates/shadow-pager/src/format.rs	word	shell	splits eight bytes off and reads them as little endian
-rust/crates/shadow-pager/src/pager.rs	allocate	shell	grown decides; takes the next reusable page before a new one
-rust/crates/shadow-pager/src/pager.rs	begin_write	shell	next_tx decides; takes the writer slot, loads the free list and hands it to reusable_pages and retire_replaced
-rust/crates/shadow-pager/src/pager.rs	commit	shell	superblock_slot decides; writes the pages, a barrier, the superblock and a second barrier, then publishes
-rust/crates/shadow-pager/src/pager.rs	create	shell	refuses a device that holds data, then writes the first superblock and a barrier
-rust/crates/shadow-pager/src/pager.rs	drop	shell	releases the pin of the snapshot
-rust/crates/shadow-pager/src/pager.rs	free_page	shell	may_retire decides; retires the page under this transaction
-rust/crates/shadow-pager/src/pager.rs	head	shell	superblock_slot decides; borrows the copy
-rust/crates/shadow-pager/src/pager.rs	is_live	shell	asks the free list of the snapshot, which the first question loads
-rust/crates/shadow-pager/src/pager.rs	load	shell	reads the three fields of a copy
-rust/crates/shadow-pager/src/pager.rs	mount	shell	builds the pager and stores the superblock in its copy
-rust/crates/shadow-pager/src/pager.rs	newest	shell	newest_is_second decides; answers the copy
-rust/crates/shadow-pager/src/pager.rs	oldest_pin	shell	earlier_pin decides; reads the slot of each reader
-rust/crates/shadow-pager/src/pager.rs	open_recover	shell	newest decides; reads both superblocks and refuses a device without a valid one
-rust/crates/shadow-pager/src/pager.rs	read_page	shell	is_root decides; refuses a page outside the snapshot and one that is_live does not leave to it
-rust/crates/shadow-pager/src/pager.rs	read_superblock	shell	reads one copy, and takes a missing one for no copy
-rust/crates/shadow-pager/src/pager.rs	retire_replaced	shell	names_page decides; retires the old root and the pages of the old free list
-rust/crates/shadow-pager/src/pager.rs	reusable_pages	shell	is_reusable decides; collects the pages in the order of the allocator
-rust/crates/shadow-pager/src/pager.rs	snapshot	shell	is_stable decides; pins a free slot and copies the superblock again until it is stable
-rust/crates/shadow-pager/src/pager.rs	stage_free_list	shell	needs_node decides; reserves the pages of the list and links them
-rust/crates/shadow-pager/src/pager.rs	store	shell	writes the three fields of a copy
-rust/crates/shadow-pager/src/pager.rs	write_page	shell	stages the page under the ID that allocate gives
 rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS
@@ -31545,46 +31395,6 @@ rust/crates/sql/src/window.rs	specification	shell	thin SQL planner/AST shell del
 rust/crates/sql/src/window.rs	try_append	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	window_arguments	shell	Projects call syntax through window_argument and passes the admitted function and expressions to window_call
 rust/crates/sql/src/window.rs	window_refusal	shell	Renders each typed call refusal as the existing SQL anomaly
-rust/crates/sstable/src/block.rs	add	shell	Asks block_step about the order, the run and the room of an entry before it is appended.
-rust/crates/sstable/src/block.rs	advance	shell	Reads one entry and requires that block_step::entry_stands accepts it.
-rust/crates/sstable/src/block.rs	append	shell	Writes the three lengths, the suffix and the value, and keeps the key.
-rust/crates/sstable/src/block.rs	decode	shell	Checks the digest, takes the directory at block_step::directory_start and walks the entries.
-rust/crates/sstable/src/block.rs	finish	shell	Appends the directory, its count and the digest.
-rust/crates/sstable/src/block.rs	first_key	shell	Reads the suffix of the first entry.
-rust/crates/sstable/src/block.rs	get	shell	Reads one run up to the key and answers the value of an equal one.
-rust/crates/sstable/src/block.rs	is_empty	shell	Tells whether the count of entries is zero.
-rust/crates/sstable/src/block.rs	open	shell	Keeps the reader that decode answers.
-rust/crates/sstable/src/block.rs	read_entry	shell	Reads three lengths and splits the suffix and the value off the input.
-rust/crates/sstable/src/block.rs	read_length	shell	Takes one or two bytes and gives them to block_step::short_length and long_length.
-rust/crates/sstable/src/block.rs	restart	shell	Reads the place of a run and the bytes from there.
-rust/crates/sstable/src/block.rs	seek	shell	Searches the runs by block_step::probe and narrowed.
-rust/crates/sstable/src/block.rs	shared_prefix	shell	Counts the leading bytes that two keys share.
-rust/crates/sstable/src/block.rs	walk	shell	Reads every entry and requires that block_step::restart_agrees with the directory at each run.
-rust/crates/sstable/src/bloom.rs	build	shell	regions_for, filter_bytes and regions_in decide; sets the bits of each key
-rust/crates/sstable/src/bloom.rs	may_contain	shell	regions_in and holds decide; asks for the bits of the key
-rust/crates/sstable/src/bloom.rs	new	shell	reads two words of the digest of the key
-rust/crates/sstable/src/bloom.rs	open	shell	is_filter and regions_for decide; borrows the bytes
-rust/crates/sstable/src/bloom.rs	positions	shell	region_base, first_bit, stride, next_bit, byte_of and mask_of decide; walks the eight bits of a key
-rust/crates/sstable/src/table.rs	add	shell	starts_block of the verified table_step decides; the block judges the entry
-rust/crates/sstable/src/table.rs	append_metadata	shell	appends a part and its digest
-rust/crates/sstable/src/table.rs	block	shell	is_as_indexed and keeps_order of the verified table_step decide
-rust/crates/sstable/src/table.rs	finish	shell	writes the last block, the filter, the index and the footer
-rust/crates/sstable/src/table.rs	flush	shell	writes the block and its index entry
-rust/crates/sstable/src/table.rs	get	shell	asks the filter, then the one block that can hold the key
-rust/crates/sstable/src/table.rs	is_empty	shell	compares the count with zero
-rust/crates/sstable/src/table.rs	lower_bound	shell	searches the sorted last keys
-rust/crates/sstable/src/table.rs	may_contain	shell	asks the filter
-rust/crates/sstable/src/table.rs	new	shell	part of the verified table_step decides
-rust/crates/sstable/src/table.rs	next	shell	is_over of the verified table_step decides
-rust/crates/sstable/src/table.rs	open	shell	is_addressable of the verified table_step decides; reads the footer and each part
-rust/crates/sstable/src/table.rs	range	shell	starts at the block that can hold the first key
-rust/crates/sstable/src/table.rs	read	shell	reads both fields of a handle
-rust/crates/sstable/src/table.rs	read_entry	shell	names_block and keeps_order of the verified table_step decide over least_bytes
-rust/crates/sstable/src/table.rs	read_index	shell	counted and is_covered of the verified table_step decide; one entry for each round
-rust/crates/sstable/src/table.rs	read_u32	shell	takes four bytes off the input
-rust/crates/sstable/src/table.rs	split_tail	shell	fills of the verified table_step decides; checks the digest of the tail
-rust/crates/sstable/src/table.rs	step	shell	place of the verified table_step decides; steps through the blocks
-rust/crates/sstable/src/table.rs	write	shell	writes both fields of a handle
 rust/crates/store-fs/src/blob_store.rs	abort	shell	decodes token, revokes stage file via abort_stage, and inspects durable metadata
 rust/crates/store-fs/src/blob_store.rs	abort_stage	shell	unlinks one stage marker and syncs the stage directory
 rust/crates/store-fs/src/blob_store.rs	allocate_fork	shell	creates and syncs a fork stage marker file and mints its token
@@ -39720,67 +39530,6 @@ rust/crates/unit-store/src/unit_store.rs	with_read_context_source	shell	delegate
 rust/crates/unit-store/src/unit_store.rs	with_recovery_history	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdraw_recovery_point	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	withdrawn	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/uring-shell/src/os_backend.rs	errno	shell	maps each error number to its kind
-rust/crates/uring-shell/src/os_backend.rs	from	shell	told of the verified linux_step decides
-rust/crates/uring-shell/src/os_backend.rs	new	shell	opens the ring over its buffers
-rust/crates/uring-shell/src/os_backend.rs	open_direct	shell	opens a file past the page cache
-rust/crates/uring-shell/src/os_backend.rs	prepare	shell	file_index of the verified linux_step decides; one descriptor for each operation
-rust/crates/uring-shell/src/os_backend.rs	registration_iovecs	shell	is_registrable of the verified linux_step decides
-rust/crates/uring-shell/src/os_backend.rs	retry	shell	after_failure of the verified os_backend_step decides
-rust/crates/uring-shell/src/os_backend.rs	set_transfer	shell	transfer_end, is_paged, is_in_file and the index steps of the verified linux_step decide
-rust/crates/uring-shell/src/os_backend.rs	submit_batch	shell	file_at of the verified os_backend_step decides; one system call for each request
-rust/crates/uring-shell/src/ring.rs	new	shell	reserves the queue; ring_step::is_depth decides
-rust/crates/uring-shell/src/ring.rs	reset	shell	clears the queue, the buffers and the clock
-rust/crates/uring-shell/src/ring.rs	resolve	shell	projects a queued operation to a device request; ring_step::fits_file decides
-rust/crates/uring-shell/src/ring.rs	submit_scheduled	shell	executes the accepted prefix; ring_step::accepted, ready_at and goes_before decide
-rust/crates/uring-shell/src/ring.rs	submit_with	shell	submits without delay or reversed ties
-rust/crates/uring-shell/src/sim_backend.rs	count_operation	shell	stores the count; sim_step::fault_turn decides
-rust/crates/uring-shell/src/sim_backend.rs	dispatch	shell	passes each kind of request to its file
-rust/crates/uring-shell/src/sim_backend.rs	durable	shell	one slot lookup
-rust/crates/uring-shell/src/sim_backend.rs	lose_volatile	shell	copies the stable bytes over the live ones
-rust/crates/uring-shell/src/sim_backend.rs	new	shell	reserves the buffers or the files
-rust/crates/uring-shell/src/sim_backend.rs	power_loss	shell	tears the named sector, drops the volatile bytes and resets the ring
-rust/crates/uring-shell/src/sim_backend.rs	read	shell	copies the bytes; sim_step::read_length decides how many
-rust/crates/uring-shell/src/sim_backend.rs	submit_batch	shell	advances the generator and passes the batch to the ring; sim_step::jitter decides the delay
-rust/crates/uring-shell/src/sim_backend.rs	sync	shell	copies the live bytes over the stable ones
-rust/crates/uring-shell/src/sim_backend.rs	tear	shell	copies a sector prefix; sim_step::torn_range and grown decide the range
-rust/crates/uring-shell/src/sim_backend.rs	volatile	shell	one slot lookup
-rust/crates/uring-shell/src/sim_backend.rs	write	shell	copies the bytes; sim_step::write_end and grown decide the range
-rust/crates/uring-shell/src/sim_backend.rs	write_at	shell	passes the prefix to write; sim_step::limited decides how much
-rust/crates/uring-shell/src/slab.rs	acquire	shell	next_generation decides; pops a free slot and leases it under that generation
-rust/crates/uring-shell/src/slab.rs	begin	shell	judge, transfer_end and region decide; marks the slot in flight once its bytes are found
-rust/crates/uring-shell/src/slab.rs	complete	shell	gives_back decides; returns the slot to its client
-rust/crates/uring-shell/src/slab.rs	get	shell	judge admits the lease and region gives the bytes to read
-rust/crates/uring-shell/src/slab.rs	get_mut	shell	judge admits the lease and region gives the bytes to write
-rust/crates/uring-shell/src/slab.rs	new	shell	stride_of and storage_bytes decide the layout; allocates once, aligns the base and takes the next owner number
-rust/crates/uring-shell/src/slab.rs	region	shell	the verified region step decides; an address that overflows is out of bounds
-rust/crates/uring-shell/src/slab.rs	registration_regions	shell	lends the ring each whole buffer while none is checked out
-rust/crates/uring-shell/src/slab.rs	release	shell	judge admits the lease and is_reusable says whether the slot goes back to the free list
-rust/crates/uring-shell/src/slab.rs	reset	shell	is_reusable decides for each slot; frees the slots in reverse order
-rust/crates/uring-shell/src/slab.rs	validate	shell	judge decides; finds the slot of the lease and maps the verdict to its refusal
-rust/crates/uring-shell/src/wal_driver.rs	acknowledge	shell	tells a group as durable after commit_group, with the cursor before and after it
-rust/crates/uring-shell/src/wal_driver.rs	acquire	shell	leases a buffer and adds its frame with nothing transferred
-rust/crates/uring-shell/src/wal_driver.rs	advance	shell	is_drained decides; submits, reaps and then follows the phase
-rust/crates/uring-shell/src/wal_driver.rs	append	shell	append_gate and batch_fits decide; checks each payload size, stages the group and queues its writes
-rust/crates/uring-shell/src/wal_driver.rs	checksum	shell	SHA-256 over the previous digest and the page body
-rust/crates/uring-shell/src/wal_driver.rs	commit_group	shell	moves the cursor and the tip to the end of the group after its leases are returned
-rust/crates/uring-shell/src/wal_driver.rs	complete	shell	sync_answers, moved and progress decide; updates the frame and queues the rest of a short transfer
-rust/crates/uring-shell/src/wal_driver.rs	decode	shell	header_stands decides on the header before the digest is compared
-rust/crates/uring-shell/src/wal_driver.rs	deliver_group	shell	lends the payload of each validated page in file order
-rust/crates/uring-shell/src/wal_driver.rs	encode	shell	writes the header, the padded payload and the digest at fixed places of the page
-rust/crates/uring-shell/src/wal_driver.rs	end_recovery	shell	returns the leases and tells the cursor and whether any byte of a tail was read
-rust/crates/uring-shell/src/wal_driver.rs	follow	shell	follow_up decides; one call for each answer
-rust/crates/uring-shell/src/wal_driver.rs	new	shell	checks that the slab is whole and unused, then queues the first read of recovery
-rust/crates/uring-shell/src/wal_driver.rs	offset	shell	page_offset decides; an offset past the positional range is refused
-rust/crates/uring-shell/src/wal_driver.rs	queue_read	shell	adds a frame and queues its read
-rust/crates/uring-shell/src/wal_driver.rs	queue_sync	shell	enters the sync phase with its one barrier request
-rust/crates/uring-shell/src/wal_driver.rs	queue_transfer	shell	transfer_of gives the direction and offset the place; queues the rest of the page
-rust/crates/uring-shell/src/wal_driver.rs	recover_group	shell	recovery_plan decides on the first page and rest_follows on the others; delivers and commits a whole group
-rust/crates/uring-shell/src/wal_driver.rs	release_group	shell	returns the lease of each frame
-rust/crates/uring-shell/src/wal_driver.rs	rest_follows	shell	compares the count of each later page with pages_left
-rust/crates/uring-shell/src/wal_driver.rs	stage	shell	leases and encodes a page for each record with the count that pages_left gives
-rust/crates/uring-shell/src/wal_driver.rs	submit	shell	hands over the queue, refuses an accepted count above the batch and marks the accepted frames
-rust/crates/uring-shell/src/wal_driver.rs	validate_page	shell	decode decides on a whole page; keeps its payload length and digest
 rust/crates/value/src/admission.rs	from_versioned	shell	authz-client-admission checks that the wrapper forwards both inputs and translates the exact checked refusal
 rust/crates/value/src/aligned.rs	build	shell	aligned-directory checks that the adapter lifts infallible rows into the checked builder
 rust/crates/value/src/aligned.rs	fmt	shell	aligned-directory checks that the adapter formats the typed frame error
@@ -40739,40 +40488,6 @@ rust/crates/value/src/zone.rs	tzdb_version	shell	reads one field
 rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
-rust/crates/vlog/src/gc.rs	collect_stale_segments	shell	gc_step::{stale_bytes, tallied, listed_survivors, has_work} decide; the ratio against the configured threshold is a comparison of floats and is not proved
-rust/crates/vlog/src/gc.rs	erase_unit	shell	closes the unit once and retires every segment of it
-rust/crates/vlog/src/gc.rs	lookup	shell	projects the pointer of a stored value; an inline or missing value has none
-rust/crates/vlog/src/gc.rs	replace_batch	shell	compares every old pointer before it replaces the first one
-rust/crates/vlog/src/gc.rs	rewrite	shell	closes the heads of all survivors before the first append and lists each move in order
-rust/crates/vlog/src/gc.rs	scan_segment	shell	gc_step::{has_stated_length, reads_on, with_live} decide; a record is live where the index still points at it
-rust/crates/vlog/src/manifest.rs	discard	shell	discards every file, tells the first error and syncs the directory
-rust/crates/vlog/src/manifest.rs	discard_file	shell	manifest_step::is_wiped decides whether an erased file may be removed
-rust/crates/vlog/src/manifest.rs	found	shell	manifest_step::is_of_new_log decides on each file; publishes the empty manifest
-rust/crates/vlog/src/manifest.rs	open	shell	locks the directory and reads its manifest, or starts a new log where there is none
-rust/crates/vlog/src/manifest.rs	orphans	shell	lists the canonical segment files that the manifest does not name
-rust/crates/vlog/src/manifest.rs	path	shell	spells the file name of a segment
-rust/crates/vlog/src/manifest.rs	publish	shell	writes, syncs and renames the manifest between two barriers of the directory
-rust/crates/vlog/src/manifest.rs	recover	shell	syncs the directory, erases the files that the manifest does not name and recovers each one that it names
-rust/crates/vlog/src/manifest.rs	recover_segment	shell	manifest_step::is_valid_segment and tail_of decide
-rust/crates/vlog/src/manifest.rs	reopen	shell	manifest_step::is_intact decides, before anything of the manifest is read
-rust/crates/vlog/src/manifest.rs	sync	shell	one barrier of the directory
-rust/crates/vlog/src/record.rs	bytes	shell	Reads a stated number of bytes and requires record_step::is_whole of them.
-rust/crates/vlog/src/record.rs	checksum	shell	Hashes the key, the place, the lengths and the digest of the value in a fixed order.
-rust/crates/vlog/src/record.rs	field	shell	Reads one field of fixed size.
-rust/crates/vlog/src/record.rs	read	shell	Reads a header, asks record_step::record_end about its extent and compares the stored digest.
-rust/crates/vlog/src/record.rs	read_value	shell	Reads the value and compares its digest.
-rust/crates/vlog/src/record.rs	write	shell	Writes the header, the key and the value in the order that read takes them.
-rust/crates/vlog/src/vlog.rs	append	shell	stays_inline of the verified vlog_step decides
-rust/crates/vlog/src/vlog.rs	append_record	shell	next_segment, end_after and newest of the verified vlog_step decide
-rust/crates/vlog/src/vlog.rs	checkpoint	shell	syncs each dirty file, then publishes the manifest
-rust/crates/vlog/src/vlog.rs	default	shell	names the default sizes
-rust/crates/vlog/src/vlog.rs	open	shell	checks the configuration and opens the directory
-rust/crates/vlog/src/vlog.rs	open_segment	shell	continued of the verified vlog_step decides
-rust/crates/vlog/src/vlog.rs	read	shell	points_into and is_asked of the verified vlog_step decide
-rust/crates/vlog/src/vlog.rs	ready	shell	refuses after a failed write
-rust/crates/vlog/src/vlog.rs	retire	shell	loses_head of the verified vlog_step decides; drops the segments, then their files
-rust/crates/vlog/src/vlog.rs	sync	shell	publishes the manifest if a descriptor is dirty
-rust/crates/vlog/src/vlog.rs	write_record	shell	makes_place of the verified vlog_step decides; writes one record through its descriptor
 rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs and analytical-client/build.rs, with held-loss Debug guarded by held-copy-subject-erase
 rust/crates/wire/data.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/wire/data.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
@@ -43405,16 +43120,3 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
-rust/crates/zone-maps/src/zonemap.rs	bool	shell	projects a literal of this type
-rust/crates/zone-maps/src/zonemap.rs	bytes	shell	projects a literal of this type
-rust/crates/zone-maps/src/zonemap.rs	end_of	shell	the verified end_of step decides; an absent literal is of another type
-rust/crates/zone-maps/src/zonemap.rs	extrema	shell	is_whole decides; one pass for the least and greatest present value and the count of nulls
-rust/crates/zone-maps/src/zonemap.rs	from_columns	shell	common_labels and union_labels fold the label words; refuses an empty block and a repeated column
-rust/crates/zone-maps/src/zonemap.rs	has_values	shell	the verified has_values step decides on the counts of each column type
-rust/crates/zone-maps/src/zonemap.rs	int64	shell	projects a literal of this type
-rust/crates/zone-maps/src/zonemap.rs	interval	shell	maps each leaf to its column and its two bounds
-rust/crates/zone-maps/src/zonemap.rs	may_hold	shell	has_values and overlaps decide; projects the extrema of each column type
-rust/crates/zone-maps/src/zonemap.rs	may_match	shell	joins the answers of the terms; a column without statistics excludes nothing
-rust/crates/zone-maps/src/zonemap.rs	overlaps	shell	meets decides; compares the literals with the extrema and with one another
-rust/crates/zone-maps/src/zonemap.rs	prune_blocks	shell	covers and route decide; appends each block to its one place in the plan
-rust/crates/zone-maps/src/zonemap.rs	summarize	shell	holds_false decides for a Bool column; maps the extrema of each column type to its statistics

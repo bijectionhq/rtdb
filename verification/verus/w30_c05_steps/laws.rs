@@ -1,45 +1,8 @@
-//! Composition laws for the decisions of data blocks, value records, keeper handovers and the family directory.
+//! Composition laws for the decisions of the family directory.
 
 use vstd::prelude::*;
 
 verus! {
-
-/// Every length that a block states is read back, and the first byte says how many bytes state it.
-proof fn a_length_is_read_as_it_was_written(length: int)
-    requires 0 <= length < 16384,
-    ensures
-        match block_step::stored(length) {
-            (low, None) => block_step::size_of(length) == 1 && block_step::short(low) == Some(length as usize),
-            (low, Some(high)) => {
-                &&& block_step::size_of(length) == 2
-                &&& block_step::short(low) is None
-                &&& block_step::long(low, high) == Some(length as usize)
-            },
-        },
-{
-    if length >= 128 {
-        assert(0 <= length / 128 < 128);
-        assert((128 + length % 128) % 128 == length % 128);
-        assert(length % 128 + (length / 128) * 128 == length);
-    }
-}
-
-/// No run is empty: the entry after the one that begins a run begins no other.
-proof fn no_run_is_empty(count: int, interval: int)
-    requires 0 <= count, 1 < interval, block_step::starts(count, interval),
-    ensures !block_step::starts(count + 1, interval),
-{
-    vstd::arithmetic::div_mod::lemma_add_mod_noop(count, 1, interval);
-    vstd::arithmetic::div_mod::lemma_small_mod(1, interval as nat);
-}
-
-/// A segment that grows keeps each record that lay in it.
-proof fn a_longer_segment_keeps_its_records(offset: int, size: int, shorter: int, longer: int)
-    requires shorter <= longer, record_step::within(offset, size, shorter),
-    ensures record_step::within(offset, size, longer),
-{
-}
-
 
 /// A directory hides a member exactly while the attach of its fork is open.
 proof fn a_member_is_hidden_only_until_its_attach(attachment: Option<bool>)
