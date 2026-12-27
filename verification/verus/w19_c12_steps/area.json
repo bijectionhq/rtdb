@@ -32,7 +32,6 @@
     "proof::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::operand_step::id_prefix": "rust/crates/typed-model/src/filter/operand_step.rs",
-    "proof::operand_step::unit_visible": "rust/crates/typed-model/src/filter/operand_step.rs",
     "proof::operand_step::field_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
     "proof::operand_step::system_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
     "proof::operand_step::refusal": "rust/crates/typed-model/src/filter/operand_step.rs",
@@ -72,7 +71,8 @@
     "proof::fetch_step::minimum_needed": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::bounded_delay": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::within_bound": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
-    "proof::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"
+    "proof::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::laws::absent_fields_allow_null_without_a_missing_value_error": "verification/verus/w19_c12_steps/laws.rs"
   },
   "controls": {
     "wire_name_reversed": {
@@ -670,19 +670,19 @@
         }
       ]
     },
-    "w19_c12_operand_unit_visible": {
-      "defect": "Hides ordinary units.",
+    "w19_c12_operand_missing_schema": {
+      "defect": "Refuses null when the operand has no declared field.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/operand_step.rs",
-          "find": "    valid && (!held || shown)\n",
-          "replace": "    valid && shown\n"
+          "find": "Some(flag) => flag, None => true",
+          "replace": "Some(flag) => flag, None => false"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/filter/operand_step.rs",
-          "function": "unit_visible",
+          "function": "field_holds_null",
           "category": "postcondition not satisfied"
         }
       ]

@@ -34,14 +34,11 @@ proof fn empty_list_covers_no_runs(first: usize, last: usize)
 {
 }
 
-proof fn hidden_held_unit_is_refused(bytes: usize, limit: usize)
-    ensures
-        !operand_step::visible(operand_step::prefix_fits(bytes, limit) && bytes > 0, true, false),
-        operand_step::reason(false, true, true) == operand_step::Refusal::HeldUnit,
-{
+fn absent_fields_allow_null_without_a_missing_value_error() {
+    let nullable = operand_step::field_holds_null(None);
+    let missing = operand_step::missing_required(false, nullable);
+    assert(nullable && !missing);
 }
-
-
 
 fn a_read_has_the_query_bound(maximum: usize) {
     let read = retired_wire_step::query_limit(".rtdb.data.v1.ReadRequest", "queries", maximum);

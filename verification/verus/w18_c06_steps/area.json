@@ -37,7 +37,6 @@
     "proof::totals_step::head_fate": "rust/crates/cell/src/head_access/table_storage_totals/totals_step.rs",
     "proof::event_file_step::lacks_bytes": "rust/crates/format/src/event_file/event_file_step.rs",
     "proof::event_file_step::filled_after": "rust/crates/format/src/event_file/event_file_step.rs",
-    "proof::work_step::raised": "rust/crates/typed-engine/src/read/work/work_step.rs",
     "proof::work_step::added": "rust/crates/typed-engine/src/read/work/work_step.rs",
     "proof::work_step::counted_nanos": "rust/crates/typed-engine/src/read/work/work_step.rs",
     "proof::work_step::entries_of": "rust/crates/typed-engine/src/read/work/work_step.rs",
@@ -62,7 +61,7 @@
     "proof::laws::a_keyring_never_seals_more_than_it_may": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::the_room_for_the_largest_block_holds_each_other": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::an_older_probe_states_no_smaller_age": "verification/verus/w18_c06_steps/laws.rs",
-    "proof::laws::a_cover_ignores_the_order_of_its_stamps": "verification/verus/w18_c06_steps/laws.rs",
+    "proof::laws::right_pages_accumulate_without_changing_the_left": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::a_counter_ignores_the_order_of_its_parts": "verification/verus/w18_c06_steps/laws.rs",
     "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs",
     "proof::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
@@ -394,19 +393,19 @@
         }
       ]
     },
-    "w18_c06_work_raised": {
-      "defect": "Lowers the cover to an earlier stamp.",
+    "w18_c06_work_discards_prior_right": {
+      "defect": "Drops all preceding right pages when accounting for a later join page.",
       "mutate": [
         {
           "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
-          "find": "if held >= new { Some(held) } else { Some(new) }",
-          "replace": "if held >= new { Some(new) } else { Some(new) }"
+          "find": "(left, added(right, rows))",
+          "replace": "(left, rows)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-engine/src/read/work/work_step.rs",
-          "function": "raised",
+          "function": "join_rows",
           "category": "postcondition not satisfied"
         }
       ]

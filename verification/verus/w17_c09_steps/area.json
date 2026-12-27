@@ -44,7 +44,6 @@
     "proof::instant_step::key_is_lost": "rust/crates/typed-model/src/instant/instant_step.rs",
     "proof::instant_step::span_stands": "rust/crates/typed-model/src/instant/instant_step.rs",
     "proof::instant_step::put_stands": "rust/crates/typed-model/src/instant/instant_step.rs",
-    "proof::instant_step::unit_stands": "rust/crates/typed-model/src/instant/instant_step.rs",
     "proof::instant_step::kept_extent": "rust/crates/typed-model/src/instant/instant_step.rs",
     "proof::cells_step::next_corner": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::face_axis": "rust/crates/geometry/src/cells/cells_step.rs",
@@ -564,19 +563,19 @@
         }
       ]
     },
-    "w17_c09_instant_unit_stands": {
-      "defect": "Lets a client name the source of a hold.",
+    "w17_c09_instant_expiry_underflow": {
+      "defect": "Clamps an expiry before the first instant to the minimum timestamp.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/instant/instant_step.rs",
-          "find": "    fits && !hold && !preparation && !source\n",
-          "replace": "    fits && !hold && !preparation\n"
+          "find": "if time >= i64::MIN - after { Some(time + after) } else { None }",
+          "replace": "if time >= i64::MIN - after { Some(time + after) } else { Some(i64::MIN) }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/instant/instant_step.rs",
-          "function": "unit_stands",
+          "function": "expiry_at",
           "category": "postcondition not satisfied"
         }
       ]

@@ -26,12 +26,10 @@ proof fn an_older_probe_states_no_smaller_age(young: u128, old: u128)
 {
 }
 
-/// The cover of a read does not depend on the order of its stamps.
-proof fn a_cover_ignores_the_order_of_its_stamps(cover: Option<u64>, one: Option<u64>, other: Option<u64>)
-    ensures
-        work_step::later_stamp(work_step::later_stamp(cover, one), other)
-            == work_step::later_stamp(work_step::later_stamp(cover, other), one),
-{
+fn right_pages_accumulate_without_changing_the_left(left: u64, first: u64, second: u64) {
+    let one = work_step::join_rows(1, left, 0, first);
+    let both = work_step::join_rows(2, one.0, one.1, second);
+    assert(both.0 == left && both.1 == work_step::at_most_all(first + second));
 }
 
 /// A counter that stays at the last number does not depend on the order of its parts.
