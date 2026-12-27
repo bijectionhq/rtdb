@@ -17,6 +17,7 @@ use crate::calendar::{
 };
 use crate::{calendar::CivilDate, error::Result, tzdb::Rule};
 
+#[path = "yearly/yearly_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod yearly_step;
 use yearly_step as step;

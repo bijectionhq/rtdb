@@ -60,4 +60,12 @@ pub mod decimal20;
 #[path = "../../../rust/crates/value/src/sql_time/fields.rs"]
 pub mod fields;
 
+#[path = "../../../rust/crates/value/src/tzdb_step.rs"]
+pub mod tzdb;
+#[path = "../../../rust/crates/value/src/zone/offsets.rs"]
+pub mod offsets;
+#[path = "../../../rust/crates/value/src/zone/yearly.rs"]
+pub mod yearly;
+use fixed::overflow;
+
 fn main() {}

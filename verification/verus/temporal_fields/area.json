@@ -1,9 +1,10 @@
 {
-  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes.",
+  "summary": "Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes. Recurring changes follow the last listed offset and use the weekday and reference clock recorded in each TZDB rule.",
   "caller_sources": [
     "rust/crates/value/src/calendar.rs",
     "rust/crates/value/src/zone.rs",
-    "rust/crates/value/src/sql_time.rs"
+    "rust/crates/value/src/sql_time.rs",
+    "rust/crates/value/src/tzdb.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -36,7 +37,11 @@
     "proof::fields::tens": "rust/crates/value/src/sql_time/fields.rs",
     "proof::fields::timestamp_offset": "rust/crates/value/src/sql_time/fields.rs",
     "proof::fields::valid_field": "rust/crates/value/src/sql_time/fields.rs",
-    "proof::fields::year_ends_here": "rust/crates/value/src/sql_time/fields.rs"
+    "proof::fields::year_ends_here": "rust/crates/value/src/sql_time/fields.rs",
+    "proof::yearly::a_new_year_turns_nothing": "rust/crates/value/src/zone/yearly.rs",
+    "proof::yearly::falls_in": "rust/crates/value/src/zone/yearly.rs",
+    "proof::yearly::is_calm": "rust/crates/value/src/zone/yearly.rs",
+    "proof::yearly::offset_at": "rust/crates/value/src/zone/yearly.rs"
   },
   "controls": {
     "a_month_too_short_keeps_the_day": {
@@ -443,6 +448,142 @@
         {
           "file": "rust/crates/value/src/sql_time/fields.rs",
           "function": "clock_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_yearly_change_at_midnight_comes_a_day_early": {
+      "defect": "A yearly change at midnight comes a day early.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if rule.end_of_day { to_weekday + 1 } else { to_weekday }",
+          "replace": "to_weekday"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "falls_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_yearly_change_goes_by_another_clock": {
+      "defect": "A yearly change goes by another clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "1 => rule.before, _ => rule.standard",
+          "replace": "1 => rule.after, _ => rule.standard"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "falls_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_yearly_change_misses_its_weekday": {
+      "defect": "A yearly change misses its weekday.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "(rule.weekday as u32 + 7 - on) % 7",
+          "replace": "(rule.weekday as u32 + 8 - on) % 7"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "falls_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_yearly_change_waits_a_second": {
+      "defect": "A yearly change waits a second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if second < change { return Ok(rule.before); }",
+          "replace": "if second <= change { return Ok(rule.before); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "offset_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listed_changes_a_day_apart_are_calm": {
+      "defect": "Listed changes a day apart are calm.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "(listed[at - 1].0 as i128) < 259_200",
+          "replace": "(listed[at - 1].0 as i128) < 86_400"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "is_calm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_year_is_read_by_utc": {
+      "defect": "The year is read by utc.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "let Some(reading) = second.checked_add(lasting as i64) else { return Err(overflow()); };",
+          "replace": "let Some(reading) = second.checked_add(0) else { return Err(overflow()); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "offset_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "yearly_changes_may_end_at_another_offset": {
+      "defect": "Yearly changes may end at another offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "        &&& yearly.last().after == yearly[0].before\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "a_new_year_turns_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "yearly_changes_may_start_from_another_offset": {
+      "defect": "Yearly changes may start from another offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "find": "if rule.after != yearly[0].before || rule.after != lasting { return false; }",
+          "replace": "if rule.after != yearly[0].before { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/zone/yearly.rs",
+          "function": "is_calm",
           "category": "postcondition not satisfied"
         }
       ]
