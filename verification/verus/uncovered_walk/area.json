@@ -18,9 +18,27 @@
     "proof::walk::whole_range": "rust/crates/log/src/unread/walk.rs",
     "proof::walk::Walk::advance": "rust/crates/log/src/unread/walk.rs",
     "proof::walk::Walk::take": "rust/crates/log/src/unread/walk.rs",
+    "proof::walk::Walk::step": "rust/crates/log/src/unread/walk.rs",
     "proof::laws::every_position_has_an_answer": "verification/verus/uncovered_walk/laws.rs"
   },
   "controls": {
+    "the_driver_repeats_the_holder_request": {
+      "defect": "The plan discards the answer and returns the same walk, so the remaining work does not decrease.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "find": "self.take(answer)",
+          "replace": "Next::Ask(Ask::Holder { at: self.at }, self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/walk.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_opened_last_segment_is_not_told": {
       "defect": "A last segment that opened now is not reported, so its loss could be recorded.",
       "mutate": [
