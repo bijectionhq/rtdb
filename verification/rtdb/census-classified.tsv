@@ -40567,6 +40567,7 @@ rust/crates/typed-model/src/query/section.rs	decode	shell	Decodes authenticated 
 rust/crates/typed-model/src/query/section.rs	decode_at	shell	checks the decoded cursor with at_cut and maps a different database or position to the token error
 rust/crates/typed-model/src/query/section.rs	encode	shell	Serializes the cursor with the bounded codec and maps its invalid token error.
 rust/crates/typed-model/src/query/section.rs	encoding	shell	Configures fixed integer encoding, trailing byte rejection and the token byte limit.
+rust/crates/typed-model/src/query/section.rs	goes_on	shell	passes the stored and supplied cut and context pairs to binding::goes_on
 rust/crates/typed-model/src/query/section.rs	scan_context	shell	Appends the predicate and shape of a committed scan and finalizes the digest.
 rust/crates/typed-model/src/query/series_admission.rs	admits	shell	Validates cursor alignment and iterates samples before matching the continuation to the last row.
 rust/crates/typed-model/src/query/series_admission.rs	advances	shell	Projects the selector and tuple order into follows_sample, which checks repeated keys and present pairs.

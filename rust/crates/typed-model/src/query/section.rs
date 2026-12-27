@@ -70,7 +70,9 @@ impl SectionCursor {
     }
 
     /// Whether the cursor was made by a page of the read at `cut` whose context is `context`.
-    pub fn goes_on(&self, cut: Cut, context: [u8; 32]) -> bool { goes_on((self.cut, self.context), (cut, context)) }
+    pub fn goes_on(&self, cut: Cut, context: [u8; 32]) -> bool {
+        super::binding::goes_on((self.cut, self.context), (cut, context))
+    }
 
     pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
         let mut writer = context_writer(None, incarnation, scope, erasures);
@@ -102,6 +104,18 @@ mod tests {
     use super::*;
     use crate::{filter::{Predicate, ValidSelect}, model::TableName, query::Shape};
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn section_continuation_binds_both_cut_and_context() {
+        let cursor = SectionCursor {
+            cut: Cut::new([1; 16], 7), context: [3; 32],
+            position: SectionPosition::StrictScan { next: 1, predecessor: None },
+        };
+        assert!(cursor.goes_on(cursor.cut, cursor.context));
+        assert!(!cursor.goes_on(Cut::new([1; 16], 8), cursor.context));
+        assert!(!cursor.goes_on(Cut::new([2; 16], 7), cursor.context));
+        assert!(!cursor.goes_on(cursor.cut, [4; 32]));
+    }
 
     #[test]
     fn section_and_scan_contexts_match_bincode_serialize_digests() {

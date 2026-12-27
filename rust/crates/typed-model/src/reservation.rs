@@ -241,7 +241,7 @@ mod tests {
             Footprint::Predicate(predicate.clone()),
             Footprint::Signed { predicate, dependency: DerivedFootprint::place_selection() },
         ] {
-            assert!(held.changed(&changes, &IndexDelta::default(), &BTreeSet::new()));
+            assert!(held.changed(&changes, &IndexDelta::default()));
         }
     }
 
