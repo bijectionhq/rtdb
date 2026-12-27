@@ -23,7 +23,6 @@ pub mod event;
 pub mod event_file;
 pub mod fsst;
 pub mod derived;
-pub mod diagnostic;
 pub mod entity_history;
 pub mod held;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

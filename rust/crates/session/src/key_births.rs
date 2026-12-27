@@ -163,7 +163,7 @@ mod tests {
         let unreadable = settle(Err(Anomaly::gone("Original dropped"))).err().unwrap();
         assert_eq!(unreadable.kind, Kind::Unavailable(UnavailableKind::Unavailable));
         assert!(unreadable.prior_use_unknown());
-        let expired = settle(Err(rtdb_tx_contract::retry_key::expired_key(rtdb_value::timestamp::Timestamp(9)))).err().unwrap();
+        let expired = settle(Err(rtdb_domain::retry_key::expired_key(rtdb_value::timestamp::Timestamp(9)))).err().unwrap();
         assert_eq!(expired.kind, Kind::NotFound(NotFoundKind::KeyExpired));
         assert!(expired.prior_use_unknown());
     }

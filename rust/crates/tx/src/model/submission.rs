@@ -119,7 +119,7 @@ pub struct GuardedWrite {
     pub client_admission_tag: Option<ClientAdmission>,
     /// The admitting Permit's provenance with this request's client tag, as the writer commits it with each application
     /// event ([`Self::with_permit_provenance`]). The canonical bytes leave it out: a retry never regenerates it.
-    pub write_admission: Option<rtdb_format::event::EventAdmission>,
+    pub write_admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
     pub anchor: Place,

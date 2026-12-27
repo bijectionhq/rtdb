@@ -25,7 +25,6 @@ verus = [
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
-    "rtdb-tx-contract/verus",
     "rtdb-value/verus",
 ]
 
@@ -53,7 +52,6 @@ rtdb-net.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-store.workspace = true
 rtdb-trust.workspace = true
-rtdb-tx-contract.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

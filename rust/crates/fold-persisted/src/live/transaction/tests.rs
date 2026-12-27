@@ -93,7 +93,7 @@ fn staged_batches_release_event_builder_scratch_before_they_enter_the_live_index
 fn staged_row_and_arrow_events_preserve_their_own_addresses_and_admission() {
     use rtdb_budget::credit::Credit;
     use rtdb_columnar::{FundedColumn, FundedColumnBuilder, FundedInt64Builder};
-    use rtdb_format::event::EventAdmission;
+    use rtdb_schema_vocab::event::EventAdmission;
 
     let memory = MemoryBudget::new(1 << 20);
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(7), system_time: Timestamp(10) };

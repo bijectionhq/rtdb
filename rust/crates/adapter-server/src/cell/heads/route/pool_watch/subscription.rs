@@ -606,7 +606,7 @@ mod tests {
         use rtdb_cell::PoolLogs;
         use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, UrnSubjectCodec};
         use rtdb_store::register::{Db, Pool};
-        use rtdb_tx_contract::stale_work::StaleWorkBound;
+        use rtdb_domain::stale_work::StaleWorkBound;
 
         struct TestLogs(rtdb_log::PoolLog);
         #[async_trait::async_trait]

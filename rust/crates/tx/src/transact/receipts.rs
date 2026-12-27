@@ -133,7 +133,7 @@ impl<T> Retained<T> {
             Self::Expired { horizon } => Row::Expired(horizon.0),
         }).map_err(|reason| match reason {
             Denial::Unverifiable(position) => crate::ledger::retry_unverifiable(position),
-            Denial::Expired(time) => rtdb_tx_contract::retry_key::expired_key(rtdb_value::timestamp::Timestamp(time)),
+            Denial::Expired(time) => rtdb_domain::retry_key::expired_key(rtdb_value::timestamp::Timestamp(time)),
         })
     }
 }
@@ -179,7 +179,7 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
     retained::selected_row(reads.cut() == reads.head().cut(), lagging, read, |((body, admission, decision), position, system_time)| {
         let mut stored = StoredReceipt::decode(body, anchor)?;
         // The row holds the admission its decision committed beside the body: what an exact retry and `TxStatus` disclose.
-        stored.receipt.admission = admission.map(rtdb_format::event::EventAdmission::from_encoded).transpose()?;
+        stored.receipt.admission = admission.map(rtdb_schema_vocab::event::EventAdmission::from_encoded).transpose()?;
         stored.receipt.decision = decision;
         if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)
@@ -349,7 +349,7 @@ impl TransactState {
         lookup(set, self.head(), |reads| {
             match find_receipt(reads, key, None)? {
                 None => Ok(()),
-                Some(Retained::Expired { horizon }) => Err(rtdb_tx_contract::retry_key::expired_key(horizon)),
+                Some(Retained::Expired { horizon }) => Err(rtdb_domain::retry_key::expired_key(horizon)),
                 Some(_) => Err(conflicting_key()),
             }
         })

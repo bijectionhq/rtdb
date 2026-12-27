@@ -726,7 +726,7 @@ impl WriterCore {
     ) -> Result<Option<ReceiptsNow>> {
         let current = self.refresh_write_receipts().await?;
         if !publication_flow_step::publication_key_len_valid(id.key.as_bytes().len()) {
-            return Err(Anomaly::from_code(rtdb_tx_contract::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
+            return Err(Anomaly::from_code(rtdb_domain::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
         let head_log = rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database);
         if !publication_flow_step::publication_database_matches(id.database == admission.writer.db_log, id.database == head_log) {

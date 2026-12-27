@@ -1,13 +1,13 @@
 {
   "summary": "The birth of a retry key is bound only where its horizon lies at most the longest window and the allowed clock skew after the wall clock. So every key that the writer would admit can be bound by a process whose clock lies behind by no more than that skew.",
   "caller_sources": [
-    "rust/crates/tx-contract/src/retry_key.rs"
+    "rust/crates/domain/src/retry_key.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::binding_horizon::is_within": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+    "proof::binding_horizon::is_within": "rust/crates/domain/src/retry_key/binding_horizon.rs",
     "proof::laws::an_admitted_key_can_be_bound": "verification/verus/binding_horizon/laws.rs",
     "proof::laws::a_bound_key_expires": "verification/verus/binding_horizon/laws.rs"
   },
@@ -16,14 +16,14 @@
       "defect": "The last horizon that the writer admits is not bound.",
       "mutate": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "find": "horizon as i128 - wall as i128 <= ahead as i128",
           "replace": "(horizon as i128 - wall as i128) < ahead as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "function": "is_within",
           "category": "postcondition not satisfied"
         }
@@ -33,14 +33,14 @@
       "defect": "A horizon in the far future is bound.",
       "mutate": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "find": "horizon as i128 - wall as i128",
           "replace": "wall as i128 - horizon as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "function": "is_within",
           "category": "postcondition not satisfied"
         }
@@ -50,14 +50,14 @@
       "defect": "A key whose horizon has passed is refused as too far ahead.",
       "mutate": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "find": "horizon as i128 - wall as i128 <= ahead as i128",
           "replace": "horizon >= wall && horizon as i128 - wall as i128 <= ahead as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx-contract/src/retry_key/binding_horizon.rs",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
           "function": "is_within",
           "category": "postcondition not satisfied"
         }

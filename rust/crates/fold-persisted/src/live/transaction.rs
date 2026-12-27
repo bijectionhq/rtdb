@@ -106,7 +106,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 
     /// Protects the event just staged by an application effect with its exact committed admission bytes.
-    pub fn record_last_write_admission(&mut self, table: &TableRef, admission: &rtdb_format::event::EventAdmission) -> Result<()> {
+    pub fn record_last_write_admission(&mut self, table: &TableRef, admission: &rtdb_schema_vocab::event::EventAdmission) -> Result<()> {
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Write admission requires its buffered event"))?;
         if pending.last_batch().is_some() {
             return Err(invalid("An Arrow put carries write admission when it is staged"));
@@ -390,7 +390,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     /// The row lies at the address of `id`, as [`Self::put`] keys it. `cells` hold its locality value.
     pub fn append_funded_put_document(
         &mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>, document: rtdb_columnar::FundedColumn,
-        valid_time: Interval, admission: Option<&rtdb_format::event::EventAdmission>,
+        valid_time: Interval, admission: Option<&rtdb_schema_vocab::event::EventAdmission>,
     ) -> Result<()> {
         let header = EventHeader {
             iid: self.row_iid(table, id, cells)?, system_from: self.tx_key.system_time, valid_time, op: EventOp::Put,

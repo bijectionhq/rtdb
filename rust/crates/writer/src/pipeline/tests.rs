@@ -6463,8 +6463,8 @@ fn until(mut write: GuardedWrite, horizon: i64) -> GuardedWrite {
 
 #[tokio::test]
 async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_already_reached() {
-    use rtdb_tx_contract::errors::KEY_EXPIRED;
-    use rtdb_tx_contract::errors::KEY_WINDOW_TOO_LONG;
+    use rtdb_domain::errors::KEY_EXPIRED;
+    use rtdb_domain::errors::KEY_WINDOW_TOO_LONG;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6492,7 +6492,7 @@ async fn a_bounded_key_refuses_a_window_too_long_without_clamping_and_a_horizon_
 #[tokio::test]
 async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it() {
     use rtdb_tx::errors::IDEMPOTENCY_KEY;
-    use rtdb_tx_contract::errors::KEY_EXPIRED;
+    use rtdb_domain::errors::KEY_EXPIRED;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6543,7 +6543,7 @@ async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it()
 
 #[tokio::test]
 async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_fork_and_restore() {
-    use rtdb_tx_contract::errors::KEY_EXPIRED;
+    use rtdb_domain::errors::KEY_EXPIRED;
 
     async fn refused(writer: &mut WriterCore, retry: &GuardedWrite) {
         let head = writer.db_log.head().await.unwrap();
@@ -6588,7 +6588,7 @@ async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_for
 #[tokio::test]
 async fn a_closed_native_key_never_takes_its_original_even_after_the_closing_receipt_is_dropped() {
     use rtdb_tx::errors::IDEMPOTENCY_KEY;
-    use rtdb_tx_contract::errors::KEY_EXPIRED;
+    use rtdb_domain::errors::KEY_EXPIRED;
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
 
     let closing = |original: &GuardedWrite| {

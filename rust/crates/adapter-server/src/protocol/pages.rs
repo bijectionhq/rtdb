@@ -232,7 +232,7 @@ async fn project_change_window<A>(
     }));
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<SharedChange>>::new();
-    let writer_receipt = |at, event_key: [u8; 32], admission: Option<&rtdb_format::event::EventAdmission>| -> Outcome<proto::ChangeWriterReceipt> {
+    let writer_receipt = |at, event_key: [u8; 32], admission: Option<&rtdb_schema_vocab::event::EventAdmission>| -> Outcome<proto::ChangeWriterReceipt> {
         let time = times.get(&at).ok_or_else(incomplete)?;
         Ok(proto::ChangeWriterReceipt {
             commit: Some(proto::Cut { database_id: to_wire(database), position: Some(at), time_micros: Some(time.0) }),
@@ -1659,7 +1659,7 @@ mod tests {
             client_tag: Some(ClientAdmissionTag::from_versioned(1, &[0xff, 0x00, 0xfe]).unwrap()),
         };
         let mut readable = touch(1, AdapterChange::Delete, true);
-        readable.admission = Some(rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&recorded)).unwrap());
+        readable.admission = Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&recorded)).unwrap());
         let first = Recording(Mutex::default(), vec![readable], Vec::new());
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()

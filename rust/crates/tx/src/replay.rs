@@ -454,7 +454,8 @@ fn hash_bound_prefix(hash: &mut Sha256, prefix: &[rtdb_value::schema::Framed]) -
 
 fn bound_section_schema(bound: rtdb_history::BoundSection) -> rtdb_value::schema::SchemaId {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::RowAddresses};
-    use rtdb_format::event::{DecisionBinding, EventAdmission};
+    use rtdb_format::event::DecisionBinding;
+    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_history::BoundSection;
     use rtdb_value::schema::Schema;
     match bound {
@@ -2696,7 +2697,8 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
 #[test]
 fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_order() -> Result<()> {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
-    use rtdb_format::event::{DecisionBinding, EventAdmission};
+    use rtdb_format::event::DecisionBinding;
+    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_value::schema::{Framed, Schema, SchemaId};
 
     fn section<T: Schema>(bytes: &[u8]) -> Framed { Framed::from_parts(T::NAME.to_owned(), T::ID, bytes.to_vec()) }

@@ -20,7 +20,7 @@ pub struct NativeReceipt {
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
     /// The admission evidence committed with this write's events: present only on the reply of the write that
     /// committed them.
-    pub admission: Option<rtdb_format::event::EventAdmission>,
+    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
 }
 
 pub enum NativeOutcome {

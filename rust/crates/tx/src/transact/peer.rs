@@ -56,7 +56,7 @@ pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
             if !peer_step::recorded_matches(recorded.is_some(), supplied.is_some(), recorded == supplied) {
                 return Err(invalid());
             }
-            Some(rtdb_format::event::EventAdmission::from_encoded(encoded)?)
+            Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(encoded)?)
         }
     };
     if !peer_step::evidence_present(tag.is_some(), admission.is_some()) { return Err(invalid()); }

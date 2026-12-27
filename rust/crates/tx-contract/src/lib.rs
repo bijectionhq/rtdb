@@ -9,6 +9,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod diagnostic;
 pub mod adapter;
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,13 +19,10 @@ pub mod premises;
 pub mod receipt;
 pub mod receipt_status;
 pub mod reservation;
-pub mod retry_key;
 pub mod returned_rows;
 pub mod scheduled_operation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot_order;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod stale_work;
 pub mod transaction_api;
 pub mod transaction_result;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

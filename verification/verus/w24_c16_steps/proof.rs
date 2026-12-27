@@ -21,7 +21,7 @@ mod range;
 mod selector;
 #[path = "../../../rust/crates/cell-records/src/founder_declaration/founder_authority_step.rs"]
 mod founder_authority_step;
-#[path = "../../../rust/crates/tx-contract/src/stale_work.rs"]
+#[path = "../../../rust/crates/domain/src/stale_work.rs"]
 mod stale_work;
 #[path = "../../../rust/crates/effects/src/effects_step.rs"]
 mod effects_step;

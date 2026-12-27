@@ -4,7 +4,7 @@
 mod source_step;
 #[path = "../../../rust/crates/tx/src/ledger_step.rs"]
 mod ledger_step;
-#[path = "../../../rust/crates/tx-contract/src/retry_key/retry_key_step.rs"]
+#[path = "../../../rust/crates/domain/src/retry_key/retry_key_step.rs"]
 mod retry_key_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/loss_step.rs"]
 mod loss_step;

@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_tx_contract::stale_work::StaleWorkBound;
+use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_value::big_endian;
 
 #[cfg(verus_keep_ghost)]

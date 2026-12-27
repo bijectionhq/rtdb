@@ -24,7 +24,8 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section, SectionFamily};
-use rtdb_format::event::{DecisionBinding, EventAdmission};
+use rtdb_format::event::DecisionBinding;
+use rtdb_schema_vocab::event::EventAdmission;
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 

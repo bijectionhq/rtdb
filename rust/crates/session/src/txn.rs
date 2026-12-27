@@ -89,7 +89,7 @@ impl ClientKey {
     /// Decodes canonical ledger bytes into a bounded [`ClientKey`]. Perpetual or malformed bytes are refused: a session
     /// key never outlives its own horizon.
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        let decoded = rtdb_tx_contract::retry_key::validate_key(&bytes)?;
+        let decoded = rtdb_domain::retry_key::validate_key(&bytes)?;
         match decoded {
             RetryIdentity::Bounded(identity) => Ok(Self { identity }),
             RetryIdentity::Perpetual(_) => Err(Anomaly::from_code(
@@ -154,7 +154,7 @@ impl SubmissionKey {
             None => {
                 let window = client_step::minted_window(
                     statement_timeout.map(|timeout| timeout.as_nanos()), MINTED_KEY_WINDOW.as_nanos(),
-                    rtdb_tx_contract::retry_key::DEFAULT_MAX_RETRY_WINDOW.as_nanos(),
+                    rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW.as_nanos(),
                 );
                 let end = budget::start(now, Timestamp::MAX, window).end();
                 let not_after = Timestamp(client_step::minted_horizon(end.0));
@@ -516,7 +516,7 @@ mod tests {
         for stored in [session.ledger_key(), native] {
             assert_eq!(stored.horizon(), Some(Timestamp(9)), "the stored key keeps the horizon");
         }
-        rtdb_tx_contract::retry_key::validate_key(key(b"order-7").ledger_key().as_bytes()).unwrap();
+        rtdb_domain::retry_key::validate_key(key(b"order-7").ledger_key().as_bytes()).unwrap();
     }
 
     #[test]

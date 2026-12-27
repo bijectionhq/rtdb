@@ -142,7 +142,7 @@ impl ReceiptBirthOwner {
         let floor = control.receipt_birth_floor(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
         let horizon = self.issued_key.horizon();
         if lapsed(horizon, floor) {
-            return Err(rtdb_tx_contract::retry_key::expired_key(horizon).with_prior_use_unknown());
+            return Err(rtdb_domain::retry_key::expired_key(horizon).with_prior_use_unknown());
         }
         let actor = self.revocation(cell).map_err(Anomaly::with_prior_use_unknown)?;
         control.claim_with_terminal_revocations(cell, |snapshot| {
@@ -795,7 +795,7 @@ impl ControlRecords {
             if let Some(original) = read_birth(&register, &key, &owner).await? {
                 return Ok(original);
             }
-            rtdb_tx_contract::retry_key::admit_binding(owner.issued_key.horizon(), now)?;
+            rtdb_domain::retry_key::admit_binding(owner.issued_key.horizon(), now)?;
 
             let realm = CellName::try_from(cell.as_str().to_owned())?;
             let binding = self.binding(cell, birth.database).await?.ok_or_else(not_admitted)?;
@@ -1002,7 +1002,7 @@ mod tests {
         let original = publish(&records, &cell, &pool, 1, "orders").await;
         let far = ReceiptBirthOwner { issued_key: BoundedIdentity::new(Timestamp(LIVE.0 + 60_000_001), [1; 32]).unwrap(), ..owner("ada", 1) };
         let refused = records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(0)).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_tx_contract::errors::KEY_WINDOW_TOO_LONG);
+        assert_eq!(refused.code, rtdb_domain::errors::KEY_WINDOW_TOO_LONG);
         assert_eq!(records.receipt_birth(&cell, &far).await.unwrap(), None);
 
         assert_eq!(records.bind_receipt_birth(&cell, far.clone(), original.clone(), &pool, Timestamp(1)).await.unwrap(), original);
@@ -1130,17 +1130,17 @@ mod tests {
         // Post-delete lookup and rebind of the expired bounded key refuse with KeyExpired + prior_use_unknown,
         // never returning None or rebinding to replacement.
         let lookup_err = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
-        assert_eq!(lookup_err.code, rtdb_tx_contract::errors::KEY_EXPIRED);
+        assert_eq!(lookup_err.code, rtdb_domain::errors::KEY_EXPIRED);
         assert!(lookup_err.prior_use_unknown());
         let bind_err = records.bind_receipt_birth(&cell, bounded_100.clone(), replacement.clone(), &pool, Timestamp(0)).await.unwrap_err();
-        assert_eq!(bind_err.code, rtdb_tx_contract::errors::KEY_EXPIRED);
+        assert_eq!(bind_err.code, rtdb_domain::errors::KEY_EXPIRED);
         assert!(bind_err.prior_use_unknown());
 
         // Even if a delayed create resurrects the deleted expired row, lookup/bind still refuse and the next sweep deletes it.
         let resurrected = bounded_100.row(replacement.clone());
         records.receipt_births().create(&bounded_100.key(&cell).unwrap(), &resurrected).await.unwrap();
         let after_resurrect = records.receipt_birth(&cell, &bounded_100).await.unwrap_err();
-        assert_eq!(after_resurrect.code, rtdb_tx_contract::errors::KEY_EXPIRED);
+        assert_eq!(after_resurrect.code, rtdb_domain::errors::KEY_EXPIRED);
         assert!(after_resurrect.prior_use_unknown());
         assert_eq!(records.reclaim_expired_receipt_births(&cell, 64).await.unwrap(), 1);
 
@@ -1235,7 +1235,7 @@ mod tests {
         for holder in &expired {
             assert_eq!(read_birth(&restarted.receipt_births(), &holder.key(&cell).unwrap(), holder).await.unwrap(), None);
             let err = restarted.receipt_birth(&cell, holder).await.unwrap_err();
-            assert_eq!(err.code, rtdb_tx_contract::errors::KEY_EXPIRED);
+            assert_eq!(err.code, rtdb_domain::errors::KEY_EXPIRED);
             assert!(err.prior_use_unknown());
         }
         for holder in &live {

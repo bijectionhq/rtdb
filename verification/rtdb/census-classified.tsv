@@ -17596,12 +17596,12 @@ rust/crates/format/src/derived.rs	key_segment	shell	words the origin for an obje
 rust/crates/format/src/derived.rs	new	shell	NonZeroU32 refuses zero
 rust/crates/format/src/derived.rs	object_key	shell	passes the fields of the record to derived_object_key
 rust/crates/format/src/derived.rs	serialize	shell	writes the text or number of the value through serde
-rust/crates/format/src/diagnostic.rs	anomaly_bytes	shell	reads the message and diagnostic capacities and folds context entries through header, with_key and with_child
-rust/crates/format/src/diagnostic.rs	encode	shell	shares an existing wire reservation or funds the Serde buffer at charges::writing before encoding
-rust/crates/format/src/diagnostic.rs	eq	shell	delegates equality to the two retained Anomaly values
-rust/crates/format/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
-rust/crates/format/src/diagnostic.rs	json	shell	projects Serde storage and capacities into node and folds child and key charges over the borrowed containers
-rust/crates/format/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
+rust/crates/tx-contract/src/diagnostic.rs	anomaly_bytes	shell	reads the message and diagnostic capacities and folds context entries through header, with_key and with_child
+rust/crates/tx-contract/src/diagnostic.rs	encode	shell	shares an existing wire reservation or funds the Serde buffer at charges::writing before encoding
+rust/crates/tx-contract/src/diagnostic.rs	eq	shell	delegates equality to the two retained Anomaly values
+rust/crates/tx-contract/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
+rust/crates/tx-contract/src/diagnostic.rs	json	shell	projects Serde storage and capacities into node and folds child and key charges over the borrowed containers
+rust/crates/tx-contract/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
 rust/crates/format/src/dod.rs	encode	shell	gives each nonempty chunk of at most ROWS to write_page and serializes the entries and code bytes in stream order
 rust/crates/format/src/dod.rs	misread	shell	Wraps the timestamp decoder's reason as damage.
 rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.
@@ -33709,10 +33709,10 @@ rust/crates/tx-contract/src/reservation.rs	reservation_restored	shell	passes the
 rust/crates/tx-contract/src/reservation.rs	reservation_stock_exhausted	shell	stock_exhausted_is_count decides; words the exhausted stock
 rust/crates/tx-contract/src/reservation.rs	reservation_succeeded	shell	ended_span decides the marker and the cap; words the predecessor in hex
 rust/crates/tx-contract/src/reservation.rs	static_reservation_refusal	shell	fixed_refusal decides over the tag; names the code and the words of each
-rust/crates/tx-contract/src/retry_key.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
-rust/crates/tx-contract/src/retry_key.rs	expired_key	shell	marks the refusal of key_expired as one that leaves the prior use unknown
-rust/crates/tx-contract/src/retry_key.rs	key_expired	shell	words one refusal with its horizon
-rust/crates/tx-contract/src/retry_key.rs	validate_key	shell	hands the bytes to decode_ledger_bytes and words its refusal; decoded of retry_key_step decides
+rust/crates/domain/src/retry_key.rs	admit_binding	shell	checks the binding horizon against the wall clock and configured skew
+rust/crates/domain/src/retry_key.rs	expired_key	shell	marks the refusal of key_expired as one that leaves the prior use unknown
+rust/crates/domain/src/retry_key.rs	key_expired	shell	words one refusal with its horizon
+rust/crates/domain/src/retry_key.rs	validate_key	shell	hands the bytes to decode_ledger_bytes and words its refusal; decoded of retry_key_step decides
 rust/crates/tx-contract/src/returned_rows.rs	new	shell	makes an empty PaidVec
 rust/crates/tx-contract/src/returned_rows.rs	push	shell	passes the batch to PaidVec
 rust/crates/tx-contract/src/scheduled_operation.rs	append_sql	shell	joins of the verified scheduled_operation_step decides; appends the arguments or gives the operation back

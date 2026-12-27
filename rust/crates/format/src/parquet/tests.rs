@@ -1,3 +1,4 @@
+use rtdb_schema_vocab::event::EventAdmission;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -24,7 +25,7 @@ use crate::{
     DataFormat,
     EventFile,
     batch::{EventBatch, build_event_batch, copy_event_batch},
-    event::{DeleteUnits, EventAdmission, PutText, StoredEvent, StoredOperation},
+    event::{DeleteUnits, PutText, StoredEvent, StoredOperation},
 };
 use rtdb_ipc::write_file;
 

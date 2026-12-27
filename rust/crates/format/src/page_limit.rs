@@ -148,7 +148,7 @@ fn entries(count: usize, width: usize, held: usize) -> Result<usize> {
     page_limit_step::entry_bytes(count, width, held).ok_or_else(outside)
 }
 fn declared(width: i32) -> Result<usize> { page_limit_step::declared_width(width).ok_or_else(outside) }
-fn outside() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "A row to be weighed does not match its page's layout") }
+fn outside() -> Anomaly { Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, "A row to be weighed does not match its page's layout") }
 
 #[cfg(test)]
 mod tests {

@@ -590,7 +590,7 @@ mod tests {
             key: issued.native_ledger_key(), basis: Cut::new([2; 16], 9), system_time: Timestamp(10), outcome,
             replayed: false, unreadable_by: None, cancelled_deadlines: Vec::new(), admission,
         };
-        let damaged = rtdb_format::event::EventAdmission::from_encoded(&[0xFF]).unwrap();
+        let damaged = rtdb_schema_vocab::event::EventAdmission::from_encoded(&[0xFF]).unwrap();
         for undelivered in [
             decided(NativeOutcome::Then, Some(damaged)),
             decided(NativeOutcome::Otherwise { failed: vec![usize::MAX] }, None),

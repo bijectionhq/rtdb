@@ -1,5 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
+use rtdb_schema_vocab::errors::INVALID_EVENT_DATA;
 use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 /// The code of stored bytes that do not decode, or that differ from what is recorded of them. Its kind is always the damage
@@ -78,11 +79,6 @@ pub const INVALID_CATALOG: Code = Code::new(
 );
 pub const INVALID_COLUMN_METADATA: Code = Code::new(
     "rtdb.format/invalid-column-metadata",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-/// Events or series that a caller gives and that no page holds. A reader of a stored page says it with [`Damage::stored`].
-pub const INVALID_EVENT_DATA: Code = Code::new(
-    "rtdb.format/invalid-event-data",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 /// A stored series block or its retractions that do not decode.
@@ -204,8 +200,6 @@ pub const ORDERED_INDEX_KEY: Code = Code::new(
     "rtdb.ordered-index/format",
     Kind::Fault(FaultKind::Internal),
 );
-pub const ENCODE_ANOMALY: Code = Code::new("rtdb.format/encode-anomaly", Kind::Fault(FaultKind::Internal));
-pub const INVALID_ANOMALY: Code = Code::new("rtdb.format/invalid-anomaly", Kind::Incorrect(IncorrectKind::Invalid));
 
 pub const INVALID_VECTOR_PARTITION: Code = Code::new(
     "rtdb.vector/invalid-partition",

@@ -15,7 +15,7 @@ impl TransactionResult {
     }
 
     pub fn encoded_error(&self) -> Result<Option<RetainedBytes>> {
-        self.retained_error().map(rtdb_format::diagnostic::RetainedAnomaly::encode).transpose()
+        self.retained_error().map(crate::diagnostic::RetainedAnomaly::encode).transpose()
     }
 }
 
@@ -23,7 +23,7 @@ impl TransactionResult {
 #[test]
 fn only_a_retained_refusal_is_encoded_and_a_failed_encoding_stays_a_failure() -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::diagnostic::RetainedAnomaly;
+    use crate::diagnostic::RetainedAnomaly;
     use rtdb_value::{position::TransactionKey, timestamp::Timestamp};
 
     let tx_key = TransactionKey { tx_id: TxId(7), system_time: Timestamp(11) };

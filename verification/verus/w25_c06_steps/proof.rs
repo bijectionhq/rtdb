@@ -11,7 +11,7 @@ pub mod model { pub use crate::valid_time::{self, ValidTime}; }
 mod admission_step;
 #[path = "../../../rust/crates/typed/src/temporal_join/join_step.rs"]
 mod join_step;
-#[path = "../../../rust/crates/format/src/diagnostic/charges.rs"]
+#[path = "../../../rust/crates/tx-contract/src/diagnostic/charges.rs"]
 mod charges;
 #[path = "../../../rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs"]
 mod review_step;

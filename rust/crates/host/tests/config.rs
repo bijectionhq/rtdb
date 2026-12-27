@@ -558,7 +558,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
     };
     struct NoAdmissionRoots;
     impl rtdb_writer::writer::admission_roots::AdmissionRoots for NoAdmissionRoots {
-        fn require_current(&self, _: &rtdb_format::event::EventAdmission) -> rtdb_value::error::Result<()> {
+        fn require_current(&self, _: &rtdb_schema_vocab::event::EventAdmission) -> rtdb_value::error::Result<()> {
             Err(rtdb_trust::trust_roots::unavailable())
         }
     }

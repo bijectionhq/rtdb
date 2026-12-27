@@ -488,7 +488,8 @@ mod tests {
 
     #[test]
     fn a_tombstone_slot_clears_the_evidence_of_a_delete_once_and_keeps_the_delete() {
-        use rtdb_format::event::{DeleteUnits, EventAdmission};
+        use rtdb_format::event::DeleteUnits;
+        use rtdb_schema_vocab::event::EventAdmission;
 
         let delete = StoredEvent {
             admission: Some(EventAdmission::from_encoded(b"admission").unwrap()),
@@ -706,7 +707,8 @@ mod tests {
     /// Every row has an admission, so the column has no null. One small row gives back less than a bitmap of all rows takes.
     #[test]
     fn one_erased_row_of_a_large_page_fits_the_page() {
-        use rtdb_format::event::{DeleteUnits, EventAdmission};
+        use rtdb_format::event::DeleteUnits;
+        use rtdb_schema_vocab::event::EventAdmission;
 
         let admission = Some(EventAdmission::from_encoded(b"a").unwrap());
         let puts: Vec<_> = (0..8192).map(|row| StoredEvent { admission: admission.clone(), ..put(numbered(row), 20, "x") }).collect();
@@ -723,7 +725,8 @@ mod tests {
     /// Each set of the rows of a page with nested values, nulls and evidence, erased and turned into deletes.
     #[test]
     fn a_page_without_any_of_its_rows_fits_the_page() {
-        use rtdb_format::event::{DeleteUnits, EventAdmission};
+        use rtdb_format::event::DeleteUnits;
+        use rtdb_schema_vocab::event::EventAdmission;
         use rtdb_value::logical::ListKind;
 
         let text = || LogicalType::Scalar(ScalarType::Utf8);

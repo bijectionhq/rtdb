@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_format::diagnostic::RetainedAnomaly;
+use crate::diagnostic::RetainedAnomaly;
 use rtdb_value::{coord::DatabaseId, position::TransactionKey};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]

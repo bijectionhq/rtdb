@@ -27,7 +27,7 @@
       "require": {
         "disclosure joins the original outcome and exact adapter evidence": "(?s)fn same_recorded_decision\\(.*?self\\.key == other\\.key && self\\.basis == other\\.basis && self\\.system_time == other\\.system_time.*?self\\.outcome == other\\.outcome && self\\.adapter == other\\.adapter",
         "an entry's receipt carries exactly the admission its owner section commits": "(?s)fn check_write_admission\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.receipt\\.admission != self\\.write_admission \\{ return Err\\(invalid_record\\(\\)\\); \\}",
-        "the receipt row holds its receipt's admission and a read returns the row's": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{.*?admission: receipt\\.admission\\.clone\\(\\),.*?fn find_receipt_at\\(.*?stored\\.receipt\\.admission = admission\\.map\\(rtdb_format::event::EventAdmission::from_encoded\\)\\.transpose\\(\\)\\?;"
+        "the receipt row holds its receipt's admission and a read returns the row's": "(?s)fn row\\(&self, units: &BTreeSet<Vec<u8>>\\) -> Result<ReceiptRow> \\{.*?admission: receipt\\.admission\\.clone\\(\\),.*?fn find_receipt_at\\(.*?stored\\.receipt\\.admission = admission\\.map\\(rtdb_schema_vocab::event::EventAdmission::from_encoded\\)\\.transpose\\(\\)\\?;"
       }
     },
     {

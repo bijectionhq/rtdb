@@ -55,14 +55,6 @@ pub fn digest_copy_len(digest_offset: usize) -> usize {
     }
 }
 
-/// Whether an encoded write-admission payload is non-empty.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (len > 0usize),
-))]
-pub fn event_admission_nonempty(len: usize) -> bool {
-    len > 0
-}
-
 /// Whether a raw byte slice has the exact 64-byte length of a `DecisionBinding`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (len == DECISION_BINDING_LEN),

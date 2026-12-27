@@ -208,8 +208,8 @@ impl ClientAdmission {
 }
 
 /// The encoded evidence of one admitted write.
-pub fn recorded_admission(admission: rtdb_domain::admission::WriteAdmission) -> Result<rtdb_format::event::EventAdmission> {
-    rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&admission))
+pub fn recorded_admission(admission: rtdb_domain::admission::WriteAdmission) -> Result<rtdb_schema_vocab::event::EventAdmission> {
+    rtdb_schema_vocab::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&admission))
 }
 
 /// Bind a client admission commitment into a retry fingerprint.

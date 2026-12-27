@@ -31,7 +31,7 @@ pub struct Receipt {
     /// of the write that committed them. Its record carries it in the entry's owner section; its receipt row holds the
     /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub admission: Option<rtdb_format::event::EventAdmission>,
+    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
     /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]

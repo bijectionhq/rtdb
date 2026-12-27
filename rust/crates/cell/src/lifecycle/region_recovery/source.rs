@@ -30,7 +30,7 @@ use rtdb_recovery_proof::{HeadIdentity, Bucket, cell::{BarrierDatabase, LiveBuck
 use rtdb_lineage::birth_records::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
-use rtdb_tx_contract::stale_work::StaleWorkBound;
+use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use rtdb_writer::{ParkImage, image_export::{ExportCut, ExportedHistory}};
 use uuid::Uuid;

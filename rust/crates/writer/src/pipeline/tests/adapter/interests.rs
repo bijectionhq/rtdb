@@ -450,7 +450,7 @@ async fn the_next_writer_reads_the_interests_from_the_head() {
 struct StaleRoots(Anomaly);
 
 impl crate::writer::admission_roots::AdmissionRoots for StaleRoots {
-    fn require_current(&self, _: &rtdb_format::event::EventAdmission) -> Result<()> { Err(self.0.clone()) }
+    fn require_current(&self, _: &rtdb_schema_vocab::event::EventAdmission) -> Result<()> { Err(self.0.clone()) }
 }
 
 #[tokio::test]

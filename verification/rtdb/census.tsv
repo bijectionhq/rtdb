@@ -2092,8 +2092,8 @@ rust/crates/cow-tree/src/cow_page/reference.rs	rust/crates/cow-tree	kernel	6	3	2
 rust/crates/format/src/dated_file.rs	rust/crates/format	kernel	2	1	1	0	0	0	0	0	0	0	2	0	dated_file
 rust/crates/format/src/derived.rs	rust/crates/format	kernel+test	36	0	0	7	0	0	0	22	4	3	0	0	-
 rust/crates/format/src/derived/derived_step.rs	rust/crates/format	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w16_c10_steps
-rust/crates/format/src/diagnostic.rs	rust/crates/format	kernel+test	11	0	0	1	0	0	0	6	4	0	0	0	-
-rust/crates/format/src/diagnostic/charges.rs	rust/crates/format	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w21_c16_steps;w25_c06_steps
+rust/crates/tx-contract/src/diagnostic.rs	rust/crates/format	kernel+test	11	0	0	1	0	0	0	6	4	0	0	0	-
+rust/crates/tx-contract/src/diagnostic/charges.rs	rust/crates/format	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w21_c16_steps;w25_c06_steps
 rust/crates/format/src/dod.rs	rust/crates/format	kernel+test	9	0	0	1	0	0	0	4	4	0	0	0	-
 rust/crates/format/src/dod/directory.rs	rust/crates/format	kernel+test	12	8	0	0	0	0	0	0	3	1	8	0	dod_directory;stamp_page
 rust/crates/format/src/dod/page.rs	rust/crates/format	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	stamp_page
@@ -4243,7 +4243,7 @@ rust/crates/tx/src/index_derive/due_room.rs	rust/crates/tx	kernel+test	7	6	0	0	0
 rust/crates/tx/src/index_settlement.rs	rust/crates/tx	kernel+test	21	0	0	0	0	1	0	14	6	0	0	0	-
 rust/crates/tx/src/index_settlement_step.rs	rust/crates/tx	kernel+test	14	9	0	0	0	0	0	0	3	2	9	0	w21_c01_steps
 rust/crates/tx/src/ledger.rs	rust/crates/tx	kernel+test	16	0	0	1	0	0	0	8	6	1	0	0	-
-rust/crates/tx-contract/src/retry_key/binding_horizon.rs	rust/crates/tx-contract	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	binding_horizon
+rust/crates/domain/src/retry_key/binding_horizon.rs	rust/crates/tx-contract	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	binding_horizon
 rust/crates/tx/src/ledger/key_admission.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/tx/src/ledger_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c19_steps
 rust/crates/tx/src/lib.rs	rust/crates/tx	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

@@ -723,7 +723,7 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
-    pub(crate) write_admission: Option<&'a rtdb_format::event::EventAdmission>,
+    pub(crate) write_admission: Option<&'a rtdb_schema_vocab::event::EventAdmission>,
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     pub(crate) row_addresses: RecordRowAddresses<'a>,
@@ -1427,7 +1427,7 @@ pub(crate) struct ReceiptRow {
     pub(crate) encoded: Vec<u8>,
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
-    pub(crate) admission: Option<rtdb_format::event::EventAdmission>,
+    pub(crate) admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
 }
 

@@ -7,7 +7,7 @@ mod founder_authority_step;
 use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
-use rtdb_tx_contract::stale_work::StaleWorkBound;
+use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_recovery_proof::replaced::{CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
 use rtdb_domain::{names::CellName};

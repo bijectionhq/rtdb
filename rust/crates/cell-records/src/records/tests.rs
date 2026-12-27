@@ -203,7 +203,7 @@ fn history_policy_enforces_pool_cap_and_default() {
 
 #[test]
 fn a_window_shorter_than_the_longest_retry_horizon_is_refused() {
-    let hour = rtdb_tx_contract::retry_key::DEFAULT_MAX_RETRY_WINDOW;
+    let hour = rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW;
     let short = hour - Duration::from_nanos(1);
     let policy = HistoryPolicy::default();
     policy.check(hour).unwrap();

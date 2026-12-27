@@ -19,6 +19,7 @@ mod legs;
 pub(crate) mod page_rules;
 mod selected;
 
+use rtdb_schema_vocab::event::EventAdmission;
 use std::sync::Arc;
 
 use arrow_array::{
@@ -53,7 +54,7 @@ use legs::{Leg, Legs, Unplaced};
 
 use rtdb_ipc::funded::sole_grant;
 use crate::event::{
-    DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
+    DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, delete_units_field, entity_key_field,
     event_origin_field, event_position_field, event_size, invalid, retry_horizon_field, write_admission_field,
 };

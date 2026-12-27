@@ -1238,7 +1238,7 @@ mod tests {
                 _ => panic!("expected an append at the inclusive maximum window"),
             }
         };
-        assert_eq!(decide(&pipeline, &reads, 5, 110).err().unwrap().code, rtdb_tx_contract::errors::KEY_EXPIRED);
+        assert_eq!(decide(&pipeline, &reads, 5, 110).err().unwrap().code, rtdb_domain::errors::KEY_EXPIRED);
         pipeline.fold_witness(Timestamp(101))?;
         assert_eq!(pipeline.predecessor(), head.cut());
         assert_eq!(pipeline.stage_decided(first).err().unwrap().code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);

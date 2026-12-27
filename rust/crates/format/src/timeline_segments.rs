@@ -22,7 +22,7 @@ const DIGEST: usize = 32;
 pub const HEADER_LEN: usize = 32 + DIGEST;
 
 fn invalid(message: &'static str) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, message.to_string())
+    Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, message.to_string())
 }
 
 fn damaged(message: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.because(message) }

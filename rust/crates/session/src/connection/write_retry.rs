@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::diagnostic::RetainedAnomaly;
+use rtdb_tx_contract::diagnostic::RetainedAnomaly;
 use rtdb_domain::admission::PermitProvenance;
 use rtdb_tx_contract::transaction_result::TransactionResult;
 use rtdb_tx_contract::receipt::Receipt;

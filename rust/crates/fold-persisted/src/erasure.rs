@@ -171,7 +171,7 @@ mod tests {
         masks.close_units([KeyId::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
-            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::Put(StructFields::from([
@@ -225,7 +225,7 @@ mod tests {
     fn a_masked_delete_stays_a_delete_over_its_original_slice() {
         let table = TableRef::new("app", "rows");
         let delete = StoredEvent {
-            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
             commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp(30)).unwrap(), recency: None,
             operation: StoredOperation::DELETE,

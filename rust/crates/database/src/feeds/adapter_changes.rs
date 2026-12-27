@@ -83,7 +83,7 @@ pub struct AdapterTouch {
     pub event_key: [u8; 32],
     pub key: Vec<u8>,
     pub change: AdapterChange,
-    pub admission: Option<rtdb_format::event::EventAdmission>,
+    pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     pub before: Vec<(Interval, StructFields<Value>)>,
     /// What made a put, and what this scope may be told of the images it replaces. Unstated for anything but a put.
     pub origin: PutOrigin,
@@ -2841,7 +2841,7 @@ mod tests {
         };
         let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
         let mut delete = row(3, StoredOperation::DELETE);
-        delete.admission = Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
+        delete.admission = Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
         let receipt = writer_change_key(&table, delete.header());
         let key = row_key(b"queue", b"job");
         let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
@@ -2914,7 +2914,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, operation| StoredEvent {
-            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
@@ -3168,7 +3168,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
         let row = |version, valid_time, operation| StoredEvent {
-            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            admission: Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time, recency: None, operation,

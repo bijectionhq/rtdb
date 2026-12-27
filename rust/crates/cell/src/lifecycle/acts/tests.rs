@@ -1316,7 +1316,7 @@ async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
 async fn an_attempt_past_its_bound_writes_neither_a_birth_nor_its_record() {
     let (trace, acts, records, _) = harness((0, 0, Standing::default()));
     let db = Db(Uuid::from_u128(21));
-    records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+    records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
     let create = || LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
@@ -1338,7 +1338,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     let window = Duration::from_secs(3600);
     let control = founder_control().await;
     for founder in [db, Db(Uuid::from_u128(23))] {
-        records.create_founder_authority(&acts.cell, founder, &acts.pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
+        records.create_founder_authority(&acts.cell, founder, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     }
 
     let created = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, claim: IdClaim::First }).await.unwrap();
@@ -1400,7 +1400,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
         claim,
     };
     let control = founder_control().await;
-    records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
+    records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
     let salt = founder.birth_seed().unwrap().salt();
     acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, lineage_policy: LineagePolicy::Mutable },
@@ -1421,7 +1421,7 @@ async fn an_immutable_lineage_is_born_with_its_policy_and_refuses_fork_restore_a
     let ledger = Db(Uuid::from_u128(25));
     let window = Duration::from_secs(60);
     let control = founder_control().await;
-    records.create_founder_authority(&acts.cell, ledger, &acts.pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
+    records.create_founder_authority(&acts.cell, ledger, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &control).await.unwrap();
     acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Immutable, claim: IdClaim::First }).await.unwrap();
     assert_eq!(records.lineage_policy(&Cell::new("c1"), ledger).await.unwrap(), LineagePolicy::Immutable);
     trace.armed_births.lock().clear();
@@ -2475,7 +2475,7 @@ async fn a_repeated_create_frees_the_name_of_a_dropped_database_only() {
         (TerminalDecision::Dropped { end_position: 10 }, None),
     ] {
         let (trace, acts, records, _) = harness((0, 0, Standing::default()));
-        records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+        records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
         let create = || LifecycleAct::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
@@ -2628,7 +2628,7 @@ async fn one_of_the_publication_and_the_timer_wins_the_head() {
     };
     for timer_first in [false, true] {
         let (trace, acts, records, _) = harness((1, 0, Standing::at_birth()));
-        records.create_founder_authority(&cell, db, &pool, rtdb_tx_contract::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+        records.create_founder_authority(&cell, db, &pool, rtdb_domain::stale_work::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
         if timer_first {
             assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Ended);
             assert_eq!(acts.act(create()).await.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT);

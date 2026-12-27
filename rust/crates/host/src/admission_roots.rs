@@ -46,7 +46,7 @@ fn standing(observed: &PoolRoots, origin: &PermitOrigin) -> Result<AuthorityPosi
 }
 
 impl AdmissionRoots for CellAdmissionRoots {
-    fn require_current(&self, admission: &rtdb_format::event::EventAdmission) -> Result<()> {
+    fn require_current(&self, admission: &rtdb_schema_vocab::event::EventAdmission) -> Result<()> {
         let admitted = rtdb_wire::admission::open_write_admission(
             &rtdb_wire::admission::decode_write_admission(admission.encoded())?, &self.realm,
         )?.provenance;

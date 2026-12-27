@@ -1,6 +1,6 @@
 //! The grant roots that a cell observes, as its writers ask for them.
 
-use rtdb_format::event::EventAdmission;
+use rtdb_schema_vocab::event::EventAdmission;
 use rtdb_value::error::Result;
 
 /// Answers whether the roots that a write was admitted under still stand.

@@ -25,7 +25,7 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::Pool;
-    use rtdb_tx_contract::stale_work::StaleWorkBound;
+    use rtdb_domain::stale_work::StaleWorkBound;
     use rtdb_value::error::{IncorrectKind, Kind, NotFoundKind, OutcomeEffect, Retry};
     use uuid::Uuid;
 

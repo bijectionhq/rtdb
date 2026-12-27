@@ -212,5 +212,5 @@ fn parquet_unsupported() -> Anomaly {
 
 /// The refusal of a data file whose leading bytes name no format ([`detect_format`]).
 pub fn unknown_format() -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
+    Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, "Event data file has unrecognized leading magic (expected ARROW1 or PAR1)")
 }

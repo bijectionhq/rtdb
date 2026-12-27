@@ -96,6 +96,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-schema-vocab.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-telemetry.workspace = true
 rtdb-attachment.workspace = true

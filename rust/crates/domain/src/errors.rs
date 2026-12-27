@@ -1,6 +1,6 @@
 //! The codes of a refusal that this crate makes.
 
-use rtdb_value::error::{Code, ConflictKind, Kind, UnsupportedKind};
+use rtdb_value::error::{Code, ConflictKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
 
 /// A fresh decision or read whose expected versions differ from those in force; nothing was applied.
 pub const TABLE_VERSIONS_MOVED: Code = Code::new("rtdb.versions/moved", Kind::Conflict(ConflictKind::HeadMoved));
@@ -8,3 +8,8 @@ pub const TABLE_VERSIONS_MOVED: Code = Code::new("rtdb.versions/moved", Kind::Co
 pub const TABLE_VERSIONS_EXHAUSTED: Code = Code::new("rtdb.versions/exhausted", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// An expected erasure version on a database with ancestors, whose masks can change it without a local commit.
 pub const TABLE_VERSIONS_ANCESTRY: Code = Code::new("rtdb.versions/ancestor-erasure", Kind::Unsupported(UnsupportedKind::Unsupported));
+
+pub const INVALID_IDEMPOTENCY_KEY: Code =
+    Code::new("rtdb/invalid-idempotency-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
+pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews.",
   "caller_sources": [
     "rust/crates/typed/src/temporal_join.rs",
-    "rust/crates/format/src/diagnostic.rs",
+    "rust/crates/tx-contract/src/diagnostic.rs",
     "rust/crates/session/src/scoped_writer.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
   ],
@@ -23,13 +23,13 @@
     "proof::join_step::emits_met": "rust/crates/typed/src/temporal_join/join_step.rs",
     "proof::join_step::right_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
     "proof::join_step::next_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::with_key": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::writing": "rust/crates/format/src/diagnostic/charges.rs",
-    "proof::charges::retained": "rust/crates/format/src/diagnostic/charges.rs",
+    "proof::charges::header": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::node": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::with_child": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::with_key": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::reading": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::writing": "rust/crates/tx-contract/src/diagnostic/charges.rs",
+    "proof::charges::retained": "rust/crates/tx-contract/src/diagnostic/charges.rs",
     "proof::laws::reserved_message_capacity_reaches_the_owner": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::array_slots_are_counted_before_their_children": "verification/verus/w25_c06_steps/laws.rs",
     "proof::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
@@ -75,8 +75,8 @@
     },
     "header_forgets_the_message": {
       "defect": "A reserved but empty message becomes free.",
-      "mutate": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "find": "let message = match capacity { None => 0, Some(bytes) => bytes };", "replace": "let message = match capacity { None => 0usize, Some(_) => 0usize };"}],
-      "expect": [{"file": "rust/crates/format/src/diagnostic/charges.rs", "function": "header", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "find": "let message = match capacity { None => 0, Some(bytes) => bytes };", "replace": "let message = match capacity { None => 0usize, Some(_) => 0usize };"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/diagnostic/charges.rs", "function": "header", "category": "postcondition not satisfied"}]
     },
     "w25_c06_join_is_over": {
       "defect": "Ends a version only behind its end.",

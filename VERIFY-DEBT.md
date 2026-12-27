@@ -11298,3 +11298,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(format): isolate page layout, sketches and prefetch hints (unverified)**
   Owes `cargo test --locked -p rtdb-value -p rtdb-format -p rtdb-cow-tree -p rtdb-typed-memory -p rtdb-seal`, page layout, sketch_bytes, sketch_registers and the unsafe-site census.
+
+- **refactor(tx-contract): separate admission evidence, retained errors and control-plane bounds (unverified)**
+  Owes `cargo test --locked -p rtdb-tx-contract -p rtdb-cell-records -p rtdb-domain -p rtdb-schema-vocab -p rtdb-adapter-server -p rtdb-native-api`, admission ID, retry horizon and retained-byte proofs and replay shells.

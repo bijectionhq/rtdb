@@ -624,7 +624,7 @@ fn misread(why: Misread) -> Anomaly {
 }
 
 pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, message.to_string())
+    Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, message.to_string())
 }
 
 pub(crate) fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.says(message) }

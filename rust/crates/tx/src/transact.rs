@@ -385,7 +385,7 @@ pub struct ResolvedTransact {
     /// its submit frame names it.
     retained_copies: u64,
     /// The Control-signed authority used at the original issuer decision.
-    write_admission: Option<rtdb_format::event::EventAdmission>,
+    write_admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
@@ -547,7 +547,7 @@ impl ResolvedTransact {
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
     /// The write admission committed with this record's application events, if it carries any.
-    pub fn write_admission(&self) -> Option<&rtdb_format::event::EventAdmission> { self.write_admission.as_ref() }
+    pub fn write_admission(&self) -> Option<&rtdb_schema_vocab::event::EventAdmission> { self.write_admission.as_ref() }
 
     pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
         self.appended.as_ref()?.text_erase.as_ref()

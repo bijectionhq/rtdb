@@ -212,7 +212,7 @@ fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Re
 #[tokio::test]
 async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
-    use rtdb_format::event::EventAdmission;
+    use rtdb_schema_vocab::event::EventAdmission;
     use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::{Framed, Schema}};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
     use rtdb_domain::{
@@ -3122,7 +3122,7 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
 
 #[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
-    use rtdb_format::event::EventAdmission;
+    use rtdb_schema_vocab::event::EventAdmission;
     use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};
     use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::schema::Schema};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
@@ -3704,7 +3704,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(state.tx_status(&reads, &undone_key, None).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
     for expired_key in [&live_key, &undone_key] {
         let error = state.anchored_tx_status(&reads, expired_key, None, Place::Home, wanted).err().unwrap();
-        assert_eq!(error.code, rtdb_tx_contract::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
+        assert_eq!(error.code, rtdb_domain::errors::KEY_EXPIRED, "expired receipt must never masquerade as absence");
         assert!(error.prior_use_unknown(), "expired receipt must preserve prior_use_unknown");
     }
     let missing = state.anchored_tx_status(&reads, &absent_key, None, Place::Home, wanted).err().unwrap();
@@ -3716,7 +3716,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     let ahead = RetryIdentity::bounded(Timestamp(1_000_001), [14; 16]).unwrap();
     for query in [ReceiptMatch::Key, wanted] {
         for (key, code) in [
-            (&reached, rtdb_tx_contract::errors::KEY_EXPIRED),
+            (&reached, rtdb_domain::errors::KEY_EXPIRED),
             (&ahead, rtdb_fold_persisted::errors::READ_SET_CUT),
             (&live_key, rtdb_fold_persisted::errors::READ_SET_CUT),
             (&absent_key, rtdb_fold_persisted::errors::READ_SET_CUT),
@@ -3810,7 +3810,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
             expired_state.anchored_tx_status(set, &key, None, Place::Home, query)
         }).await.err().unwrap();
         assert_eq!(rounds, 1);
-        assert_eq!(err.code, rtdb_tx_contract::errors::KEY_EXPIRED);
+        assert_eq!(err.code, rtdb_domain::errors::KEY_EXPIRED);
         assert!(err.prior_use_unknown());
     }
     Ok(())

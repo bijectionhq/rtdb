@@ -16,7 +16,8 @@ use std::{sync::Arc, time::Duration};
 use rtdb_fold_persisted::head::HeadState;
 use {rtdb_value::{coord::Cut, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeGrant, retry_identity::{RetryIdentity, RetryWindow}}};
 
-use rtdb_tx_contract::{receipt::Receipt, retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long}};
+use rtdb_tx_contract::receipt::Receipt;
+use rtdb_domain::retry_key::{DEFAULT_MAX_RETRY_WINDOW, key_expired, key_window_too_long};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_admission;

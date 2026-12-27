@@ -11,7 +11,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_attachment::tenant_access::TenantAccess;
 use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, LineagePolicy, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
-use rtdb_tx_contract::retry_key::DEFAULT_MAX_RETRY_WINDOW;
+use rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
