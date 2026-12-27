@@ -18,6 +18,9 @@ pub mod boundary_step;
 #[path = "../../../rust/crates/log/src/recovery_history/window_step.rs"]
 pub mod window_step;
 
+#[path = "../../../rust/crates/log/src/segment_log/record_step.rs"]
+pub mod record_step;
+
 mod laws;
 
 fn main() {}

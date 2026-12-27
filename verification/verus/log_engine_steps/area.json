@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of database_scope, segment_log, scoped_head, and seat: sweep budgets and pre-barrier gating, park/resume control transitions, key-observation and refusal classification, page/trimmed/extension/idle-beacon validation, move-evidence and replication policy fit combination, and seat send/roll/recover/unfenced transition gates.",
   "caller_sources": [
+    "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/log/src/recovery_history/segments.rs",
     "rust/crates/log/src/limits.rs",
     "rust/crates/log/src/database_scope.rs",
@@ -16,6 +17,15 @@
     "silent"
   ],
   "required_functions": {
+    "proof::record_step::remaining_bytes": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::over_limit": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::try_compression": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::complete_tail": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::needs_page": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::stop_sending": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::single_reply": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::mixed_witnesses": "rust/crates/log/src/segment_log/record_step.rs",
+    "proof::record_step::poll_complete": "rust/crates/log/src/segment_log/record_step.rs",
     "proof::window_step::last_window": "rust/crates/log/src/recovery_history/window_step.rs",
     "proof::window_step::probe_window": "rust/crates/log/src/recovery_history/window_step.rs",
     "proof::boundary_step::node_clock": "rust/crates/log/src/database_scope/boundary_step.rs",
@@ -89,6 +99,51 @@
     "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
   },
   "controls": {
+    "record_step_remaining_bytes": {
+      "defect": "Restores the entire allowance when adjacent bytes exhaust it.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "if beside < limit { limit - beside } else { 0 }", "replace": "if beside < limit { limit - beside } else { limit }"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "remaining_bytes", "category": "postcondition not satisfied"}]
+    },
+    "record_step_over_limit": {
+      "defect": "Refuses records below the available room.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    bytes > room\n", "replace": "    bytes < room\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "over_limit", "category": "postcondition not satisfied"}]
+    },
+    "record_step_try_compression": {
+      "defect": "Skips compression between half and full capacity.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    bytes >= append / 2\n", "replace": "    bytes >= append\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "try_compression", "category": "postcondition not satisfied"}]
+    },
+    "record_step_complete_tail": {
+      "defect": "Publishes the full tail after partial delivery.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "if taken == offered", "replace": "if taken <= offered"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "complete_tail", "category": "postcondition not satisfied"}]
+    },
+    "record_step_needs_page": {
+      "defect": "Replaces a nonempty page and leaves an exhausted one in place.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "Some(n) => n == 0", "replace": "Some(n) => n != 0"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "needs_page", "category": "postcondition not satisfied"}]
+    },
+    "record_step_stop_sending": {
+      "defect": "Keeps sending after a deferred group.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    refused || deferred != 0\n", "replace": "    refused\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "stop_sending", "category": "postcondition not satisfied"}]
+    },
+    "record_step_single_reply": {
+      "defect": "Treats a deferred suffix as a complete single reply.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    sent == 1 && !deferred && !refused\n", "replace": "    sent == 1 && !refused\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "single_reply", "category": "postcondition not satisfied"}]
+    },
+    "record_step_mixed_witnesses": {
+      "defect": "Allows one carried witness beside an idle witness.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    idle && witnessed != 0\n", "replace": "    idle && witnessed > 1\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "mixed_witnesses", "category": "postcondition not satisfied"}]
+    },
+    "record_step_poll_complete": {
+      "defect": "Waits again after the deadline when there is no progress.",
+      "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "    committed > applied || timed_out\n", "replace": "    committed > applied\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "function": "poll_complete", "category": "postcondition not satisfied"}]
+    },
     "window_step_last_window": {
       "defect": "Always chooses the first window.",
       "mutate": [{"file": "rust/crates/log/src/recovery_history/window_step.rs", "find": "Some((records - 1) / width)", "replace": "Some((records - 1) / records)"}],
