@@ -104269,6 +104269,12 @@
         "rtdb_typed_memory::memory::transitions::transitions_step::prior": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs"
       },
       "controls": {
+        "a_batch_discards_pending_records": {
+          "function": "rtdb_typed_memory::durable::wal::Log::write_out",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "let batch = self.buffer.as_slice();",
+          "replace": "let batch: &[Vec<u8>] = &[];"
+        },
         "a_live_group_loses_its_clock": {
           "function": "rtdb_typed_memory::durable::wal::Log::finish_turn",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",

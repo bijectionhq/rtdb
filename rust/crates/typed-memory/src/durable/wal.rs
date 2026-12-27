@@ -335,12 +335,13 @@ impl<F: Medium> Log<F> {
         }
         #[cfg(verus_keep_ghost)]
         let before = verus_exec_expr!(Ghost(holds(self.file)));
-        let reply = self.file.append(self.sequence, self.buffer.as_slice());
+        let batch = self.buffer.as_slice();
+        let reply = self.file.append(self.sequence, batch);
         #[cfg(verus_keep_ghost)]
         proof! {
             if reply is Ok {
-                self.agrees = Ghost(self.agrees@ && holds(self.file) == before@ + self.buffer@ && settled(self.file));
-                self.confirmed = Ghost(self.confirmed@ + self.buffer@);
+                self.agrees = Ghost(self.agrees@ && holds(self.file) == before@ + batch@ && settled(self.file));
+                self.confirmed = Ghost(self.confirmed@ + batch@);
             }
         }
         if let Err(error) = reply {

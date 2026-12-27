@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed-memory/src/durable/wal.rs"],
+      "require": {
+        "the medium receives the whole pending batch at its final decision": "let batch = self\\.buffer\\.as_slice\\(\\);\\s+let reply = self\\.file\\.append\\(self\\.sequence, batch\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/typed-memory/src/durable/local/family/delta.rs"],
       "require": {
         "a literal writes exactly the bytes covered by the issued marker": "if let Some\\(marker\\) = family_step::literal_marker\\(data\\.len\\(\\)\\) \\{\\s+run\\(bytes, marker, data\\.len\\(\\)\\);\\s+bytes\\.fixed\\(data\\);\\s+\\}",

@@ -145,6 +145,10 @@ class StorageShellTests(ShellCase):
 
     def test_embedded_wal_effects(self):
         for law, original, mutant in (
+            ("the medium receives the whole pending batch at its final decision",
+             "self.file.append(self.sequence, batch)", "self.file.append(self.sequence, &[])"),
+            ("the medium receives the whole pending batch at its final decision",
+             "self.file.append(self.sequence, batch)", "self.file.append(0, batch)"),
             ("a literal writes exactly the bytes covered by the issued marker",
              "run(bytes, marker, data.len())", "run(bytes, 0, data.len())"),
             ("each span spends only its designated source bytes",
