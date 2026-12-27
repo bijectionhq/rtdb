@@ -443,8 +443,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
+          "find": "        Some(ns) => within_window(ns, window),\n        None => false,\n",
+          "replace": "        Some(ns) => within_window(ns, window),\n        None => true,\n"
         }
       ],
       "expect": [

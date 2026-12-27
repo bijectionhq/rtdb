@@ -16514,8 +16514,8 @@
         "w23_c14_key_watch_recent_activity": {
           "function": "rtdb_cell::agent::key_watch::key_watch_step::recent_activity",
           "file": "rust/crates/cell/src/agent/key_watch_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
+          "find": "        Some(ns) => within_window(ns, window),\n        None => false,\n",
+          "replace": "        Some(ns) => within_window(ns, window),\n        None => true,\n"
         },
         "w23_c14_key_watch_remember": {
           "function": "rtdb_cell::agent::key_watch::key_watch_step::remember",
