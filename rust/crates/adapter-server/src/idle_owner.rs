@@ -55,10 +55,8 @@ impl IdleOwnerTransport for MarkTransport {
         let request = MarkRequest { through: through.0 };
         let reply: MarkReply = grpc.unary(Request::new(request), http::uri::PathAndQuery::from_static(IDLE_OWNER_TIME_PATH), MarkCodec::new(decoding.clone()))
             .await.map_err(call_error)?.into_inner();
-        match reply.error {
-            Some(error) => Err(decode_anomaly(&error)),
-            None => Ok((reply.w, reply.time_micros)),
-        }
+        idle_owner_step::mark_result(reply.w, reply.time_micros, reply.error)
+            .map_err(|error| decode_anomaly(&error))
     }
 }
 
@@ -107,7 +105,10 @@ impl UnaryService<MarkRequest> for IdleOwnerMark {
         Box::pin(async move {
             let through = Version(request.into_inner().through);
             let reply = match seat.advance_idle_owner_time(Version(0), through).await {
-                Ok(mark) => MarkReply { w: mark.map_or(0, |mark| mark.at.0), time_micros: mark.map(|mark| mark.time.0), error: None },
+                Ok(mark) => {
+                    let (w, time_micros) = idle_owner_step::mark_fields(mark.map(|mark| (mark.at.0, mark.time.0)));
+                    MarkReply { w, time_micros, error: None }
+                }
                 Err(error) => MarkReply { w: 0, time_micros: None, error: Some(encode_anomaly(&error)) },
             };
             Ok(Response::new(reply))
@@ -157,6 +158,16 @@ fn call_error(status: Status) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mark_preserves_a_zero_time_and_an_error_overrides_both_fields() {
+        use idle_owner_step::{mark_fields, mark_result};
+
+        assert_eq!(mark_fields(None), (0, None));
+        let (w, time) = mark_fields(Some((9, 0)));
+        assert_eq!(mark_result::<u8>(w, time, None), Ok((9, Some(0))));
+        assert_eq!(mark_result(w, time, Some(7)), Err(7));
+    }
 
     #[test]
     fn refuses_every_other_method() {

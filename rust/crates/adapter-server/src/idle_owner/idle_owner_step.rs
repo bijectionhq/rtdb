@@ -15,3 +15,26 @@ pub(crate) fn session_failure<T, E>(ended: Result<T, E>) -> Option<E> {
         Err(error) => Some(error),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match error { Some(fault) => Err(fault), None => Ok((version, time)) },
+))]
+pub(super) fn mark_result<E>(version: u64, time: Option<i64>, error: Option<E>) -> Result<(u64, Option<i64>), E> {
+    match error {
+        Some(fault) => Err(fault),
+        None => Ok((version, time)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match mark {
+        Some((version, time)) => (version, Some(time)),
+        None => (0u64, None::<i64>),
+    },
+))]
+pub(super) fn mark_fields(mark: Option<(u64, i64)>) -> (u64, Option<i64>) {
+    match mark {
+        Some((version, time)) => (version, Some(time)),
+        None => (0, None),
+    }
+}

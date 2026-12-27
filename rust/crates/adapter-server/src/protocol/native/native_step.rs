@@ -162,3 +162,38 @@ pub(super) fn definition<V>(uncovered: usize, visibility: Option<V>) -> Definiti
         None => Definition::Plain,
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Assignment {
+    From(i64),
+    To(i64),
+    Expires(i64),
+    ColumnTime(i64),
+    ColumnPosition,
+    Reserved,
+    NeedsTime,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match target {
+        CommitTarget::Invalid => Assignment::Reserved,
+        CommitTarget::Column => match plus {
+            Some(delta) => Assignment::ColumnTime(delta),
+            None => Assignment::ColumnPosition,
+        },
+        CommitTarget::From => match plus { Some(d) => Assignment::From(d), None => Assignment::NeedsTime },
+        CommitTarget::To => match plus { Some(d) => Assignment::To(d), None => Assignment::NeedsTime },
+        CommitTarget::Expires => match plus { Some(d) => Assignment::Expires(d), None => Assignment::NeedsTime },
+    },
+))]
+pub(super) fn assignment(target: CommitTarget, plus: Option<i64>) -> Assignment {
+    match (target, plus) {
+        (CommitTarget::Invalid, _) => Assignment::Reserved,
+        (CommitTarget::Column, None) => Assignment::ColumnPosition,
+        (CommitTarget::Column, Some(d)) => Assignment::ColumnTime(d),
+        (CommitTarget::From, Some(d)) => Assignment::From(d),
+        (CommitTarget::To, Some(d)) => Assignment::To(d),
+        (CommitTarget::Expires, Some(d)) => Assignment::Expires(d),
+        (CommitTarget::From | CommitTarget::To | CommitTarget::Expires, None) => Assignment::NeedsTime,
+    }
+}
