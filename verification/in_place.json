@@ -19093,6 +19093,7 @@
         "rtdb_client::admin::messages::messages_w40_step::is_proof": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::admin::messages::messages_w40_step::is_same": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
         "rtdb_client::answers::answers_w40_step::is_unchanged": "rust/crates/client/src/answers/answers_w40_step.rs",
+        "rtdb_client::answers::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs",
         "rtdb_client::answers::answers_w40_step::versions": "rust/crates/client/src/answers/answers_w40_step.rs",
         "rtdb_client::arrow::admission::reply_step::advances": "rust/crates/client/src/arrow/admission/reply_step.rs",
         "rtdb_client::arrow::admission::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
@@ -19212,6 +19213,27 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_retries_unscoped_retirement": {
+          "function": "rtdb_client::answers::answers_w40_step::retry_writer",
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "Writer::Gone { held } => held,",
+          "replace": "Writer::Gone { held } => !held,",
+          "defect": "Treats the end of an unscoped database as a change of writer."
+        },
+        "client_drops_forwarded_parking": {
+          "function": "rtdb_client::answers::answers_w40_step::retry_writer",
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "if scoped_retirement || stale || parking || forwarded {",
+          "replace": "if scoped_retirement || stale || parking {",
+          "defect": "Ignores the parking notice relayed as a Busy diagnostic."
+        },
+        "client_loses_wire_scope": {
+          "function": "rtdb_client::answers::answers_w40_step::retry_writer",
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "if scoped_retirement || stale || parking || forwarded {",
+          "replace": "if stale || parking || forwarded {",
+          "defect": "Drops the current scope carried only by a Gone refusal."
+        },
         "primary_rows_retries_unscoped_gone": {
           "function": "rtdb_client::arrow::refusal::refusal_step::gone",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",

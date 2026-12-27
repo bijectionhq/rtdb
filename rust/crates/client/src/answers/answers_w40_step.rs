@@ -1,4 +1,4 @@
-//! When a page may leave out the table versions that it observed, and when they are the expected ones.
+//! Which replies signal a transient writer change and when the observed table versions meet expectations.
 //!
 //! `verification/verus/w40_c01_steps` mounts this file.
 
@@ -49,4 +49,30 @@ pub(super) fn versions<E, T>(expected: Option<E>, checks: bool, told: Option<T>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!catalog && !erasure && tables == 0)))]
 pub(super) fn is_unchanged(catalog: bool, erasure: bool, tables: usize) -> bool {
     !catalog && !erasure && tables == 0
+}
+
+/// The part of an anomaly kind that identifies a change of writer.
+pub(super) enum Writer {
+    Fenced,
+    Redirected,
+    WakePressure,
+    Gone { held: bool },
+    Other,
+}
+
+/// A writer notice can arrive directly or as a forwarded Busy code.
+/// A retirement without a notice needs a physical scope on the wire or in the decoded anomaly.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (scoped_retirement || stale || parking || forwarded || writer is Fenced || writer is Redirected
+        || writer is WakePressure || writer == (Writer::Gone { held: true })),
+))]
+pub(super) fn retry_writer(writer: Writer, scoped_retirement: bool, stale: bool, parking: bool, forwarded: bool) -> bool {
+    if scoped_retirement || stale || parking || forwarded {
+        return true;
+    }
+    match writer {
+        Writer::Fenced | Writer::Redirected | Writer::WakePressure => true,
+        Writer::Gone { held } => held,
+        Writer::Other => false,
+    }
 }

@@ -1,5 +1,4 @@
-use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
-use crate::{refusal_step::read_dependency};
+use crate::{lex, reply_step::{Envelope, Selection, advances, envelope, select_cut}};
 use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};

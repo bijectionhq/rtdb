@@ -41,23 +41,30 @@ pub(crate) fn failed(ended: Status) -> Anomaly {
 /// A retired physical scope can coexist with a live database.
 pub(crate) fn rejection(refusal: &proto::Refusal) -> Anomaly {
     let error = status::refused(refusal);
-    if matches!(&refusal.reason(), Some(Reason::Gone(gone)) if gone.current_scope.is_some()) {
-        return retryable(error);
-    }
-    logical(error)
+    let scoped = matches!(&refusal.reason(), Some(Reason::Gone(gone)) if gone.current_scope.is_some());
+    logical_refusal(error, scoped)
 }
 
-/// Do not turn a change of seat into a change of history or a judgment on a submitted key.
 pub(crate) fn logical(error: Anomaly) -> Anomaly {
+    logical_refusal(error, false)
+}
+
+/// A change of seat says nothing about history or the outcome of a submitted key.
+fn logical_refusal(error: Anomaly, scoped_retirement: bool) -> Anomaly {
+    use answers_w40_step::Writer;
     use rtdb_value::error::{BusyKind, Overload, RouteRefusal, public};
-    if error.has_detail(public::WRITER_EPOCH_STALE) || error.has_detail(public::PARK_UNSETTLED)
-        || error.busy_code() == Some(public::PARK_UNSETTLED.name())
-        || matches!(error.kind,
-            Kind::Conflict(ConflictKind::Fenced)
-            | Kind::Route(RouteRefusal::Moved { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. })
-            | Kind::Busy(BusyKind::Overloaded(Overload::AwakeState | Overload::WakesInFlight)))
-        || (matches!(error.kind, Kind::Route(RouteRefusal::Gone)) && error.held_scope().is_some())
-    {
+    let writer = match &error.kind {
+        Kind::Conflict(ConflictKind::Fenced) => Writer::Fenced,
+        Kind::Route(RouteRefusal::Moved { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter
+            | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. }) => Writer::Redirected,
+        Kind::Route(RouteRefusal::Gone) => Writer::Gone { held: error.held_scope().is_some() },
+        Kind::Busy(BusyKind::Overloaded(Overload::AwakeState | Overload::WakesInFlight)) => Writer::WakePressure,
+        _ => Writer::Other,
+    };
+    if answers_w40_step::retry_writer(
+        writer, scoped_retirement, error.has_detail(public::WRITER_EPOCH_STALE),
+        error.has_detail(public::PARK_UNSETTLED), error.busy_code() == Some(public::PARK_UNSETTLED.name()),
+    ) {
         return retryable(error);
     }
     error.without_writer_scope()
@@ -461,6 +468,17 @@ mod tests {
         let request = ReadRequest { at: ReadAt::Exact(Version(4)), ..Default::default() };
         let sent = proto::ReadRequest::default();
         assert_eq!(super::page(ID, &request, &sent, None, &page), Err(malformed()), "rows of a join answer no other read");
+    }
+
+    #[test]
+    fn only_writer_wake_pressure_becomes_generic_busy() {
+        use rtdb_value::error::Overload;
+        for dimension in [Overload::AwakeState, Overload::WakesInFlight] {
+            let error = logical(Anomaly::overloaded(dimension, "full"));
+            assert!(matches!(error.kind, Kind::Busy(BusyKind::Busy)));
+        }
+        let connections = Anomaly::overloaded(Overload::Connections, "full");
+        assert_eq!(logical(connections.clone()), connections);
     }
 
     #[test]

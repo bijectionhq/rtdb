@@ -8129,12 +8129,16 @@ rust/crates/client/src/answers.rs	failed	shell	reads the details of a status and
 rust/crates/client/src/answers.rs	from_database	shell	compares the ID with that of the database
 rust/crates/client/src/answers.rs	invalid	shell	gives the refusal of a query that is not sent
 rust/crates/client/src/answers.rs	joined	shell	answers_step::{is_whole,fits} decide; decodes the join and hands the page to the evidence
+rust/crates/client/src/answers.rs	logical	shell	Passes a decoded status without a wire retirement to logical_refusal.
+rust/crates/client/src/answers.rs	logical_refusal	shell	Projects writer kinds and notices to retry_writer and renders the resulting anomaly.
 rust/crates/client/src/answers.rs	malformed	shell	gives the anomaly of a reply that breaks the contract
 rust/crates/client/src/answers.rs	observed_versions	shell	answers_w40_step::{versions,is_unchanged} decide; decodes the versions
 rust/crates/client/src/answers.rs	page	shell	answers_step::fits and is_whole decide; decodes the definitions and each answer
 rust/crates/client/src/answers.rs	query	shell	refuses a query with a continuation of its own, and encodes the others
 rust/crates/client/src/answers.rs	refused	shell	answers_step::ruling decides; decodes the reason and the site
+rust/crates/client/src/answers.rs	rejection	shell	Passes the current scope of a Gone refusal with the decoded anomaly to logical_refusal.
 rust/crates/client/src/answers.rs	restore	shell	copies the bounds of a restore
+rust/crates/client/src/answers.rs	retryable	shell	Copies the retry delay and composes the Busy diagnostic with the original effect.
 rust/crates/client/src/answers.rs	said	shell	maps each result to what it says
 rust/crates/client/src/answers.rs	selector	shell	maps each way to name a cut to its form on the wire
 rust/crates/client/src/answers.rs	unanswered	shell	gives the anomaly of a call that took too long
