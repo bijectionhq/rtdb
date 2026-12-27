@@ -14,7 +14,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadline-store`, `rtdb-row-deadlines` |
-| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-dues`, `rtdb-restore-plan` |
+| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-writer-retention`, `rtdb-writer-index`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-dues`, `rtdb-restore-plan` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-typed-engine`, `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
@@ -431,10 +431,12 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 
 ## 7. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-gc`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-writer-index`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-file-rewrite`, `rtdb-gc`, `rtdb-maintenance`, `rtdb-restore-plan`, `rtdb-tx`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
+`rtdb-writer-retention` projects restorable floors from a captured prefix, reads parked databases, and defines the writer reclaim port and cold inventory checks.
+The active writer checks the projection against its current prefix before publishing the floor.
 `rtdb-writer-index` owns staged index leases, immutable publication directory edits and the page allocations for one edit.
 The writer supplies the ordered position and sealing keys and retains its append and settlement decisions.
 `rtdb-writer` also owns writer recovery (the won head, its walk down to a root object and the self-seal) and the exact quorum mirror it installs for the database to probe.
@@ -751,6 +753,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |
 | `rtdb-writer-index` | `rtdb-writer` | The staging directory acts on supplied pages and owns no writer seat. |
+| `rtdb-writer-retention` | `rtdb-writer` | Floor projection reads a captured prefix and cannot reach a live writer. |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |
@@ -890,7 +893,7 @@ It judges evidence through `rtdb_client::evidence`, and holds the conclusions of
 The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadline-store`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-writer-index`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-feeds`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadline-store`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-engine`, `rtdb-typed-memory`, `rtdb-writer-index`, `rtdb-writer-retention`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

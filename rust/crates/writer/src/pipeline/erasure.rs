@@ -230,7 +230,7 @@ impl ErasureWork<'_> {
     /// of the root, and the issuer's Erasure timer does not know that the root exists.
     ///
     /// Commits wait for what this writer does, so it runs no job that somebody else can. Each erase is first told that `root`
-    /// owes it a job ([`WriterReclaim::owe_root`](crate::reclaim::WriterReclaim::owe_root)): once the root is published nothing
+    /// owes it a job ([`WriterReclaim::owe_root`](rtdb_writer_retention::reclaim::WriterReclaim::owe_root)): once the root is published nothing
     /// else says that its files can hold their rows, and an erase could end before the job ran. Then the job is armed as an
     /// Erasure due item of its issuer, due now. A debt whose root is never published does no harm: the next audit judges it by the
     /// root that replaced it. Rows are hidden by the masks from the acknowledgement of the erase on, whenever the job runs.

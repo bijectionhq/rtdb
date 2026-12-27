@@ -122630,10 +122630,6 @@
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
-        "rtdb_writer::parked_floor::parked_floor_step::cold_image": "rust/crates/writer/src/parked_floor_step.rs",
-        "rtdb_writer::parked_floor::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
-        "rtdb_writer::parked_floor::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
-        "rtdb_writer::parked_floor::parked_floor_step::projection_witness": "rust/crates/writer/src/parked_floor_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::bound_epoch": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::check_seal": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
         "rtdb_writer::pipeline::adapter_submit::submit_step::claims_other_admission": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
@@ -123686,7 +123682,6 @@
         "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-        "rtdb_writer::reclaim::reclaim_step::record": "rust/crates/writer/src/reclaim_step.rs",
         "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
@@ -123717,19 +123712,6 @@
         "rtdb_writer::recovery::tail::FencedTail::below": "rust/crates/writer/src/recovery/tail.rs",
         "rtdb_writer::recovery::tail::FencedTail::extend": "rust/crates/writer/src/recovery/tail.rs",
         "rtdb_writer::recovery::tail::FencedTail::opened": "rust/crates/writer/src/recovery/tail.rs",
-        "rtdb_writer::retention::floor_step::fence_retired": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::fenced_lane": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::holds_opening": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::holds_stand": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::need_births": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::search_opening": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::floor_step::window_lane": "rust/crates/writer/src/retention/floor_step.rs",
-        "rtdb_writer::retention::retention_w36_step::floor_time": "rust/crates/writer/src/retention/retention_w36_step.rs",
-        "rtdb_writer::retention::retention_w36_step::held_from": "rust/crates/writer/src/retention/retention_w36_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::advance": "rust/crates/writer/src/root_sizes_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::complete": "rust/crates/writer/src/root_sizes_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::gauge": "rust/crates/writer/src/root_sizes_step.rs",
@@ -124420,36 +124402,6 @@
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "find": "Evidence::Unknown(why) => Err(why),",
           "replace": "Evidence::Unknown(_) => Ok(true),"
-        },
-        "retention_floor_step_holds_stand_ignores_same_log": {
-          "function": "rtdb_writer::retention::floor_step::holds_stand",
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "frozen.same_log && frozen.now >= frozen.end && frozen.same_line",
-          "replace": "frozen.now >= frozen.end && frozen.same_line"
-        },
-        "retention_floor_step_invert_opening": {
-          "function": "rtdb_writer::retention::floor_step::search_opening",
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "    opening > floor\n",
-          "replace": "    opening < floor\n"
-        },
-        "retention_floor_step_later_lane": {
-          "function": "rtdb_writer::retention::floor_step::window_lane",
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "if cursor < version { after } else { standing }",
-          "replace": "if cursor > version { after } else { standing }"
-        },
-        "retention_floor_step_undated_suspension_released": {
-          "function": "rtdb_writer::retention::floor_step::fence_retired",
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "Some(time) => floor > time, None => false",
-          "replace": "Some(time) => floor > time, None => true"
-        },
-        "retention_floor_step_unknown_decision_skips_births": {
-          "function": "rtdb_writer::retention::floor_step::need_births",
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "Some(time) => opening > time, None => true",
-          "replace": "Some(time) => opening > time, None => false"
         },
         "scope_allows_a_fenced_seat": {
           "function": "rtdb_writer::pipeline::grant::scope_step::seat_live",
@@ -126397,30 +126349,6 @@
           "find": "    asked == installed\n",
           "replace": "    asked != installed\n"
         },
-        "w25_c15_parked_floor_cold_image": {
-          "function": "rtdb_writer::parked_floor::parked_floor_step::cold_image",
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    match image { None => Err(Refusal::NoWriter),",
-          "replace": "    match image { None => Err(Refusal::Gone),"
-        },
-        "w25_c15_parked_floor_end_refusal": {
-          "function": "rtdb_writer::parked_floor::parked_floor_step::end_refusal",
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    if split { Refusal::Ended }",
-          "replace": "    if split { Refusal::Gone }"
-        },
-        "w25_c15_parked_floor_floor": {
-          "function": "rtdb_writer::parked_floor::parked_floor_step::floor",
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    if !moving { Floor::Project(witnessed) }",
-          "replace": "    if moving { Floor::Project(witnessed) }"
-        },
-        "w25_c15_parked_floor_projection_witness": {
-          "function": "rtdb_writer::parked_floor::parked_floor_step::projection_witness",
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    Some(witnessed)",
-          "replace": "    None"
-        },
         "w25_c16_admission_clear": {
           "function": "rtdb_writer::pipeline::admission::admission_step::clear",
           "file": "rust/crates/writer/src/pipeline/admission_step.rs",
@@ -126871,12 +126799,6 @@
           "find": "        Some((true, _)) => None,\n",
           "replace": "        Some((true, generation)) => Some(generation),\n"
         },
-        "w28_c04_reclaim_record": {
-          "function": "rtdb_writer::reclaim::reclaim_step::record",
-          "file": "rust/crates/writer/src/reclaim_step.rs",
-          "find": "Err(kept) => keep.push(kept),",
-          "replace": "Err(_) => {}"
-        },
         "w29_c06_submission_first_window": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_w29_step::first_window",
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
@@ -127283,20 +127205,6 @@
           "find": "    None\n}",
           "replace": "    Some(0)\n}",
           "defect": "A page of tombstones names its first key as work."
-        },
-        "w36_c05_retention_floor_time": {
-          "function": "rtdb_writer::retention::retention_w36_step::floor_time",
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
-          "find": "if after == position {",
-          "replace": "if after >= position {",
-          "defect": "The time of a lane above the floor is told as that of the floor."
-        },
-        "w36_c05_retention_held_from": {
-          "function": "rtdb_writer::retention::retention_w36_step::held_from",
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
-          "find": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => i64::MIN,",
-          "replace": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => 0,",
-          "defect": "A lane without a time holds nothing before the epoch."
         },
         "w36_c06_recovery_after_settlement": {
           "function": "rtdb_writer::pipeline::writer::recovery::recovery_w36_step::after_settlement",
@@ -147219,6 +147127,105 @@
           "find": "    !(empty || unrestricted)",
           "replace": "    !empty",
           "defect": "Rechecks rights even when every label is writable."
+        }
+      }
+    },
+    "rust/crates/writer-retention": {
+      "areas_only": [],
+      "required": {
+        "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::parked_floor::parked_floor_step::end_refusal": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::parked_floor::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::parked_floor::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::reclaim::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
+        "rtdb_writer_retention::retention::floor_step::fence_retired": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::fenced_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::held_time": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::holds_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::holds_stand": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::kept_floor": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::lowest_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::need_births": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::past_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::search_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::floor_step::window_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+        "rtdb_writer_retention::retention::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
+        "rtdb_writer_retention::retention::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs"
+      },
+      "controls": {
+        "retention_floor_step_holds_stand_ignores_same_log": {
+          "function": "rtdb_writer_retention::retention::floor_step::holds_stand",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "frozen.same_log && frozen.now >= frozen.end && frozen.same_line",
+          "replace": "frozen.now >= frozen.end && frozen.same_line"
+        },
+        "retention_floor_step_invert_opening": {
+          "function": "rtdb_writer_retention::retention::floor_step::search_opening",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "    opening > floor\n",
+          "replace": "    opening < floor\n"
+        },
+        "retention_floor_step_later_lane": {
+          "function": "rtdb_writer_retention::retention::floor_step::window_lane",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "if cursor < version { after } else { standing }",
+          "replace": "if cursor > version { after } else { standing }"
+        },
+        "retention_floor_step_undated_suspension_released": {
+          "function": "rtdb_writer_retention::retention::floor_step::fence_retired",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "Some(time) => floor > time, None => false",
+          "replace": "Some(time) => floor > time, None => true"
+        },
+        "retention_floor_step_unknown_decision_skips_births": {
+          "function": "rtdb_writer_retention::retention::floor_step::need_births",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "Some(time) => opening > time, None => true",
+          "replace": "Some(time) => opening > time, None => false"
+        },
+        "w25_c15_parked_floor_cold_image": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "    match image { None => Err(Refusal::NoWriter),",
+          "replace": "    match image { None => Err(Refusal::Gone),"
+        },
+        "w25_c15_parked_floor_end_refusal": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::end_refusal",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "    if split { Refusal::Ended }",
+          "replace": "    if split { Refusal::Gone }"
+        },
+        "w25_c15_parked_floor_floor": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::floor",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "    if !moving { Floor::Project(witnessed) }",
+          "replace": "    if moving { Floor::Project(witnessed) }"
+        },
+        "w25_c15_parked_floor_projection_witness": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::projection_witness",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "    Some(witnessed)",
+          "replace": "    None"
+        },
+        "w28_c04_reclaim_record": {
+          "function": "rtdb_writer_retention::reclaim::reclaim_step::record",
+          "file": "rust/crates/writer-retention/src/reclaim_step.rs",
+          "find": "Err(kept) => keep.push(kept),",
+          "replace": "Err(_) => {}"
+        },
+        "w36_c05_retention_floor_time": {
+          "function": "rtdb_writer_retention::retention::retention_w36_step::floor_time",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
+          "find": "if after == position {",
+          "replace": "if after >= position {",
+          "defect": "The time of a lane above the floor is told as that of the floor."
+        },
+        "w36_c05_retention_held_from": {
+          "function": "rtdb_writer_retention::retention::retention_w36_step::held_from",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
+          "find": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => i64::MIN,",
+          "replace": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => 0,",
+          "defect": "A lane without a time holds nothing before the epoch."
         }
       }
     }

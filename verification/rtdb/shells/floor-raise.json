@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/parked_floor.rs"
+        "rust/crates/writer-retention/src/parked_floor.rs"
       ],
       "require": {
         "the parked floor respects the move and suspension fences on its checked cold head": "let \\(state, buffers\\) = self\\.committed\\(log, head\\)\\.await\\?;\\s*let moving = log\\.move_control\\(head\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\);\\s*let witnessed = match step::floor\\(moving, witnessed\\) \\{\\s*step::Floor::InForce => return RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\),\\s*step::Floor::Project\\(lower\\) => step::projection_witness\\(lower\\),\\s*\\};\\s*let fence = log\\.suspension_fence\\(head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let committed_head = state\\.transactions\\.head\\(\\);\\s*let snapshot = RetentionSnapshot \\{ head: committed_head\\.clone\\(\\), buffers, stream: state\\.stream, end: state\\.head, fence \\};\\s*let \\(through, window\\) = \\(committed_head\\.cut\\(\\)\\.system_time, committed_head\\.meta\\.readable_window\\(\\)\\);\\s*let lane = snapshot\\.lane\\(snapshot\\.held_lane\\(through, window\\)\\.await\\?\\)\\.await\\?;\\s*snapshot\\.project\\(through, window, witnessed, lane\\)\\.await"
@@ -92,7 +92,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/retention.rs"
+        "rust/crates/writer-retention/src/retention.rs"
       ],
       "require": {
         "the version that stood as the window opened joins the holds of every floor": "let mut history = self\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.clone\\(\\);\\s*history\\.fold_publish\\(through, window, None\\);\\s*let opening = history\\.read_floor\\(\\);\\s*let standing = self\\.standing_at\\(opening\\)\\.await\\?;\\s*let held = window_lane\\(self\\.fenced\\(\\)\\?\\.map\\(\\|fence\\| fence\\.0\\), standing\\.map\\(\\|version\\| version\\.0\\)\\);\\s*let decided = self\\.head\\.meta\\.decided_through\\(\\);\\s*let recorded = self\\.lane\\(decided\\)\\.await\\?\\.and_then\\(\\|\\(_, time\\)\\| time\\);\\s*if !need_births\\(recorded\\.map\\(\\|time\\| time\\.0\\), opening\\.0\\) \\{\\s*return Ok\\(held\\.map\\(Version\\)\\);\\s*\\}[\\s\\S]*?Ok\\(lowest_lane\\(held, decided\\.map\\(\\|decided\\| decided\\.0\\), &births\\)\\.map\\(Version\\)\\)",

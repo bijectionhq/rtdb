@@ -15,8 +15,8 @@ pub mod incidents;
 pub mod flush_cut;
 pub mod image_export;
 pub mod opener;
-pub mod parked_floor;
-mod retention;
+#[cfg(test)]
+mod parked_floor_tests;
 pub mod policy;
 pub mod root_sizes;
 pub mod runtime;
@@ -24,7 +24,6 @@ mod pipeline;
 pub mod speculation;
 
 pub use opener::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts};
-pub use parked_floor::{ParkedFloor, ParkedFloorParts};
 pub use policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
     Drained, EquivocationRecorder, EquivocationReport, FollowerSeed, Narrowing, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, retired_suspension, Parked, PlannedPublisher, RegionExposure, Role, WriterHandle, WriterStatus,
@@ -47,5 +46,4 @@ pub use pipeline::restore::{BIRTH_EVIDENCE_MISSING, HiddenReceipt, JudgedStandin
 
 pub mod record_protection;
 pub use record_protection::DomainRecordKeys;
-pub mod reclaim;
 pub mod recovery;

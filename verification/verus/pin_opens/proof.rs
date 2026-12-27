@@ -18,7 +18,7 @@ mod selection;
 
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/floor_step.rs"]
 mod time_floor;
-#[path = "../../../rust/crates/writer/src/retention/floor_step.rs"]
+#[path = "../../../rust/crates/writer-retention/src/retention/floor_step.rs"]
 mod version_floor;
 
 mod laws;

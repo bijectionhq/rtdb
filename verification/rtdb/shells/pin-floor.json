@@ -102,7 +102,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/retention.rs"
+        "rust/crates/writer-retention/src/retention.rs"
       ],
       "require": {
         "the history floor keeps the oldest live pin and the hold of its lane": "let oldest_pin = head\\.meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_, pin\\)\\| pin\\.time\\)\\.chain\\(lane_time\\)\\.min\\(\\);\\s*let mut history = head\\.catalog\\(\\)\\.fold\\(\\)\\.clone\\(\\);\\s*history\\.fold_publish\\(through, window, oldest_pin\\);"

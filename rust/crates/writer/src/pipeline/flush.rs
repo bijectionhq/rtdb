@@ -12,7 +12,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{ProvenRoot, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_store::register::Db;
-use crate::retention::{RetentionSnapshot, floor_step::held_time};
+use rtdb_writer_retention::retention::{RetentionSnapshot, floor_step::held_time};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;
@@ -3071,7 +3071,7 @@ impl FlushRead<'_> {
         let log = &seat.log;
         if seat.segment().id != prepared.segment { return Err(no_writer()); }
         let now = Policy {
-            same_holds: prepared.snapshot.still_applies(self.database),
+            same_holds: self.database.retention_still_applies(&prepared.snapshot),
             same_floor: RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,
             same_pin: self.database.pinned_floor_time() == prepared.pin,
         };

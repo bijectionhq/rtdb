@@ -388,7 +388,7 @@ async fn walk_through_mode(
 /// Whether `error` says that nothing the walk can reach stands in for the damaged root. Any other refusal is its own.
 fn unanswered(error: &Anomaly, damaged: &Anomaly) -> bool {
     recovery_step::nothing_stands_in(
-        error.code == damaged.code, error.code == crate::errors::ROOT_MISSING, error.code == crate::errors::GENESIS_MISSING,
+        error.code == damaged.code, error.code == rtdb_writer_retention::errors::ROOT_MISSING, error.code == crate::errors::GENESIS_MISSING,
     )
 }
 
@@ -419,7 +419,7 @@ fn walk_step(segment: &SegmentRef, newest: Option<&ColdImage>, through: Option<L
 }
 
 fn missing_walk_root() -> Anomaly {
-    Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object")
+    Anomaly::from_code(rtdb_writer_retention::errors::ROOT_MISSING, "The root a genesis continues has no root object")
 }
 
 async fn read_walk_root(log: &DatabaseLog, store: &UnitStore, cp: &Checkpoint, listed: Option<u64>, end: Lsn) -> Result<ColdImage> {
@@ -749,7 +749,7 @@ mod tests {
 
     #[test]
     fn a_root_of_another_encoder_is_not_reported_as_damaged() {
-        let error = Anomaly::from_code(crate::errors::ROOT_MISSING, "no older root");
+        let error = Anomaly::from_code(rtdb_writer_retention::errors::ROOT_MISSING, "no older root");
         for (code, reported) in [
             (rtdb_fold_persisted::errors::FOLD_ENCODER, rtdb_fold_persisted::errors::FOLD_ENCODER),
             (rtdb_fold_persisted::errors::ROOT_MALFORMED, crate::errors::ROOT_DAMAGED),

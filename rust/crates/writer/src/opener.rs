@@ -21,7 +21,7 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod opener_step;
 
-use crate::parked_floor::{ParkedFloor, ParkedFloorParts};
+use rtdb_writer_retention::parked_floor::{ParkedFloor, ParkedFloorParts};
 use crate::pipeline::{WriterCore, seat::TerminalRead};
 use crate::{WriterOptions, WriterHandle};
 pub use crate::policy::{CensusFenceReader, ReservationLimitsReader, ReservationPolicy};
@@ -680,7 +680,7 @@ impl DatabaseOpener {
 /// Each database the opener opens asks the domain's [`DomainReclaim`] through this port, supplying a standalone
 /// [`DomainFloor`] so collection inspects parked floors independently of the opener.
 #[async_trait::async_trait]
-impl crate::reclaim::WriterReclaim for DatabaseOpener {
+impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         self.reclaim.admit_pending(&self.domain_floor(), db, through, digest).await
     }

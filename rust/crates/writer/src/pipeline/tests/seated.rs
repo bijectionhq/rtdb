@@ -6179,10 +6179,10 @@ async fn a_failover_keeps_publishing_the_published_root_it_opened_from() {
 }
 
 /// The writer's reclaim port with every erase job refused; each other call goes to `inner`.
-struct RefusedJobs(Arc<dyn crate::reclaim::WriterReclaim>);
+struct RefusedJobs(Arc<dyn rtdb_writer_retention::reclaim::WriterReclaim>);
 
 #[async_trait::async_trait]
-impl crate::reclaim::WriterReclaim for RefusedJobs {
+impl rtdb_writer_retention::reclaim::WriterReclaim for RefusedJobs {
     async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
         self.0.admit_pending(db, through, digest).await
     }

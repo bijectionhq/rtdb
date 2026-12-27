@@ -11946,3 +11946,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(writer): isolate index leases and publication staging (unverified)
   Run `cargo test --locked -p rtdb-writer-index`, `cargo test --locked -p rtdb-writer staging`, `cargo test --locked -p rtdb-writer publication` and `cargo test --locked -p rtdb-adapter-services status`.
   Verify the directory, staging allocation and publication proof areas and their shell bindings.
+
+- refactor(writer): separate retention snapshots and parked reclaim (unverified)
+  Run `cargo test --locked -p rtdb-writer-retention`, `cargo test --locked -p rtdb-writer parked_floor`, `cargo test --locked -p rtdb-writer floor_raise` and `cargo test --locked -p rtdb-writer --test erasure_suite`.
+  Verify the restorable-floor and parked-floor proofs and shell checks, including invalidation between projection and publication.

@@ -484,7 +484,7 @@ impl Cell {
     }
 }
 
-struct WriterParkedFloor(crate::ParkedFloor);
+struct WriterParkedFloor(rtdb_writer_retention::parked_floor::ParkedFloor);
 
 #[async_trait::async_trait]
 impl ParkedFloorReader for WriterParkedFloor {
@@ -502,7 +502,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_store::register::RegisterStore, objects: ObjectRetirement) -> ErasureStorage {
+pub(crate) fn erasure_storage(floor: &rtdb_writer_retention::parked_floor::ParkedFloor, registers: rtdb_store::register::RegisterStore, objects: ObjectRetirement) -> ErasureStorage {
     ErasureStorage::new(
         floor.domain(),
         Arc::clone(floor.store()),

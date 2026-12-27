@@ -1,7 +1,7 @@
 {
   "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the birth cuts of linked fork children after which nothing was decided. fenced_lane is another: the fence of a standing suspension, until an ordered raise passes it. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it. holds_stand says whether a projected floor may still be used: only while no hold, window, raise or restore changed since.",
   "caller_sources": [
-    "rust/crates/writer/src/retention.rs",
+    "rust/crates/writer-retention/src/retention.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/fork.rs"
   ],
@@ -9,29 +9,29 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::floor_step::fence_retired": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::need_births": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::window_lane": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::search_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::fence_retired": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::need_births": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::window_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::search_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::a_merged_lane_keeps_the_fence_and_the_window": "verification/verus/retention_floor/laws.rs",
-    "proof::floor_step::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::fenced_lane": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::lowest_lane": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::past_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::kept_floor": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::fenced_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::lowest_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::past_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::only_a_raise_passes_a_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_closing_cut_of_a_split_stays": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_later_decision_ends_every_birth_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_fence_of_a_suspension_stays": "verification/verus/retention_floor/laws.rs",
     "proof::laws::an_ordered_raise_ends_the_hold_of_a_fence": "verification/verus/retention_floor/laws.rs",
-    "proof::floor_step::holds_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::holds_opening": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::every_state_of_the_window_can_be_read": "verification/verus/retention_floor/laws.rs",
     "proof::laws::what_a_deletion_ended_goes_with_the_window": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_leap_keeps_the_state_before_it": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_leap_is_forgotten_a_window_later": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs",
-    "proof::floor_step::held_time": "rust/crates/writer/src/retention/floor_step.rs",
-    "proof::floor_step::holds_stand": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::floor_step::held_time": "rust/crates/writer-retention/src/retention/floor_step.rs",
+    "proof::floor_step::holds_stand": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::a_floor_is_dropped_when_any_hold_changed": "verification/verus/retention_floor/laws.rs",
     "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs"
   },
@@ -40,14 +40,14 @@
       "defect": "Releases the fence when its recording time is absent.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(time) => floor > time, None => false",
           "replace": "Some(time) => floor > time, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "fence_retired",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Omits a child's hold without evidence that the window keeps the decision.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(time) => opening > time, None => true",
           "replace": "Some(time) => opening > time, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "need_births",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "Chooses the larger version of two simultaneous holds.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "if cursor < version { after } else { standing }",
           "replace": "if cursor > version { after } else { standing }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "window_lane",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "Skips the search when the floor can advance.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "    opening > floor\n",
           "replace": "    opening < floor\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "search_opening",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "A linked child holds its birth cut after the parent moved on, so the parent keeps its history for ever.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(decided) => decided <= at,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "lowest_lane",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -125,14 +125,14 @@
       "defect": "A later birth cut takes the hold of the closing cut.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(held) => at < held,",
           "replace": "Some(held) => at > held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "lowest_lane",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -142,14 +142,14 @@
       "defect": "A hold above the readable version is taken instead of the lower one.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "if holds[i] < held { held = holds[i]; }",
           "replace": "if holds[i] > held { held = holds[i]; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "kept_floor",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -159,14 +159,14 @@
       "defect": "The floor falls below the one the owner raised.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "        Some(raised) => if held < raised { raised } else { held },\n        None => held,\n    }\n}\n\n/// The lowest version that `after`",
           "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// The lowest version that `after`"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "kept_floor",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "The birth version, which has no frame in this log, is recorded as a floor.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "position > opening && position > birth,",
           "replace": "position > opening && position >= birth,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "past_opening",
           "category": "postcondition not satisfied"
         }
@@ -193,14 +193,14 @@
       "defect": "The fence goes on holding history after an ordered raise passed it.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(raised) => raised <= fence,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "fenced_lane",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "A higher lane is kept instead of the fence below it, so the floor passes the fence.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(raised) => raised <= fence,",
           "replace": "Some(raised) => raised >= fence,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "fenced_lane",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "After a quiet time or a leap longer than the window, the state before the next commit can't be read any more, though it stood inside the window.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(at) => floor <= at && at < opening,",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "holds_opening",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "A commit that the floor has passed takes the floor back, over versions that a merge has dropped.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(at) => floor <= at && at < opening,",
           "replace": "Some(at) => at < opening,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "holds_opening",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "A commit inside the window keeps what ended before it.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "Some(at) => floor <= at && at < opening,",
           "replace": "Some(at) => floor <= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "holds_opening",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "A root records a time floor above the oldest read pin of this process.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "if let Some(at) = pin {\n        if at < floor { floor = at; }",
           "replace": "if let Some(at) = pin {\n        if at > floor { floor = at; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "held_time",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "A root records a time floor above the oldest recorded pin.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "if let Some(at) = recorded {\n        if at < floor { floor = at; }",
           "replace": "if let Some(at) = recorded {\n        if at < floor && at < readable && lane.is_none() { floor = at; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "held_time",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "A floor that was projected before a fork child came goes on the head, over the cut of that child.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
           "replace": "        && frozen.same_pins && frozen.same_scoped\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "holds_stand",
           "category": "postcondition not satisfied"
         }
@@ -329,12 +329,12 @@
       "defect": "A floor that was projected before a pin came goes on the head, over what the pin reads.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "frozen.same_fence && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
           "replace": "frozen.same_fence && frozen.same_scoped && frozen.same_forks\n}"
         },
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "        && frozen.same_pins && frozen.same_scoped && frozen.same_forks\n}",
           "replace": "        && frozen.same_scoped && frozen.same_forks\n}"
         }
@@ -351,12 +351,12 @@
       "defect": "Any later record drops the projected floor, so a busy writer never raises it and its history grows.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "frozen.same_log && frozen.end <= frozen.now &&",
           "replace": "frozen.same_log && frozen.end == frozen.now &&"
         },
         {
-          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "find": "frozen.same_log && frozen.now >= frozen.end &&",
           "replace": "frozen.same_log && frozen.now == frozen.end &&"
         }

@@ -31,7 +31,7 @@ pub trait WriterReclaim: Send + Sync {
     /// Deletes what the roots of `log`'s database retired that nothing current in its lineage still reaches, as of
     /// `head`, the head the writer's floor raise returned.
     async fn collect(
-        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.

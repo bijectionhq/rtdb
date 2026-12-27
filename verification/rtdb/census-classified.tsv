@@ -42960,13 +42960,13 @@ rust/crates/writer/src/opener.rs	archive_source	shell	names the store, domain an
 rust/crates/writer/src/opener.rs	arm_birth_erasures	shell	lists the ledger of each issuer and arms its job where arms_erase says so
 rust/crates/writer/src/opener.rs	collect	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	disposal_admitted	shell	passes the call on with its own arguments
-rust/crates/writer/src/opener.rs	dispose_ended	shell	passes the call on with its own arguments; open callees: dispose_ended (writer/src/reclaim.rs)
+rust/crates/writer/src/opener.rs	dispose_ended	shell	passes the call on with its own arguments; open callees: dispose_ended (writer-retention/src/reclaim.rs)
 rust/crates/writer/src/opener.rs	disposed	shell	passes the call on with its own arguments; open callees: is_disposed (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/opener.rs	domain_floor	shell	Wraps the opener’s parked_floor reader in an Arc for the DomainFloor port.
 rust/crates/writer/src/opener.rs	ended_member_reader	shell	passes the call on in the mode of an ended member
 rust/crates/writer/src/opener.rs	ended_receipt_directory	shell	names how the log stands for ended_receipts and replays an ended one
 rust/crates/writer/src/opener.rs	erase_retirement_windows	shell	passes the call on with its own arguments
-rust/crates/writer/src/opener.rs	erasure_behind	shell	passes the call on with its own arguments; open callees: erasure_behind (writer/src/reclaim.rs)
+rust/crates/writer/src/opener.rs	erasure_behind	shell	passes the call on with its own arguments; open callees: erasure_behind (writer-retention/src/reclaim.rs)
 rust/crates/writer/src/opener.rs	finish_ended_erasure	shell	takes the epoch of the head, replays the ended log and passes the call on
 rust/crates/writer/src/opener.rs	founder	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	import_image	shell	requires the recovery bucket and hands the image to the opened core
@@ -43002,10 +43002,10 @@ rust/crates/writer/src/opener.rs	unshared_buffers	shell	builds a buffer pool ove
 rust/crates/writer/src/opener.rs	writer_database	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	writer_state	shell	requires the recovery bucket, opens the core and creates its keys in this order
 rust/crates/writer/src/opener.rs	writerless_boundary	shell	opens the recorded cut and passes the call on
-rust/crates/writer/src/parked_floor.rs	committed	shell	confines storage to the lineage and opens the checked cold root with its catalogs
-rust/crates/writer/src/parked_floor.rs	parked_image	shell	maps the log head and cold image to typed parked-reader refusals
-rust/crates/writer/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
-rust/crates/writer/src/parked_floor.rs	retention_floor	shell	reads move and suspension fences and projects the selected snapshot lane
+rust/crates/writer-retention/src/parked_floor.rs	committed	shell	confines storage to the lineage and opens the checked cold root with its catalogs
+rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	maps the log head and cold image to typed parked-reader refusals
+rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
+rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads move and suspension fences and projects the selected snapshot lane
 rust/crates/writer/src/pipeline.rs	admit	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	admit_and_reclaim_start	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	after_grant	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
@@ -45037,13 +45037,13 @@ rust/crates/writer-index/src/publication/directory.rs	stage_new_part	shell	CoW-t
 rust/crates/writer-index/src/publication/directory.rs	stock_refusal	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_body	shell	CoW-tree staging publication directory shell delegating naming, slot layout, memory budgeting, and balance rules to directory_step, balance, stock, and publication_step
 rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_charge decides
-rust/crates/writer/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
-rust/crates/writer/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
-rust/crates/writer/src/reclaim.rs	evaluate_cold_gc_candidates	shell	decide_cold_gc_removal decides each candidate and reclaim_step keeps the decision
-rust/crates/writer/src/reclaim.rs	load_cold_manifest_inventory	shell	reads the manifests of the roots and then of the births
-rust/crates/writer/src/reclaim.rs	missing_cold_evidence_anomaly	shell	Formats missing reachability evidence in ROOT_MISSING after the reachability decision
-rust/crates/writer/src/reclaim.rs	record	shell	reclaim_step adds the decision to its list
-rust/crates/writer/src/reclaim.rs	register_manifests	shell	reads each named manifest and ends at the first that is unreadable
+rust/crates/writer-retention/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
+rust/crates/writer-retention/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
+rust/crates/writer-retention/src/reclaim.rs	evaluate_cold_gc_candidates	shell	decide_cold_gc_removal decides each candidate and reclaim_step keeps the decision
+rust/crates/writer-retention/src/reclaim.rs	load_cold_manifest_inventory	shell	reads the manifests of the roots and then of the births
+rust/crates/writer-retention/src/reclaim.rs	missing_cold_evidence_anomaly	shell	Formats missing reachability evidence in ROOT_MISSING after the reachability decision
+rust/crates/writer-retention/src/reclaim.rs	record	shell	reclaim_step adds the decision to its list
+rust/crates/writer-retention/src/reclaim.rs	register_manifests	shell	reads each named manifest and ends at the first that is unreadable
 rust/crates/writer/src/record_protection.rs	birth_address	shell	passes the call on with its own arguments
 rust/crates/writer/src/record_protection.rs	fault	shell	Reports the committed position and segment database to the incident sink and log
 rust/crates/writer/src/record_protection.rs	hex	shell	record_protection_step::hex_pair writes each byte
@@ -45107,15 +45107,15 @@ rust/crates/writer/src/recovery.rs	walk_step	shell	Projects the genesis link and
 rust/crates/writer/src/recovery.rs	walk_through	shell	passes the call on without a look
 rust/crates/writer/src/recovery.rs	walk_through_for_read	shell	passes the call on in the mode of a reader
 rust/crates/writer/src/recovery.rs	walk_through_mode	shell	lists the newest base, walks from it, and reports a damaged root where nothing_stands_in says so
-rust/crates/writer/src/retention.rs	fenced	shell	looks up suspension coordinates and passes the time and raise evidence to fence_retired and fenced_lane
-rust/crates/writer/src/retention.rs	held_lane	shell	joins holds with window_lane and observes the birth index for lowest_lane only where need_births requires it
-rust/crates/writer/src/retention.rs	held_position	shell	collects the version of the lane and of each live pin for kept_floor
-rust/crates/writer/src/retention.rs	lane	shell	reads the recording time of a supplied version while preserving both kinds of absence
-rust/crates/writer/src/retention.rs	project	shell	reads the holds and the time of the floor; past_opening and floor_time decide
-rust/crates/writer/src/retention.rs	readable_from	shell	folds the window with the oldest pin and reads the first version past it; held_from decides for an undated lane
-rust/crates/writer/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
-rust/crates/writer/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived
-rust/crates/writer/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
+rust/crates/writer-retention/src/retention.rs	fenced	shell	looks up suspension coordinates and passes the time and raise evidence to fence_retired and fenced_lane
+rust/crates/writer-retention/src/retention.rs	held_lane	shell	joins holds with window_lane and observes the birth index for lowest_lane only where need_births requires it
+rust/crates/writer-retention/src/retention.rs	held_position	shell	collects the version of the lane and of each live pin for kept_floor
+rust/crates/writer-retention/src/retention.rs	lane	shell	reads the recording time of a supplied version while preserving both kinds of absence
+rust/crates/writer-retention/src/retention.rs	project	shell	reads the holds and the time of the floor; past_opening and floor_time decide
+rust/crates/writer-retention/src/retention.rs	readable_from	shell	folds the window with the oldest pin and reads the first version past it; held_from decides for an undated lane
+rust/crates/writer-retention/src/retention.rs	recorded_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs)
+rust/crates/writer-retention/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived
+rust/crates/writer-retention/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
 rust/crates/writer/src/root_sizes.rs	drop	shell	Removes the reading for the dropped writer.
 rust/crates/writer/src/root_sizes.rs	largest	shell	Folds section sizes under the lock until the maximum cannot increase.
 rust/crates/writer/src/root_sizes.rs	set	shell	Replaces the section sizes of one open writer.

@@ -16,7 +16,7 @@ mod reads_step;
 mod zone_map_step;
 #[path = "../../../rust/crates/pg-codec/src/errors_step.rs"]
 mod errors_step;
-#[path = "../../../rust/crates/writer/src/parked_floor_step.rs"]
+#[path = "../../../rust/crates/writer-retention/src/parked_floor_step.rs"]
 mod parked_floor_step;
 
 mod laws;

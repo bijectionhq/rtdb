@@ -133,7 +133,6 @@ pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", 
 /// The newest root object of a database, or its birth object, does not open, and no older root with a whole log answers for
 /// it. `crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL` counts each open that meets it.
 pub const ROOT_DAMAGED: Code = public::CORRUPT_OBJECT.named("rtdb/root-damaged");
-pub const ROOT_MISSING: Code = Code::new("rtdb/root-missing", Kind::Fault(FaultKind::Internal));
 pub const ROOT_NAMES_UNSTORED: Code = Code::new("rtdb/root-names-unstored", Kind::Fault(FaultKind::Internal));
 pub const ROOT_OVERTAKEN: Code = Code::new("rtdb/root-overtaken", Kind::Busy(BusyKind::Busy));
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb/root-unsettled", Kind::Fault(FaultKind::Internal));

@@ -4,7 +4,7 @@
     "rust/crates/log/src/release_evidence.rs",
     "rust/crates/pg-codec/src/lib.rs",
     "rust/crates/session/src/connection/attached_session.rs",
-    "rust/crates/writer/src/retention.rs"
+    "rust/crates/writer-retention/src/retention.rs"
   ],
   "flags": [
     "--edition",
@@ -21,8 +21,8 @@
     "proof::argument_step::cell_of": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::overdrawn": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::attached_session_step::shared": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
-    "proof::retention_w36_step::held_from": "rust/crates/writer/src/retention/retention_w36_step.rs",
-    "proof::retention_w36_step::floor_time": "rust/crates/writer/src/retention/retention_w36_step.rs",
+    "proof::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
+    "proof::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
     "proof::laws::a_registration_covers_one_retirement": "verification/verus/w36_c05_steps/laws.rs",
     "proof::laws::a_fixed_value_keeps_its_type": "verification/verus/w36_c05_steps/laws.rs",
     "proof::laws::only_text_is_taken_as_text": "verification/verus/w36_c05_steps/laws.rs",
@@ -154,14 +154,14 @@
       "defect": "A lane without a time holds nothing before the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
           "find": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => i64::MIN,",
           "replace": "pub(super) fn held_from(recorded: Option<i64>) -> i64 {\n    match recorded {\n        Some(time) => time,\n        None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
           "function": "held_from",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "The time of a lane above the floor is told as that of the floor.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
           "find": "if after == position {",
           "replace": "if after >= position {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/retention/retention_w36_step.rs",
+          "file": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
           "function": "floor_time",
           "category": "postcondition not satisfied"
         }

@@ -174,7 +174,7 @@ pub struct WriterOptions {
     /// The record keys of the domain's databases, which fork filters are staged and opened under.
     pub record_keys: crate::DomainRecordKeys,
     /// The domain's collection and erase passes, as the writer asks for them.
-    pub reclaim: Arc<dyn crate::reclaim::WriterReclaim>,
+    pub reclaim: Arc<dyn rtdb_writer_retention::reclaim::WriterReclaim>,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
 }

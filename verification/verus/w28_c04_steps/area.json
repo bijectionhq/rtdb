@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the suspension register, the answer of a cold collection pass, the charge of a Flight SQL ticket and the staged writes over a read.",
   "caller_sources": [
     "rust/crates/typed-engine/src/suspension.rs",
-    "rust/crates/writer/src/reclaim.rs",
+    "rust/crates/writer-retention/src/reclaim.rs",
     "rust/crates/flight-sql/src/ticket.rs",
     "rust/crates/fold-persisted/src/read/partition_share.rs"
   ],
@@ -25,7 +25,7 @@
     "proof::suspension_step::replayed": "rust/crates/typed-engine/src/suspension_step.rs",
     "proof::suspension_step::may_state": "rust/crates/typed-engine/src/suspension_step.rs",
     "proof::suspension_step::is_borne_out": "rust/crates/typed-engine/src/suspension_step.rs",
-    "proof::reclaim_step::record": "rust/crates/writer/src/reclaim_step.rs",
+    "proof::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
     "proof::ticket_step::with_text": "rust/crates/flight-sql/src/ticket_step.rs",
     "proof::ticket_step::text": "rust/crates/flight-sql/src/ticket_step.rs",
     "proof::ticket_step::with_visible": "rust/crates/flight-sql/src/ticket_step.rs",
@@ -240,14 +240,14 @@
       "defect": "Drops a kept object from the answer of a pass.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/reclaim_step.rs",
+          "file": "rust/crates/writer-retention/src/reclaim_step.rs",
           "find": "Err(kept) => keep.push(kept),",
           "replace": "Err(_) => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/reclaim_step.rs",
+          "file": "rust/crates/writer-retention/src/reclaim_step.rs",
           "function": "record",
           "category": "postcondition not satisfied"
         }

@@ -1,0 +1,59 @@
+[package]
+name = "rtdb-writer-retention"
+description = "RTDB restorable floors, parked readers and reclaim coordination"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "logkeeper-effects/verus",
+    "rtdb-blob/verus",
+    "rtdb-budget/verus",
+    "rtdb-domain/verus",
+    "rtdb-dues/verus",
+    "rtdb-erase-ledger/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-frame-evidence/verus",
+    "rtdb-log/verus",
+    "rtdb-reclaim/verus",
+    "rtdb-tx/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+async-trait.workspace = true
+logkeeper-effects.workspace = true
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-catalog.workspace = true
+rtdb-domain.workspace = true
+rtdb-dues.workspace = true
+rtdb-erase-ledger.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-frame-evidence.workspace = true
+rtdb-keys.workspace = true
+rtdb-lineage.workspace = true
+rtdb-log.workspace = true
+rtdb-observe.workspace = true
+rtdb-reclaim.workspace = true
+rtdb-tx.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-blob = { workspace = true, features = ["test-support"] }
+rtdb-catalog = { workspace = true, features = ["test-support"] }
+rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
+rtdb-format.workspace = true
+rtdb-unit-store = { workspace = true, features = ["test-support"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

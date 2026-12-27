@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
     "rust/crates/index/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
-    "rust/crates/writer/src/parked_floor.rs"
+    "rust/crates/writer-retention/src/parked_floor.rs"
   ],
   "flags": [
     "--edition",
@@ -42,10 +42,10 @@
     "proof::claim_step::bound_size": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::bad_range": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
-    "proof::parked_floor_step::cold_image": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::projection_witness": "rust/crates/writer/src/parked_floor_step.rs",
+    "proof::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "proof::parked_floor_step::end_refusal": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "proof::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "proof::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
@@ -466,14 +466,14 @@
       "defect": "Reports a missing image as a deleted database.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    match image { None => Err(Refusal::NoWriter),",
           "replace": "    match image { None => Err(Refusal::Gone),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "cold_image",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "Loses the split-specific refusal.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    if split { Refusal::Ended }",
           "replace": "    if split { Refusal::Gone }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "end_refusal",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Projects a fresh floor while moving.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    if !moving { Floor::Project(witnessed) }",
           "replace": "    if moving { Floor::Project(witnessed) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "floor",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Drops the keeper witness during projection.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    Some(witnessed)",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "projection_witness",
           "category": "postcondition not satisfied"
         }

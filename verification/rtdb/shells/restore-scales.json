@@ -254,7 +254,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/retention.rs"
+        "rust/crates/writer-retention/src/retention.rs"
       ],
       "require": {
         "floor projection compares the requested version against the applied version frontier": "let head_version = self\\.stream\\.version\\(self\\.end\\)\\?;\\s*if Version\\(position\\) > head_version \\{\\s*return Ok\\(RestorableFloor::default\\(\\)\\);"

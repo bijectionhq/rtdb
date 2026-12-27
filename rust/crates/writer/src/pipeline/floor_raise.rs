@@ -94,7 +94,7 @@ impl WriterCore {
     }
 
     /// The lowest version whose history something outside the pins still needs, for a floor through `through` under `window`:
-    /// the fence of a standing suspension, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
+    /// the fence of a standing suspension, or the birth cut of a linked child ([`rtdb_writer_retention::retention::RetentionSnapshot::held_lane`]).
     pub(super) async fn history_lane(&self, through: Timestamp, window: Duration) -> Result<Option<Version>> {
         self.fork_history().retention_snapshot()?.held_lane(through, window).await
     }

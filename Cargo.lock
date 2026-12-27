@@ -6920,6 +6920,7 @@ dependencies = [
  "rtdb-value",
  "rtdb-writer",
  "rtdb-writer-index",
+ "rtdb-writer-retention",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6952,6 +6953,33 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-tx",
  "rtdb-typed-model",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-writer-retention"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-domain",
+ "rtdb-dues",
+ "rtdb-erase-ledger",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-frame-evidence",
+ "rtdb-keys",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-observe",
+ "rtdb-reclaim",
+ "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
  "tokio",

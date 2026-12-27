@@ -29,7 +29,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog:
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore};
-use crate::retention::{RetentionSnapshot, floor_step::{Frozen, holds_stand}};
+use rtdb_writer_retention::retention::RetentionSnapshot;
 use rtdb_fold_persisted::history::{inherited_bound, settlement::Settlement};
 use rtdb_fold_persisted::durable_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, StoredRoots, checkpoint_cut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
@@ -466,36 +466,17 @@ impl<'a> ForkHistory<'a> {
 
     pub(super) fn retention_snapshot(&self) -> Result<RetentionSnapshot> {
         let state = self.database.require_prefix()?;
-        Ok(RetentionSnapshot {
-            head: state.transactions.head().clone(),
-            buffers: Arc::clone(&self.database.buffers),
-            stream: state.stream,
-            end: state.head,
-            fence: self.database.suspension_fence(),
-        })
+        Ok(RetentionSnapshot::new(
+            state.transactions.head().clone(), Arc::clone(&self.database.buffers), state.stream, state.head,
+            self.database.suspension_fence(),
+        ))
     }
 }
 
-impl RetentionSnapshot {
-    /// Later batches extend the same time index. Holds and restore links can
-    /// change the selected version even when the frozen catalog is unchanged.
-    pub(super) fn still_applies(&self, database: &WriterCore) -> bool {
-        let Ok(state) = database.require_prefix() else { return false };
-        let current = &state.transactions.head().meta;
-        let prior = &self.head.meta;
-        holds_stand(Frozen {
-            same_log: state.stream == self.stream && current.placed() == prior.placed()
-                && current.inherited_birth_version() == prior.inherited_birth_version(),
-            end: self.end.0,
-            now: state.head.0,
-            same_line: current.restore_links().eq(prior.restore_links()),
-            same_window: current.readable_window() == prior.readable_window(),
-            same_raise: current.raised_floor() == prior.raised_floor(),
-            same_fence: database.suspension_fence() == self.fence,
-            same_pins: current.live_pins(None).eq(prior.live_pins(None)),
-            same_scoped: current.live_scoped_hold_floor(None) == prior.live_scoped_hold_floor(None),
-            same_forks: current.fork_pins().eq(prior.fork_pins()),
-        })
+impl WriterCore {
+    pub(super) fn retention_still_applies(&self, snapshot: &RetentionSnapshot) -> bool {
+        let Ok(state) = self.require_prefix() else { return false };
+        snapshot.still_applies(state.transactions.head(), state.stream, state.head, self.suspension_fence())
     }
 }
 

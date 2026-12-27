@@ -22,7 +22,7 @@ use rtdb_value::{
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}};
-use crate::retention::standing;
+use rtdb_writer_retention::retention::standing;
 
 #[path = "backup_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

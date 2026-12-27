@@ -2,7 +2,7 @@
   "summary": "A version that a pin holds can be opened by a read for as long as the pin holds: neither the version floor nor the time floor of any later root passes it. The pin has to record the time of the version that it holds. With the later time that somebody asked for, the floor keeps the version and refuses every read of it. That the writer records that time, and the admission of the pin, stays with the callers.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/backup.rs",
-    "rust/crates/writer/src/retention.rs",
+    "rust/crates/writer-retention/src/retention.rs",
     "rust/crates/history/src/basis.rs"
   ],
   "flags": [
@@ -14,7 +14,7 @@
     "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::time_floor::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
-    "proof::version_floor::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::version_floor::kept_floor": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::the_lowest_is_at_most_a_hold": "verification/verus/pin_opens/laws.rs",
     "proof::laws::a_root_leaves_the_time_of_a_pin": "verification/verus/pin_opens/laws.rs",
     "proof::laws::a_held_version_opens": "verification/verus/pin_opens/laws.rs",
