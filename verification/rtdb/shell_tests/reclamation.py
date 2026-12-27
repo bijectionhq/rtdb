@@ -523,13 +523,19 @@ class ReclamationShellTests(ShellCase):
             ("an unflushed loss keeps the selected projection when it changes the birth cause",
              "ColdRoot::Fork(fork.after_loss(lost))", "ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost, inherited: None }, ..fork })"),
             ("the birth root of a loss successor keeps no ciphertext under a record key of the lost database",
-             "        if let Some(image) = &mut self.filtered { image.sealed_filter = Bytes::new(); }\n", ""),
+             "pub shared: Option<CappedFork>,", "pub shared: Option<CappedFork>, pub sealed_filter: Bytes,"),
             ("a sharing birth registers under its actual catalog owner, and is refused once nothing else keeps the catalog, before publishing the root",
              "match (borrows(files, child.as_u128()), root) {", "match (borrows(Files::None, child.as_u128()), root) {"),
             ("disposal forgets the birth reference only after child and open edges leave",
              "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
+    def test_an_imported_birth_requires_its_empty_basis_for_loss_succession(self):
+        self.check_rejected_replacements(
+            "shard-lifecycle-guard", "a loss successor accepts only empty, inherited fork or imported births on their own basis",
+            "(ColdRoot::Imported(imported), RootBasis::Empty) => {", ("(ColdRoot::Imported(imported), _) => {",),
+        )
 
     def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
         self.check_rejected_replacements(
