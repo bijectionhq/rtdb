@@ -28,12 +28,7 @@ fn codec() -> impl Options {
 
 fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "invalid derivation registry") }
 
-/// A journal whose immutable installation birth is authenticated by its keeper.
-pub trait Attachment: PublicationJournal {
-    fn incarnation(&self) -> [u8; 16];
-}
-
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Destination {
     id: RegistrationId,
     generation: u64,
@@ -42,7 +37,7 @@ pub struct Destination {
 }
 
 impl Destination {
-    pub fn attachment(journal: &(impl Attachment + ?Sized)) -> io::Result<Self> {
+    pub fn attachment(journal: &(impl PublicationJournal + ?Sized)) -> io::Result<Self> {
         let bytes = journal.root()?;
         Ok(Self {
             id: Sha256::new_with_prefix(b"rtdb/attachment/v1").chain_update(journal.incarnation()).finalize().into(),
@@ -61,6 +56,7 @@ impl Destination {
     pub fn id(self) -> RegistrationId { self.id }
     pub fn generation(self) -> u64 { self.generation }
     pub fn head(self) -> Digest { self.head }
+    pub fn predecessor(self) -> Option<Digest> { self.populated.then_some(self.head) }
 
     pub fn admits(self, id: RegistrationId, entry: &Obligation) -> bool {
         self.id == id && entry.accepts(self.generation, self.head, self.populated)
@@ -113,7 +109,7 @@ pub enum Opened<N> {
     Journal(N),
 }
 
-impl<N: Attachment> Visit<N> {
+impl<N: PublicationJournal> Visit<N> {
     pub fn derivation(journal: N) -> io::Result<Self> {
         Ok(Destination::attachment(&journal)?.answer(Outcome::Derivation(journal)))
     }

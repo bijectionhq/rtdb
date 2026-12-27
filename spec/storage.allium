@@ -170,6 +170,11 @@
 -- An attachment decision must fit alongside the separate bound on the resulting full checkpoint and its framing.
 -- An uncertain attachment returns the keeper expectation for settlement after complete replay. Physical settlement cannot release a host reply.
 -- Derivation custody binds a source birth and one immutable output birth before publication.
+-- A journal grant binds its authenticated keeper incarnation, current generation and exact predecessor before decoding the image.
+-- This includes replay without selection and empty roots whose bytes alone cannot identify the destination.
+-- The exclusive local loan or hosted authority holds through the synchronous handoff.
+-- Selection requires a keeper checkpoint receipt from that incarnation and the proposed bytes in the next generation.
+-- A mismatched receipt or post-write observation leaves the exact proposal unresolved and releases no answer.
 -- An empty reservation is dormant and only the authenticated original empty destination permits cancellation.
 -- A locator is exclusive until a move, cancellation or release.
 -- A move requires the former locator and identical birth with no outstanding preparation.

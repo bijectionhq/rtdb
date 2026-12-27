@@ -4,8 +4,8 @@
 use std::io;
 
 use rtdb_derivation::{
-    checkpoint::{PublicationJournal, reconcile},
-    lifecycle::{self, Attachment, Opened, State},
+    checkpoint::{JournalSource, PublicationJournal, reconcile},
+    lifecycle::{self, Opened, State},
 };
 pub use rtdb_derivation::lifecycle::Destination;
 pub use rtdb_typed::replication::custody::{Obligation, Phase, RegistrationId, Rejection};
@@ -20,11 +20,29 @@ fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "invalid 
 
 fn rejected(reason: Rejection) -> CommitError { CommitError::Refused(io::Error::other(reason)) }
 
-impl Attachment for AttachmentJournal {
-    fn incarnation(&self) -> [u8; 16] { AttachmentJournal::incarnation(self) }
+// A local caller supplies the authenticated exclusive journal loan. Both
+// source forms enter transitions::capture, whose answer guard spans the
+// complete callback. No external authority can revoke that loan mid-call.
+macro_rules! local_publication {
+    ($owner:ty) => {
+        impl JournalSource for $owner {
+            fn authorize(&self, _: Destination) -> Result<(), Refusal> { Ok(()) }
+            fn prepared(&self, _: Option<[u8; 32]>, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
+            fn selected(&self, _: Destination) -> Result<(), Refusal> { Ok(()) }
+            fn excluded(&self, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
+            fn release<T, E>(&self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
+                Ok(send())
+            }
+        }
+    };
 }
 
+use rtdb_derivation::archive::Refusal;
+local_publication!(dyn Source + '_);
+local_publication!(super::LocalDatabase);
+
 impl PublicationJournal for AttachmentJournal {
+    fn incarnation(&self) -> [u8; 16] { AttachmentJournal::incarnation(self) }
     fn root(&self) -> io::Result<&[u8]> {
         if self.records() != 0 { return Err(invalid()); }
         AttachmentJournal::root(self)
@@ -53,6 +71,7 @@ pub struct Tracked<'a> {
 }
 
 impl PublicationJournal for Tracked<'_> {
+    fn incarnation(&self) -> [u8; 16] { self.journal.incarnation() }
     fn root(&self) -> io::Result<&[u8]> { PublicationJournal::root(self.journal) }
     fn generation(&self) -> u64 { self.journal.generation() }
     fn check_checkpoint(&self, bytes: usize) -> Result<(), CommitError> {

@@ -127,7 +127,7 @@ fn checkpoint<K: Contribution>(
     journal: &mut dyn PublicationJournal, predecessor: Option<&SourceTip>, tip: &SourceTip, held: &Held<K>,
 ) -> Result<(), Failure> {
     let mut image = codec().serialize(&held.image()).map_err(|_| Failure::Budget)?;
-    let result = derivation::checkpoint(journal, predecessor, tip, &image);
+    let result = derivation::checkpoint_held(journal, predecessor, tip, &image);
     image.fill(0);
     result.map(|_| ()).map_err(Failure::Publish)
 }
@@ -347,10 +347,15 @@ impl<P: Projection> Advance<'_, P> {
 /// bounded native pages. Checkpoint once under the final observation guard.
 /// Supplying a predecessor can never select a replacement population.
 pub async fn maintain<P: Projection, T>(
-    owner: &(impl PublicationSource + ?Sized), selection: Selection<'_>, projection: &P,
+    owner: &(impl derivation::JournalSource + ?Sized), selection: Selection<'_>, projection: &P,
     journal: &mut dyn PublicationJournal, predecessor: Option<&SourceTip>,
     release: impl FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>,
 ) -> Result<T, P::Error> {
+    let mut admitted = derivation::guard_journal(owner, journal).map_err(Failure::Read)?;
+    let journal = &mut admitted;
+    let release = |tip: &SourceTip, output: P::Output| -> Result<T, P::Error> {
+        owner.release(|| release(tip, output)).map_err(Failure::Read)?
+    };
     let goal = Goal::of(selection)?;
     let Some((prior, held)) = goal.registered(journal, predecessor)? else {
         return goal.install(owner, projection, journal, release).await;

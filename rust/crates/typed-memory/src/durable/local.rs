@@ -1236,7 +1236,7 @@ mod tests {
         let Ok(source::Continuation::Current(export)) = complete(source::resume(&db, &last, 3)) else {
             panic!("expected a current observation")
         };
-        export.publish(|tip, ()| derivation::checkpoint(&mut journal, None, &tip, b"private")).unwrap();
+        export.publish(|tip, ()| derivation::checkpoint(&db, &mut journal, None, &tip, b"private")).unwrap();
         drop(journal);
         for (tag, unit) in [(4u8, 2u8), (5, 3)] {
             let erase = Mutation::Erase(EraseUnits {
