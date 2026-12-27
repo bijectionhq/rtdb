@@ -167,10 +167,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-registers/src/records/fork.rs"
+        "rust/crates/cell-registers/src/records.rs"
       ],
       "require": {
-        "a discard keeps whether its fork has a filter and never which": "#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub struct ForkDiscardTarget \\{\\s+pub parent: Db,\\s+pub cut: rtdb_value::coord::TerminalCut,\\s+pub filtered: bool,\\s+#\\[serde\\([^\\n]*\\)\\]\\s+pub feed_key: Vec<u8>,\\s+\\}"
+        "a stored fork source carries only its parent and the terminal cut": "\\#\\[serde\\(deny_unknown_fields\\)\\]\\s+pub\\s+struct\\s+ForkSource\\s+\\{\\s+pub\\s+parent:\\s+Db,\\s+pub\\s+cut:\\s+rtdb_value::coord::TerminalCut,\\s+\\}"
       }
     },
     {

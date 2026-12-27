@@ -5186,8 +5186,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_a_discard_keeps_only_whether_its_fork_has_a_filter(self):
         for law, original, mutant in (
-            ("a discard keeps whether its fork has a filter and never which",
-             "    pub filtered: bool,\n", "    pub filter: Option<rtdb_history::fork_scope::ForkScopeFilter>,\n"),
+            ("a stored fork source carries only its parent and the terminal cut",
+             "pub struct ForkSource {\n    pub parent: Db,", "pub struct ForkSource {\n    pub parent: Db,\n    pub filter: Vec<u8>,"),
             ("a signed birth is discarded only by an order that knows whether it has a filter",
              "\n                || point.filter.is_some() != target.filtered", ""),
             ("an unsigned birth is discarded only by an order that knows whether it has a filter",
