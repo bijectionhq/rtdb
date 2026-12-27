@@ -33,7 +33,6 @@ rtdb-history.workspace = true
 rtdb-ipc.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true
-rtdb-layout.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-scratch.workspace = true

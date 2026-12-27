@@ -1337,7 +1337,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
-    writer.flush_read().publications().unwrap().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    writer.flush_read().publications().unwrap().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap()[&upload][0].claimant,
         rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch, projected: writer.head().cut().basis.version(), expires: 0 },
         "claimed before it was uploaded");
@@ -4919,7 +4919,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let sealing = cell.domain
         .sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_value::coord::WriterEpoch::GENESIS));
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = cell.copy_of(std::slice::from_ref(&orphan)).await;
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
@@ -5668,7 +5668,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let file = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
     let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_value::coord::WriterEpoch::GENESIS));
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     let stream = rtdb_frame_evidence::frame_header::FrameCoordinates::aligned(40);
@@ -6016,7 +6016,7 @@ async fn a_released_root_holds_only_the_files_it_names() {
     let store = cell.units();
     let tag = rtdb_unit_store::publication::UploadTag::writer(std::sync::Arc::clone(&store), DATABASE, rtdb_value::coord::WriterEpoch(epoch));
     let (keys, publication) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
-    publication.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unrelated.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+    publication.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unrelated.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
     keys.publish().await.unwrap();
 
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());

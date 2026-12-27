@@ -3607,7 +3607,7 @@ pub(super) mod publication_tests {
         ] {
             let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
             let unit = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-            publications.publication().store.put_unit(&unit, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+            publications.publication().store.put_unit(&unit, &rtdb_format::page_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
             let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
             assert_eq!(claims[&object][0].claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: epoch.epoch, projected: version, expires: u64::MAX }, "{name}");
         }

@@ -17,7 +17,7 @@ use rtdb_keys::{
     keyrings::{Keyring, Leaf, PAGE_BITS, key_error},
     names::{LineageId, UnitSeal},
 };
-use rtdb_layout::{ChunkOf, PageLayout};
+use rtdb_format::page_layout::{ChunkOf, PageLayout};
 use rtdb_seal::{
     Binding, FrameError, FrameHeader, FrameKeyProvider, Frames, KeyMaterial, KeySource, LeaseStopped,
     derive_unit_salt, frame_header_bytes, frame_page_count, frame_stored_length,
@@ -465,7 +465,7 @@ pub(crate) fn open_range(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_layout::{Chunk, FIXED_PAGE_BYTES};
+    use rtdb_format::page_layout::{Chunk, FIXED_PAGE_BYTES};
 
     use super::*;
 

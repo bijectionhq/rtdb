@@ -256,7 +256,7 @@ impl Fixture {
 
         let tag = UploadTag::erase_job(Arc::clone(&self.store), database, 1);
         let (keys, writer) = self.store.as_ref().clone().confined_to(LineageId(*founder.as_bytes())).publication(tag.clone());
-        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, bytes).await.unwrap();
+        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes).await.unwrap();
         keys.publish().await.unwrap();
         tag.release_all().await.unwrap();
     }
@@ -383,7 +383,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         let [payload, upload, damaged] = [staged, PhysicalObjectName { sequence: 8, ..staged }, PhysicalObjectName { sequence: 9, ..staged }]
             .map(|name| ObjectKey::new(name.to_string()).unwrap());
         for object in [&payload, &upload, &damaged] {
-            writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"late")).await.unwrap();
+            writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"late")).await.unwrap();
         }
         keys.publish().await.unwrap();
         let seals = [store.seal_of(&payload).await.unwrap(), store.seal_of(&upload).await.unwrap()];
@@ -628,7 +628,7 @@ async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replay
     let (second, writer) = store.as_ref().clone().confined_to(lineage).publication(tag.clone());
     let a = first.assign(&missing).await.unwrap().seal.ring();
     let unit = rtdb_unit_store::unit_name::UnitName::new(live.clone()).unwrap();
-    writer.put_unit(&unit, &rtdb_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
+    writer.put_unit(&unit, &rtdb_format::page_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
     first.publish().await.unwrap();
     second.publish().await.unwrap();
     let late = second.assign(&missing).await.unwrap().seal;
@@ -727,11 +727,11 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
 
     let crashed = UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
     let (_, first) = store.as_ref().clone().confined_to(lineage).publication(crashed);
-    let seal = first.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_layout::FIXED, bytes.clone()).await.unwrap()
+    let seal = first.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes.clone()).await.unwrap()
         .sealed.expect("unit sealed").seal;
     let adopter = UploadTag::erase_job(Arc::clone(&store), DATABASE, 2);
     let (adopter_keys, second) = store.as_ref().clone().confined_to(lineage).publication(adopter);
-    let adopted = second.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_layout::FIXED, bytes).await.unwrap();
+    let adopted = second.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_format::page_layout::FIXED, bytes).await.unwrap();
     assert_eq!(adopted.sealed.expect("unit sealed").seal, seal);
     adopter_keys.publish().await.unwrap();
     let keyrings = store.keys();
@@ -1214,7 +1214,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(store.admit_object(&key).await.is_err());
     let tag = UploadTag::erase_job(Arc::clone(&store), CHILD, 2);
     let (_, writer) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*CHILD.as_bytes())).publication(tag);
-    assert!(writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"new")).await.is_err());
+    assert!(writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"new")).await.is_err());
     assert!(!cell.raw.holds(&key).await);
 }
 
@@ -2591,7 +2591,7 @@ async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closu
     let claim = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 8, generation.get());
     let (uploads, writer) = store.as_ref().clone().confined_to(issuer).publication(claim);
     let object = ObjectKey::new(format!("~objects/{}/abandoned-swap", CHILD.simple())).unwrap();
-    writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"swap")).await.unwrap();
+    writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"swap")).await.unwrap();
     uploads.publish().await.unwrap();
     let collect = cell.reclamation(CHILD);
     let records = CollectionRecords::new(&store);
@@ -2836,7 +2836,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     let dead_page = ObjectKey::new(format!("catalog/{db_hex}/late-page")).unwrap();
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);
     let (keys, writer) = store.as_ref().clone().confined_to(LineageId(*CHILD.as_bytes())).publication(tag.clone());
-    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
+    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
     let ring = keys.ring().unwrap();
     keys.publish().await.unwrap();
     tag.release_all().await.unwrap();
@@ -3878,7 +3878,7 @@ mod erase_retirement {
         let tag = UploadTag::writer(Arc::new(staged.clone()), CHILD, WriterEpoch::GENESIS);
         let (keys, output) = staged.confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let object = ObjectKey::new(format!("~objects/{}/finished", CHILD.simple())).unwrap();
-        output.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"old")).await.unwrap();
+        output.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from_static(b"old")).await.unwrap();
         keys.publish().await.unwrap();
         writing.finish().await.unwrap();
         assert!(!stages.has_writers().await.unwrap());

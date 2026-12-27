@@ -9,7 +9,7 @@ use rtdb_value::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_layout::FIXED;
+use rtdb_format::page_layout::FIXED;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use crate::derived::StagedDerived;
 

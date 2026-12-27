@@ -30,7 +30,7 @@ use std::{
 };
 
 use logkeeper_effects::Entropy;
-use rtdb_layout::{FIXED_PAGE_BYTES, PageLayout};
+use rtdb_format::page_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
     Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, Sealed,
 };

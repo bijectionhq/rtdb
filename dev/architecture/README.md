@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -95,7 +95,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-layout`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and depends on no crate ([scalar.md](scalar.md)).
@@ -152,7 +152,7 @@ The storage adapter implements its journal and closure ports without granting ac
 It names no type of Logkeeper's contract: a birth is placed by the plain words of `LinePlace`.
 `rtdb-frame-evidence` owns what a reader proves from a signed Logkeeper frame: the frame header and its coordinates, commit proofs, the decision log's frames, writer fences, selected historical cuts, retained lineage pages, unborn proofs, the audit chain and the certificates.
 It stands in Foundation over `rtdb-history`, because clients and the embedded engine verify the same frames as the servers. It is internal to RTDB too.
-`rtdb-format` owns the trie encoding and layout, table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
+`rtdb-format` owns the trie encoding and layout, the pages and chunks that a sealed object is cut into (`page_layout`), table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns the pages of events in Arrow IPC files and their projection (`ipc`), the funded framing of a stored batch, funded diagnostics and their persisted JSON encoding.
 `rtdb-ipc` owns Arrow IPC messages under RTDB's memory accounts: what a message may make its decoder allocate, and the readers and writers of streams, schemas, files and file blocks.
 It knows no stored object and no protocol.

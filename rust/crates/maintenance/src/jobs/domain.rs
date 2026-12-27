@@ -1604,7 +1604,7 @@ mod tests {
             let data = write_file(pages[0].schema_ref(), pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_format::page_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
                 trie_key: Some(TrieKey::l0(tail.1)?.to_string()),
@@ -1761,7 +1761,7 @@ mod tests {
             let data = write_file(page.schema_ref(), &[page.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_format::page_layout::FIXED, metadata.into()).await?;
             let unit_set = if lost {
                 Some(publication::PhysicalObject { name: Some(name(sequence + 2).history_name().into()), sha256: Some(vec![7; 32]),
                     length: Some(9), ..Default::default() })
@@ -1979,7 +1979,7 @@ mod tests {
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
         };
         let stored_data = store.put_unit(&unit(name(1))?, &ARROW_FILE, arrow_bytes.into()).await?;
-        let stored_meta = store.put_unit(&unit(name(2))?, &rtdb_layout::FIXED, meta_bytes.into()).await?;
+        let stored_meta = store.put_unit(&unit(name(2))?, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await?;
         let warm_key = TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?;
         let warm_file = publication::File {
             data: Some(object(name(1), stored_data)),

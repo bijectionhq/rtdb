@@ -6,7 +6,7 @@ use imbl::{OrdMap, ordmap::DiffItem};
 use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_value::coord::SpaceId};
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_value::object::ObjectRef;
-use rtdb_layout::FIXED;
+use rtdb_format::page_layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};

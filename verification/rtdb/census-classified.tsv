@@ -22768,12 +22768,12 @@ rust/crates/lang/src/value_ops.rs	sql_eq_in_timezone	shell	thin value-ops wrappe
 rust/crates/lang/src/value_ops.rs	sql_eq_list_views	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	sql_eq_values	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
 rust/crates/lang/src/value_ops.rs	timestamp_micros	shell	thin value-ops wrapper delegating timestamp cast routing, float-list widths/visibility/reuse/copy sizing, SQL list equality length, decimal term scale checks, and Arrow formatting reservations to value_ops_step
-rust/crates/layout/src/lib.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/layout/src/lib.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/layout/src/lib.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/layout/src/lib.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/layout/src/lib.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
-rust/crates/layout/src/lib.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	layout	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	layout_bytes	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	length	shell	thin shell delegating paging layout rules to verified layout_step
+rust/crates/format/src/page_layout.rs	new	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/lineage/src/birth_records.rs	checked_statement	shell	checks the statement against the configured Control
 rust/crates/lineage/src/birth_records.rs	database_destroyed	shell	asks the key home for the recorded founder retirement
 rust/crates/lineage/src/birth_records.rs	decode	shell	decodes the stored birth and reconstructs its UUID

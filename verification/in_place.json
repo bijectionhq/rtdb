@@ -52457,6 +52457,10 @@
         "rtdb_format::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
+        "rtdb_format::page_layout::layout_step::fixed_needs_empty_page": "rust/crates/format/src/page_layout/layout_step.rs",
+        "rtdb_format::page_layout::layout_step::fixed_page_count": "rust/crates/format/src/page_layout/layout_step.rs",
+        "rtdb_format::page_layout::layout_step::layout_pages_valid": "rust/crates/format/src/page_layout/layout_step.rs",
+        "rtdb_format::page_layout::layout_step::next_fixed_page_len": "rust/crates/format/src/page_layout/layout_step.rs",
         "rtdb_format::page_limit::footprint::combined": "rust/crates/format/src/page_limit/footprint.rs",
         "rtdb_format::page_limit::footprint::fixed": "rust/crates/format/src/page_limit/footprint.rs",
         "rtdb_format::page_limit::footprint::offsets": "rust/crates/format/src/page_limit/footprint.rs",
@@ -55956,6 +55960,30 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "count == rows && first == low && high ==",
           "replace": "count == rows && first >= low && high =="
+        },
+        "layout_fixed_needs_empty_page_inverted": {
+          "function": "rtdb_format::page_layout::layout_step::fixed_needs_empty_page",
+          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "find": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count == 0\n}",
+          "replace": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count != 0\n}"
+        },
+        "layout_fixed_page_count_zero_returns_zero": {
+          "function": "rtdb_format::page_layout::layout_step::fixed_page_count",
+          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "find": "    if length == 0 {\n        1\n    } else {",
+          "replace": "    if length == 0 {\n        0\n    } else {"
+        },
+        "layout_next_fixed_page_len_ignores_cap": {
+          "function": "rtdb_format::page_layout::layout_step::next_fixed_page_len",
+          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "find": "    if remaining >= FIXED_PAGE_BYTES {\n        FIXED_PAGE_BYTES\n    } else {\n        remaining\n    }",
+          "replace": "    remaining"
+        },
+        "layout_pages_valid_accepts_empty_page": {
+          "function": "rtdb_format::page_layout::layout_step::layout_pages_valid",
+          "file": "rust/crates/format/src/page_layout/layout_step.rs",
+          "find": "    page_count > 0 && !any_page_empty\n}",
+          "replace": "    page_count > 0\n}"
         }
       }
     },
@@ -73224,40 +73252,6 @@
           "file": "rust/crates/lang/src/env_step.rs",
           "find": "    (principal, path, database, version)\n",
           "replace": "    (principal, path, version, database)\n"
-        }
-      }
-    },
-    "rust/crates/layout": {
-      "required": {
-        "rtdb_layout::layout_step::fixed_needs_empty_page": "rust/crates/layout/src/layout_step.rs",
-        "rtdb_layout::layout_step::fixed_page_count": "rust/crates/layout/src/layout_step.rs",
-        "rtdb_layout::layout_step::layout_pages_valid": "rust/crates/layout/src/layout_step.rs",
-        "rtdb_layout::layout_step::next_fixed_page_len": "rust/crates/layout/src/layout_step.rs"
-      },
-      "controls": {
-        "layout_fixed_needs_empty_page_inverted": {
-          "function": "rtdb_layout::layout_step::fixed_needs_empty_page",
-          "file": "rust/crates/layout/src/layout_step.rs",
-          "find": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count == 0\n}",
-          "replace": "pub fn fixed_needs_empty_page(page_count: usize) -> bool {\n    page_count != 0\n}"
-        },
-        "layout_fixed_page_count_zero_returns_zero": {
-          "function": "rtdb_layout::layout_step::fixed_page_count",
-          "file": "rust/crates/layout/src/layout_step.rs",
-          "find": "    if length == 0 {\n        1\n    } else {",
-          "replace": "    if length == 0 {\n        0\n    } else {"
-        },
-        "layout_next_fixed_page_len_ignores_cap": {
-          "function": "rtdb_layout::layout_step::next_fixed_page_len",
-          "file": "rust/crates/layout/src/layout_step.rs",
-          "find": "    if remaining >= FIXED_PAGE_BYTES {\n        FIXED_PAGE_BYTES\n    } else {\n        remaining\n    }",
-          "replace": "    remaining"
-        },
-        "layout_pages_valid_accepts_empty_page": {
-          "function": "rtdb_layout::layout_step::layout_pages_valid",
-          "file": "rust/crates/layout/src/layout_step.rs",
-          "find": "    page_count > 0 && !any_page_empty\n}",
-          "replace": "    page_count > 0\n}"
         }
       }
     },

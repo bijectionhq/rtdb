@@ -11,7 +11,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
-use rtdb_layout::Paging;
+use rtdb_format::page_layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
@@ -63,7 +63,7 @@ pub async fn stage_recovery_image(image: &CertifiedImage, lineage: LineageId) ->
         let unit = &units[at];
         let key = ObjectKey::new(unit.name.as_str())?;
         let name = UnitName::new(key.clone())?;
-        let stored = writer.put_unit(&name, &rtdb_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
+        let stored = writer.put_unit(&name, &rtdb_format::page_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
         let (source, staged) = memory_step::recovery_seals(unit.sealed_digest, stored.sha256);
         digests.insert(key, RecoveryDigest { source, staged });
         next = memory_step::following_unit(at, units.len());
@@ -148,7 +148,7 @@ fn publisher_for(units: &UnitStore, lineage: LineageId, database: Option<uuid::U
 
 #[cfg(test)]
 mod tests {
-    use rtdb_layout::FIXED;
+    use rtdb_format::page_layout::FIXED;
     use rtdb_store::ObjectRead;
 
     use super::*;

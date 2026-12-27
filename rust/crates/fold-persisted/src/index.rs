@@ -1470,7 +1470,7 @@ mod tests {
         let sec_name = PhysicalObjectName { sequence: 1, ..producer };
         let sec_key = ObjectKey::new(sec_name.to_string()).unwrap();
         let stored = store
-            .put_unit(&UnitName::new(sec_key.clone()).unwrap(), &rtdb_layout::FIXED, encoded.into())
+            .put_unit(&UnitName::new(sec_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, encoded.into())
             .await
             .unwrap();
         let object = PublishedObject {
@@ -1543,7 +1543,7 @@ mod tests {
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let object_key = ObjectKey::new(name.to_string()).unwrap();
         let stored = store
-            .put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, encoded.into())
+            .put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, encoded.into())
             .await
             .unwrap();
         let object = PublishedObject {
@@ -1630,7 +1630,7 @@ mod tests {
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let object_key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_layout::FIXED, whole.encode().into()).await.unwrap();
+        let stored = store.put_unit(&UnitName::new(object_key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, whole.encode().into()).await.unwrap();
         assert!(stored.length > 4 << 20);
         let object = PublishedObject {
             name: name.history_name(), key: object_key, view: None,
@@ -1669,7 +1669,7 @@ mod tests {
         let producer: PhysicalObjectName = producer.parse().unwrap();
         let name = PhysicalObjectName { sequence: 1, ..producer };
         let key = ObjectKey::new(name.to_string()).unwrap();
-        let stored = store.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, section.encode().into()).await.unwrap();
+        let stored = store.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_format::page_layout::FIXED, section.encode().into()).await.unwrap();
         assert!(stored.length > 4 << 20, "the run is read by pages");
         PublishedObject {
             name: name.history_name(), key, view: None,

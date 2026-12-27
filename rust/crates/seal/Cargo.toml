@@ -10,11 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-layout/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
-rtdb-layout.workspace = true
+# The page layout alone. A crate below the storage formats links no Parquet codec.
+rtdb-format = { path = "../format", default-features = false }
 bytes.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true

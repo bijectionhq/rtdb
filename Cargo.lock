@@ -3835,7 +3835,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-reclaim",
  "rtdb-schema-vocab",
  "rtdb-scratch",
@@ -4280,7 +4279,6 @@ dependencies = [
  "rtdb-index-witness",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
@@ -4580,7 +4578,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim",
@@ -4624,7 +4621,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
@@ -4823,7 +4819,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
@@ -4872,7 +4867,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-ipc",
- "rtdb-layout",
  "rtdb-schema-vocab",
  "rtdb-value",
  "serde",
@@ -5342,13 +5336,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-layout"
-version = "0.1.0"
-dependencies = [
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
@@ -5455,7 +5442,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-observe",
  "rtdb-read-tiers",
@@ -5702,7 +5688,6 @@ dependencies = [
  "rtdb-ipc",
  "rtdb-keys",
  "rtdb-lang",
- "rtdb-layout",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
@@ -5855,7 +5840,6 @@ dependencies = [
  "rtdb-frame-evidence",
  "rtdb-index",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim",
@@ -5882,10 +5866,10 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-effects",
+ "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-unit-store",
  "rtdb-value",
  "tokio",
@@ -6023,7 +6007,7 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "rtdb-effects",
- "rtdb-layout",
+ "rtdb-format",
  "rtdb-seal",
  "rtdb-value",
  "tempfile",
@@ -6038,7 +6022,7 @@ dependencies = [
  "bytes",
  "rtdb-crypto",
  "rtdb-effects",
- "rtdb-layout",
+ "rtdb-format",
  "rtdb-value",
  "sha2 0.10.9",
  "subtle",
@@ -6493,7 +6477,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
@@ -6600,7 +6583,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-ipc",
  "rtdb-keys",
- "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",

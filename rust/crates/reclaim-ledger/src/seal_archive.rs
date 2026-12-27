@@ -216,11 +216,11 @@ impl<'a> Archive<'a> {
         let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
         let mut length = bytes.len() as u64;
-        let stored = match sealing.put_unit(&name, &rtdb_layout::FIXED, bytes.clone()).await {
+        let stored = match sealing.put_unit(&name, &rtdb_format::page_layout::FIXED, bytes.clone()).await {
             Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
                 let kept = self.kept_pack(sealing, range, &bytes).await?;
                 length = kept.len() as u64;
-                sealing.put_unit(&name, &rtdb_layout::FIXED, kept).await?
+                sealing.put_unit(&name, &rtdb_format::page_layout::FIXED, kept).await?
             }
             stored => stored?,
         };

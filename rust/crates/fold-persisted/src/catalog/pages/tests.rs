@@ -1,6 +1,6 @@
 use rtdb_store::ObjectRead;
 
-use rtdb_layout::FIXED;
+use rtdb_format::page_layout::FIXED;
 use {rtdb_budget::memory::MemoryBudget, rtdb_catalog::publish::Publication};
 
 use super::*;

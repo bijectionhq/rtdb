@@ -1,6 +1,6 @@
 //! The `rtdb-seal` page layout of a stored Parquet file (`impl Paging for ParquetFile`).
 //!
-//! Maps Apache Parquet's physical byte layout 1-to-1 onto `rtdb-layout::PageLayout`:
+//! Maps Apache Parquet's physical byte layout 1-to-1 onto `PageLayout`:
 //! - Page 0: `[0..4]` leading `"PAR1"` magic (`ChunkOf::Page`).
 //! - Pages `1..=num_row_groups`: one RTDB page per Parquet Row Group, with each `ColumnChunk`
 //!   (ordered by byte offset) emitted as `ChunkOf::Column(col_idx)` and any inter-chunk or
@@ -14,7 +14,8 @@ use std::io::SeekFrom;
 
 use pages_step::Fault;
 use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData, ParquetMetaDataReader, RowGroupMetaData};
-use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
+use crate::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek};
+use crate::errors::PAGE_LAYOUT;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{PARQUET_MAGIC, tail::footer_place};

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_catalog::proto::publication;
 use rtdb_file_rewrite::{HeldUnits, findings::{self, EvidenceRewrite}, page_values::{patch_basis, patch_block_slots, patch_metadata}};
 use rtdb_value::object::PhysicalObjectName;
-use rtdb_layout::{FIXED, Paging};
+use rtdb_format::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::{CatalogTrie, RecordedUnits};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

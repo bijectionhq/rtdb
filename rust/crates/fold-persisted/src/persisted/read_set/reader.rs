@@ -2595,7 +2595,7 @@ mod batch_tests {
                 let data_unit = UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap();
                 let meta_unit = UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap();
                 let stored_data = storage.object_store().put_unit(&data_unit, &ARROW_FILE, data_bytes.into()).await.unwrap();
-                let stored_meta = storage.object_store().put_unit(&meta_unit, &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+                let stored_meta = storage.object_store().put_unit(&meta_unit, &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
                 CatalogTrie::published(&publication::File {
                     data: Some(publication::PhysicalObject {
@@ -2821,7 +2821,7 @@ mod batch_tests {
         let data_key = ObjectKey::new(data_name.to_string()).unwrap();
         let meta_key = ObjectKey::new(meta_name.to_string()).unwrap();
         let stored_data = units.writer().put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data_bytes.into()).await.unwrap();
-        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &rtdb_layout::FIXED, meta_bytes.into()).await.unwrap();
+        let stored_meta = units.writer().put_unit(&UnitName::new(meta_key).unwrap(), &rtdb_format::page_layout::FIXED, meta_bytes.into()).await.unwrap();
 
         let trie = CatalogTrie::published(&publication::File {
             data: Some(publication::PhysicalObject {
@@ -3108,7 +3108,7 @@ mod batch_tests {
             .unwrap();
         let stored_meta = storage
             .object_store()
-            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_layout::FIXED, meta_bytes.into())
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_format::page_layout::FIXED, meta_bytes.into())
             .await
             .unwrap();
         let trie = CatalogTrie::published(&publication::File {

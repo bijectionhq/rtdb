@@ -787,7 +787,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     let epoch = writer.authority().unwrap().epoch;
     let (keys, sealing) = writer.options.units.publication(UploadTag::writer(world.cell.store.clone(), DATABASE, epoch));
     let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
-    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from(section)).await.unwrap();
+    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_format::page_layout::FIXED, Bytes::from(section)).await.unwrap();
     keys.publish().await.unwrap();
     let found = Box::pin(world.found(&needles)).await;
     for name in ["row.key", "row.value"] {

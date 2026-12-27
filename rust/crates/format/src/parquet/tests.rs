@@ -7,7 +7,7 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, FieldRef, Fields};
 use parquet::{arrow::ArrowWriter, file::{metadata::KeyValue, properties::{EnabledStatistics, WriterProperties}}};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_layout::{ChunkOf, PageLayout, Paging};
+use crate::page_layout::{ChunkOf, PageLayout, Paging};
 use rtdb_value::{
     decimal_text::DecimalValue,
     id::Iid,
@@ -827,7 +827,7 @@ fn parquet_paging_tiles_header_row_groups_and_footer_and_refuses_malformed_files
     assert!(refused(&huge_footer_len), "overflowing footer length refused");
 
     assert_eq!(
-        rtdb_layout::FIXED.layout_bytes(&bytes).unwrap(),
+        crate::page_layout::FIXED.layout_bytes(&bytes).unwrap(),
         PageLayout::fixed(bytes.len() as u64)
     );
 }

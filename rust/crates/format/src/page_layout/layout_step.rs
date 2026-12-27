@@ -1,4 +1,4 @@
-//! Pure verified paging layout rules for `rtdb-layout`.
+//! Pure verified paging layout rules for `page_layout`.
 //!
 //! `verification/verus/infra_small_crates` mounts this file and Cargo Verus checks it in-place.
 

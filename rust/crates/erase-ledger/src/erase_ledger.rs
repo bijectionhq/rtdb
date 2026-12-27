@@ -25,7 +25,7 @@ use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, Pr
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_keys::keyrings::{L_KEY, LeaseClock};
-use rtdb_layout::FIXED;
+use rtdb_format::page_layout::FIXED;
 use rtdb_fold_core::erasure::{
     Closes, EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, RunsOfUnits, admit_publication,

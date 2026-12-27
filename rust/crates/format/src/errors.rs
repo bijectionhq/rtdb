@@ -283,3 +283,5 @@ mod tests {
         assert_eq!(CORRUPT_TRIE_METADATA.stored(Anomaly::from_code(READ_FAILED, "disk")).code, READ_FAILED);
     }
 }
+/// A page layout has an empty page, or none that tile the object.
+pub const PAGE_LAYOUT: Code = Code::new("rtdb.layout/page-layout", Kind::Incorrect(IncorrectKind::Invalid));
