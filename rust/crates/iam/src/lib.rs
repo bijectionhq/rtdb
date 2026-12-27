@@ -32,7 +32,7 @@ pub mod acts;
 pub mod storage_rights;
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use logkeeper::locator::{Part, cluster_prefixes, scope_prefixes};
+use logkeeper_proto::locator::{Part, cluster_prefixes, scope_prefixes};
 use logkeeper_contract::{ClusterId, ScopeId};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};

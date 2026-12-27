@@ -5133,7 +5133,6 @@ dependencies = [
 name = "rtdb-iam"
 version = "0.1.0"
 dependencies = [
- "logkeeper",
  "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-blob",
@@ -5141,7 +5140,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-identity",
  "rtdb-keys",
- "rtdb-log",
  "rtdb-store",
  "rtdb-value",
  "serde_json",

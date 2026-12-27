@@ -955,6 +955,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(dues): separate deadline reviews and share index stage expiry vocabulary (unverified)**
   Owes dues, writer, deadline index, cell-due, transaction and memory reporter tests and the affected static and proof gates.
+
+- **refactor(iam): derive keeper grants from the protocol locator (unverified)**
+  Owes IAM scope, prefix parity and storage rights tests against the pinned Logkeeper protocol and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

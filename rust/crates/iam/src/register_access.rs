@@ -5,7 +5,7 @@ mod register_access_step;
 
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, accounts::CELL_ACCOUNTS};
-use rtdb_log::scoped_head::HeadCensus;
+use logkeeper_proto::locator::HEAD_ROOT;
 use rtdb_store::register::{GrantClass, RegisterFamily};
 
 use super::{Condition, Reach, RegisterNamespace, RegisterSelection, Resource, Statement, Store, register_resource};
@@ -74,7 +74,7 @@ pub(super) fn control() -> Vec<Statement> {
         ("ControlKeeperEvidenceList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![Resource::AllKeeperEvidence]))),
         ("ControlHeadCensusList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Log)],
-            Some(Condition::Prefixes(vec![Resource::Root(Store::Log, HeadCensus::PREFIX)]))),
+            Some(Condition::Prefixes(vec![Resource::Root(Store::Log, HEAD_ROOT)]))),
         ("ControlTerminalPrincipalRevocationList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
             Some(Condition::Prefixes(vec![REVOCATION.resource()]))),
     ].into_iter().map(|(sid, actions, resources, condition)| {

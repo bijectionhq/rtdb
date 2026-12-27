@@ -224,7 +224,7 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
     let policy = section(None, "log_bucket");
     let address = log_ref("d1");
     let group = logkeeper_contract::GroupRef { cluster: address.cluster, owner: address.owner };
-    for key in [logkeeper::locator::directory_head_key(&group), logkeeper::locator::directory_delta_key(&group, 1)] {
+    for key in [logkeeper_proto::locator::directory_head_key(&group), logkeeper_proto::locator::directory_delta_key(&group, 1)] {
         let denied = |request: &[(&str, &str)]| !s3_decisions(&policy, "s3:PutObject", &format!("{LOG}/{key}"), request).is_empty();
         assert!(denied(&[("aws:SecureTransport", "true")]), "{key}");
         assert!(!denied(&[("aws:SecureTransport", "true"), ("s3:if-match", "etag")]), "{key}");
@@ -604,15 +604,15 @@ fn logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain() {
     let written = |domain| {
         let log = log_ref(domain);
         [
-            logkeeper::locator::head_key(&log),
-            logkeeper::locator::retirement_directory_key(&log.owner.scope),
-            logkeeper::locator::MaintenanceCursor::Retirement.key(&log),
-            logkeeper::locator::MaintenanceCursor::Orphan.key(&log),
+            logkeeper_proto::locator::head_key(&log),
+            logkeeper_proto::locator::retirement_directory_key(&log.owner.scope),
+            logkeeper_proto::locator::MaintenanceCursor::Retirement.key(&log),
+            logkeeper_proto::locator::MaintenanceCursor::Orphan.key(&log),
         ]
     };
     let mut cases = written("d1").map(|key| (key, &swapped[..])).to_vec();
     cases.extend(written("d2").map(|key| (key, &[][..])));
-    cases.push((logkeeper::locator::head_annex_key(&log_ref("d1"), "installed-keepers"), &[][..]));
+    cases.push((logkeeper_proto::locator::head_annex_key(&log_ref("d1"), "installed-keepers"), &[][..]));
     for (key, expected) in cases {
         let key = format!("{LOG}/{key}");
         let writes = node.iter().filter(|statement| {
@@ -692,21 +692,21 @@ fn a_pool_root_writes_only_its_own_pool() {
 
 #[test]
 fn control_can_list_and_read_the_physical_heads() {
-    use rtdb_log::scoped_head::HeadCensus;
+    use logkeeper_proto::locator::HEAD_ROOT;
 
     let control = section(None, "control");
     let census = statement(&control, "ControlHeadCensusList");
     assert_eq!(census["Effect"], "Allow");
     assert_eq!(strings(&census["Action"]), ["s3:ListBucket"]);
     assert_eq!(strings(&census["Resource"]), [LOG]);
-    assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": [HeadCensus::PREFIX]}}));
-    let key = logkeeper::locator::head_key(&log_ref("domain"));
-    assert!(key.starts_with(HeadCensus::PREFIX));
+    assert_eq!(census["Condition"], json!({"StringLike": {"s3:prefix": [HEAD_ROOT]}}));
+    let key = logkeeper_proto::locator::head_key(&log_ref("domain"));
+    assert!(key.starts_with(HEAD_ROOT));
     let get = statement(&control, "ControlHeadCensusRead");
     assert_eq!(get["Effect"], "Allow");
     assert_eq!(strings(&get["Action"]), ["s3:GetObject"]);
     let [pattern] = <[String; 1]>::try_from(strings(&get["Resource"])).unwrap();
-    assert_eq!(pattern, format!("{LOG}/{}*", HeadCensus::PREFIX));
+    assert_eq!(pattern, format!("{LOG}/{}*", HEAD_ROOT));
     assert!(covers(&pattern, &format!("{LOG}/{key}")));
     let evidence = statement(&control, "ControlKeeperEvidence");
     assert_eq!(strings(&evidence["Action"]), ["s3:GetObject"]);
@@ -805,7 +805,7 @@ fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&s
 
 #[test]
 fn effective_log_bucket_policy_preserves_conditional_heads_and_maintenance_cursors() {
-    use logkeeper::locator::{MaintenanceCursor, head_key, retirement_directory_key};
+    use logkeeper_proto::locator::{MaintenanceCursor, head_key, retirement_directory_key};
 
     let keys = |domain| {
         let log = log_ref(domain);
@@ -850,11 +850,11 @@ fn effective_log_bucket_policy_preserves_conditional_heads_and_maintenance_curso
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &absent));
     }
     let zone = logkeeper_contract::Zone::new("euw1-az1").unwrap();
-    let hint = |cell| format!("{LOG}/{}", logkeeper::locator::hint_members_key(cell, &zone, logkeeper_proto::HintBucket::ROOT));
+    let hint = |cell| format!("{LOG}/{}", logkeeper_proto::locator::hint_members_key(cell, &zone, logkeeper_proto::HintBucket::ROOT));
     assert!(s3_allowed(&node, "s3:GetObject", &hint("c1"), &tls));
     assert!(!s3_allowed(&node, "s3:GetObject", &hint("c12"), &tls));
     // A node reads which keeper builds its cell admits for every segment it places, and never states it.
-    let admission = |cell| format!("{LOG}/{}_admission", logkeeper::locator::hint_prefix(cell));
+    let admission = |cell| format!("{LOG}/{}_admission", logkeeper_proto::locator::hint_prefix(cell));
     assert!(s3_allowed(&node, "s3:GetObject", &admission("c1"), &tls));
     assert!(!s3_allowed(&node, "s3:GetObject", &admission("c12"), &tls));
     for context in [&set, &absent] {
