@@ -904,7 +904,7 @@ The table says what is registered. A run record says what passed.
 | [`box_tree`](../verus/box_tree/area.json) | 129 | 112 | `rust/crates/geometry/src/arcs/owners.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nearest.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs`, `rust/crates/geometry/src/spatial_tree/tiles.rs`, `rust/crates/geometry/src/spatial_tree/walks.rs` |
 | [`branch_pieces`](../verus/branch_pieces/area.json) | 2 | 4 | `rust/crates/eval/src/pieces.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |
-| [`budget_level`](../verus/budget_level/area.json) | 46 | 64 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs`, `rust/crates/budget/src/memory/turns/step.rs` |
+| [`budget_level`](../verus/budget_level/area.json) | 46 | 67 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs`, `rust/crates/budget/src/memory/turns/step.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/ipc/src/buffer_layout.rs` |
 | [`built_rows`](../verus/built_rows/area.json) | 5 | 7 | `rust/crates/columnar/src/builders/row_ends.rs` |
 | [`burst_route`](../verus/burst_route/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/writer/route_step.rs` |

@@ -57,6 +57,21 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_full_budget_reports_the_request_instead_of_usage": {
+      "defect": "Report the requested bytes as the observed usage on refusal.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "None => Err(Denied::Full { level, bytes, shown }),", "replace": "None => Err(Denied::Full { level, bytes, shown: bytes }),"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "raise_target", "category": "postcondition not satisfied"}]
+    },
+    "a_lease_overflow_reports_local_exhaustion": {
+      "defect": "Report a full local budget when the local limit passed and the payer's lease overflowed.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "None => Err(Denied::TooLarge { level, bytes }),", "replace": "None => Err(Denied::Full { level, bytes, shown }),"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "grow_lease", "category": "postcondition not satisfied"}]
+    },
+    "an_excessive_return_retains_the_balance": {
+      "defect": "Keep the entire observed balance when the release exceeds it.",
+      "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "if released > balance { return 0; }", "replace": "if released > balance { return balance; }"}],
+      "expect": [{"file": "rust/crates/budget/src/memory/levels.rs", "function": "remaining", "category": "postcondition not satisfied"}]
+    },
     "a_successful_exchange_forgets_its_increment": {
       "defect": "Report success after exchanging the observed count for itself.",
       "mutate": [{"file": "rust/crates/budget/src/memory/levels.rs", "find": "match books.raise(level, current, next) {", "replace": "match books.raise(level, current, current) {"}],
