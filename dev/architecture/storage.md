@@ -1,5 +1,7 @@
 # Storage subsystem
 
+[Embedded composition](embedded.md) specifies the target contract for typed decisions over one local keeper.
+
 Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`.
 
 ## Scope and invariants
