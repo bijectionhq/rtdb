@@ -30482,6 +30482,8 @@
     },
     "rust/crates/deploy-config": {
       "required": {
+        "rtdb_deploy_config::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs",
+        "rtdb_deploy_config::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
         "rtdb_deploy_config::secret::secret_step::is_single": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::names_something": "rust/crates/deploy-config/src/secret_step.rs",
@@ -30489,6 +30491,18 @@
         "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs"
       },
       "controls": {
+        "w22_c06_process_first_relative": {
+          "function": "rtdb_deploy_config::process_step::first_relative",
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "find": "        Some(\"deployment.local.identity.privateKey\")",
+          "replace": "        None"
+        },
+        "w22_c06_process_local_compaction": {
+          "function": "rtdb_deploy_config::process_step::local_compaction",
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "find": "    true\n",
+          "replace": "    false\n"
+        },
         "w22_c06_secret_is_single": {
           "function": "rtdb_deploy_config::secret::secret_step::is_single",
           "file": "rust/crates/deploy-config/src/secret_step.rs",

@@ -1,7 +1,8 @@
 {
-  "summary": "Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound.",
+  "summary": "Pure steps for submission envelopes, process defaults, local paths, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound.",
   "caller_sources": [
     "rust/crates/typed/src/submit/envelope.rs",
+    "rust/crates/deploy-config/src/lib.rs",
     "rust/crates/deploy-config/src/secret.rs",
     "rust/crates/geometry/src/trajectory.rs",
     "rust/crates/geometry/src/trajectory/simplify.rs",
@@ -17,6 +18,8 @@
     "silent",
     "--verify-module",
     "envelope_step",
+    "--verify-module",
+    "process_step",
     "--verify-module",
     "secret_step",
     "--verify-module",
@@ -78,7 +81,9 @@
     "proof::laws::a_fraction_is_a_number": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_fence_never_outlives_its_certificate": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_checkpoint_is_the_boundary_of_one_end": "verification/verus/w22_c06_steps/laws.rs",
-    "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs"
+    "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs",
+    "proof::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
+    "proof::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs"
   },
   "controls": {
     "w22_c06_envelope_records_fit": {
@@ -706,6 +711,40 @@
         {
           "file": "rust/crates/typed/src/judge/bounds/moved.rs",
           "function": "blocks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_process_local_compaction": {
+      "defect": "Disables compaction when the setting is absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "find": "    true\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "function": "local_compaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_process_first_relative": {
+      "defect": "Allows a relative private key when every earlier path is absolute.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "find": "        Some(\"deployment.local.identity.privateKey\")",
+          "replace": "        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/process_step.rs",
+          "function": "first_relative",
           "category": "postcondition not satisfied"
         }
       ]

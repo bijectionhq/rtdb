@@ -8,6 +8,8 @@ use std::{fmt::Debug, net::SocketAddr, path::PathBuf};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_yaml::Value as Yaml;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod process_step;
 pub mod secret;
 
 /// The deployment and leaves interpreted by the consumer of a process document.
@@ -117,7 +119,7 @@ pub struct NodeProcess<T: Fields> {
     #[serde(default)]
     pub drain_per_second: Option<u32>,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
-    #[serde(default = "enabled")]
+    #[serde(default = "process_step::local_compaction")]
     pub local_compaction: bool,
     /// The node's allocation limit; unbounded when absent.
     #[serde(default)]
@@ -270,8 +272,6 @@ pub struct ControlProcess<T: Fields> {
     pub engine: Yaml,
 }
 
-fn enabled() -> bool { true }
-
 impl<T: Fields> Config<T> {
     pub fn parse(text: &str) -> Result<Self, serde_yaml::Error> {
         serde_yaml::from_str(text)
@@ -333,17 +333,46 @@ pub struct FileKeyHome {
 
 impl Local {
     pub fn validate_paths(&self) -> Result<(), String> {
-        for (field, path) in [
-            ("deployment.local.directory", &self.directory),
-            ("deployment.local.keys.directory", &self.keys.directory),
-            ("deployment.local.trust", &self.trust),
-            ("deployment.local.identity.certificate", &self.identity.certificate),
-            ("deployment.local.identity.privateKey", &self.identity.private_key),
-        ] {
-            if !path.is_absolute() {
-                return Err(format!("{field} must be an absolute path"));
-            }
+        let paths = process_step::AbsolutePaths {
+            directory: self.directory.is_absolute(),
+            keys: self.keys.directory.is_absolute(),
+            trust: self.trust.is_absolute(),
+            certificate: self.identity.certificate.is_absolute(),
+            private_key: self.identity.private_key.is_absolute(),
+        };
+        match process_step::first_relative(paths) {
+            Some(field) => Err(format!("{field} must be an absolute path")),
+            None => Ok(()),
         }
-        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_paths_report_the_first_relative_field_in_document_order() {
+        let absolute = std::env::current_dir().unwrap();
+        let mut local = Local {
+            directory: "data".into(),
+            keys: FileKeyHome { directory: "keys".into() },
+            trust: "trust".into(),
+            identity: CertificateFiles { certificate: "cert".into(), private_key: "key".into() },
+            keepers: Keepers { zones: vec![], quiet_ms: 0, clock_bounds: None },
+            domain: String::new(),
+        };
+        let refusal = |field: &str| Err(format!("deployment.local.{field} must be an absolute path"));
+        assert_eq!(local.validate_paths(), refusal("directory"));
+        local.directory = absolute.join("data");
+        assert_eq!(local.validate_paths(), refusal("keys.directory"));
+        local.keys.directory = absolute.join("keys");
+        assert_eq!(local.validate_paths(), refusal("trust"));
+        local.trust = absolute.join("trust");
+        assert_eq!(local.validate_paths(), refusal("identity.certificate"));
+        local.identity.certificate = absolute.join("cert");
+        assert_eq!(local.validate_paths(), refusal("identity.privateKey"));
+        local.identity.private_key = absolute.join("key");
+        assert_eq!(local.validate_paths(), Ok(()));
     }
 }
