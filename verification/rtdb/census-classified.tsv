@@ -203,8 +203,8 @@ rust/crates/adapter-api/src/evidence/purge.rs	put_bytes	shell	feeds the length w
 rust/crates/adapter-api/src/evidence/purge.rs	put_optional	shell	feeds the optional_time tag and timestamp bytes to the digest
 rust/crates/adapter-api/src/evidence/purge.rs	receipt_digest	shell	passes the receipt with its retirement to content_digest; open callees: content_digest (this file)
 rust/crates/adapter-api/src/evidence/purge.rs	seal	shell	binds the computed receipt digest to the pool signer and saves the signature
-rust/crates/adapter-api/src/evidence/purge.rs	verify	shell	delegates to verify_accepting with the default key home policy
-rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies the signature and passes the exact activation, receipt image and requested home to signed_receipt and check.
+rust/crates/adapter-api/src/evidence/purge.rs	verify	shell	delegates to verify_accepting with the default assurance policy
+rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies the signature and passes the exact activation, receipt image and requested assurance to signed_receipt and check.
 rust/crates/adapter-api/src/evidence/read_selection.rs	decode_cbor	shell	Reads the activation, cell, pool and fixed digest between is_seal and finish_seal.
 rust/crates/adapter-api/src/evidence/read_selection.rs	digest	shell	Checks selection_cut and hashes the original query digest, framed cut and framed certificate with only the selection seal cleared
 rust/crates/adapter-api/src/evidence/read_selection.rs	encode_cbor	shell	Writes the four signed fields in order under seal_items.
@@ -765,8 +765,8 @@ rust/crates/adapter-api/src/typed/purge.rs	invalid_surface	shell	names the refus
 rust/crates/adapter-api/src/typed/purge.rs	kept_total_from_wire	shell	decodes the identity of a kept total
 rust/crates/adapter-api/src/typed/purge.rs	kept_total_to_wire	shell	copies the identity of a kept total
 rust/crates/adapter-api/src/typed/purge.rs	kept_totals	shell	borrows the admitted native identities
-rust/crates/adapter-api/src/typed/purge.rs	key_home_from_wire	shell	maps the wire kind of a key home; an unknown one is refused
-rust/crates/adapter-api/src/typed/purge.rs	key_home_to_wire	shell	names the kind of key home on the wire
+rust/crates/adapter-api/src/typed/purge.rs	assurance_from_wire	shell	maps the wire value of an erasure assurance; an unknown one is refused
+rust/crates/adapter-api/src/typed/purge.rs	assurance_to_wire	shell	names the erasure assurance on the wire
 rust/crates/adapter-api/src/typed/purge.rs	log_hold_from_wire	shell	decodes one hold and refuses a database that the receipt does not name
 rust/crates/adapter-api/src/typed/purge.rs	log_hold_to_wire	shell	copies one log hold
 rust/crates/adapter-api/src/typed/purge.rs	log_holds_from_wire	shell	purge_step::log_is_held and purge_step::holds_admitted decide; decodes each hold
@@ -21569,7 +21569,7 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	held	shell	asks the key home wh
 rust/crates/keys/src/keyrings/lineage_secrets.rs	held_state	shell	names the state of a held entry for the steps that decide
 rust/crates/keys/src/keyrings/lineage_secrets.rs	keep	shell	drives the verified run over the key home
 rust/crates/keys/src/keyrings/lineage_secrets.rs	key	shell	gives the key of a family, leased or read from the replica
-rust/crates/keys/src/keyrings/lineage_secrets.rs	kind	shell	reads the settings of both buckets and passes them to the steps that attest
+rust/crates/keys/src/keyrings/lineage_secrets.rs	assurance	shell	reads the settings of both buckets and passes them to the steps that attest
 rust/crates/keys/src/keyrings/lineage_secrets.rs	lineage_secret	shell	derives the secret of a family from its key
 rust/crates/keys/src/keyrings/lineage_secrets.rs	new	shell	holds the parts of the keyring
 rust/crates/keys/src/keyrings/lineage_secrets.rs	not_kept	shell	puts the refusal of a keep into words

@@ -2814,7 +2814,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         retired: None,
         log_holds: Vec::new(),
         lost_regions: Vec::new(),
-        key_home: 0,
+        erasure_assurance: 0,
     };
     let unproven = proto::EraseUnproven {
         erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051,

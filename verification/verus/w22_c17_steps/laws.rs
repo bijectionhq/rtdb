@@ -67,23 +67,23 @@ fn purge_reencodes(items: u64, form: purge_step::Seal<'_, &[u8]>, finished: bool
     }
 }
 
-fn purge_requires_the_signed_home(activation: u64, selected: u64, digest: [u8; 32], home: i32, attested: i32) {
+fn purge_requires_the_signed_assurance(activation: u64, selected: u64, digest: [u8; 32], assurance: i32, attested: i32) {
     match purge_step::signed_receipt(activation, selected, digest) {
         Some(signed) => {
             assert(activation == selected);
-            let strict = purge_step::check(signed, digest, Some(attested), home);
-            let any = purge_step::check(signed, digest, None, home);
-            assert(strict is Ok <==> home == attested);
+            let strict = purge_step::check(signed, digest, Some(attested), assurance);
+            let any = purge_step::check(signed, digest, None, assurance);
+            assert(strict is Ok <==> assurance == attested);
             assert(any is Ok);
         },
         None => assert(activation != selected),
     }
 }
 
-fn changed_content_precedes_key_home(signed: [u8; 32], computed: [u8; 32], home: i32, required: Option<i32>)
+fn changed_content_precedes_assurance(signed: [u8; 32], computed: [u8; 32], assurance: i32, required: Option<i32>)
     requires signed != computed,
 {
-    let refused = purge_step::check(signed, computed, required, home);
+    let refused = purge_step::check(signed, computed, required, assurance);
     assert(refused == Err(purge_step::Fault::Content));
 }
 

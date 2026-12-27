@@ -202,16 +202,17 @@ A regional replacement answers for its source too, although the source's ledger 
 The image also names, by issuer and position, each other open erase whose rows an entry of the source names (Verus area `image_names`): one that the source resolved, one that it has resolved in part so far, and one of its own that came with a native transaction and so has no operation. The import keeps no record of those. It only has to mask them.
 An erase of whole rows closes no unit, so no import accepts an image that names one, also where it came with a native transaction. The database is shown as not covered until that erase has its receipt.
 The import refuses the image unless the replacement is born masked under every one of them with every unit (`image_export::answered_erases`). Otherwise its own files would hold the erased rows. So no file of the replacement holds them, and the import keeps each erase at `erase-carried/<domain>/<issuer>/<position>`. The receipt rests on the statements that the lost regions are destroyed (`settlement/carried.rs`). Until each is on record the erase stays pending and names those regions.
-Such a receipt states no key home, so a verifier that accepts attested key homes alone refuses it.
+Such a receipt states no erasure assurance, so a verifier that accepts distributed, attested custody alone refuses it.
 `ErasureIssuedByAncestor` is left for a position for which nothing kept speaks, and for an ancestry of which a birth record is gone. In the embedded engine that is `rtdb.adapter/erase-issued-by-ancestor`.
 
-The receipt states where its keys lay (`PurgeReceipt.key_home`): in two attested buckets or in local files.
-A purge over local files proves nothing, because nothing shows that a deleted key left no readable copy on the disk.
-The kind comes from the opened key home (`rtdb_keys::keyrings::PublicationKeyHome::kind`) and not from the deployment's configuration.
-The home reads the settings of its own two buckets before it says attested. The versioning alone does not tell them apart: Logkeeper's file bucket also answers that it was never versioned.
-It says what was found when the store opened, not what somebody changed later, and it does not speak for the key home of a lost region.
-`rtdb_adapter_api::evidence::purge::verify` refuses every other kind and a receipt that states none. `verify_accepting` with `AcceptedKeyHomes::Any` is for development over local files.
-The field is a section of its own in the sealed content, written only where the kind is stated. So an older receipt keeps its digest, and a verifier that does not know the field refuses a receipt that states it.
+The receipt states what its key custody assures (`PurgeReceipt.erasure_assurance`, `rtdb_domain::erasure_assurance::ErasureAssurance`): `DistributedAttested` or `Local`.
+The class is the whole of what a customer sees. Which medium holds the keys, and how many buckets it has, is a detail of the deployment provider and no part of the receipt.
+A purge under `Local` proves nothing, because nothing shows that a destroyed key left no readable copy on the host.
+The class comes from the opened key custody (`rtdb_keys::keyrings::PublicationKeyHome::assurance`) and not from the deployment's configuration.
+Today's cloud provider earns `DistributedAttested` with two buckets: `HomeMedium::assurance` reads the settings of both (`CompanionBucket` in `rtdb-deploy`) and maps a clean pair onto the class. The versioning alone does not tell them apart: a file bucket also answers that it was never versioned.
+It says what was found when the store opened, not what somebody changed later, and it does not speak for the custody of a lost region.
+`rtdb_adapter_api::evidence::purge::verify` refuses every other class and a receipt that states none. `verify_accepting` with `AcceptedAssurance::Any` is for development over local custody.
+The field is a section of its own in the sealed content, written only where the class is stated. So a receipt that states none has no such section, and a verifier that does not know the field refuses a receipt that states it.
 
 Status used to read the live settlement again even after publication, and that could turn a purged erase back to pending: a swap of a pass that was already running changes the set of keyrings, and the successor of a member that is lost later joins the members without evidence of its own.
 Neither brings content back, and whoever was told that their data is gone must not hear the opposite later.

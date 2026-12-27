@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
-use rtdb_domain::key_home::KeyHomeKind;
+use rtdb_domain::erasure_assurance::ErasureAssurance;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, PurgeReport, Retirement, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
@@ -46,7 +46,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
         }),
         log_holds: evidence.log_holds.iter().map(log_hold_to_wire).collect(),
         lost_regions: evidence.lost_regions.iter().map(lost_region_to_wire).collect(),
-        key_home: key_home_to_wire(evidence.key_home) as i32,
+        erasure_assurance: assurance_to_wire(evidence.erasure_assurance) as i32,
     }
 }
 
@@ -128,11 +128,11 @@ fn lost_region_to_wire(lost: &DestroyedLostRegion) -> proto::purge_receipt::Lost
     }
 }
 
-fn key_home_to_wire(home: Option<KeyHomeKind>) -> proto::KeyHomeKind {
-    match home {
-        None => proto::KeyHomeKind::Unspecified,
-        Some(KeyHomeKind::AttestedBuckets) => proto::KeyHomeKind::AttestedBuckets,
-        Some(KeyHomeKind::LocalFiles) => proto::KeyHomeKind::LocalFiles,
+fn assurance_to_wire(assurance: Option<ErasureAssurance>) -> proto::ErasureAssurance {
+    match assurance {
+        None => proto::ErasureAssurance::Unspecified,
+        Some(ErasureAssurance::DistributedAttested) => proto::ErasureAssurance::DistributedAttested,
+        Some(ErasureAssurance::Local) => proto::ErasureAssurance::Local,
     }
 }
 
@@ -298,7 +298,7 @@ fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased:
         durable_settlement,
         log_holds,
         lost_regions,
-        key_home: key_home_from_wire(receipt.key_home)?,
+        erasure_assurance: assurance_from_wire(receipt.erasure_assurance)?,
         family_mask_digest: purge_step::read_mask(&receipt.family_mask_digest).map_err(|_| invalid_receipt())?,
         retired: receipt.retired.as_ref().map(retirement_from_wire).transpose()?,
     })
@@ -333,11 +333,11 @@ fn kept_total_from_wire(total: &proto::purge_receipt::KeptTotal) -> Result<KeptT
     })
 }
 
-fn key_home_from_wire(home: i32) -> Result<Option<KeyHomeKind>, Status> {
-    Ok(match proto::KeyHomeKind::try_from(home).map_err(|_| invalid_receipt())? {
-        proto::KeyHomeKind::Unspecified => None,
-        proto::KeyHomeKind::AttestedBuckets => Some(KeyHomeKind::AttestedBuckets),
-        proto::KeyHomeKind::LocalFiles => Some(KeyHomeKind::LocalFiles),
+fn assurance_from_wire(assurance: i32) -> Result<Option<ErasureAssurance>, Status> {
+    Ok(match proto::ErasureAssurance::try_from(assurance).map_err(|_| invalid_receipt())? {
+        proto::ErasureAssurance::Unspecified => None,
+        proto::ErasureAssurance::DistributedAttested => Some(ErasureAssurance::DistributedAttested),
+        proto::ErasureAssurance::Local => Some(ErasureAssurance::Local),
     })
 }
 
@@ -586,7 +586,7 @@ mod tests {
             lost_regions: vec![DestroyedLostRegion {
                 cell: "east-cell".into(), region: "east".into(), loss: [4; 16], recorded_at: Timestamp(880), statement: [6; 32],
             }],
-            key_home: Some(KeyHomeKind::LocalFiles),
+            erasure_assurance: Some(ErasureAssurance::Local),
             retired: Some(Retirement { floor: 16, digest: [9; 32] }),
             durable_settlement: Some(DurableSettlement {
                 members: [

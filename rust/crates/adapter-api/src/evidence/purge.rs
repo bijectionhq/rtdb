@@ -22,15 +22,15 @@ use sha2::{Digest as _, Sha256};
 use crate::data::v1 as proto;
 
 const PURGE_SEAL: Code = Code::new("rtdb.adapter/purge-seal", Kind::Incorrect(IncorrectKind::Invalid));
-const PURGE_KEY_HOME: Code = Code::new("rtdb.adapter/purge-key-home", Kind::Incorrect(IncorrectKind::Invalid));
+const PURGE_ASSURANCE: Code = Code::new("rtdb.adapter/purge-assurance", Kind::Incorrect(IncorrectKind::Invalid));
 
-/// Which key homes a verifier takes a purge from.
+/// Which erasure assurances a verifier takes a purge under.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum AcceptedKeyHomes {
-    /// Two attested buckets. A receipt that states local files, or nothing, is refused.
+pub enum AcceptedAssurance {
+    /// Distributed, attested key custody. A receipt that states local custody, or nothing, is refused.
     #[default]
-    Attested,
-    /// Any, stated or not. For development over local files and for receipts that are older than the statement.
+    DistributedAttested,
+    /// Any, stated or not. For development over local custody.
     Any,
 }
 
@@ -203,9 +203,9 @@ fn content_digest(receipt: &proto::PurgeReceipt, retirement: Option<&proto::purg
         hash.update(b"requested\0");
         hash.update(requested.to_be_bytes());
     }
-    if step::states_home(receipt.key_home, proto::KeyHomeKind::Unspecified as i32) {
-        hash.update(b"key-home\0");
-        hash.update(receipt.key_home.to_be_bytes());
+    if step::states_assurance(receipt.erasure_assurance, proto::ErasureAssurance::Unspecified as i32) {
+        hash.update(b"erasure-assurance\0");
+        hash.update(receipt.erasure_assurance.to_be_bytes());
     }
     hash.finalize().into()
 }
@@ -219,23 +219,23 @@ pub fn seal(receipt: &mut proto::PurgeReceipt, cell: &str, pool: &str, signer: &
 }
 
 /// Verifies `receipt`'s seal under the pool signer `slot`, and answers what it signed, whose cell and pool the caller
-/// checks against the database it asked. The purge must rest on a key home of two attested buckets.
+/// checks against the database it asked. The purge must rest on distributed, attested key custody.
 pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<PurgeSeal> {
-    verify_accepting(receipt, slot, AcceptedKeyHomes::default())
+    verify_accepting(receipt, slot, AcceptedAssurance::default())
 }
 
-/// [`verify`] with the caller's own choice of key homes.
-pub fn verify_accepting(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot, homes: AcceptedKeyHomes) -> Result<PurgeSeal> {
+/// [`verify`] with the caller's own choice of erasure assurances.
+pub fn verify_accepting(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot, accepted: AcceptedAssurance) -> Result<PurgeSeal> {
     let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
     let unbound = || Anomaly::from_code(PURGE_SEAL, "The purge receipt's seal does not bind its content");
     let signed = step::signed_receipt(statement.activation, slot.version(), statement.receipt).ok_or_else(unbound)?;
-    let required = match homes {
-        AcceptedKeyHomes::Attested => Some(proto::KeyHomeKind::AttestedBuckets as i32),
-        AcceptedKeyHomes::Any => None,
+    let required = match accepted {
+        AcceptedAssurance::DistributedAttested => Some(proto::ErasureAssurance::DistributedAttested as i32),
+        AcceptedAssurance::Any => None,
     };
-    step::check(signed, receipt_digest(receipt), required, receipt.key_home).map_err(|fault| match fault {
+    step::check(signed, receipt_digest(receipt), required, receipt.erasure_assurance).map_err(|fault| match fault {
         step::Fault::Content => unbound(),
-        step::Fault::KeyHome => Anomaly::from_code(PURGE_KEY_HOME, "The purge does not rest on two attested key buckets"),
+        step::Fault::Assurance => Anomaly::from_code(PURGE_ASSURANCE, "The purge does not rest on distributed, attested key custody"),
     })?;
     Ok(statement)
 }
@@ -273,7 +273,7 @@ mod tests {
             retired: None,
             log_holds: Vec::new(),
             lost_regions: Vec::new(),
-            key_home: proto::KeyHomeKind::AttestedBuckets as i32,
+            erasure_assurance: proto::ErasureAssurance::DistributedAttested as i32,
             durable_settlement: Some(proto::purge_receipt::DurableSettlement {
                 members: vec![proto::purge_receipt::MemberSettlement {
                     database_id: Bytes::from_static(&[2; 16]),
@@ -372,30 +372,30 @@ mod tests {
     }
 
     #[test]
-    fn a_purge_over_local_or_unstated_keys_is_refused_unless_the_verifier_takes_any() {
-        use proto::KeyHomeKind::{AttestedBuckets, LocalFiles, Unspecified};
+    fn a_purge_under_a_local_or_unstated_assurance_is_refused_unless_the_verifier_takes_any() {
+        use proto::ErasureAssurance::{DistributedAttested, Local, Unspecified};
         let signer = PoolSigner::new(1, &[7; 32]);
         let mut unknown = receipt();
-        unknown.key_home = i32::MAX;
+        unknown.erasure_assurance = i32::MAX;
         seal(&mut unknown, "cell", "pool", &signer).unwrap();
-        assert_eq!(verify(&unknown, &signer.slot()).unwrap_err().code, PURGE_KEY_HOME);
-        assert!(verify_accepting(&unknown, &signer.slot(), AcceptedKeyHomes::Any).is_ok());
-        unknown.key_home = i32::MIN;
+        assert_eq!(verify(&unknown, &signer.slot()).unwrap_err().code, PURGE_ASSURANCE);
+        assert!(verify_accepting(&unknown, &signer.slot(), AcceptedAssurance::Any).is_ok());
+        unknown.erasure_assurance = i32::MIN;
         assert_eq!(verify(&unknown, &signer.slot()).unwrap_err().code, PURGE_SEAL);
-        for (home, admitted) in [(AttestedBuckets, true), (LocalFiles, false), (Unspecified, false)] {
+        for (stated, admitted) in [(DistributedAttested, true), (Local, false), (Unspecified, false)] {
             let mut sealed = receipt();
-            sealed.key_home = home as i32;
+            sealed.erasure_assurance = stated as i32;
             seal(&mut sealed, "cell", "pool", &signer).unwrap();
             match verify(&sealed, &signer.slot()) {
-                Ok(_) => assert!(admitted, "{home:?}"),
-                Err(error) => assert!(!admitted && error.code == PURGE_KEY_HOME, "{home:?}"),
+                Ok(_) => assert!(admitted, "{stated:?}"),
+                Err(error) => assert!(!admitted && error.code == PURGE_ASSURANCE, "{stated:?}"),
             }
-            assert!(verify_accepting(&sealed, &signer.slot(), AcceptedKeyHomes::Any).is_ok(), "{home:?}");
-            for other in [AttestedBuckets, LocalFiles, Unspecified].into_iter().filter(|other| *other != home) {
+            assert!(verify_accepting(&sealed, &signer.slot(), AcceptedAssurance::Any).is_ok(), "{stated:?}");
+            for other in [DistributedAttested, Local, Unspecified].into_iter().filter(|other| *other != stated) {
                 let mut altered = sealed.clone();
-                altered.key_home = other as i32;
-                let error = verify_accepting(&altered, &signer.slot(), AcceptedKeyHomes::Any).unwrap_err();
-                assert_eq!(error.code, PURGE_SEAL, "nobody changes {home:?} to {other:?}");
+                altered.erasure_assurance = other as i32;
+                let error = verify_accepting(&altered, &signer.slot(), AcceptedAssurance::Any).unwrap_err();
+                assert_eq!(error.code, PURGE_SEAL, "nobody changes {stated:?} to {other:?}");
             }
         }
     }

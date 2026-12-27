@@ -6,7 +6,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, PrimaryReader, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 use rtdb_effects::plan::drive;
-use rtdb_domain::key_home::KeyHomeKind;
+use rtdb_domain::erasure_assurance::ErasureAssurance;
 use rtdb_value::ordered_hex::hex_bytes;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
@@ -30,17 +30,18 @@ pub enum HomeMedium {
 }
 
 impl HomeMedium {
-    async fn kind(&self, primary: &str, replica: &str) -> Result<Option<KeyHomeKind>> {
+    /// The class of assurance that this medium supports. The two-bucket checks stay here, and only their verdict leaves.
+    async fn assurance(&self, primary: &str, replica: &str) -> Result<Option<ErasureAssurance>> {
         let (first, second) = match self {
             Self::Unstated => return Ok(None),
-            Self::LocalFiles => return Ok(Some(KeyHomeKind::LocalFiles)),
+            Self::LocalFiles => return Ok(Some(ErasureAssurance::Local)),
             Self::ObjectStore { primary, replica } => (primary, replica),
         };
         let unread = |error: rtdb_value::error::Anomaly| Error::Unavailable(format!("A key bucket's settings cannot be read: {error}"));
         let (first, second) = (first.posture().await.map_err(unread)?, second.posture().await.map_err(unread)?);
         let mut drift = pair_drift(&first, &second);
         let own = step::own_buckets(first.object_store.as_deref() == Some(primary), second.object_store.as_deref() == Some(replica));
-        if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(Some(KeyHomeKind::AttestedBuckets)); }
+        if step::is_attested(step::drifts_with(drift.len(), own)) { return Ok(Some(ErasureAssurance::DistributedAttested)); }
         if !own {
             drift.push("the settings are not those of the key home's two buckets".to_owned());
         }
@@ -59,7 +60,7 @@ impl HomeMedium {
 pub struct PublicationKeyHome {
     home: Arc<KeyHome>,
     primary: PrimaryReader,
-    kind: Option<KeyHomeKind>,
+    assurance: Option<ErasureAssurance>,
 }
 
 impl PublicationKeyHome {
@@ -80,18 +81,18 @@ impl PublicationKeyHome {
         medium: &HomeMedium,
         runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
-        let kind = medium.kind(primary.name(), replica.name()).await?;
+        let assurance = medium.assurance(primary.name(), replica.name()).await?;
         let deciding = PrimaryReader::open(domain, Arc::clone(&primary))?;
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, kind })
+        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?), primary: deciding, assurance })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
         &self.home
     }
 
-    /// Where its keys lie, `None` where the opener claimed nothing.
-    pub fn kind(&self) -> Option<KeyHomeKind> {
-        self.kind
+    /// What it can assure of a destroyed key, `None` where the opener claimed nothing.
+    pub fn assurance(&self) -> Option<ErasureAssurance> {
+        self.assurance
     }
 }
 
@@ -223,9 +224,9 @@ impl LineageSecrets {
         self.home.storage()
     }
 
-    /// [`PublicationKeyHome::kind`].
-    pub fn home_kind(&self) -> Option<KeyHomeKind> {
-        self.home.kind()
+    /// [`PublicationKeyHome::assurance`].
+    pub fn erasure_assurance(&self) -> Option<ErasureAssurance> {
+        self.home.assurance()
     }
 
     /// The primary bucket alone: it never answers from the secondary, and refuses while the primary is unreachable.
@@ -442,7 +443,7 @@ mod tests {
         };
         let open = async |medium: HomeMedium| {
             let (primary, replica) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
-            PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.map(|home| home.kind())
+            PublicationKeyHome::open_on("test", primary, replica, &medium, keyhome::KeyRuntime::host()).await.map(|home| home.assurance())
         };
         let stored = async |first: BucketPosture, second: BucketPosture| {
             let bucket = |posture: BucketPosture| {
@@ -453,9 +454,9 @@ mod tests {
             open(HomeMedium::ObjectStore { primary: bucket(first), replica: bucket(second) }).await
         };
         assert_eq!(open(HomeMedium::Unstated).await.unwrap(), None);
-        assert_eq!(open(HomeMedium::LocalFiles).await.unwrap(), Some(KeyHomeKind::LocalFiles));
+        assert_eq!(open(HomeMedium::LocalFiles).await.unwrap(), Some(ErasureAssurance::Local));
         let (first, second) = (posture("a", "north"), posture("b", "south"));
-        assert_eq!(stored(first.clone(), second.clone()).await.unwrap(), Some(KeyHomeKind::AttestedBuckets));
+        assert_eq!(stored(first.clone(), second.clone()).await.unwrap(), Some(ErasureAssurance::DistributedAttested));
         for drifted in [
             BucketPosture { versioning_never_enabled: false, ..second.clone() },
             BucketPosture { replication: true, ..second.clone() },

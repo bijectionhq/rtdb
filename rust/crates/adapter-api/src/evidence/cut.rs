@@ -102,12 +102,12 @@ impl ReplyVerifier<'_> {
     /// signer of `pool` in this cell sealed the receipt. Where its issuer is not this database, signed births show that it is an
     /// ancestor whose history this one began with. Another name is never taken on the node's word.
     pub fn purged_erase<'p>(
-        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot, homes: super::purge::AcceptedKeyHomes,
+        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot, accepted: super::purge::AcceptedAssurance,
     ) -> Result<(&'p proto::PurgeReceipt, [u8; 16])> {
         use proto::erase_status_reply::Outcome;
         let Some(Outcome::Purged(receipt) | Outcome::Retired(receipt)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         let issuer = self.erase_issuer(reply, required(&receipt.erased)?, erasure)?;
-        let sealed = super::purge::verify_accepting(receipt, slot, homes)?;
+        let sealed = super::purge::verify_accepting(receipt, slot, accepted)?;
         if !cut_step::receipt_matches(receipt.erasure.as_ref() == erasure, sealed.cell == self.cell, sealed.pool == pool) {
             return Err(Invalid::Identity.anomaly());
         }

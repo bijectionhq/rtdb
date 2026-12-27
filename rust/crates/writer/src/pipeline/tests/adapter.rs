@@ -12296,7 +12296,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
             surfaces, key_posture: [4; 32], databases, held: 0, audit: [5; 32], kept_totals: entry.kept_totals.clone(),
             durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
             family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
-            log_holds: Vec::new(), lost_regions: Vec::new(), key_home: None, retired: None,
+            log_holds: Vec::new(), lost_regions: Vec::new(), erasure_assurance: None, retired: None,
         },
     };
     let second = Duration::from_secs(1);

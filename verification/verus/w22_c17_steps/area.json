@@ -17,7 +17,7 @@
   ],
   "required_functions": {
     "proof::purge_step::extension_count": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::states_home": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::states_assurance": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::surface_tag": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::discharge": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::laws::purge_discharge_positions": "verification/verus/w22_c17_steps/laws.rs",
@@ -33,8 +33,8 @@
     "proof::purge_step::read_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::laws::purge_requires_the_signed_home": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::changed_content_precedes_key_home": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::purge_requires_the_signed_assurance": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::changed_content_precedes_assurance": "verification/verus/w22_c17_steps/laws.rs",
     "proof::keeper_releases_step::cycle_total": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
@@ -106,19 +106,19 @@
         }
       ]
     },
-    "w22_c17_unknown_home": {
-      "defect": "Drop unknown negative key home identifiers.",
+    "w22_c17_unknown_assurance": {
+      "defect": "Drop unknown negative assurance identifiers.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    home != unspecified",
-          "replace": "    home > unspecified"
+          "find": "    assurance != unspecified",
+          "replace": "    assurance > unspecified"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "states_home",
+          "function": "states_assurance",
           "category": "postcondition not satisfied"
         }
       ]
@@ -172,9 +172,9 @@
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if activation == selected { Some(receipt) } else { None }\n}","replace":"if activation <= selected { Some(receipt) } else { None }\n}"}],
       "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"signed_receipt","category":"postcondition not satisfied"}]
     },
-    "purge_home_without_attestation": {
-      "defect": "An explicit home requirement accepts any stated home.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if home != expected { return Err(Fault::KeyHome); }","replace":"if home == 0 { return Err(Fault::KeyHome); }"}],
+    "purge_assurance_without_attestation": {
+      "defect": "An explicit requirement accepts any stated assurance.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if assurance != expected { return Err(Fault::Assurance); }","replace":"if assurance == 0 { return Err(Fault::Assurance); }"}],
       "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"check","category":"postcondition not satisfied"}]
     },
     "w22_c17_purge_seal_items": {

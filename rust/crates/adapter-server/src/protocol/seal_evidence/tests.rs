@@ -1420,7 +1420,7 @@ mod birth_cut {
     /// birth that leads there.
     #[test]
     fn a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there() {
-        use rtdb_adapter_api::evidence::purge::{self, AcceptedKeyHomes};
+        use rtdb_adapter_api::evidence::purge::{self, AcceptedAssurance};
         use rtdb_trust::capability::PoolSigner;
         let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), 0, 0);
@@ -1437,7 +1437,7 @@ mod birth_cut {
                 outcome: Some(proto::erase_status_reply::Outcome::Purged(receipt)), ..Default::default()
             };
             ReplyVerifier::new("cell", child().0, &trust)
-                .purged_erase(&reply, &erasure, "pool", &pool.slot(), AcceptedKeyHomes::Any).map(|(_, issuer)| issuer)
+                .purged_erase(&reply, &erasure, "pool", &pool.slot(), AcceptedAssurance::Any).map(|(_, issuer)| issuer)
         };
         assert_eq!(opened(SOURCE, VERSION, vec![birth.clone()]).unwrap(), SOURCE);
         assert_eq!(opened(child().0, VERSION + 1, Vec::new()).unwrap(), child().0);

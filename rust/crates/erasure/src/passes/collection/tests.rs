@@ -3004,7 +3004,7 @@ mod erase_retirement {
                     digest: [3; 32], settled: Some(Timestamp(25)),
                 } }).collect(),
                 key_posture: [4; 32], databases, held, audit: [5; 32],
-                kept_totals: Default::default(), log_holds: Vec::new(), lost_regions: Vec::new(), key_home: None, retired: None,
+                kept_totals: Default::default(), log_holds: Vec::new(), lost_regions: Vec::new(), erasure_assurance: None, retired: None,
                 family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
                 durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
             },
@@ -4048,8 +4048,8 @@ mod erase_retirement {
                 assert_eq!(records.published(&committed).await.unwrap(), None, "a settled erase is not told purged before its receipt is published");
                 let told = records.archive_settled(8, &committed, 0, state, async { Ok(()) }).await.unwrap();
                 let ErasureState::Purged { evidence, .. } = &told else { panic!("the receipt is published") };
-                let stated = cell.store.keys().lineages().home_kind();
-                assert!(stated.is_some() && evidence.key_home == stated, "the receipt says where its keys lay");
+                let stated = cell.store.keys().lineages().erasure_assurance();
+                assert!(stated.is_some() && evidence.erasure_assurance == stated, "the receipt says what its key custody assures");
                 // A member that a late pass adds owes its own destruction, so the live settlement goes back. The answer does not.
                 let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
                 let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);

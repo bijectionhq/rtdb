@@ -130,23 +130,23 @@ pub(super) fn signed_receipt(activation: u64, selected: u64, receipt: [u8; 32]) 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Fault {
     Content,
-    KeyHome,
+    Assurance,
 }
 
-/// Check the signed content before interpreting the key home it names.
+/// Check the signed content before interpreting the erasure assurance it states.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == Err(Fault::Content) <==> signed != computed,
-        out == Err(Fault::KeyHome) <==> signed == computed && required is Some && required != Some(home),
-        out is Ok <==> signed == computed && (required is None || required == Some(home)),
+        out == Err(Fault::Assurance) <==> signed == computed && required is Some && required != Some(assurance),
+        out is Ok <==> signed == computed && (required is None || required == Some(assurance)),
 ))]
-pub(super) fn check(signed: [u8; 32], computed: [u8; 32], required: Option<i32>, home: i32) -> Result<(), Fault> {
+pub(super) fn check(signed: [u8; 32], computed: [u8; 32], required: Option<i32>, assurance: i32) -> Result<(), Fault> {
     let same = signed == computed;
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(signed =~= computed); } }
     if !same { return Err(Fault::Content); }
     if let Some(expected) = required {
-        if home != expected { return Err(Fault::KeyHome); }
+        if assurance != expected { return Err(Fault::Assurance); }
     }
     Ok(())
 }
@@ -160,10 +160,10 @@ pub(super) fn extension_count(length: usize) -> Option<u64> {
     if length == 0 { None } else { Some(part_word(length)) }
 }
 
-/// Unknown key homes still bind their original wire number.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> home != unspecified))]
-pub(super) fn states_home(home: i32, unspecified: i32) -> bool {
-    home != unspecified
+/// Unknown assurances still bind their original wire number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> assurance != unspecified))]
+pub(super) fn states_assurance(assurance: i32, unspecified: i32) -> bool {
+    assurance != unspecified
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

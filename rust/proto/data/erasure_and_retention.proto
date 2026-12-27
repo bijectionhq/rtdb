@@ -214,18 +214,18 @@ message SurfacePurge {
   optional sint64 settled_micros = 10;
 }
 
-// Where the keys lay whose punctures a purge receipt rests on. The key home
-// states it of itself as it was opened. It says nothing about a bucket whose
-// settings were changed later.
-enum KeyHomeKind {
+// What the custody of the keys assures of a purge that destroyed them. The
+// custody states it of itself as it was opened. It says nothing about storage
+// whose settings were changed later.
+enum ErasureAssurance {
   // Not stated.
-  KEY_HOME_KIND_UNSPECIFIED = 0;
-  // Two object-store buckets in two regions, each read at open: never
-  // versioned, not replicated, not locked.
-  KEY_HOME_KIND_ATTESTED_BUCKETS = 1;
-  // Directories on one disk. Nothing shows that a deleted key left no readable
-  // copy, so such a purge proves nothing.
-  KEY_HOME_KIND_LOCAL_FILES = 2;
+  ERASURE_ASSURANCE_UNSPECIFIED = 0;
+  // The keys lie in independent failure domains, and their custody showed at
+  // open that no destroyed key leaves a readable copy.
+  ERASURE_ASSURANCE_DISTRIBUTED_ATTESTED = 1;
+  // The keys lie on one host. Nothing shows that a destroyed key left no
+  // readable copy, so such a purge proves nothing.
+  ERASURE_ASSURANCE_LOCAL = 2;
 }
 
 // The writer's attestation that an erase left every physical copy it
@@ -349,9 +349,11 @@ message PurgeReceipt {
   repeated LostRegion lost_regions = 19;
   // When the erasure was asked for, as the submit said. Absent where it did not.
   optional sint64 requested_micros = 20;
-  // The key home of the store that settled the erase, stored with the receipt.
-  // It does not speak for the key home of a region in lost_regions.
-  KeyHomeKind key_home = 21;
+  reserved 21;
+  reserved "key_home";
+  // What the key custody of the store that settled the erase assures, stored
+  // with the receipt. It does not speak for a region in lost_regions.
+  ErasureAssurance erasure_assurance = 22;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros

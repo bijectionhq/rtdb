@@ -151,7 +151,7 @@
         "rtdb_adapter_api::evidence::purge::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-        "rtdb_adapter_api::evidence::purge::purge_step::states_home": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::states_assurance": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::surface_tag": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::admit_binding": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
@@ -3547,12 +3547,12 @@
           "replace": "Some(Surface::Deleted) => 3,",
           "defect": "Frame a deleted surface as punctured."
         },
-        "w22_c17_unknown_home": {
-          "function": "rtdb_adapter_api::evidence::purge::purge_step::states_home",
+        "w22_c17_unknown_assurance": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::states_assurance",
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    home != unspecified",
-          "replace": "    home > unspecified",
-          "defect": "Drop unknown negative key home identifiers."
+          "find": "    assurance != unspecified",
+          "replace": "    assurance > unspecified",
+          "defect": "Drop unknown negative assurance identifiers."
         },
         "w23_c01_outcome_names_event": {
           "function": "rtdb_adapter_api::typed::outcome::outcome_step::names_event",

@@ -433,7 +433,7 @@
    "rtdb.adapter/invalid-submit-frame",
    "rtdb.adapter/not-a-typed-table",
    "rtdb.adapter/ordered-summary",
-   "rtdb.adapter/purge-key-home",
+   "rtdb.adapter/purge-assurance",
    "rtdb.adapter/purge-seal",
    "rtdb.adapter/read-time",
    "rtdb.adapter/regional-head-not-current",
@@ -2578,9 +2578,9 @@
    "rtdb.data.v1.BoundDisposition",
    "rtdb.data.v1.CensusUnknown",
    "rtdb.data.v1.CompareOp",
+   "rtdb.data.v1.ErasureAssurance",
    "rtdb.data.v1.FloorHolder",
    "rtdb.data.v1.IndexDef.Total.OnExpire",
-   "rtdb.data.v1.KeyHomeKind",
    "rtdb.data.v1.KeysetSide",
    "rtdb.data.v1.LogHoldReason",
    "rtdb.data.v1.LossReason",
@@ -4277,10 +4277,10 @@
    "rtdb.data.v1.PurgeReceipt.durable_settlement=15",
    "rtdb.data.v1.PurgeReceipt.erased=2",
    "rtdb.data.v1.PurgeReceipt.erasure=1",
+   "rtdb.data.v1.PurgeReceipt.erasure_assurance=22",
    "rtdb.data.v1.PurgeReceipt.family_mask_digest=16",
    "rtdb.data.v1.PurgeReceipt.held=11",
    "rtdb.data.v1.PurgeReceipt.kept_totals=14",
-   "rtdb.data.v1.PurgeReceipt.key_home=21",
    "rtdb.data.v1.PurgeReceipt.key_posture=9",
    "rtdb.data.v1.PurgeReceipt.log_holds=18",
    "rtdb.data.v1.PurgeReceipt.lost_regions=19",
@@ -9253,6 +9253,9 @@
    "rtdb.data.v1.CompareOp.COMPARE_OP_LE=3",
    "rtdb.data.v1.CompareOp.COMPARE_OP_LT=2",
    "rtdb.data.v1.CompareOp.COMPARE_OP_NE=1",
+   "rtdb.data.v1.ErasureAssurance.ERASURE_ASSURANCE_DISTRIBUTED_ATTESTED=1",
+   "rtdb.data.v1.ErasureAssurance.ERASURE_ASSURANCE_LOCAL=2",
+   "rtdb.data.v1.ErasureAssurance.ERASURE_ASSURANCE_UNSPECIFIED=0",
    "rtdb.data.v1.FloorHolder.FLOOR_HOLDER_FORK_BIRTH=4",
    "rtdb.data.v1.FloorHolder.FLOOR_HOLDER_HOLD=1",
    "rtdb.data.v1.FloorHolder.FLOOR_HOLDER_PINNED_CUT=3",
@@ -9261,9 +9264,6 @@
    "rtdb.data.v1.FloorHolder.FLOOR_HOLDER_UNSPECIFIED=0",
    "rtdb.data.v1.IndexDef.Total.OnExpire.ON_EXPIRE_DROP=0",
    "rtdb.data.v1.IndexDef.Total.OnExpire.ON_EXPIRE_FOLD=1",
-   "rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_ATTESTED_BUCKETS=1",
-   "rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_LOCAL_FILES=2",
-   "rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_UNSPECIFIED=0",
    "rtdb.data.v1.KeysetSide.KEYSET_SIDE_AFTER=0",
    "rtdb.data.v1.KeysetSide.KEYSET_SIDE_THROUGH=1",
    "rtdb.data.v1.LogHoldReason.LOG_HOLD_REASON_DECLARED_LOSS=11",
@@ -10806,6 +10806,8 @@
    "EraseProgress::SwapIntent",
    "EraseProgress::Swept",
    "EraseProgress::Walked",
+   "ErasureAssurance::DistributedAttested",
+   "ErasureAssurance::Local",
    "EventOp::Delete",
    "EventOp::Erase",
    "EventOp::Put",
@@ -11148,8 +11150,6 @@
    "JournalRequest::Retire",
    "KeyCaller::account",
    "KeyCaller::member",
-   "KeyHomeKind::AttestedBuckets",
-   "KeyHomeKind::LocalFiles",
    "KeySelector::DeclaredColumn",
    "KeySelector::RowId",
    "KeySweepScope::live_pre_barrier",
@@ -20012,6 +20012,18 @@
     "proto.rpc rtdb.operator.v1.Operator.ImportRegionLoss"
    ],
    "reason": "Not stored. One order fails a region over (rtdb.admin.v1.RegionAdmin.FailoverRegion). Control admits the loss, fences the lost cell and imports or frees each database behind it, so the three calls that an operator made for that have no use."
+  },
+  {
+   "names": [
+    "error.code rtdb.adapter/purge-key-home",
+    "proto.enum rtdb.data.v1.KeyHomeKind",
+    "proto.value rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_ATTESTED_BUCKETS=1",
+    "proto.value rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_LOCAL_FILES=2",
+    "proto.value rtdb.data.v1.KeyHomeKind.KEY_HOME_KIND_UNSPECIFIED=0",
+    "serde.variant KeyHomeKind::AttestedBuckets",
+    "serde.variant KeyHomeKind::LocalFiles"
+   ],
+   "reason": "Not migrated: a purge receipt states a logical erasure assurance instead of the medium of a key home. Field 21 and the name key_home are reserved in PurgeReceipt, and the seal binds the new field under its own tag."
   }
  ]
 }

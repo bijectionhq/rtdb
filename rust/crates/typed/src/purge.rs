@@ -323,9 +323,9 @@ pub struct PurgeEvidence {
     pub log_holds: Vec<LogHold>,
     /// The lost regions the issuer's family was imported from, oldest first. A purged erase names every one of them.
     pub lost_regions: Vec<DestroyedLostRegion>,
-    /// Where the keys lay that the settling store opened, as its key home stated it at open. `None` where it stated
-    /// nothing. It speaks for that home alone and not for the home of a region in `lost_regions`.
-    pub key_home: Option<rtdb_domain::key_home::KeyHomeKind>,
+    /// What the key custody of the settling store assures of a destroyed key, as it stated at open. `None` where it
+    /// stated nothing. It speaks for that custody alone and not for that of a region in `lost_regions`.
+    pub erasure_assurance: Option<rtdb_domain::erasure_assurance::ErasureAssurance>,
     pub retired: Option<Retirement>,
 }
 
@@ -739,7 +739,7 @@ impl PurgeFacts<'_> {
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
             surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
-            durable_settlement, log_holds, lost_regions: Vec::new(), key_home: None,
+            durable_settlement, log_holds, lost_regions: Vec::new(), erasure_assurance: None,
             family_mask_digest: self.family_mask_digest,
             retired: None,
         }
