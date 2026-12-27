@@ -74419,6 +74419,7 @@
         "rtdb_log::scoped_head::installed_keepers::installed_keepers_w31_step::link": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
         "rtdb_log::scoped_head::installed_keepers::installed_keepers_w31_step::names_version": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
         "rtdb_log::scoped_head::installed_keepers::installed_keepers_w31_step::resumes": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::installed_keepers_w31_step::withdrawal": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::abandoned": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
@@ -78263,6 +78264,12 @@
           "file": "rust/crates/log/src/seal_pack/window.rs",
           "find": "batch.previous_last.0 < self.before.0 || ",
           "replace": ""
+        },
+        "withdraw_a_different_preparation": {
+          "function": "rtdb_log::scoped_head::installed_keepers::installed_keepers_w31_step::withdrawal",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
+          "find": "Attempt::Preparing(version) if version == expected => Some(true),",
+          "replace": "Attempt::Preparing(version) if version != expected => Some(true),"
         },
         "withdrawn_seat_consumes_prepared_round": {
           "function": "rtdb_log::time::time_step::may_consume",

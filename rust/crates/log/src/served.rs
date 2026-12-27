@@ -203,6 +203,34 @@ struct Opener {
     silence: Silence,
 }
 
+impl Opener {
+    async fn open_after_silence(&self) -> std::result::Result<(ServedLog, ServedLedger), ServedLogError> {
+        let mut attempt = 0u8;
+        let mut spent = Duration::ZERO;
+        loop {
+            match ServedLog::open(
+                self.heads.as_ref(), self.reads.as_ref(), self.log.clone(),
+                Arc::clone(&self.verifier),
+            )
+            .await
+            {
+                Ok(opened) => return Ok(opened),
+                // A fast process restart under the same node identity can reach its own
+                // served log before the previous incarnation's `quiet_ms` silence window
+                // finishes; wait out the remaining silence and retry cleanly.
+                Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
+                    logkeeper_contract::Refusal::NotSilent { remaining_ms },
+                ))) if served_step::waits_again(attempt) => {
+                    let wait = fence_wait(&mut spent, remaining_ms, self.silence).ok_or(error)?;
+                    attempt += 1;
+                    self.monotonic.sleep(wait).await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
 #[derive(Clone)]
 struct Walk {
@@ -383,31 +411,8 @@ impl Revocations {
         let mut turn = self.log.lock().await;
         if turn.is_none() {
             let opening = self.attempt();
-            let mut attempt = 0u8;
-            let mut spent = Duration::ZERO;
-            let (log, replayed) = loop {
-                match ServedLog::open(
-                    self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.log.clone(),
-                    Arc::clone(&self.opener.verifier),
-                )
-                .await
-                {
-                    Ok(opened) => break opened,
-                    // A fast process restart under the same node identity can reach its own
-                    // served log before the previous incarnation's `quiet_ms` silence window
-                    // finishes; wait out the remaining silence and retry cleanly.
-                    Err(error @ ServedLogError::Write(logkeeper_contract::WriteError::Definite(
-                        logkeeper_contract::Refusal::NotSilent { remaining_ms },
-                    ))) if served_step::waits_again(attempt) => {
-                        let Some(wait) = fence_wait(&mut spent, remaining_ms, self.opener.silence) else {
-                            return Err(opening.failed(served_log_error(error)));
-                        };
-                        attempt += 1;
-                        self.opener.monotonic.sleep(wait).await;
-                    }
-                    Err(error) => return Err(opening.failed(served_log_error(error))),
-                }
-            };
+            let (log, replayed) = self.opener.open_after_silence().await
+                .map_err(|error| opening.failed(served_log_error(error)))?;
             opening.succeeded();
             // The record of an incident can be in the log while its answer was lost, or the process ended before the line. So a
             // replay tells what this process has not told: an operator can read one incident twice, and never not at all.

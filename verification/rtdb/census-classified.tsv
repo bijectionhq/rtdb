@@ -23969,6 +23969,7 @@ rust/crates/log/src/scoped_head/birth_gate.rs	publish_read_birth	shell	finishes 
 rust/crates/log/src/scoped_head/birth_gate.rs	settled_birth	shell	reads the key again and accepts only the exact head
 rust/crates/log/src/scoped_head/birth_gate.rs	slot_turn	shell	reads one slot, and raises the gate by one conditional put before a marker may be created
 rust/crates/log/src/scoped_head/birth_gate.rs	stage_slot	shell	one create of a marker; draft_step::provisioned decides what follows
+rust/crates/log/src/scoped_head/installed_keepers.rs	attempt	shell	Projects preparation and withdrawal versions from the stored origin for the withdrawal rule.
 rust/crates/log/src/scoped_head/installed_keepers.rs	birth_slot	shell	names and encodes the empty installation directory for the birth gate
 rust/crates/log/src/scoped_head/installed_keepers.rs	close_attempt	shell	fences the tag of an admitted write where installed_keepers_w31_step::fences asks for it
 rust/crates/log/src/scoped_head/installed_keepers.rs	close_preparation	shell	closes the entry of a retired segment in one tagged update, as installed_keepers_w31_step::closes says
@@ -24007,6 +24008,7 @@ rust/crates/log/src/scoped_head/installed_keepers.rs	restored_tip	shell	reads th
 rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the stored head comparison and segment into draft_step::recorded_segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	terminal_roster_page	shell	fences the directory before the first page and projects one batch of entries
 rust/crates/log/src/scoped_head/installed_keepers.rs	update_installed_keepers	shell	reads, updates and conditionally puts the record a bounded number of times, as draft_step::swapped says
+rust/crates/log/src/scoped_head/installed_keepers.rs	withdraw_installation	shell	Looks up the exact segment, applies withdrawal to the saved origin and updates only a matching roster.
 rust/crates/log/src/scoped_head/installed_keepers.rs	withdraw_preparation	shell	compares the roster and withdraws a preparation through replace_origin
 rust/crates/log/src/scoped_head/installed_keepers.rs	withdrawn	shell	reads the installation and compares its version with installed_keepers_w31_step::names_version
 rust/crates/log/src/scoped_head/installed_keepers/pages.rs	directory	shell	reads and validates the directory
@@ -24480,11 +24482,13 @@ rust/crates/log/src/served.rs	interval	shell	asks Logkeeper for its retry interv
 rust/crates/log/src/served.rs	keep_for_reader	shell	reads the head, and keeps the claim of the segment where same_segment and needs_claim say so
 rust/crates/log/src/served.rs	lapsed	shell	asks the clock for the rest of the lease and leaves the verdict to standing_lapsed
 rust/crates/log/src/served.rs	leave_to_settler	shell	wakes the settler where left_to_settler says so
+rust/crates/log/src/served.rs	log	shell	Holds the turn over open and replay, publishes the ledger and raises previously untold incidents.
 rust/crates/log/src/served.rs	node_log	shell	hashes the names of the cell and the node, of which database_bytes makes the id
 rust/crates/log/src/served.rs	node_served_log	shell	passes the call on with its own domain
 rust/crates/log/src/served.rs	not_served	shell	one anomaly that names the position and the frontier
 rust/crates/log/src/served.rs	only_unended	shell	asks TailEnd::of about each open tail
 rust/crates/log/src/served.rs	open	shell	waits for the turn of the log and names the open databases of the ledger; open callees: log (this file)
+rust/crates/log/src/served.rs	open_after_silence	shell	Retries only the keeper silence response within waits_again and fence_wait, sleeping on the injected clock.
 rust/crates/log/src/served.rs	open_count	shell	counts the open tails of the ledger
 rust/crates/log/src/served.rs	open_databases	shell	copies the open databases of the ledger
 rust/crates/log/src/served.rs	over	shell	begins with an empty ledger and no open log

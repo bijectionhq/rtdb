@@ -119,3 +119,26 @@ pub(super) fn head_protects(ended: bool, current: Option<u128>, segment: u128) -
         None => ended,
     }
 }
+
+/// A caller may abandon only its own preparation. Closing and a repeated
+/// withdrawal at that version need no write. Later phases need exclusion.
+pub(super) enum Attempt {
+    Preparing(u64),
+    Withdrawn(u64),
+    Closed,
+    Advanced,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(true) <==> held == Attempt::Preparing(expected),
+    out == Some(false) <==> (held == Attempt::Closed || held == Attempt::Withdrawn(expected)),
+    out == None <==> (held != Attempt::Preparing(expected) && held != Attempt::Closed && held != Attempt::Withdrawn(expected)),
+))]
+pub(super) fn withdrawal(held: Attempt, expected: u64) -> Option<bool> {
+    match held {
+        Attempt::Preparing(version) if version == expected => Some(true),
+        Attempt::Withdrawn(version) if version == expected => Some(false),
+        Attempt::Closed => Some(false),
+        Attempt::Preparing(_) | Attempt::Withdrawn(_) | Attempt::Advanced => None,
+    }
+}

@@ -76,6 +76,18 @@ enum Protection {
     Complete,
 }
 
+impl Origin {
+    fn attempt(&self) -> attempt_step::Attempt {
+        use attempt_step::Attempt;
+        match self {
+            Self::Preparing { expected, .. } => Attempt::Preparing(*expected),
+            Self::Withdrawn { expected } => Attempt::Withdrawn(*expected),
+            Self::Closed => Attempt::Closed,
+            Self::Sending { .. } | Self::Public | Self::Private { .. } | Self::Excluded { .. } => Attempt::Advanced,
+        }
+    }
+}
+
 impl Installation {
     /// Check the exact turn, pool and descending version before following a
     /// predecessor. The marked parked base is the only end of the chain.
@@ -380,11 +392,8 @@ impl ScopedHeadRegisters {
         let expected = envelope.expected().0;
         self.update_installed_keepers(&genesis.log_ref, id, |page| {
             let Some(entry) = page.segments.get_mut(&id) else { return Ok(false) };
-            match &entry.origin {
-                Origin::Withdrawn { expected: held } if *held == expected => return Ok(false),
-                Origin::Preparing { expected: held, .. } if *held == expected => {}
-                Origin::Closed => return Ok(false),
-                _ => return Err(RegisterError::Busy),
+            if !attempt_step::withdrawal(entry.origin.attempt(), expected).ok_or(RegisterError::Busy)? {
+                return Ok(false);
             }
             if entry.segment != InstalledSegment::Roster(InstalledRoster::of(genesis)) { return Err(malformed()); }
             entry.origin = Origin::Withdrawn { expected };
