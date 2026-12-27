@@ -1,12 +1,17 @@
 {
   "summary": "What a capability admits. A leaf admits no database, no key range and no target that some link above it does not admit, holds no right and no access bit that some link above it lacks, and ends no later than any of them. It ends at most five minutes after it is admitted. The leaf of a pool signer hangs on the root itself, covers one database and ends within thirty seconds. The laws are over a chain of any length. The shell keeps the signatures, the parent digest, the equal cell, root and version, and the comparison of the pools and of the label sets.",
   "caller_sources": [
+    "rust/crates/trust/src/capability/attenuation.rs",
     "rust/crates/trust/src/capability.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::narrowing::read_parent": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_access_allowed": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_expiry": "rust/crates/trust/src/capability/narrowing.rs",
+    "proof::narrowing::read_target": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::some_range_holds": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::some_range_spans": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::narrowing::each_range_spanned": "rust/crates/trust/src/capability/narrowing.rs",
@@ -35,6 +40,74 @@
     "proof::laws::no_leaf_holds_what_a_link_above_does_not": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
+    "trust_wrong_delegate": {
+      "defect": "A signer other than the final delegate can issue the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "issued == named && cell && root && delegate && read && protected",
+          "replace": "issued == named && cell && root && read && protected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_unsigned_read": {
+      "defect": "An assigned parent without read access can issue the token.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "Some(bits) => assigned && (bits & read) == read,",
+          "replace": "Some(bits) => assigned,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_access_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_outlives_parent": {
+      "defect": "A read token can outlive its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "let end = if requested < parent { requested } else { parent };",
+          "replace": "let end = requested;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_expired_read": {
+      "defect": "A token expiring now is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "end > now && nonzero && valid && covered",
+          "replace": "end >= now && nonzero && valid && covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "read_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "overlap_returns_the_entire_left_input": {
       "defect": "Once any overlap exists, even the keys outside the right range are returned.",
       "mutate": [

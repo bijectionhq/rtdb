@@ -33710,6 +33710,7 @@ rust/crates/trust/src/capability.rs	verify_at_root	shell	checks cell match, reso
 rust/crates/trust/src/capability.rs	verify_links	shell	verifies signatures and delegates chain narrowing/expiry to verified chain_step::chain_joins
 rust/crates/trust/src/capability.rs	verify_member	shell	verifies links at root and checks leaf pool ceiling admits presenting pool
 rust/crates/trust/src/capability.rs	versions	shell	projects cell and signer versions into RootVersions
+rust/crates/trust/src/capability/attenuation.rs	narrow_to_read	shell	projects the last delegation and database coverage, uses narrowing::read_access_allowed, read_parent, read_expiry and read_target, then signs and appends the leaf
 rust/crates/trust/src/copy_publication.rs	cell_name	shell	parses CBOR string as CellName
 rust/crates/trust/src/copy_publication.rs	decode	shell	decodes CopyPublication fields from CBOR Reader via decode_name/decode_audience/decode_ceilings
 rust/crates/trust/src/copy_publication.rs	decode_audience	shell	decodes deduplicated TenantSelectors from CBOR Reader

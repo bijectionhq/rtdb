@@ -4,12 +4,8 @@ use std::collections::BTreeSet;
 use rtdb_crypto::{KeyDigest, Signer, signed::Signed};
 use {rtdb_domain::{birth::feed_key, scope::ScopeGrant}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
-use super::{Chain, Coverage, LabelCoverage, Leaf, MAX_LEAF_MICROS, Prefix, invalid_capability, narrowing};
+use super::{Chain, Coverage, LabelCoverage, Leaf, Prefix, invalid_capability, narrowing};
 use crate::{access::Access, rights::{Right, RightSet}};
-
-/// How far the clock of a pool may be behind that of the signer. A leaf that lives longer than the pool's clock permits is
-/// refused, so none is signed for the last seconds of the permitted life.
-const CLOCK_MARGIN_MICROS: i64 = 30_000_000;
 
 /// What a narrowed token permits: nothing but reads of one database, over the labels it names.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,8 +46,7 @@ impl Prefix {
         let coverage = Coverage::Database {
             id: database, birth_key, labels: LabelCoverage::Only(ScopeGrant { read: scopes, write: BTreeSet::new() }),
         };
-        let longest = now.0.saturating_add(MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS);
-        let expires_at = Timestamp(narrowing::read_expiry(deadline.0, parent.expires_at.0, longest));
+        let expires_at = Timestamp(narrowing::read_expiry(now.0, deadline.0, parent.expires_at.0));
         if !narrowing::read_target(
             database != [0; 16], coverage.valid(), parent.coverage.contains(&coverage), now.0, expires_at.0,
         ) {

@@ -229,6 +229,25 @@ fn ends_within(now: i64, expires_at: i64, limit: i64) -> bool {
     }
 }
 
+/// Leave thirty seconds for a pool whose clock trails the issuer's.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+const CLOCK_MARGIN_MICROS: i64 = 30_000_000;
+
+/// The earliest of the requested deadline, parent expiry and the last instant safe for a slow pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= requested, out <= parent,
+        out - now <= MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS,
+        out == requested || out == parent || out - now == MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS,
+))]
+pub(super) fn read_expiry(now: i64, requested: i64, parent: i64) -> i64 {
+    let end = if requested < parent { requested } else { parent };
+    match now.checked_add(MAX_LEAF_MICROS - CLOCK_MARGIN_MICROS) {
+        Some(limit) => if limit < end { limit } else { end },
+        None => end,
+    }
+}
+
 /// Whether a delegation under `above` stands at `now`. It has not ended, and it ends within the horizon.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -275,16 +294,6 @@ pub(super) fn read_access_allowed(assigned: bool, access: Option<u16>, read: u16
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <= requested && out <= parent && out <= limit,
-        out == requested || out == parent || out == limit,
-))]
-pub(super) fn read_expiry(requested: i64, parent: i64, limit: i64) -> i64 {
-    let end = if requested < parent { requested } else { parent };
-    if end < limit { end } else { limit }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (cell && root && issued == named && delegate && read && protected),
 ))]
 pub(super) fn read_parent(
@@ -303,6 +312,15 @@ pub(super) fn read_target(nonzero: bool, valid: bool, covered: bool, now: i64, e
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_expiry_clips_to_the_earliest_representable_limit() {
+        let last = i64::MAX;
+        assert_eq!(read_expiry(last - 1, last, last), last);
+        assert_eq!(read_expiry(last - 3, last - 1, last), last - 1);
+        assert_eq!(read_expiry(last - 3, last, last - 2), last - 2);
+        assert_eq!(read_expiry(i64::MIN, last, last), i64::MIN + 270_000_000);
+    }
 
     #[test]
     fn a_leaf_near_the_last_instant_keeps_its_limit() {

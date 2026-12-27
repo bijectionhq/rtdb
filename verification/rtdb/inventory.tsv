@@ -8868,6 +8868,7 @@ rust/crates/trust/src/capability.rs	root_change	verus	keep	r-w10-system	a rule t
 rust/crates/trust/src/capability.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
 rust/crates/trust/src/capability.rs	threshold_rule	verus	keep	r-w10-system	a threshold rule is satisfied by k different keys [rtdb-trust]	design	active
 rust/crates/trust/src/capability.rs	w31_c10_steps	verus	keep	r-w1-core	W31-C10: Pure decisions for armed row deadlines, replayed records and root ceilings. (w31_c10_steps)	inferred	active
+rust/crates/trust/src/capability/attenuation.rs	capability_narrowing	verus	keep	r-w10-system	Read token issuance respects the parent, clock margin and requested deadline [spec/trust.allium]	inferred	active
 rust/crates/trust/src/capability/capability_w31_step.rs	w31_c10_steps	verus	keep	r-w1-core	W31-C10: Pure decisions for armed row deadlines, replayed records and root ceilings. (w31_c10_steps)	design	active
 rust/crates/trust/src/capability/chain_step.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
 rust/crates/trust/src/capability/link_step.rs	signed_link	verus	keep	r-w10-system	a statement that is not whole grants nothing [rtdb-trust]	design	active
