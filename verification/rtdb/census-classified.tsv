@@ -18014,7 +18014,7 @@ rust/crates/format/src/ordered_index_key.rs	of_decimal	shell	reads the coefficie
 rust/crates/format/src/ordered_index_key.rs	of_measure	shell	number_atom and declared::instant decide; hands any other value to of_signed
 rust/crates/format/src/ordered_index_key.rs	of_signed	shell	widens a signed integer and hands any other value to of_unsigned
 rust/crates/format/src/ordered_index_key.rs	of_unsigned	shell	reads an unsigned integer at its signed width
-rust/crates/format/src/ordered_index_key.rs	primary_key	shell	Encodes declared non-null ordered atoms with KeyCodec and renders the nonempty key as hexadecimal.
+rust/crates/format/src/ordered_index_key.rs	primary_key	shell	Looks up columns in declaration order, passes primary_component results to KeyCodec and maps primary_text or either refusal to the entity ID result.
 rust/crates/format/src/ordered_index_key.rs	to_order_key	shell	maps a plain atom to its order key and hands a measure to measure_order_key
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback

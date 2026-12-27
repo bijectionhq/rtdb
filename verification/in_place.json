@@ -44366,6 +44366,8 @@
         "rtdb_format::ordered_index_key::atom::Scalar::owned": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::decimal": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::primary_component": "rust/crates/format/src/ordered_atom_step.rs",
+        "rtdb_format::ordered_index_key::atom::primary_text": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
         "rtdb_format::ordered_index_key::atom::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
@@ -45620,6 +45622,18 @@
           "file": "rust/crates/format/src/ordered_atom_step.rs",
           "find": "Scalar::Decimal128(precision, scale, value)\n            }",
           "replace": "Scalar::Decimal128(0, scale, value)\n            }"
+        },
+        "ordered_atom_primary_accepts_unordered": {
+          "function": "rtdb_format::ordered_index_key::atom::primary_component",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "atom.family()?;",
+          "replace": "if matches!(&atom, Scalar::Null) { return None; }"
+        },
+        "ordered_atom_primary_accepts_empty": {
+          "function": "rtdb_format::ordered_index_key::atom::primary_text",
+          "file": "rust/crates/format/src/ordered_atom_step.rs",
+          "find": "if bytes.is_empty() { return None; }",
+          "replace": "if bytes.len() == 1 { return None; }"
         },
         "ordered_atom_reads_raw_scale": {
           "function": "rtdb_format::ordered_index_key::atom::read_wide",

@@ -38,17 +38,12 @@ mod step;
 pub fn primary_key(columns: &[String], cells: &rtdb_value::ordered::StructFields<Value>) -> Result<rtdb_value::id::EntityId> {
     let mut key = Vec::new();
     for column in columns {
-        let atom = cells.get(column).and_then(AtomRef::of)
-            .filter(|atom| !matches!(atom, AtomRef::Null | AtomRef::Unordered))
+        let atom = cells.get(column).and_then(AtomRef::of).and_then(atom::primary_component)
             .ok_or_else(|| format_error(format!("Primary key column {column} requires a non-null ordered value")))?;
         KeyCodec::encode_atom(atom, &mut key);
     }
-    if key.is_empty() { return Err(format_error("A primary key cannot be empty")); }
-    // SQL entity IDs are text. Fixed-width hexadecimal preserves byte order.
-    use std::fmt::Write;
-    let mut id = String::new();
-    for byte in key { write!(&mut id, "{byte:02x}").map_err(format_error)?; }
-    Ok(rtdb_value::id::EntityId::String(id))
+    atom::primary_text(&key).map(rtdb_value::id::EntityId::String)
+        .ok_or_else(|| format_error("A primary key cannot be empty"))
 }
 
 impl Atom {
@@ -179,6 +174,23 @@ impl KeyCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_keys_require_every_component_and_spell_them_in_declared_order() {
+        let cells = [
+            ("a".into(), Value::Bool(true)),
+            ("b".into(), Value::Bool(false)),
+            ("c".into(), Value::Null),
+        ].into();
+        assert_eq!(primary_key(&["b".into(), "a".into()], &cells).unwrap(),
+            rtdb_value::id::EntityId::String("02000201".into()));
+        assert!(primary_key(&[], &cells).is_err());
+        for column in ["c", "missing"] {
+            assert!(primary_key(&["a".into(), column.into()], &cells).is_err());
+        }
+        assert_eq!(atom::primary_component(AtomRef::Unordered), None);
+        assert_eq!(atom::primary_text(&[0, 0x0a, 0xff]).as_deref(), Some("000aff"));
+    }
 
     fn encode(atom: &Atom) -> Vec<u8> {
         let mut out = Vec::new();

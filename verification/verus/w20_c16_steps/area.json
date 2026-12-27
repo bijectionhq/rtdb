@@ -37,6 +37,8 @@
     "proof::laws::shared_fields_respect_sql_width": "verification/verus/w20_c16_steps/laws.rs",
     "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::primary_component": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::primary_text": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::decimal": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::sql_scale": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::step::encode_scale": "rust/crates/format/src/ordered_index_key_step.rs",

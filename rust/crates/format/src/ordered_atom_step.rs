@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{family::Family, step};
-use rtdb_value::{index_key::{OrderedField, Scalar as KeyScalar, WideField}, record_field::fixed};
+use rtdb_value::{index_key::{OrderedField, Scalar as KeyScalar, WideField}, ordered_hex::fixed as hex, record_field::fixed};
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::decimal_order::ten_to, vstd::{prelude::*, utf8::encode_utf8}};
 
@@ -25,6 +25,33 @@ pub enum Scalar<Text, Binary> {
 
 pub type Atom = Scalar<String, Vec<u8>>;
 pub type AtomRef<'a> = Scalar<&'a str, &'a [u8]>;
+
+/// A primary key component keeps its value and must belong to a comparison family.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if atom is Null || atom is Unordered { None } else { Some(atom) },
+))]
+pub(super) fn primary_component(atom: AtomRef<'_>) -> Option<AtomRef<'_>> {
+    atom.family()?;
+    Some(atom)
+}
+
+/// The entity identifier spells every byte of the composite key with two lowercase digits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> bytes@.len() == 0,
+    out matches Some(text) ==> encode_utf8(text@) == hex::hex(bytes@) && text@.len() == 2 * bytes@.len(),
+))]
+pub(super) fn primary_text(bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() { return None; }
+    let mut text = String::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(text@ =~= Seq::<char>::empty());
+        assert(encode_utf8(text@) =~= Seq::<u8>::empty());
+        assert(Seq::<u8>::empty() + hex::hex(bytes@) =~= hex::hex(bytes@));
+    }
+    hex::append(&mut text, bytes);
+    Some(text)
+}
 
 /// A shared field has its usual meaning except that SQL integers use the wide tag and UUIDs have exactly sixteen bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

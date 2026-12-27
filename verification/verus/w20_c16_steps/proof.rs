@@ -26,6 +26,11 @@ mod value;
 mod fields;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
+#[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
+pub mod fixed;
+pub mod ordered_hex {
+    pub use crate::fixed;
+}
 pub mod index_key {
     pub use crate::{field::Scalar, fields::WideField, value::OrderedField};
 }
