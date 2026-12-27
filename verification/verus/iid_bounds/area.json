@@ -13,6 +13,8 @@
     "rust/crates/query-scan/src/iid_path.rs"
   ],
   "flags": [
+    "--cfg",
+    "fold_area",
     "--no-external-by-default",
     "--verify-module",
     "iid_bounds",

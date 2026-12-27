@@ -7,13 +7,13 @@
 //! Verus area `iid_bounds` mounts this file. Lean `RTDB.Read.FileReach` takes the files that a read opens from here.
 
 use rtdb_format::page_walk::leaves_out;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_format::page_walk::{holds_bounds, selects};
 use rtdb_value::id::Iid;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
 
 pub open spec fn at_or_before(at: u64, last: u64) -> bool { at <= last }
@@ -51,14 +51,14 @@ pub open spec fn wanted_needs<F>(
 
 /// Whether a file or an archived run whose last commit is `last` may hold a version of the commit `written` or of a later
 /// one. One that ends before it is not opened for such a version.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out => ensures
     !out ==> forall|at: u64| written <= at ==> !#[trigger] at_or_before(at, last),
     out ==> at_or_before(written, last),
 ))]
 pub fn reaches(last: u64, written: u64) -> bool { last >= written }
 
 /// Whether `file` may hold a version current past `floor` (and of `id`, if given).
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         forall|f: i64| #[trigger] stands_past.requires((file, f)),
         forall|one: &Iid| #[trigger] has_room_for.requires((file, one)),
@@ -83,7 +83,7 @@ pub fn current_may_need<F: Copy, SP: Fn(F, i64) -> bool, HR: Fn(F, &Iid) -> bool
 }
 
 /// Whether `file` may hold a wanted version written after `after`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires
         forall|id: &Iid| #[trigger] may_hold.requires((id,)),
         forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
@@ -111,7 +111,7 @@ pub fn wanted_may_need<F, M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
 }
 
 /// The files that a read opens, in their order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(out =>
     requires forall|file: F| #[trigger] may_need.requires((file,)),
     ensures
         forall|needs: spec_fn(F) -> bool|
@@ -121,7 +121,7 @@ pub fn wanted_may_need<F, M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
 pub fn kept<F: Copy, P: Fn(F) -> bool>(files: Vec<F>, may_need: P) -> Vec<F> {
     let mut out: Vec<F> = Vec::new();
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, fold_area), verus_spec(
         invariant
             at <= files@.len(),
             forall|file: F| #[trigger] may_need.requires((file,)),
@@ -132,10 +132,10 @@ pub fn kept<F: Copy, P: Fn(F) -> bool>(files: Vec<F>, may_need: P) -> Vec<F> {
     while at < files.len() {
         let file = files[at];
         if may_need(file) {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, fold_area))]
             proof_decl! { let ghost before = out@; }
             out.push(file);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, fold_area))]
             proof! {
                 assert(out@[before.len() as int] == files@[at as int]);
                 assert forall|i: int| 0 <= i <= at && !out@.contains(#[trigger] files@[i])
