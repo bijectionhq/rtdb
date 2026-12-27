@@ -7,6 +7,8 @@
     "rust/crates/tx/src/transact/ended_labels.rs"
   ],
   "flags": [
+    "--cfg",
+    "tx_area",
     "--no-external-by-default"
   ],
   "required_functions": {
@@ -20,7 +22,9 @@
     "proof::effect_kind::RowChange::is_unsigned": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::RowChange::owes_an_address": "rust/crates/tx/src/record_effect/kind.rs",
     "proof::effect_kind::EffectKind::ledger_part": "rust/crates/tx/src/record_effect/kind.rs",
-    "proof::effect_kind::EffectKind::version_entry": "rust/crates/tx/src/record_effect/kind.rs"
+    "proof::effect_kind::EffectKind::version_entry": "rust/crates/tx/src/record_effect/kind.rs",
+    "proof::recorded::Effect::kind": "rust/crates/tx/src/record_effect/recorded.rs",
+    "proof::recorded::Effect::commits_beyond_erasure": "rust/crates/tx/src/record_effect/recorded.rs"
   },
   "controls": {
     "a_whole_erase_passes_unseen": {
@@ -256,6 +260,40 @@
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
           "function": "stages_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placed_deletion_reported_as_erasure": {
+      "defect": "The recorded placed delete loses its row-write kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "find": "Self::DeletePlaced { .. } => EffectKind::DeletePlaced,",
+          "replace": "Self::DeletePlaced { .. } => EffectKind::Erase,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "function": "kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspended_write_passes": {
+      "defect": "Suspension accepts writes and rejects erasures.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "find": "self.kind().commits_beyond_erasure()",
+          "replace": "!self.kind().commits_beyond_erasure()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/record_effect/recorded.rs",
+          "function": "commits_beyond_erasure",
           "category": "postcondition not satisfied"
         }
       ]

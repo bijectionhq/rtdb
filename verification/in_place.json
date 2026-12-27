@@ -97929,6 +97929,7 @@
         "rust/crates/tx/src/family/kept_fields.rs",
         "rust/crates/tx/src/family/stored_values.rs",
         "rust/crates/tx/src/family/words.rs",
+        "rust/crates/tx/src/record_effect/recorded.rs",
         "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
         "rust/crates/tx/src/transact/answer_writer.rs",
         "rust/crates/tx/src/transact/erasure_ids.rs"
