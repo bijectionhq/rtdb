@@ -1,0 +1,93 @@
+{
+  "summary": "Projected seek batch limits, spent window termination, distinct page charges and live history selection.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reader_w48_step::batch_room": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+    "proof::reader_w48_step::charge_persisted": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+    "proof::reader_w48_step::examine_live": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+    "proof::reader_w48_step::stop_after_batch": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+    "proof::laws::ordinary_batch_fits": "verification/verus/w48_a04_steps/laws.rs",
+    "proof::laws::search_only_widens_before_first_hit": "verification/verus/w48_a04_steps/laws.rs",
+    "proof::laws::spent_search_respects_zero_limit": "verification/verus/w48_a04_steps/laws.rs",
+    "proof::laws::live_closure_refines_prefix": "verification/verus/w48_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w48-a04-reader-batch-room": {
+      "defect": "Widens a spent window after it already counted a result.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "Some(more) if counted == 0 && more > size => Some(more),",
+          "replace": "Some(more) if more > size => Some(more),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "function": "batch_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w48-a04-reader-charge-persisted": {
+      "defect": "Charges another page of the same single row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "    !(again || decoded)",
+          "replace": "    !decoded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "function": "charge_persisted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w48-a04-reader-examine-live": {
+      "defect": "Examines admitted versions outside the settled live closure.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "        Some(kept) => kept && admitted,",
+          "replace": "        Some(kept) => kept || admitted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "function": "examine_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w48-a04-reader-stop-after-batch": {
+      "defect": "Stops an ended window before it has counted a result.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "    ended && counted != 0",
+          "replace": "    ended || counted != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "function": "stop_after_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

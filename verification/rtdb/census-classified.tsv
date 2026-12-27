@@ -2273,7 +2273,6 @@ rust/crates/adapter-services/src/data/adapter.rs	check_read_scope	shell	dispatch
 rust/crates/adapter-services/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
 rust/crates/adapter-services/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
 rust/crates/adapter-services/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
-rust/crates/adapter-services/src/data/adapter.rs	validate_read_clock	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	collect_witnesses	shell	Applies should_collect_read_witnesses and pairs each request with its captured answer for sealing.
 rust/crates/adapter-services/src/data/adapter.rs	committed_read	shell	Acquires the delivery grant before reporting a version mismatch or a refused version check.
 rust/crates/adapter-services/src/data/adapter.rs	confirm_page	shell	Pairs held records by answer index and refuses leftover fusion groups before confirmation.
@@ -2344,6 +2343,7 @@ rust/crates/adapter-services/src/data/adapter.rs	suspended_reader	shell	thin ada
 rust/crates/adapter-services/src/data/adapter.rs	unbound	shell	collects the parts of an adapter without a database
 rust/crates/adapter-services/src/data/adapter.rs	unsealable_cut	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	unsettled_write_reason	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	validate_read_clock	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	work_refusal	shell	Projects ordered and unrecorded refusal reasons to WorkRefusal.
 rust/crates/adapter-services/src/data/adapter.rs	write_refused	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter/change_feed.rs	admit	shell	binds an interest to its read call and forwards the feed result or refusal
@@ -4344,8 +4344,6 @@ rust/crates/cell-custody/src/second_key_bucket.rs	put_if	shell	forwards the cond
 rust/crates/cell-custody/src/second_key_bucket.rs	put_retired	shell	forwards the retirement marker and observes its reply
 rust/crates/cell-custody/src/second_key_bucket.rs	reading	shell	samples the counter and the time since the last answer
 rust/crates/cell-custody/src/second_key_bucket.rs	versioning	shell	forwards the version query and observes its reply
-rust/crates/cell/src/maintenance/database_dues.rs	advancing	shell	replaces only the schedule of the supplied due with Advance
-rust/crates/cell/src/maintenance/database_dues.rs	named	shell	builds a named marker body with the keep schedule
 rust/crates/cell-ingress/src/front.rs	alpn	shell	maps each selected ingress to its wire protocol name
 rust/crates/cell-ingress/src/front.rs	choose	shell	compares the named pool, projects the served protocol and writes what admitted answers into the TLS configuration
 rust/crates/cell-ingress/src/front.rs	chosen	shell	projects ALPN membership for select_ingress with both listener handles
@@ -4569,6 +4567,8 @@ rust/crates/cell-registers/src/errors.rs	receipt_skew	shell	constructs RECEIPT_S
 rust/crates/cell-registers/src/extension.rs	deserialize	shell	Reads Serde text and forwards the standard base64 decoder result, mapping its error to the deserializer.
 rust/crates/cell-registers/src/extension.rs	serialize	shell	Passes the standard base64 encoding of exactly the supplied bytes to Serde.
 rust/crates/cell-registers/src/extension.rs	unsupported	shell	constructs EXTENSION_UNSUPPORTED with fixed wording
+rust/crates/cell-registers/src/feed_standing.rs	decode_feed_standing	shell	decodes standing, rejects an absent feed_standing_kind and maps each returned tag to FeedStanding
+rust/crates/cell-registers/src/feed_standing.rs	standing_feed_input	shell	projects the end, quarantine and service variants of Standing into StandingFeedInput
 rust/crates/cell-registers/src/founder_declaration.rs	apply	shell	translates the four outcomes of raise and preserves the signed identity
 rust/crates/cell-registers/src/founder_declaration.rs	birth	shell	checks the reserved database ID and assembles the initial revision under the founder authority rule
 rust/crates/cell-registers/src/founder_declaration.rs	canonical_body	shell	serializes the founder identity and entry fields with prost
@@ -4602,9 +4602,11 @@ rust/crates/cell-registers/src/name.rs	parse	shell	reads UTF-8 length and charac
 rust/crates/cell-registers/src/name.rs	try_from	shell	passes the borrowed string to parse
 rust/crates/cell-registers/src/passes.rs	after_a_rest	shell	constructs a Spaced job whose first pass follows a rest
 rust/crates/cell-registers/src/passes.rs	carry_out	shell	runs the single requested pass to completion and reports Passed
+rust/crates/cell-registers/src/passes.rs	due	shell	sleeps for the configured rest when rests_first requests it and returns Due::Pass
 rust/crates/cell-registers/src/passes.rs	from_now	shell	constructs a Spaced job whose first pass is due at once
 rust/crates/cell-registers/src/passes.rs	left	shell	retains the open keys and applies report_time to each last report, recording exactly its returned times
 rust/crates/cell-registers/src/passes.rs	open	shell	iterates keys of the open pass map
+rust/crates/cell-registers/src/passes.rs	pass	shell	invokes the stored pass closure and returns its future
 rust/crates/cell-registers/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
 rust/crates/cell-registers/src/passes.rs	sources	shell	packages the job's due answer or the stop future as a tagged input for Cadence
 rust/crates/cell-registers/src/passes/driver.rs	posture	shell	translates Resting, Working and Ended one for one into the exclusive driver's posture
@@ -5641,6 +5643,7 @@ rust/crates/cell/src/control.rs	authorize_operator	shell	operator::authorize dec
 rust/crates/cell/src/control.rs	believed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	bind_receipt_birth	shell	data_pool, require_live_node and require_active_authority_cut decide; then the records bind the birth; open callees: require_live_node (this file)
 rust/crates/cell/src/control.rs	bound	shell	asks bound_database about the name in its own Cell; open callees: control_records (cell-registers/src/registers.rs), bound_database (cell-registers/src/records/names.rs)
+rust/crates/cell/src/control.rs	boxed_send	shell	boxes and pins the supplied Send future
 rust/crates/cell/src/control.rs	carry_terminal_revocations	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	chain_judge	shell	lends its clocks, its grant roots and the pool to a chain judge
 rust/crates/cell/src/control.rs	choose_attach_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5652,6 +5655,7 @@ rust/crates/cell/src/control.rs	create_database	shell	data_pool and require_live
 rust/crates/cell/src/control.rs	create_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	created_reply	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	declared_bound	shell	reads the birth record and the genesis declaration; control_w34_step judges both answers
+rust/crates/cell/src/control.rs	desk	shell	borrows the control plane’s lifecycle desk
 rust/crates/cell/src/control.rs	dispatch	shell	asks the ranked nodes of the pool, after commission for a create; an append goes to the leader that is_own names
 rust/crates/cell/src/control.rs	dispatch_placed_create	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	dispatch_to_targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5683,6 +5687,7 @@ rust/crates/cell/src/control.rs	is_range_fork	shell	thin control wrapper delegat
 rust/crates/cell/src/control.rs	leader	shell	takes the first member that ranks for the journal of the pool
 rust/crates/cell/src/control.rs	load_reserved_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	maintenance_channel	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	membership	shell	forwards the membership lookup to the edge
 rust/crates/cell/src/control.rs	new	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	no_birth_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	none_answered	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5704,6 +5709,7 @@ rust/crates/cell/src/control.rs	reclaim_receipt_births	shell	Checks the peer and
 rust/crates/cell/src/control.rs	record_configured_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	recorded_incident	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	register_receipt_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	registers	shell	borrows the control plane’s due store
 rust/crates/cell/src/control.rs	request_target	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	require_founder_id	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	require_live_node	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5742,6 +5748,7 @@ rust/crates/cell/src/control/balancer.rs	advance_class	shell	carries out the wor
 rust/crates/cell/src/control/balancer.rs	balance_cell	shell	groups the pools by class with their load and runs one step for each class
 rust/crates/cell/src/control/balancer.rs	balance_class	shell	advances the class that lead_class holds
 rust/crates/cell/src/control/balancer.rs	balance_on_membership	shell	runs the balance job
+rust/crates/cell/src/control/balancer.rs	class_tenures	shell	opens the pool class balance register through the desk’s record store
 rust/crates/cell/src/control/balancer.rs	decoded_route	shell	reads one route, and passes over one that does not decode
 rust/crates/cell/src/control/balancer.rs	due	shell	waits for the membership or the tick; balancer_step::first_look decides the first pass
 rust/crates/cell/src/control/balancer.rs	end_left_balance	shell	reads the class record and carries out what left_step answers
@@ -5815,6 +5822,7 @@ rust/crates/cell/src/control/pool_kek.rs	run_order	shell	settles the recorded or
 rust/crates/cell/src/control/pool_kek.rs	unexpected_pool_kek	shell	constructs UNEXPECTED_ANSWER for the KEK request
 rust/crates/cell/src/control/reclamation.rs	best_witness_for	shell	Returns a covering witness first or folds partials with reclamation_step
 rust/crates/cell/src/control/reclamation.rs	due	shell	Waits for the previously selected interval before the next pass
+rust/crates/cell/src/control/reclamation.rs	instance	shell	returns the control plane’s instance UUID
 rust/crates/cell/src/control/reclamation.rs	next_reclamation_wait	shell	Projects the pass result into the verified drain, retry and interval transitions
 rust/crates/cell/src/control/reclamation.rs	pass	shell	Runs a single pass, logs deferral and saves the next interval and drain state
 rust/crates/cell/src/control/reclamation.rs	ranked	shell	Reads the ranked authority for a supplied incarnation and checks it with reclamation_step
@@ -8218,8 +8226,8 @@ rust/crates/client/src/evidence/verifier.rs	read	shell	decodes a message and wor
 rust/crates/client/src/evidence/verifier.rs	restored	shell	wraps the checked certificate for the inherited cut
 rust/crates/client/src/evidence/verifier.rs	restored_cut	shell	passes the signature and cell to takeover and the order to answers_request, then reads the served version
 rust/crates/client/src/evidence/verifier.rs	retained_floor	shell	asks each pool key for the seal of the floor and passes its scope to in_scope
-rust/crates/client/src/evidence/verifier.rs	verify_failover	shell	checks canonical encoding and matches the cut returned by restored_cut
 rust/crates/client/src/evidence/verifier.rs	verified_page	shell	opens and authenticates a page after canonical and at_version check the bytes and cut
+rust/crates/client/src/evidence/verifier.rs	verify_failover	shell	checks canonical encoding and matches the cut returned by restored_cut
 rust/crates/client/src/feed.rs	apply	shell	carries out what act decided
 rust/crates/client/src/feed.rs	end	shell	reads an expiry first; goes_on decides over a refusal
 rust/crates/client/src/feed.rs	ended	shell	words the end of a feed
@@ -12957,6 +12965,7 @@ rust/crates/eval/src/selection.rs	data_type	shell	gives the type that every kind
 rust/crates/eval/src/selection.rs	iter	shell	opens the walk that whole_span, single_span or the listed rows describe
 rust/crates/eval/src/selection.rs	next	shell	gives the row of span_row or listed_row, then moves on by span_after
 rust/crates/ffi-core/src/sql/settings.rs	characteristics	shell	projects the access mode of the wire and refuses a missing one
+rust/crates/ffi-ephemeral/src/lib.rs	rtdb_abi_v8	shell	returns the static ephemeral ABI table supplied by rtdb_ffi_core
 rust/crates/file-rewrite/src/findings.rs	fmt	shell	Formats page and unit incidents with the unit lists selected by findings_step::unit_details
 rust/crates/file-rewrite/src/findings.rs	incident	shell	names the metric, the code and the database of a finding
 rust/crates/file-rewrite/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
@@ -16023,23 +16032,30 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	add	shell	thin read-
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admit	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits	shell	gives back what `admits_header`, `header` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits_header	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	append	shell	Attach histories in key order and record an unread suffix when a widened search crosses the limit.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	apply_opened_live_segments	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	apply_opened_page_events	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	apply_prefetched	shell	Record a consumed nomination page and forward its rows to the walk.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch_files	shell	gives each file its last shown batch; last_shown decides
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch_ids	shell	Sort and deduplicate the physical IDs of a batch before resolving their histories.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch_time	shell	gives back what `batch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	batch_upper_bound	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	charge_page	shell	Apply charge_persisted to the window before recording a decoded page.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_generic_matching_rows	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_live_names	shell	Read admitted live put identities and reserve their waiting-key storage.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_matching_page_rows	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_prefix_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_sorted_plain_iids	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	collect_undecided_starts	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	compile_for_files	shell	Compile the same optional zone map against each opened directory.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	consider_prefix_event	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	count	shell	routes a range by its kind to the occupancy runs, the occupancy sections or the rows
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	count_candidates	shell	gathers the entities with a matching version; candidate_bytes decides the charge
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	count_groups	shell	counts each visible match in its group; add_counted decides
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	decided_on	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	decoded_row_nominee	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	direct_turn	shell	Take settled keys or a continuation from the walk before asking for another charged turn.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	effective_cold_window	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	effective_seek_query	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	enqueue_opened_trie_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
@@ -16047,6 +16063,8 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	events	shell	thin re
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	feed_row_outside_intervals	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	filed_batch	shell	offers the rows of the files to LastBelow, which decides
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	files	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	fill	shell	Submit nomination reads in SentPages order within the budget granted by ReadAhead.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	finish_window	shell	Keep and charge the positions selected by window_closure in newest-first order.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	floor	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	from_valid	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	grow	shell	covers what `room` answers, and refuses a reservation that is shared
@@ -16061,18 +16079,26 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	kept	shell	thin read
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	last_commit	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	learned_route	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	live_batch	shell	offers each live batch row to LastBelow, which decides
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	live_names	shell	Choose ordered live runs or collect identities when the read has no row window.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	live_point_ids	shell	Collect live binary indices or nominated IDs for one point and count ordered versions.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	live_positions	shell	Map live_closure positions back to their admitted segment and ordinal.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	load_cold	shell	asks the archive for the files of the window
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	match_range_key	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	matching_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	may_hold	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	merge_start_events	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	name_page	shell	Use leaves_unnamed and nominee_of_row to feed the walk and release keys shed by a spent window.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nearest_edge_page	shell	Use WindowEdge reach and may_improve to order unread candidates on one side of the window.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	needs_history_page	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	new	shell	collects the parts of a reader; view_at picks the view; open callees: view_at (fold-persisted/src/persisted/read_set/seek.rs)
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	newest_first	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	next_edge_page	shell	Rebuild the valid-time index in precedence order and ask each crossing edge for a nearer page.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nominate	shell	reader_w30_step::directory_answers decides; nominates range by range
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nominate_range	shell	reader_w30_step::is_nominated and with_candidate decide
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nominate_range_row	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nomination_pages	shell	Select pages by Looks and page_zone_map_allows and retain bounds for comparable keys.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	nominee_of_row	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	note_given	shell	Notify the allowance when a key has been given out.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	note_live_route	shell	records a live row for a read of captured files
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	offer	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	open_feed_event	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
@@ -16080,28 +16106,45 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	open_history_file	sh
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	open_history_files	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	open_start_cold_tries	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	page_zone_map_allows	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	permits_nomination	shell	Pass the file's compiled query and the read's statistics to page_zone_map_allows.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	persisted_point	shell	Check directory bounds, membership and zone maps on all candidate pages for a point.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	point_histories	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	probe_feed_put	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	projection	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	range_history	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	ranges	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_history_closure	shell	Read overlapping pages and refine crossing edges until window_closure can select the retained rows.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_history_pages	shell	Apply page bounds, zone maps and membership before decoding and offering matching versions.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_iid_page	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_live_histories	shell	Compute live selections before scanning the segments and entering persisted closure resolution.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_nomination	shell	Decode a nomination page, account for it once and yield after a spent window reads on.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_point	shell	Resolve the union of live and persisted point candidates and report nonempty histories.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_range	shell	Assemble live runs, waiting keys and nominated pages for a RangeWalk.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_segment_history	shell	Use examine_live before charging a header and offering versions the history wants.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_start_row_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_starts	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	receive	shell	Release the read-ahead reservation and dispatch the arrival verdict from SentPages.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	resolve_batch	shell	Forward a batch to history resolution with the shared read charges and history query.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	resolve_cold_files	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	retain_charged	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	run_ranges	shell	Route each range through seek_skip_entry, point lookup or the ordered walk and total distinct page work.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	scan_opened_trie_pages	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	scan_prefix_page	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_bounds	shell	Use feed_iid_bounds for binary payloads and the full ID domain otherwise.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_files	shell	Combine current and cold tries and retain windows selected by file_meets.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_histories	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_histories_opened	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_histories_with_zone_map	shell	Resolve live histories, persisted pages, window closures and missing starts in that order.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_iids_projecting_with_zone_map	shell	Opens the files of the sought ids and forwards them; reader_w29_step::add_versions counts the versions
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_projecting_with_zone_map	shell	Prepare identity columns, query projections and file bounds for the shared range walk.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	seek_with_zone_map	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	standing	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	standing_from	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	stored_batch	shell	asks the staged and the live batch times first; staged_through decides the cut
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	stored_keys	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	take	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	take_batch	shell	Resolve direct histories and consult stop_after_batch after recording the keys given out.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	track_hidden_row	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit_changed	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
@@ -16115,6 +16158,9 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit_segment	shell	
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit_selected	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit_selected_with_zone_map	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	visit_source_rows	shell	visits the live segments, then each file that file_choice keeps
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	walk_direct	shell	Take direct walk turns sized by batch_room and advance the spent search after a batch.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	walk_prefetched	shell	Follow RangeWalk turns with batch_room and ordered read-ahead until the requested limit.
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	walk_range	shell	Open files for shared reads when use_nomination_prefetch selects them and report walk exhaustion.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	whole	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	window	shell	one window for each kind of version
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	with_mask_columns	shell	Extends a projection by the columns that reader_step::extra_mask_column adds
@@ -20944,8 +20990,6 @@ rust/crates/index/src/zone_map.rs	from_entries	shell	decodes consecutive place p
 rust/crates/index/src/zone_map.rs	may_match	shell	gates the injected bypass and forwards the window to the pruning rule
 rust/crates/index/src/zone_map.rs	section_label_bit	shell	hashes the domain, salt, length and label before selecting a bit
 rust/crates/index/src/zone_map.rs	section_label_mask	shell	folds the verified bit union over salted labels
-rust/crates/keys/src/bucket.rs	admit_change	shell	asks both media again until they showed their settings; is_in_step decides
-rust/crates/keys/src/bucket.rs	alone_drift	shell	words what is wrong with one bucket and its key
 rust/crates/ipc/src/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
@@ -21316,6 +21360,8 @@ rust/crates/journal/src/lib.rs	fmt	shell	words the failure of a commit
 rust/crates/journal/src/lib.rs	place	shell	maps a position to its kind and number
 rust/crates/journal/src/lib.rs	publish	shell	names_write decides over the receipt
 rust/crates/journal/src/lib.rs	source	shell	gives the cause of a failed commit
+rust/crates/keys/src/bucket.rs	admit_change	shell	asks both media again until they showed their settings; is_in_step decides
+rust/crates/keys/src/bucket.rs	alone_drift	shell	words what is wrong with one bucket and its key
 rust/crates/keys/src/bucket.rs	answer	shell	carries out the one step that make_run asks for
 rust/crates/keys/src/bucket.rs	bind	shell	adds each pair of the wrap context to the binding
 rust/crates/keys/src/bucket.rs	check	shell	reads the posture of both media; media_step decides the drift
@@ -23163,12 +23209,12 @@ rust/crates/log/src/refusal.rs	evidence_code	shell	Names each verified evidence 
 rust/crates/log/src/refusal.rs	evidence_read_error	shell	names the refusal of each category, and asks the step about a record that did not open
 rust/crates/log/src/refusal.rs	fence_refused	shell	names the refusal of a fence
 rust/crates/log/src/refusal.rs	from	shell	structural conversion into the head refusal
-rust/crates/log/src/refusal.rs	head_failure	shell	maps a Logkeeper failure to the head failure, case by case
-rust/crates/log/src/refusal.rs	is_retired_head	shell	compares an ended head with the memo of the unborn tombstone
 rust/crates/log/src/refusal.rs	gone_anomaly	shell	Words the two kinds of permanent database absence.
 rust/crates/log/src/refusal.rs	head_anomaly	shell	Pairs each writer head report with its public code and message.
+rust/crates/log/src/refusal.rs	head_failure	shell	maps a Logkeeper failure to the head failure, case by case
 rust/crates/log/src/refusal.rs	head_observation	shell	Reads the head or fence variant for the two refusal reports.
 rust/crates/log/src/refusal.rs	history_observation	shell	Identifies a missing, retained or lost segment from the keeper reply.
+rust/crates/log/src/refusal.rs	is_retired_head	shell	compares an ended head with the memo of the unborn tombstone
 rust/crates/log/src/refusal.rs	is_retired_unborn	shell	compares the code of the judge with one name
 rust/crates/log/src/refusal.rs	log_anomaly	shell	weighs the row of a refusal by its word
 rust/crates/log/src/refusal.rs	log_error	shell	weighs the row of a refusal by its word
@@ -23184,8 +23230,8 @@ rust/crates/log/src/refusal.rs	read_end	shell	reads the end of an ended head; re
 rust/crates/log/src/refusal.rs	record_observation	shell	Projects the record or policy refusal without inspecting its payload.
 rust/crates/log/src/refusal.rs	refused_by_quarantine	shell	asks whether the code is one of the quarantine
 rust/crates/log/src/refusal.rs	register_denial	shell	names the object of a denial from the context that the step picks
-rust/crates/log/src/refusal.rs	ruling_row	shell	maps each ruling to its anomaly
 rust/crates/log/src/refusal.rs	request_code	shell	Names each verified request classification with its RTDB code.
+rust/crates/log/src/refusal.rs	ruling_row	shell	maps each ruling to its anomaly
 rust/crates/log/src/refusal.rs	said	shell	asks each group of codes for the code; the step decides what they say
 rust/crates/log/src/refusal.rs	same_policy	shell	asks the verifier whether the members have its policy
 rust/crates/log/src/refusal.rs	segment_anomaly	shell	Pairs each segment report with its public code and message.
@@ -42225,9 +42271,9 @@ rust/crates/writer/src/pipeline/log_pressure.rs	quiet_probe_at	shell	dates the q
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
 rust/crates/writer/src/pipeline/log_pressure.rs	relief_mark	shell	copies the segment, floor and latest root position from the seat and applied prefix
 rust/crates/writer/src/pipeline/log_pressure.rs	repeated	shell	projects the stored and current segment, floor, root and step equality for retry_run to select the previous run
-rust/crates/writer/src/pipeline/park.rs	committed_tenure	shell	joins the generation of the seat and its committed checkpoint
 rust/crates/writer/src/pipeline/outgrown_text.rs	report_outgrown_text	shell	Reports the tables selected by outgrown once per writer using the insertion result of the incident set.
 rust/crates/writer/src/pipeline/park.rs	certify_park	shell	Rechecks the seat with still_seated around optional tenure certification and keeps the votes before fencing.
+rust/crates/writer/src/pipeline/park.rs	committed_tenure	shell	joins the generation of the seat and its committed checkpoint
 rust/crates/writer/src/pipeline/park.rs	confirmed	shell	Projects a fenced cut or returns the original error for both unfenced outcomes under membership.
 rust/crates/writer/src/pipeline/park.rs	drop_rolled_for_park	shell	registers the roots and drops the covered segments while keeps_rolled_segment finds one, and refuses where one stays
 rust/crates/writer/src/pipeline/park.rs	fence_for_move	shell	Reads the checked seat and keeper fence, delegates prefix and withdrawal decisions to fence_follows, fence_sent and move_keeps_writer, then enacts the outcome under membership.
@@ -42848,8 +42894,8 @@ rust/crates/writer/src/pipeline/writer/append.rs	announce	shell	Arms the collect
 rust/crates/writer/src/pipeline/writer/append.rs	append	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frame	shell	Executes frame_work and tail_frame, collecting replay receipts, binding exact frame digests and advancing the acknowledged packet chain.
 rust/crates/writer/src/pipeline/writer/append.rs	apply_frames	shell	Drives promotion or replay for the group and requires the consumed prefix to name an acknowledged packet.
-rust/crates/writer/src/pipeline/writer/append.rs	capture_member	shell	Executes the checked encoding choice, reports invalid singleton placement or captures the continuing frame.
 rust/crates/writer/src/pipeline/writer/append.rs	begin	shell	asks the keepers for the time; claim_holds decides
+rust/crates/writer/src/pipeline/writer/append.rs	capture_member	shell	Executes the checked encoding choice, reports invalid singleton placement or captures the continuing frame.
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	check_member_order	shell	Propagates the acknowledged entry and stream version checks as local order errors.
 rust/crates/writer/src/pipeline/writer/append.rs	claim_batch	shell	Issues the bounded send and encodes the exact claim or failure in ClaimReply for ticket_action.
@@ -42869,8 +42915,8 @@ rust/crates/writer/src/pipeline/writer/append.rs	gate_ticket	shell	Classifies th
 rust/crates/writer/src/pipeline/writer/append.rs	group_anchors	shell	Catches up a missing prefix and collects witness and control anchors under the installed stream coordinates.
 rust/crates/writer/src/pipeline/writer/append.rs	group_charge	shell	Collects command presence and dispatches to client_append or owed_append using is_client_work.
 rust/crates/writer/src/pipeline/writer/append.rs	group_publication	shell	Materializes the reload, applied transaction state or anchored fold selected by publication_kind and checks the applied head.
-rust/crates/writer/src/pipeline/writer/append.rs	inspect_member	shell	Reads transaction and trust evidence and arms index stages according to the append_w33_step decisions.
 rust/crates/writer/src/pipeline/writer/append.rs	holds	shell	gives the elapsed time to claim_holds
+rust/crates/writer/src/pipeline/writer/append.rs	inspect_member	shell	Reads transaction and trust evidence and arms index stages according to the append_w33_step decisions.
 rust/crates/writer/src/pipeline/writer/append.rs	install	shell	Installs the replay variant, acknowledges its receipts, then checks the position and retry witness with durable_publication.
 rust/crates/writer/src/pipeline/writer/append.rs	install_group	shell	Temporarily takes prefix and occupant and rechecks ownership before durable installation, reoccupation and epoch authorization.
 rust/crates/writer/src/pipeline/writer/append.rs	install_rows	shell	Rebases, keeps the acknowledged rows or raises the order anomaly as anchored_rows directs.

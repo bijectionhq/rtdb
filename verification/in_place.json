@@ -35059,6 +35059,10 @@
         "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::with_candidate": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader::reader_w31_step::candidate_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader::reader_w31_step::leaves_unnamed": "rust/crates/fold-persisted/src/persisted/read_set/reader_w31_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::batch_room": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::charge_persisted": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::examine_live": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::stop_after_batch": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::effective_seek_query_mode": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -42273,6 +42277,34 @@
           "find": "if floor > through { return false; }",
           "replace": "if floor > through { return true; }",
           "defect": "Accepts a retained floor above the checkpoint cut."
+        },
+        "w48-a04-reader-batch-room": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::batch_room",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "Some(more) if counted == 0 && more > size => Some(more),",
+          "replace": "Some(more) if more > size => Some(more),",
+          "defect": "Widens a spent window after it already counted a result."
+        },
+        "w48-a04-reader-charge-persisted": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::charge_persisted",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "    !(again || decoded)",
+          "replace": "    !decoded",
+          "defect": "Charges another page of the same single row."
+        },
+        "w48-a04-reader-examine-live": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::examine_live",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "        Some(kept) => kept && admitted,",
+          "replace": "        Some(kept) => kept || admitted,",
+          "defect": "Examines admitted versions outside the settled live closure."
+        },
+        "w48-a04-reader-stop-after-batch": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w48_step::stop_after_batch",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w48_step.rs",
+          "find": "    ended && counted != 0",
+          "replace": "    ended || counted != 0",
+          "defect": "Stops an ended window before it has counted a result."
         },
         "w8_head_birth_census_ignores_deferred": {
           "function": "rtdb_fold_persisted::head::head_step::birth_census_matches",
@@ -63515,8 +63547,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -65135,8 +65167,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -94988,8 +95020,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
-          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
+          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
+          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
