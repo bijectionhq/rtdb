@@ -7,9 +7,10 @@ verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/byte_budget/proof.rs	top_k::RefillReason	model	crate	The real type has more reasons. The mounted code gives only this one
-verification/verus/conformance_checks/proof.rs	ReadAnswer	carrier	crate	Only the four row answer variants are distinguished. Other answers cannot supply rows.
+verification/verus/conformance_checks/proof.rs	ReadAnswer	carrier	crate	The four row shapes and both refusal answers retain distinct tags. Other answers cannot supply rows.
 verification/verus/conformance_checks/proof.rs	changes::ChangeAction	carrier	crate	Put and instant series carry opaque payloads. Every action tag is retained.
 verification/verus/conformance_checks/proof.rs	fence::FenceRefusal	carrier	crate	All three fence failures retain their tags with opaque payloads.
+verification/verus/conformance_checks/proof.rs	interest::ChangeProjection	carrier	crate	Full and Ids are the implicit projection choices. Explicit column sets retain their own tag with opaque contents.
 verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot pass the shape check.
 verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	Only a fence write selects the fixture lineage. Other operations share one opaque carrier.
 verification/verus/conformance_checks/proof.rs	submit::Refusal	carrier	crate	All refusal tags are distinct. Only fence failures are inspected beyond the tag.

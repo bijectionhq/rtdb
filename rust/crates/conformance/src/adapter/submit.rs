@@ -32,8 +32,7 @@ impl Adapter {
         };
         let decided = receipt.publication.map(|progress| -> Result<u64> {
             typed::speculative_generation(progress.generation.as_ref().ok_or("publication lacks its generation")?)?;
-            if progress.position == 0 { return Err("invalid publication position".into()); }
-            Ok(progress.position)
+            rules::publication(progress.position).ok_or_else(|| "invalid publication position".into())
         }).transpose()?;
         let reply = receipt.terminal.ok_or("missing terminal decision")?;
         if reply.database_id.as_ref() != self.target.id { return Err("receipt for another database".into()); }

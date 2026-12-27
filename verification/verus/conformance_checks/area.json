@@ -46,7 +46,13 @@
     "proof::checks::moved_generation": "rust/crates/conformance/src/checks.rs",
     "proof::checks::at_cut": "rust/crates/conformance/src/checks.rs",
     "proof::checks::contributor_page": "rust/crates/conformance/src/checks.rs",
-    "proof::checks::sealed_witness": "rust/crates/conformance/src/checks.rs"
+    "proof::checks::sealed_witness": "rust/crates/conformance/src/checks.rs",
+    "proof::rules::publication": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::implicit_projection": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::registered_interest": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::projection_for": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::transition_for": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::refused_answer": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -640,6 +646,108 @@
         {
           "file": "rust/crates/conformance/src/checks.rs",
           "function": "sealed_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_publication": {
+      "defect": "Treats the zero position as a publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if position == 0 { None } else { Some(position) }",
+          "replace": "Some(position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_implicit_projection": {
+      "defect": "Sends full images for an ids-only keyed subscription.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Some(true) => ChangeProjection::Ids",
+          "replace": "Some(true) => ChangeProjection::Full"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "implicit_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_registered_interest": {
+      "defect": "Accepts events for an unregistered interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "    id == 1\n}",
+          "replace": "    id <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "registered_interest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_projection_for": {
+      "defect": "Exposes the selected projection on other interests.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if registered_interest(id) { Some(projection) }",
+          "replace": "if !registered_interest(id) { Some(projection) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "projection_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_transition_for": {
+      "defect": "Ignores transition evidence outside a row selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "None if supplied => Transition::Reject",
+          "replace": "None if supplied => Transition::Absent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "transition_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_refused_answer": {
+      "defect": "Reports an invalid predicate as an unknown table.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Some((ReadAnswer::InvalidQuery, position))",
+          "replace": "Some((ReadAnswer::UnknownTable, position))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "refused_answer",
           "category": "postcondition not satisfied"
         }
       ]

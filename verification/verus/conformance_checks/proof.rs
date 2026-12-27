@@ -64,7 +64,10 @@ pub mod query {
         Spatial { payload: u64 }, Vector { payload: u64 }, Fuse { payload: u64 }, Other(u64),
     }
 }
-pub enum ReadAnswer { Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), Other(u64) }
+pub mod interest {
+    pub enum ChangeProjection { Full, Ids, Columns(u64) }
+}
+pub enum ReadAnswer { Rows(u64), Ranked(u64), Nearest(u64), Fused(u64), InvalidQuery, UnknownTable, Other(u64) }
 
 #[path = "../../../rust/crates/conformance/src/checks.rs"]
 mod checks;

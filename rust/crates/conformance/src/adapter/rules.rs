@@ -2,6 +2,16 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use rtdb_typed_model::interest::ChangeProjection;
+use crate::ReadAnswer;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() <==> position > 0,
+        out matches Some(at) ==> at == position,
+))]
+pub(super) fn publication(position: u64) -> Option<u64> {
+    if position == 0 { None } else { Some(position) }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> frame && same_database && (published.is_none() || published == position),
@@ -20,6 +30,46 @@ pub(super) fn receipt(frame: bool, same_database: bool, published: Option<u64>, 
 ))]
 pub(super) fn capacity_payload(present: bool, empty: bool) -> bool {
     if present { true } else { empty }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if keyed_ids == Some(true) { ChangeProjection::Ids } else { ChangeProjection::Full },
+))]
+pub(super) fn implicit_projection(keyed_ids: Option<bool>) -> ChangeProjection {
+    match keyed_ids {
+        Some(true) => ChangeProjection::Ids,
+        Some(false) | None => ChangeProjection::Full,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> id == 1,
+))]
+pub(super) fn registered_interest(id: u64) -> bool {
+    id == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if id == 1 { Some(projection) } else { None },
+))]
+pub(super) fn projection_for<T>(id: u64, projection: T) -> Option<T> {
+    if registered_interest(id) { Some(projection) } else { None }
+}
+
+pub(super) enum Transition<T> { Check(T), Absent, Reject }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match registration {
+        Some(selection) => Transition::Check(selection),
+        None => if supplied { Transition::Reject } else { Transition::Absent },
+    },
+))]
+pub(super) fn transition_for<T>(registration: Option<T>, supplied: bool) -> Transition<T> {
+    match registration {
+        Some(selection) => Transition::Check(selection),
+        None if supplied => Transition::Reject,
+        None => Transition::Absent,
+    }
 }
 
 pub(super) enum Notice<P, I> {
@@ -102,6 +152,27 @@ pub(super) fn single_page(complete: bool, extra: bool) -> bool {
 ))]
 pub(super) fn same_table(schema: bool, name: bool) -> bool {
     schema && name
+}
+
+pub(super) enum ReadFailure { UnknownTable(bool), InvalidPredicate, Unexpected }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == {
+        let cut = match at { Some(n) => n, None => 0u64 };
+        match failure {
+            ReadFailure::UnknownTable(true) => Some((ReadAnswer::UnknownTable, cut)),
+            ReadFailure::InvalidPredicate => Some((ReadAnswer::InvalidQuery, cut)),
+            ReadFailure::UnknownTable(false) | ReadFailure::Unexpected => None,
+        }
+    },
+))]
+pub(super) fn refused_answer(failure: ReadFailure, at: Option<u64>) -> Option<(ReadAnswer, u64)> {
+    let position = at.unwrap_or(0);
+    match failure {
+        ReadFailure::UnknownTable(true) => Some((ReadAnswer::UnknownTable, position)),
+        ReadFailure::InvalidPredicate => Some((ReadAnswer::InvalidQuery, position)),
+        ReadFailure::UnknownTable(false) | ReadFailure::Unexpected => None,
+    }
 }
 
 pub(super) enum Coverage { Ready, Expired, Wait }

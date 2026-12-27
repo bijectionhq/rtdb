@@ -9746,12 +9746,12 @@ rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
 rust/crates/conformance/src/adapter.rs	await_coverage	shell	Repeats Describe and sleeps only for the Wait outcome of coverage.
-rust/crates/conformance/src/adapter.rs	change	shell	Checks the single interest and delegates transition validation to check_transition before copying the row or erased address.
+rust/crates/conformance/src/adapter.rs	change	shell	Uses registered_interest and transition_for to route evidence to check_transition before copying the row or erased address.
 rust/crates/conformance/src/adapter.rs	changes	shell	Runs an ordinary selection through feed and returns changes without positions, requiring no invalidation.
 rust/crates/conformance/src/adapter.rs	current_serving_epoch	shell	Obtains the serving scope and passes both identities and the optional pool comparison to commissioned.
 rust/crates/conformance/src/adapter.rs	database_id	shell	Projects the requested parent or attached child identity.
 rust/crates/conformance/src/adapter.rs	decode_page	shell	Uses same_table to locate the schema and carries the decoded answer, witness and recipe to the runner.
-rust/crates/conformance/src/adapter.rs	deliver	shell	Uses range_progress, in_window and reached while projecting the typed page into observations.
+rust/crates/conformance/src/adapter.rs	deliver	shell	Applies registered_interest and projection_for to the page and records range_progress and events in_window until reached.
 rust/crates/conformance/src/adapter.rs	feed	shell	Supplies observed state to follow, records its actions and sends the unregister command at the bound.
 rust/crates/conformance/src/adapter.rs	fork	shell	Looks up the exact parent receipt, sends a fresh fork request and attaches its target.
 rust/crates/conformance/src/adapter.rs	interest_events	shell	Encodes selection or held bytes and requests event positions from feed.
@@ -9765,15 +9765,15 @@ rust/crates/conformance/src/adapter.rs	raise_floor	shell	Sends the requested pos
 rust/crates/conformance/src/adapter.rs	read	shell	Builds the transactional read for the requested database and cut and calls receive_read.
 rust/crates/conformance/src/adapter.rs	read_outcome	shell	Dispatches typed refusals and requires single_page before decoding an answer.
 rust/crates/conformance/src/adapter.rs	receive_read	shell	Converts transport failures with status_reason and checks the reply database.
-rust/crates/conformance/src/adapter.rs	refused_read	shell	Projects unknown-table and invalid-predicate refusals into empty reads at the requested position.
-rust/crates/conformance/src/adapter.rs	registration	shell	Decodes the supplied selection and projection and forwards the keyed row option.
+rust/crates/conformance/src/adapter.rs	refused_read	shell	Decodes the refusal tag and table identity and wraps the answer and position from refused_answer without evidence.
+rust/crates/conformance/src/adapter.rs	registration	shell	Decodes explicit selections and passes keyed and other targets to implicit_projection.
 rust/crates/conformance/src/adapter.rs	request	shell	Adds the route and supplied authorization and feature metadata to a tonic request.
 rust/crates/conformance/src/adapter.rs	require_revision	shell	Requests capabilities and compares the deployed revision with the fixture.
 rust/crates/conformance/src/adapter.rs	run	shell	Dispatches each hosted case to its matching adapter method.
 rust/crates/conformance/src/adapter.rs	run_read	shell	Forwards the read probe selected by HostedCase to its matching adapter method.
 rust/crates/conformance/src/adapter.rs	seal	shell	Reports that the shared fixture has no terminal seal port.
 rust/crates/conformance/src/adapter.rs	sealed_indexed_changes	shell	Requests one terminal window and reads the indexed page or the prefix and registry pin.
-rust/crates/conformance/src/adapter.rs	sealed_keys	shell	Decodes the named projection and collects row addresses in page order.
+rust/crates/conformance/src/adapter.rs	sealed_keys	shell	Supplies projection_for to the page decoder and collects row addresses in page order.
 rust/crates/conformance/src/adapter.rs	serving_epoch	shell	Supplies the expected pool to current_serving_epoch.
 rust/crates/conformance/src/adapter.rs	status_reason	shell	Extracts the typed reason from a decoded refusal or returns the original status.
 rust/crates/conformance/src/adapter.rs	submit	shell	Forwards the batch to submit_batch.
@@ -9797,7 +9797,7 @@ rust/crates/conformance/src/adapter/submit.rs	cause	shell	Uses the typed submiss
 rust/crates/conformance/src/adapter/submit.rs	record_definitions	shell	Applies the definition and drop operations of an accepted batch to the decoding catalogue.
 rust/crates/conformance/src/adapter/submit.rs	refused	shell	Wraps the decoded cause as a refused decision.
 rust/crates/conformance/src/adapter/submit.rs	submit_batch	shell	Encodes the batch with its lineage and retry identity and dispatches the terminal outcome.
-rust/crates/conformance/src/adapter/submit.rs	submit_terminal	shell	Sends Transact, decodes publication metadata and checks the reply database against the fixture.
+rust/crates/conformance/src/adapter/submit.rs	submit_terminal	shell	Sends Transact, decodes the generation, checks the position with publication and compares the reply database with the fixture.
 rust/crates/conformance/src/adapter/work.rs	join	shell	Submits the fixed self-join, page and grouping examples and applies join_order to consecutive pairs.
 rust/crates/conformance/src/adapter/work.rs	missing_reports	shell	Compares the named missing table and delegates report cardinality and contents to work_count and no_work.
 rust/crates/conformance/src/adapter/work.rs	read_page	shell	Extracts the typed page from the read stream or returns the transport failure.

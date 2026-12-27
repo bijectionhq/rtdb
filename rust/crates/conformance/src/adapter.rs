@@ -139,8 +139,9 @@ impl Adapter {
                 };
                 (rows, typed::change_projection(selection)?)
             }
-            Target::KeyedRows(rows) if rows.ids_only => (None, ChangeProjection::Ids),
-            _ => (None, ChangeProjection::Full),
+            Target::KeyedRows(rows) => (None, rules::implicit_projection(Some(rows.ids_only))),
+            Target::LatestRows(_) | Target::Witnessed(_) | Target::HeldAnswer(_) =>
+                (None, rules::implicit_projection(None)),
         })
     }
 
@@ -213,14 +214,14 @@ impl Adapter {
         projection: &ChangeProjection, observed: &mut InterestEvents) -> Result<bool> {
         let end = page.through.as_ref().ok_or("changes page lacks its bound")?.told().map_err(|refused| refused.to_string())?.position;
         for range in &page.range_completeness {
-            if range.interest != 1 {
+            if !rules::registered_interest(range.interest) {
                 return Err("range completeness names another interest".into());
             }
             let start = range.range.as_ref().ok_or("range completeness lacks its range")?.start.to_vec();
             let delivered = observed.ranges.entry(start).or_default();
             *delivered = rules::range_progress(*delivered, range.complete_through, through);
         }
-        let groups = typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(projection))?;
+        let groups = typed::changes::from_wire(page, &self.definitions, |id| rules::projection_for(id, projection))?;
         for group in groups.into_iter().filter(|group| rules::in_window(group.at.0, through)) {
             for event in group.events {
                 let change = self.change(event, group.at.0, registration)?;
@@ -231,12 +232,12 @@ impl Adapter {
     }
 
     fn change(&self, event: typed::changes::InterestChange, at: u64, registration: Option<&Selection>) -> Result<Change> {
-        if event.interest != 1 { return Err("unexpected changes interest".into()); }
-        let matched = match registration {
-            Some(selection) => event.check_transition(selection, rtdb_value::coord::Cut::new(self.target.id, at))?
+        if !rules::registered_interest(event.interest) { return Err("unexpected changes interest".into()); }
+        let matched = match rules::transition_for(registration, event.transition.is_some()) {
+            rules::Transition::Check(selection) => event.check_transition(selection, rtdb_value::coord::Cut::new(self.target.id, at))?
                 .map(|value| value.matched),
-            None if event.transition.is_none() => None,
-            None => return Err("unexpected change transition".into()),
+            rules::Transition::Absent => None,
+            rules::Transition::Reject => return Err("unexpected change transition".into()),
         };
         match event.change {
             typed::changes::HostedChange::Row(change) => Ok(Change {
@@ -253,7 +254,7 @@ impl Adapter {
     fn sealed_keys(&self, page: Option<&wire::RowChangePage>, selection: &Selection) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
         let page = page.ok_or("a sealed window lacks its page")?;
         let mut keys = Vec::new();
-        for group in typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(&selection.projection))? {
+        for group in typed::changes::from_wire(page, &self.definitions, |id| rules::projection_for(id, &selection.projection))? {
             for event in group.events {
                 let typed::changes::HostedChange::Row(change) = event.change else { return Err("unexpected non-row sealed change".into()) };
                 keys.push((change.place, change.id));
@@ -541,17 +542,17 @@ impl Runner for Adapter {
 }
 
 fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> {
-    let answer = match reason {
-        Reason::UnknownTable(reason)
-            if typed::table(reason.table.as_ref())? == query.predicate.table =>
-        {
-            ReadAnswer::UnknownTable
-        }
-        Reason::InvalidPredicate(_) => ReadAnswer::InvalidQuery,
-        other => return Err(format!("unexpected read refusal {other:?}").into()),
+    use rules::ReadFailure;
+    let failure = match &reason {
+        Reason::UnknownTable(unknown) =>
+            ReadFailure::UnknownTable(typed::table(unknown.table.as_ref())? == query.predicate.table),
+        Reason::InvalidPredicate(_) => ReadFailure::InvalidPredicate,
+        _ => ReadFailure::Unexpected,
     };
+    let (answer, position) = rules::refused_answer(failure, at)
+        .ok_or_else(|| format!("unexpected read refusal {reason:?}"))?;
     Ok(Read {
-        position: at.unwrap_or(0),
+        position,
         answer,
         witness: None,
         recorded_answer: None,
