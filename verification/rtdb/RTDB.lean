@@ -217,6 +217,7 @@ import RTDB.Recovery.Framing
 import RTDB.Recovery.Install
 import RTDB.Recovery.Successor
 import RTDB.Log.Cursor
+import RTDB.Recovery.MemoryCut
 import RTDB.Recovery.Image
 import RTDB.Recovery.InheritedIndex
 import RTDB.Recovery.MultiBindings

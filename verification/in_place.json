@@ -122476,6 +122476,21 @@
         "rtdb_typed_memory::memory::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::window_admits": "rust/crates/typed-memory/src/memory/retention_step.rs",
         "rtdb_typed_memory::memory::retention_step::window_elapsed": "rust/crates/typed-memory/src/memory/retention_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::check_pairs": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::empty_edit": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::event_slot": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::keep_carries": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::keep_versions": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::omit_table": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::ordered_edit": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::recount_stats": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::rewrite_prefix": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::same_event": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::sample_before": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::sample_version": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::series_delta": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::stored_version": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+        "rtdb_typed_memory::memory::snapshot::cut::cut_step::table_header": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::admitted_keys": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::complete_cuts": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
         "rtdb_typed_memory::memory::snapshot::snapshot_step::cut_retained": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
@@ -123137,6 +123152,96 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "        ChangeVisKind::TouchedOrErasedAddress => unrestricted,",
           "replace": "        ChangeVisKind::TouchedOrErasedAddress => true,"
+        },
+        "memory_cut_check_pairs": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::check_pairs",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    interests || deadlines\n",
+          "replace": "    interests && deadlines\n"
+        },
+        "memory_cut_empty_edit": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::empty_edit",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    gone == 0 && put == 0\n",
+          "replace": "    gone == 0 || put == 0\n"
+        },
+        "memory_cut_event_slot": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::event_slot",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    index < length\n",
+          "replace": "    index <= length\n"
+        },
+        "memory_cut_keep_carries": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::keep_carries",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    counts && settled && grouped && held == reflected\n",
+          "replace": "    counts && settled && grouped && held != reflected\n"
+        },
+        "memory_cut_keep_versions": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::keep_versions",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    empty && catalog == next_catalog && erasure == next_erasure\n",
+          "replace": "    empty && catalog == next_catalog && erasure != next_erasure\n"
+        },
+        "memory_cut_omit_table": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::omit_table",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    same && !recount && rows_empty && stats_kept\n",
+          "replace": "    same && recount && rows_empty && stats_kept\n"
+        },
+        "memory_cut_ordered_edit": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::ordered_edit",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    removals && writes\n",
+          "replace": "    removals || writes\n"
+        },
+        "memory_cut_recount_stats": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::recount_stats",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    redefined || visibility_changed\n",
+          "replace": "    redefined && visibility_changed\n"
+        },
+        "memory_cut_rewrite_prefix": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::rewrite_prefix",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    changed > 0 || removed > 0\n",
+          "replace": "    changed > 0 && removed > 0\n"
+        },
+        "memory_cut_same_event": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::same_event",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    version_matches && interval_matches\n",
+          "replace": "    version_matches || interval_matches\n"
+        },
+        "memory_cut_sample_before": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::sample_before",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    left < right\n",
+          "replace": "    left <= right\n"
+        },
+        "memory_cut_sample_version": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::sample_version",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    first == other\n",
+          "replace": "    first != other\n"
+        },
+        "memory_cut_series_delta": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::series_delta",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    remaining != 0 && uniform\n",
+          "replace": "    remaining != 0 || uniform\n"
+        },
+        "memory_cut_stored_version": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::stored_version",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    version != 0\n",
+          "replace": "    version == 0\n"
+        },
+        "memory_cut_table_header": {
+          "function": "rtdb_typed_memory::memory::snapshot::cut::cut_step::table_header",
+          "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+          "find": "    unnamed && known\n",
+          "replace": "    unnamed || known\n"
         },
         "memory_epoch_binding_creation_gates": {
           "function": "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure",

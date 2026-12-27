@@ -1402,6 +1402,7 @@ The table says what is registered. A run record says what passed.
 | [`member_hash`](../verus/member_hash/area.json) | 4 | 3 | `rust/crates/query-operators/src/keys/member_hash.rs` |
 | [`member_log`](../verus/member_log/area.json) | 6 | 6 | `rust/crates/erasure/src/settlement/member_log.rs` |
 | [`membership_step`](../verus/membership_step/area.json) | 27 | 16 | `rust/crates/cell-membership/src/membership/renew_step.rs`, `rust/crates/cell-membership/src/membership/snapshot_step.rs` |
+| [`memory_cut`](../verus/memory_cut/area.json) | 15 | 15 | `rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs` |
 | [`memory_reservation`](../verus/memory_reservation/area.json) | 30 | 35 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/memory_step.rs`, `rust/crates/budget/src/memory/room.rs`, `rust/crates/budget/src/memory/transfer.rs`, `rust/crates/value/src/budget.rs`, `rust/crates/value/src/container_bytes.rs` |
 | [`merge_target`](../verus/merge_target/area.json) | 10 | 15 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |

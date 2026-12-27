@@ -1,0 +1,107 @@
+[
+  {
+    "name": "wrong_empty_edit",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (gone == 0 && put == 0)",
+    "replace": "out == (gone == 0 || put == 0)",
+    "theorem": "link_empty_edit"
+  },
+  {
+    "name": "wrong_ordered_edit",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (removals && writes)",
+    "replace": "out == (removals || writes)",
+    "theorem": "link_ordered_edit"
+  },
+  {
+    "name": "wrong_check_pairs",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (interests || deadlines)",
+    "replace": "out == (interests && deadlines)",
+    "theorem": "link_check_pairs"
+  },
+  {
+    "name": "wrong_stored_version",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (version != 0)",
+    "replace": "out == (version == 0)",
+    "theorem": "link_stored_version"
+  },
+  {
+    "name": "wrong_keep_versions",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (empty && catalog == next_catalog && erasure == next_erasure)",
+    "replace": "out == (empty && catalog == next_catalog && erasure != next_erasure)",
+    "theorem": "link_keep_versions"
+  },
+  {
+    "name": "wrong_keep_carries",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (counts && settled && grouped && held == reflected)",
+    "replace": "out == (counts && settled && grouped && held != reflected)",
+    "theorem": "link_keep_carries"
+  },
+  {
+    "name": "wrong_sample_before",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (left < right)",
+    "replace": "out == (left <= right)",
+    "theorem": "link_sample_before"
+  },
+  {
+    "name": "wrong_recount_stats",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (redefined || visibility_changed)",
+    "replace": "out == (redefined && visibility_changed)",
+    "theorem": "link_recount_stats"
+  },
+  {
+    "name": "wrong_omit_table",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (same && !recount && rows_empty && stats_kept)",
+    "replace": "out == (same && recount && rows_empty && stats_kept)",
+    "theorem": "link_omit_table"
+  },
+  {
+    "name": "wrong_same_event",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (version_matches && interval_matches)",
+    "replace": "out == (version_matches || interval_matches)",
+    "theorem": "link_same_event"
+  },
+  {
+    "name": "wrong_event_slot",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (index < length)",
+    "replace": "out == (index <= length)",
+    "theorem": "link_event_slot"
+  },
+  {
+    "name": "wrong_rewrite_prefix",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (changed > 0 || removed > 0)",
+    "replace": "out == (changed > 0 && removed > 0)",
+    "theorem": "link_rewrite_prefix"
+  },
+  {
+    "name": "wrong_sample_version",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (first == other)",
+    "replace": "out == (first != other)",
+    "theorem": "link_sample_version"
+  },
+  {
+    "name": "wrong_series_delta",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (remaining != 0 && uniform)",
+    "replace": "out == (remaining != 0 || uniform)",
+    "theorem": "link_series_delta"
+  },
+  {
+    "name": "wrong_table_header",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/cut/cut_step.rs",
+    "find": "out == (unnamed && known)",
+    "replace": "out == (unnamed || known)",
+    "theorem": "link_table_header"
+  }
+]

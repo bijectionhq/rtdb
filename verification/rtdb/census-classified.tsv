@@ -35579,6 +35579,22 @@ rust/crates/typed-memory/src/memory/snapshot.rs	restore_journal_answers	shell	op
 rust/crates/typed-memory/src/memory/snapshot.rs	to_bytes	shell	encodes, digests and seals a frozen cut
 rust/crates/typed-memory/src/memory/snapshot.rs	validate_keys	shell	Projects terminal and target history under the family lock and maps a rejection from admitted_keys to an invalid image.
 rust/crates/typed-memory/src/memory/snapshot.rs	write	shell	charges the bytes and keeps none
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	ascending	shell	Projects strict key order on each stream and maps ordered_edit rejection to invalid.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	declared	shell	Projects each declared interest with its deadline address.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_carries	shell	Reads summaries, delegates epoch admission to erases_reflected and reuse to keep_carries, then applies the three edits.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_changes	shell	Deserializes the feed and change metadata into a new entry.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_operation	shell	Dispatches event_form and maps image_fits rejection to invalid after reading a put.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_rows	shell	Projects each decoded row into row_new and collects the old and new rows for statistics.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	decode_versions	shell	Reads the epochs and edits, applies stored_version and keep_versions, then installs the edited map.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	dropped	shell	Projects dropped table names with visibility and placement.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode	shell	Writes the table metadata and row edits, then delegates statistics encoding.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_carries	shell	Writes the reflected epoch, map diffs and little-endian summary bytes.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_changes	shell	Serializes the change metadata and feed in iteration order.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_sections	shell	Serializes the per-section diff against with_postings.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_series	shell	Writes each changed timeline as a keyed sample diff.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	encode_versions	shell	Writes both epochs and the table diff, sharing an unchanged root.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	read	shell	Deserializes the two streams and hands them to ascending.
+rust/crates/typed-memory/src/memory/snapshot/cut.rs	write	shell	Serializes the two edit streams into the caller’s writer.
 rust/crates/typed-memory/src/memory/source.rs	admit	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admit_empty_range_history	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
 rust/crates/typed-memory/src/memory/source.rs	admit_row	shell	thin section-source shell delegating budget, empty-history and primary-walk rules to source_step
