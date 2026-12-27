@@ -14,6 +14,45 @@ pub open spec fn later(a: u128, b: u128) -> u128 { if a < b { b } else { a } }
 pub open spec fn capped(bytes: int) -> int { if bytes > u64::MAX { u64::MAX as int } else { bytes } }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Capacity {
+    pub(super) requests: usize,
+    pub(super) bytes: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Capacity {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.requests == requests, out.bytes == bytes,
+    ))]
+    pub(super) fn new(requests: usize, bytes: u64) -> Self {
+        Self { requests, bytes }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.requests == left(self.requests as int, used.requests as int),
+        out.bytes == left(self.bytes as int, used.bytes as int),
+    ))]
+    pub(super) fn remaining(self, used: Self) -> Self {
+        Self::new(
+            requests_left(self.requests, used.requests),
+            bytes_left(self.bytes, used.bytes),
+        )
+    }
+
+    /// The requester can spend its own reservation, but must leave every other class its unused share.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        class == owner ==> out == self,
+        class != owner ==> out.requests == left(self.requests as int, reserved.requests as int),
+        class != owner ==> out.bytes == left(self.bytes as int, reserved.bytes as int),
+    ))]
+    pub(super) fn after_reservation(self, class: usize, owner: usize, reserved: Self) -> Self {
+        if owner == class { self } else { self.remaining(reserved) }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == left(limit as int, used as int),
 ))]

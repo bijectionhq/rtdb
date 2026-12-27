@@ -7705,6 +7705,9 @@
         "rtdb_blob::error::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::error::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
         "rtdb_blob::error::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::active_fits": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::advance": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::io_lane::io_lane_step::bytes_left": "rust/crates/blob/src/io_lane_step.rs",
@@ -7988,6 +7991,24 @@
           "find": "Ok(answer) => answer.fences_transfer(),",
           "replace": "Ok(answer) => answer.releases_allocation(),",
           "defect": "Discards the concurrent lookup after release of an allocation without a transfer fence."
+        },
+        "blob_lane_loses_byte_limit": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Capacity::new",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self { requests, bytes }",
+          "replace": "Self { requests, bytes: 0 }"
+        },
+        "blob_lane_reuses_slots": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Capacity::remaining",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "requests_left(self.requests, used.requests)",
+          "replace": "requests_left(self.requests, 0)"
+        },
+        "blob_lane_spends_another_reservation": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Capacity::after_reservation",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "if owner == class { self } else { self.remaining(reserved) }",
+          "replace": "if owner != class { self } else { self.remaining(reserved) }"
         },
         "false_coverage": {
           "function": "rtdb_blob::key::space::FamilySpace::covers",

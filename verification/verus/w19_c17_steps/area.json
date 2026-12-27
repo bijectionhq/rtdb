@@ -17,6 +17,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
     "proof::arrow_step::sum": "rust/crates/grpc-flight/src/arrow_step.rs",
     "proof::arrow_step::product": "rust/crates/grpc-flight/src/arrow_step.rs",
     "proof::arrow_step::field_size": "rust/crates/grpc-flight/src/arrow_step.rs",
@@ -92,6 +95,57 @@
     "proof::laws::named_entries_never_use_a_marker": "verification/verus/w19_c17_steps/laws.rs"
   },
   "controls": {
+    "blob_lane_loses_byte_limit": {
+      "defect": "Builds a capacity with no byte allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Self { requests, bytes }",
+          "replace": "Self { requests, bytes: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_reuses_slots": {
+      "defect": "Leaves used request slots available.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "requests_left(self.requests, used.requests)",
+          "replace": "requests_left(self.requests, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_spends_another_reservation": {
+      "defect": "Protects only the requesting class and spends the reservations of other classes.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "if owner == class { self } else { self.remaining(reserved) }",
+          "replace": "if owner != class { self } else { self.remaining(reserved) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "after_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c17_arrow_sum": {
       "defect": "Omits the right allocation.",
       "mutate": [

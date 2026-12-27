@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
+use io_lane_step::Capacity;
 
 pub use bijection_object_store::IoClass;
 
@@ -33,25 +34,6 @@ pub struct IoLane {
     capacity: Capacity,
     reserved: [Capacity; 3],
     state: Mutex<State>,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Capacity {
-    requests: usize,
-    bytes: u64,
-}
-
-impl Capacity {
-    fn new(requests: usize, bytes: u64) -> Self {
-        Self { requests, bytes }
-    }
-
-    fn remaining(self, used: Self) -> Self {
-        Self::new(
-            io_lane_step::requests_left(self.requests, used.requests),
-            io_lane_step::bytes_left(self.bytes, used.bytes),
-        )
-    }
 }
 
 #[derive(Default)]
@@ -152,8 +134,9 @@ impl IoLane {
             .reserved
             .iter()
             .enumerate()
-            .filter(|(index, _)| *index != class)
-            .fold(self.capacity, |remaining, (_, reserve)| remaining.remaining(*reserve))
+            .fold(self.capacity, |remaining, (index, reserve)| {
+                remaining.after_reservation(class, index, *reserve)
+            })
     }
 
     fn check_queue(
@@ -189,9 +172,8 @@ impl IoLane {
             .iter()
             .zip(&state.classes)
             .enumerate()
-            .filter(|(index, _)| *index != class)
-            .fold(self.capacity.remaining(state.used), |remaining, (_, (reserved, other))| {
-                remaining.remaining(reserved.remaining(other.used))
+            .fold(self.capacity.remaining(state.used), |remaining, (index, (reserved, other))| {
+                remaining.after_reservation(class, index, reserved.remaining(other.used))
             });
         io_lane_step::has_space(remaining.requests, remaining.bytes, charge)
     }

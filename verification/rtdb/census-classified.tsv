@@ -3358,9 +3358,9 @@ rust/crates/blob/src/io_lane.rs	deployment_fits	shell	looks up the deployment co
 rust/crates/blob/src/io_lane.rs	dispatch	shell	delivers admissions and releases those whose recipients left
 rust/crates/blob/src/io_lane.rs	drop	shell	releases an admission or cancels a waiter and dispatches again
 rust/crates/blob/src/io_lane.rs	finish	shell	combines the class start and weighted service cost into the virtual finish
-rust/crates/blob/src/io_lane.rs	fits	shell	folds unused reservations before checking request and byte availability
-rust/crates/blob/src/io_lane.rs	maximum	shell	subtracts all other class reservations from total capacity
-rust/crates/blob/src/io_lane.rs	new	shell	wraps lane limits or constructs the shared lane and its mutex
+rust/crates/blob/src/io_lane.rs	fits	shell	Supplies unused shares to Capacity::after_reservation and passes the result to has_space.
+rust/crates/blob/src/io_lane.rs	maximum	shell	Folds the three class reservations through Capacity::after_reservation.
+rust/crates/blob/src/io_lane.rs	new	shell	Builds the shared lane with the supplied limits and a fresh queue state.
 rust/crates/blob/src/io_lane.rs	next	shell	prunes canceled heads and transfers the selected request to an admission
 rust/crates/blob/src/io_lane.rs	priority	shell	Translates the shared I/O class by name and delegates its queue index to priority_index.
 rust/crates/blob/src/io_lane.rs	release	shell	takes the lane handle once and returns class, lane and deployment capacity
