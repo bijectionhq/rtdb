@@ -37,6 +37,7 @@ pub open spec fn well_formed(nodes: Seq<JoinNode>) -> bool {
 }
 
 /// The inputs that the run joins, each as often as it stands there.
+#[verifier::opaque]
 pub open spec fn inputs_of(nodes: Seq<JoinNode>, at: int) -> Multiset<usize>
     decreases at,
 {
@@ -60,6 +61,7 @@ pub open spec fn inputs_of(nodes: Seq<JoinNode>, at: int) -> Multiset<usize>
 }
 
 /// The tests that the run asks, each as often as it asks it.
+#[verifier::opaque]
 pub open spec fn tests_of(nodes: Seq<JoinNode>, at: int) -> Multiset<usize>
     decreases at,
 {
@@ -82,6 +84,7 @@ pub open spec fn tests_of(nodes: Seq<JoinNode>, at: int) -> Multiset<usize>
     }
 }
 
+#[verifier::opaque]
 pub open spec fn size_of_run(nodes: Seq<JoinNode>, at: int) -> nat
     decreases at,
 {
@@ -105,6 +108,7 @@ pub open spec fn size_of_run(nodes: Seq<JoinNode>, at: int) -> nat
 }
 
 /// What a stack of node indices still holds.
+#[verifier::opaque]
 pub open spec fn held_inputs(nodes: Seq<JoinNode>, pending: Seq<usize>) -> Multiset<usize>
     decreases pending.len(),
 {
@@ -115,6 +119,7 @@ pub open spec fn held_inputs(nodes: Seq<JoinNode>, pending: Seq<usize>) -> Multi
     }
 }
 
+#[verifier::opaque]
 pub open spec fn held_tests(nodes: Seq<JoinNode>, pending: Seq<usize>) -> Multiset<usize>
     decreases pending.len(),
 {
@@ -125,6 +130,7 @@ pub open spec fn held_tests(nodes: Seq<JoinNode>, pending: Seq<usize>) -> Multis
     }
 }
 
+#[verifier::opaque]
 pub open spec fn held_size(nodes: Seq<JoinNode>, pending: Seq<usize>) -> nat
     decreases pending.len(),
 {
@@ -141,8 +147,23 @@ proof fn holds_one_more(nodes: Seq<JoinNode>, pending: Seq<usize>, node: usize)
         held_tests(nodes, pending.push(node)) == held_tests(nodes, pending).add(tests_of(nodes, node as int)),
         held_size(nodes, pending.push(node)) == held_size(nodes, pending) + size_of_run(nodes, node as int),
 {
+    reveal(held_inputs);
+    reveal(held_tests);
+    reveal(held_size);
     assert(pending.push(node).drop_last() =~= pending);
     assert(pending.push(node).last() == node);
+}
+
+proof fn empty_stack(nodes: Seq<JoinNode>, pending: Seq<usize>)
+    requires pending.len() == 0,
+    ensures
+        held_inputs(nodes, pending) == Multiset::<usize>::empty(),
+        held_tests(nodes, pending) == Multiset::<usize>::empty(),
+        held_size(nodes, pending) == 0,
+{
+    reveal(held_inputs);
+    reveal(held_tests);
+    reveal(held_size);
 }
 
 proof fn nothing_is_held()
@@ -180,6 +201,7 @@ pub fn run_of(nodes: &[JoinNode], root: usize) -> JoinRun {
     proof! {
         broadcast use vstd::multiset::group_multiset_axioms;
         nothing_is_held();
+        empty_stack(nodes@, Seq::empty());
         holds_one_more(nodes@, Seq::empty(), root);
         assert(pending@ =~= Seq::<usize>::empty().push(root));
         assert(inputs@ =~= Seq::<usize>::empty());
@@ -213,6 +235,9 @@ pub fn run_of(nodes: &[JoinNode], root: usize) -> JoinRun {
             assert(before =~= rest.push(at));
             assert(at < nodes@.len());
             holds_one_more(nodes@, rest, at);
+            reveal(inputs_of);
+            reveal(tests_of);
+            reveal(size_of_run);
         }
         match &nodes[at] {
             JoinNode::Join { left, right, tests: found } => {
@@ -300,6 +325,7 @@ pub fn run_of(nodes: &[JoinNode], root: usize) -> JoinRun {
     #[cfg(verus_keep_ghost)]
     proof! {
         broadcast use vstd::multiset::group_multiset_axioms;
+        empty_stack(nodes@, pending@);
         assert(inputs@.to_multiset() =~= inputs_of(nodes@, root as int));
         assert(tests@.to_multiset() =~= tests_of(nodes@, root as int));
     }
