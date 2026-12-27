@@ -140,9 +140,9 @@ impl CheckedRegionDestruction {
 }
 
 async fn checked_statement(store: &UnitStore, statement: SignedDestroyedRegion) -> Result<CheckedDestruction> {
-    let statements = store.control_statements().ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD,
-        "This node knows no Control whose statement of a destroyed region it could check".to_owned()))?;
-    statement.checked(statements).await
+    let roots = store.statement_roots().ok_or_else(|| Anomaly::from_code(crate::errors::BIRTH_RECORD,
+        "This node has no registered trust root to check a statement of a destroyed region".to_owned()))?;
+    statement.checked(roots).await
 }
 
 const DESTROYED_FORMAT: u8 = 3;
@@ -151,8 +151,8 @@ fn destruction_record(loss: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::register_entry(Register::Lineage, &format!("lost-regions/{}", loss.simple()))?)
 }
 
-/// The record that the lost Cell of `lost` is destroyed, for that exact declared loss, once this node checked that its
-/// Cell's Control signed it.
+/// The record that the lost Cell of `lost` is destroyed, for that exact declared loss, once this node checked its
+/// signature under the registered trust root.
 pub async fn region_destruction(store: &UnitStore, lost: &ReplacedRegion) -> Result<Option<CheckedRegionDestruction>> {
     let malformed = || Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The destruction record of loss {} is malformed", lost.loss()));
     let bytes = match store.read_object(destruction_record(lost.loss())?.key(), ObjectRead::Fresh).await {
@@ -698,7 +698,7 @@ mod tests {
         }
 
         let bare = rtdb_unit_store::memory::units();
-        let store = bare.clone().with_control_statements(Arc::new(SignsAsOne));
+        let store = bare.clone().with_statement_roots(Arc::new(SignsAsOne));
         let east = lost_from("east", 1, 17);
         let both = east.followed_by(ReplacedRegion::new("west-cell", Uuid::from_u128(2), "west", Timestamp(30), Timestamp(30)).unwrap()).unwrap();
         inherit_birth(&store, CHILD, ROOT, &both).await.unwrap();

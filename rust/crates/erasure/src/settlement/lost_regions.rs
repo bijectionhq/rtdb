@@ -1,6 +1,8 @@
 //! What the lost regions of an imported fork family still owe its erases: each holds its own copies until an operator's
-//! statement that its storage is destroyed is on record here, under a signature of this Cell's Control that the reading
-//! node checks.
+//! statement that its storage is destroyed is on record here, under a signature that the reading node checks.
+//!
+//! The host registers the trust root that judges the signature (`UnitStore::with_statement_roots`). This module names no
+//! signer: it reads checked statements only, and a store without a root ends no wait.
 
 use std::collections::BTreeMap;
 

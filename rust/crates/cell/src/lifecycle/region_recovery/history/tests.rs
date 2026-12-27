@@ -214,7 +214,7 @@ async fn fixture() -> Fixture {
     let keyrings = rtdb_keys::memory::memory_keyrings(Arc::new(rtdb_keys::memory::ManualLeaseClock::default())).unwrap();
     let records = ControlRecords::new(opened.registers.clone());
     let (units, _) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).unwrap();
-    let units = Arc::new(units.with_control_statements(Arc::new(
+    let units = Arc::new(units.with_statement_roots(Arc::new(
         rtdb_cell_records::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
     )));
     let families = KeyHomeLineageSecrets::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));

@@ -280,7 +280,7 @@ pub(super) struct RecoveryDigest {
 pub struct UnitStore {
     inner: Arc<ProviderBackend>,
     recovery_history: Option<Arc<dyn RecoveryCopies>>,
-    control_statements: Option<Arc<dyn ControlStatements>>,
+    statement_roots: Option<Arc<dyn ControlStatements>>,
     recovery_digests: Option<Arc<HashMap<ObjectKey, RecoveryDigest>>>,
     keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
@@ -323,7 +323,7 @@ impl UnitStore {
                 inner: backend,
                 local_io: rtdb_blob::IoRegion::new(Arc::clone(keys.monotonic())),
                 recovery_history: None,
-                control_statements: None,
+                statement_roots: None,
                 recovery_digests: None,
                 keys,
                 sealing: None,
@@ -352,13 +352,13 @@ impl UnitStore {
         Self { recovery_history: Some(Arc::new(recovery_history)), sent: Arc::default(), ..self }
     }
 
-    /// Names the Control whose signed statements this node acts on. A node without one acts on none.
-    pub fn with_control_statements(self, statements: Arc<dyn ControlStatements>) -> Self {
-        Self { control_statements: Some(statements), ..self }
+    /// Registers the trust root that judges the signed statements this node acts on. A node without one acts on none.
+    pub fn with_statement_roots(self, roots: Arc<dyn ControlStatements>) -> Self {
+        Self { statement_roots: Some(roots), ..self }
     }
 
-    pub fn control_statements(&self) -> Option<&dyn ControlStatements> {
-        self.control_statements.as_deref()
+    pub fn statement_roots(&self) -> Option<&dyn ControlStatements> {
+        self.statement_roots.as_deref()
     }
 
     /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and

@@ -277,7 +277,7 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
     fixture_with_keyrings(keyrings)
 }
 
-/// Takes the signature `[1]` for Control's.
+/// A trust root that accepts the signature `[1]`.
 struct SignsAsOne;
 
 #[async_trait::async_trait]
@@ -286,7 +286,7 @@ impl rtdb_lineage::lineage_secrets::ControlStatements for SignsAsOne {
 
     async fn verify(&self, statement: &rtdb_lineage::lineage_secrets::SignedDestroyedRegion) -> rtdb_value::error::Result<()> {
         if statement.signature == [1] { return Ok(()); }
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, "The statement is not Control's"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, "No registered trust root signed the statement"))
     }
 }
 
@@ -296,7 +296,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     let (keys, key_retirement) = rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
-    let units = units.with_control_statements(Arc::new(SignsAsOne));
+    let units = units.with_statement_roots(Arc::new(SignsAsOne));
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
     let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));

@@ -474,7 +474,8 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 - That wait ends when an operator states that everything the lost Cell stored is destroyed: its objects, its recovery images in every region, its log on the keepers and the keys of each.
   `rtdb destroyed-region` gives Control the statement for one declared loss. Control signs it, and the designated recovery node records it once for the storage domain (`record_region_destruction`). It covers every family that the loss brought here, for good.
   This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
-  Every storage node checks the signature before it ends a wait, against the trust history that the founder entries use (`ControlStatementCheck`). Only that check forms the value that ends a wait (`CheckedDestruction`).
+  Every storage node checks the signature before it ends a wait, under the trust root that its host registered (`UnitStore::with_statement_roots`). The erase engine names no signer.
+  A hosted Cell registers `ControlStatementCheck`, which judges its own Control against the trust history that the founder entries use. Only that check forms the value that ends a wait (`CheckedDestruction`).
   RTDB cannot check that the statement is true, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
 - The lost Cell may also hold commits above the certified cut, which exist nowhere else, and a legal hold may cover them. RTDB does not know the holds.
   So the owner of the holds decides before anything is destroyed, and the statement carries the decision (`RegionHoldDecision`), in the form that a loss inside a Cell uses.

@@ -94,7 +94,7 @@ pub struct PoolSeat<'a> {
 impl PoolSeat<'_> {
     /// Every reader of these units ends a wait for a lost region only on a statement that this Cell's Control signed.
     fn checking_statements(&self, units: UnitStore) -> UnitStore {
-        units.with_control_statements(Arc::new(
+        units.with_statement_roots(Arc::new(
             rtdb_cell_records::records::ControlStatementCheck::new(self.registers.control_records(), self.cell.clone()),
         ))
     }
