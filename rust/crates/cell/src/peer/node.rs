@@ -12,7 +12,7 @@ use rtdb_cell_membership::membership::Membership;
 use rtdb_store::register::{NodeId, Pool};
 
 use super::ask_step::Asks;
-use super::order_step::{Looked, Needs, Seen, admitted, needs};
+use super::order_step::{Coordinator, Needs, Seen, admitted, coordinator, needs, standing_of};
 use crate::lifecycle::acts::ActDispatch;
 use crate::peer::{self, Answer, Handler, Request};
 
@@ -124,12 +124,12 @@ impl NodeHandler {
             Needs::PoolNode => self.node.admits_pool_node(peer).await,
             Needs::Reader => Membership::admits_reader(records, cell, self.node.pool(), wall, peer).await,
             Needs::AskingPool => Membership::admits_published_peer(records, cell, wall, peer).await,
-            Needs::Coordinator => match &self.images {
-                Some(images) => Ok(images.admits(peer) && Membership::admits_published_peer(records, cell, wall, peer).await?),
-                None if matches!(request, Request::ShipRecoveryImage(_)) => {
-                    Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "This node ships no recovery images"))
-                }
-                None => Ok(false),
+            Needs::Coordinator => match coordinator(
+                self.images.as_ref().map(|images| images.admits(peer)), matches!(request, Request::ShipRecoveryImage(_)),
+            ) {
+                Coordinator::CheckMembership => Membership::admits_published_peer(records, cell, wall, peer).await,
+                Coordinator::Deny => Ok(false),
+                Coordinator::NoShipper => Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME, "This node ships no recovery images")),
             },
             Needs::Control(seen) => self.controls.require(peer, seen).await.map(|()| true),
         }
@@ -180,11 +180,7 @@ impl Handler for NodeHandler {
         let (asks, starting) = (super::asks(&request, &peer), matches!(&request, Request::OpenServedClaims));
         let needed = needs(asks, starting, peer.scope.is_control());
         let standing = self.stands(needed, &request, &peer).await;
-        let looked = match &standing {
-            Ok(true) => Looked::Stands,
-            Ok(false) => Looked::Not,
-            Err(_) => Looked::Unread,
-        };
+        let looked = standing_of(standing.as_ref().ok().copied());
         if !admitted(needed, looked) {
             let error = standing.err().unwrap_or_else(|| refusal(asks));
             if let Request::ArmDues(asked) = &request { unarmed(&peer, asked, &error); }

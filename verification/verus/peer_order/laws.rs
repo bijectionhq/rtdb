@@ -54,4 +54,18 @@ fn no_node_orders_for_control(starting: bool, version: u64, looked: Looked) {
     assert(!rotates);
 }
 
+/// A recovery image needs both designation and a positive record, including when a lookup fails.
+fn image_needs_designation_and_membership(designated: Option<bool>, shipping: bool, published: Option<bool>) {
+    let check = crate::order_step::coordinator(designated, shipping);
+    let needed = needs(Asks::Image, false, false);
+    let answer = match check {
+        crate::order_step::Coordinator::CheckMembership => published,
+        crate::order_step::Coordinator::Deny => Some(false),
+        crate::order_step::Coordinator::NoShipper => None,
+    };
+    let looked = crate::order_step::standing_of(answer);
+    let served = admitted(needed, looked);
+    assert(served <==> (designated == Some(true) && published == Some(true)));
+}
+
 }

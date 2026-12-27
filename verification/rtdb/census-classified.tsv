@@ -7959,12 +7959,14 @@ rust/crates/cell/src/peer/node.rs	close	shell	closed (relay_admission) decides; 
 rust/crates/cell/src/peer/node.rs	drained	shell	waits until is_drained (relay_admission) holds
 rust/crates/cell/src/peer/node.rs	drop	shell	gives the relay place back; open callees: release (this file)
 rust/crates/cell/src/peer/node.rs	for_control	shell	names the refusal of a request that goes to Control
+rust/crates/cell/src/peer/node.rs	handle	shell	Dispatches the request after order_step::standing_of and admitted, or carries out node_w42_step::follower_action and analytical_refusal for read-only handlers. The authz-read-release rules bind the dispatch gates.
 rust/crates/cell/src/peer/node.rs	new	shell	opens the watch channel with no relayed read in flight
 rust/crates/cell/src/peer/node.rs	open_served_claims	shell	refuses a node without a served log and opens its claims
 rust/crates/cell/src/peer/node.rs	probe_keepers	shell	age_millis rounds the age of the probe
 rust/crates/cell/src/peer/node.rs	refusal	shell	gives each kind of request its own refusal
 rust/crates/cell/src/peer/node.rs	release	shell	released (relay_admission) decides; the watch channel holds its answer
 rust/crates/cell/src/peer/node.rs	serve	shell	puts the relay permit on the stream and passes it to the ingress
+rust/crates/cell/src/peer/node.rs	stands	shell	Reads the roster selected by order_step::needs and follows order_step::coordinator for image requests. The authz-read-release rule checks the wiring.
 rust/crates/cell/src/peer/node.rs	unarmed	shell	writes one warning
 rust/crates/cell/src/peer/pool_dues.rs	ask	shell	asks the pool through ask_ranked, tells note the answer and gives it back; open callees: ask_ranked (this file), note (this file)
 rust/crates/cell/src/peer/pool_dues.rs	ask_ranked	shell	asks the peers in the order of their rank until one is done; candidate_count bounds how many

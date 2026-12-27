@@ -51,6 +51,7 @@ import RTDB.System.Sim
 import RTDB.Cell.ArchiveOwner
 import RTDB.Cell.AudienceBytes
 import RTDB.Cell.Membership
+import RTDB.Cell.PeerOrder
 import RTDB.Cell.PrincipalRevocations
 import RTDB.Cell.Settlement
 import RTDB.Cell.StoreAdmission

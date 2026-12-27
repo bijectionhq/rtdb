@@ -22,7 +22,10 @@
     "proof::laws::only_a_standing_sender_is_served": "verification/verus/peer_order/laws.rs",
     "proof::laws::a_kept_entry_admits_no_order": "verification/verus/peer_order/laws.rs",
     "proof::laws::what_the_certificates_admit_can_be_served": "verification/verus/peer_order/laws.rs",
-    "proof::laws::no_node_orders_for_control": "verification/verus/peer_order/laws.rs"
+    "proof::laws::no_node_orders_for_control": "verification/verus/peer_order/laws.rs",
+    "proof::order_step::coordinator": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::order_step::standing_of": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::laws::image_needs_designation_and_membership": "verification/verus/peer_order/laws.rs"
   },
   "controls": {
     "roster_keeps_exact_deadline": {
@@ -225,6 +228,40 @@
         {
           "file": "rust/crates/cell/src/peer/order_step.rs",
           "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coordinator_skips_designation": {
+      "defect": "An undesignated peer gets a membership lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Some(false) | None => Coordinator::Deny,",
+          "replace": "Some(false) | None => Coordinator::CheckMembership,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "coordinator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "peer_accepts_negative_record": {
+      "defect": "A negative membership answer grants standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Some(false) => Looked::Not,",
+          "replace": "Some(false) => Looked::Stands,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "standing_of",
           "category": "postcondition not satisfied"
         }
       ]

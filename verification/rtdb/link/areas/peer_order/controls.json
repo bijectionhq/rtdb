@@ -1,0 +1,23 @@
+[
+  {
+    "name": "image_accepts_other_pool",
+    "theorem": "link_image_check",
+    "file": "rust/crates/cell/src/peer/order_step.rs",
+    "find": "Some(false) => Coordinator::Deny,",
+    "replace": "Some(false) => Coordinator::CheckMembership,"
+  },
+  {
+    "name": "unread_stands",
+    "theorem": "link_observation",
+    "file": "rust/crates/cell/src/peer/order_step.rs",
+    "find": "None => Looked::Unread,\n        Some(stands)",
+    "replace": "None => Looked::Stands,\n        Some(stands)"
+  },
+  {
+    "name": "standing_overrides_prohibition",
+    "theorem": "link_permitted",
+    "file": "rust/crates/cell/src/peer/order_step.rs",
+    "find": "Needs::Never => false,",
+    "replace": "Needs::Never => true,"
+  }
+]

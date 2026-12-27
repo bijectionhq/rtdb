@@ -18,6 +18,7 @@ use super::ask_step::Asks;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: peer_order
 pub(crate) enum Seen {
     /// Read for this very request, so a process that has left the roster is refused at once. Whatever changes something or
     /// hands out a key needs this.
@@ -30,6 +31,7 @@ pub(crate) enum Seen {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: peer_order
 pub(super) enum Needs {
     /// Nothing: its certificate is enough.
     Certificate,
@@ -51,12 +53,21 @@ pub(super) enum Needs {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: peer_order
 pub(super) enum Looked {
     Stands,
     /// The sender is not what the request needs, or is it no longer. A look that was not needed says this too.
     Not,
     /// The records could not be read.
     Unread,
+}
+
+/// The next action after comparing the peer with the configured recovery coordinator.
+// lean-link: peer_order
+pub(super) enum Coordinator {
+    CheckMembership,
+    Deny,
+    NoShipper,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -76,7 +87,52 @@ pub(super) open spec fn ordered(asks: Asks) -> bool {
     asks is Act || asks is Recovery || asks is PoolKey
 }
 
+// lean-link: peer_order = RTDB.Cell.PeerOrder.coordinator
+pub(super) open spec fn image_check(designated: Option<bool>, shipping: bool) -> Coordinator {
+    match designated {
+        Some(true) => Coordinator::CheckMembership,
+        Some(false) => Coordinator::Deny,
+        None => if shipping { Coordinator::NoShipper } else { Coordinator::Deny },
+    }
+}
+
+// lean-link: peer_order = RTDB.Cell.PeerOrder.observation
+pub(super) open spec fn observation(answer: Option<bool>) -> Looked {
+    match answer {
+        None => Looked::Unread,
+        Some(stands) => if stands { Looked::Stands } else { Looked::Not },
+    }
+}
+
+// lean-link: peer_order = RTDB.Cell.PeerOrder.permitted
+pub(super) open spec fn permitted(needed: Needs, looked: Looked) -> bool {
+    match needed {
+        Needs::Certificate => true,
+        Needs::Never => false,
+        _ => looked == Looked::Stands,
+    }
+}
+
 } // verus!
+
+/// Only a designated sender gets a membership lookup. A missing shipper is reported only for shipment requests.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == image_check(designated, shipping)))]
+pub(super) fn coordinator(designated: Option<bool>, shipping: bool) -> Coordinator {
+    match designated {
+        Some(true) => Coordinator::CheckMembership,
+        None if shipping => Coordinator::NoShipper,
+        Some(false) | None => Coordinator::Deny,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == observation(answer)))]
+pub(super) fn standing_of(answer: Option<bool>) -> Looked {
+    match answer {
+        Some(true) => Looked::Stands,
+        Some(false) => Looked::Not,
+        None => Looked::Unread,
+    }
+}
 
 /// What a node must know of the sender. `starting` says that the request is one that a reader sends before it can have an
 /// entry, and `from_control` that the certificate of the sender names Control.
@@ -115,6 +171,7 @@ pub(super) fn needs(asks: Asks, starting: bool, from_control: bool) -> Needs {
 /// Whether a node does what was asked, after the look that `needs` names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == permitted(needs, looked),
         needs is Certificate ==> out,
         needs is Never ==> !out,
         !(needs is Certificate) && !(looked is Stands) ==> !out,
