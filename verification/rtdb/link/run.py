@@ -131,7 +131,7 @@ def run(lake, package, *args):
     if args[0] == "build":
         command.insert(0, os.environ.get("RTDB_HEAVY", "/usr/bin/env"))
     return subprocess.run(command, cwd=package, capture_output=True, text=True, check=False,
-                          env={**os.environ, "BIJECTION_LOCAL_EXECUTION": "owner-authorized"})
+                          env={**os.environ, "RTDB_LOCAL_EXECUTION": "owner-authorized"})
 
 
 def build(lake, package, target):

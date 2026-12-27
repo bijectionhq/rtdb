@@ -10,7 +10,7 @@ the prelude, and queries that were killed before Verus could report.
 
 A replay is a diagnosis. It never decides whether a proof passes.
 
-The same file serves Bijection, RTDB and Logkeeper; keep the copies identical.
+RTDB and Logkeeper carry the same file; keep the copies identical.
 """
 
 from __future__ import annotations
@@ -577,8 +577,8 @@ def main() -> int:
         return 0
     if not args.command:
         parser.error("give the Verus command after --")
-    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-        parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+    if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+        parser.error("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
     output = "\n".join(log.read_text(encoding="utf-8", errors="replace") for log in args.log)
     print(report(args.command, Path.cwd(), None, output, args.timed_out, args.function))
     return 0

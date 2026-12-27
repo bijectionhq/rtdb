@@ -1024,8 +1024,8 @@ def main():
     if args.native_cargo_case:
         if args.evidence is None:
             parser.error("--native-cargo-case requires --evidence")
-        if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-            parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+        if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+            parser.error("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
         args.evidence = args.evidence.resolve()
         args.evidence.mkdir(parents=True, exist_ok=False)
         with tempfile.TemporaryDirectory(prefix="rtdb-native-evidence-") as scratch:
@@ -1034,8 +1034,8 @@ def main():
     required = ("evidence", "lean", "verus", "z3")
     if missing := [f"--{name}" for name in required if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
-    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-        parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+    if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+        parser.error("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
     args.evidence = args.evidence.resolve()
     args.evidence.mkdir(parents=True, exist_ok=False)
     supplied_tools = {name: getattr(args, name) for name in

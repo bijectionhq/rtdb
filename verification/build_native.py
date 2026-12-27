@@ -79,8 +79,8 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--case", required=True, choices=CASES, action="append")
     args = parser.parse_args()
-    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-        parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+    if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+        parser.error("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{args.revision}^{{commit}}"], cwd=ROOT, text=True,
     ).strip()

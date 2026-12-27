@@ -18,7 +18,7 @@ machines, and this file only tells Lake what the service has.
 `mirror_records` and `recorded` let a reader find the passes of every machine
 without the key, which can name a platform or a tool that this one lacks.
 
-This file is the same in Bijection, RTDB and Logkeeper. Change all three.
+This file is the same in RTDB and Logkeeper. Change both.
 """
 
 from __future__ import annotations
@@ -858,8 +858,8 @@ def record_lean_pass(lean_dir: Path, repo: str, modules: Iterable[str]) -> bool:
 
 def build_lean_modules(lean_dir: Path, repo: str, lake: str, patterns: list[str]) -> int:
     """Build the named modules, `NAME.+` for a module and all below it, and record the pass."""
-    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-        print("a Lean build requires BIJECTION_LOCAL_EXECUTION=owner-authorized", file=sys.stderr)
+    if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+        print("a Lean build requires RTDB_LOCAL_EXECUTION=owner-authorized", file=sys.stderr)
         return 2
     sources: list[Path] = []
     for pattern in patterns:

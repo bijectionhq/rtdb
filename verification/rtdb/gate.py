@@ -14,7 +14,7 @@ if sys.version_info < (3, 11):
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-GUARD = "BIJECTION_LOCAL_EXECUTION=owner-authorized"
+GUARD = "RTDB_LOCAL_EXECUTION=owner-authorized"
 MIN_FREE = 30 * 1024**3
 ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 

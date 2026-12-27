@@ -303,7 +303,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--verus-in-slot"]:
         # The machine semaphore invokes this worker with the slot already held.
-        if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-            raise SystemExit("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+        if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+            raise SystemExit("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
         sys.exit(run.run_verus_in_slot([os.environ["RTDB_VERUS"], *sys.argv[2:]]))
     sys.exit(main())

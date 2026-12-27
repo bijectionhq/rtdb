@@ -118,8 +118,8 @@ def main():
         return 0
     if not (lean or verus or link):
         return 0
-    if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
-        parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+    if os.environ.get("RTDB_LOCAL_EXECUTION") != "owner-authorized":
+        parser.error("local proof execution requires RTDB_LOCAL_EXECUTION=owner-authorized")
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     env = tool_environment()
