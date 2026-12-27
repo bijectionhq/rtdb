@@ -160,6 +160,13 @@
 -- Each page must still obtain its own delivery grant, including when the newer page is released first.
 -- An instant-series reduction takes one exact place and id in ascending order, with no row cursor or page limit.
 -- Its half-open predicate is exactly the pane range or the resampler support, and its groups are keyed by start or reading instant.
+-- Input explicitly selects RTN1 fields, RTF1 frames, canonical row fields or canonical row frames.
+-- A row has address, body and offsets records, custody bytes and optional seal bytes.
+-- Extract only named numeric body fields from an admitted row and bind the complete unchanged image to the witness.
+-- A selected ciphertext, clock offset or nonnumeric cell refuses the reduction.
+-- A missing scalar is absent and a null entry of a measured frame column is absent.
+-- A row frame names a sample count and either a positive step or a body offsets array, with its last sample within the stated span.
+-- Reject unknown layouts, trailing bytes, repeated or misordered fields and inconsistent extents.
 -- A frame scan also seeks the last visible frame strictly before that range.
 -- Replay at an indexed cut covers the support and that single visible predecessor from the index without decoding sample blocks.
 -- Reserve assembly scratch alongside the loaded value and any delivery copy, returning partial admissions on failed selection.

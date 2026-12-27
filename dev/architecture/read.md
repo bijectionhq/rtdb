@@ -725,6 +725,27 @@ For a reduction, name one place and id, use ascending order, no cursor, a zero r
 The read feeds visible starts directly to the operator, including the nearest visible predecessor when reading frames.
 Store numeric fields with `series_query::encode_fields` (RTN1) or frames with `encode_frame` (RTF1).
 The query refuses malformed values and does not infer a numeric encoding from opaque bytes.
+
+For a canonical row image, select `Input::RowFields` (wire `ROW_FIELDS = 3`) or `Input::RowFrames(RowFrame { samples, spacing, span_micros })` (wire `ROW_FRAMES = 4`, with `row_frame`).
+The envelope is one record with sorted fields `address` (record), `body` (record), `custody` (bytes), `offsets` (record of Int64 acceptance offsets) and optional `seal` (bytes).
+All lengths and member counts are big-endian u32.
+A leaf has a tag byte, payload length and payload.
+Lists (0x0c) and records (0x0d) insert the count before the payload length.
+List bodies concatenate cells, and record bodies concatenate length-prefixed UTF-8 names in strictly increasing byte order, each followed by one cell.
+Only direct field names in `body` are measure inputs.
+The reader checks envelope and projected cell framing, skips unselected payloads by length and binds the entire original image to replay.
+Custody and seal remain opaque and the caller must authorize clear fields before requesting a reduction.
+A selected bytes cell (0x0a), including ciphertext, or a name in acceptance offsets refuses the query.
+
+Tagged scalar inputs are null (0x02, empty), Int64 (0x04, signed big-endian), binary64 (0x05, big-endian IEEE bits) and decimal (0x06, signed big-endian i128 coefficient followed by one scale byte in lowest terms).
+Untagged protocol numbers (0x10 signed, 0x11 unsigned, 0x12 finite binary64, all eight bytes big-endian) read as binary64.
+A missing scalar or null contributes no number.
+A frame names a body field holding the count (1 through 8192) and uses `RowSpacing::Step(micros)` or `RowSpacing::Offsets(field)`.
+The offsets field is a body list of whole microsecond offsets starting at zero and increasing strictly.
+The last offset cannot exceed `span_micros`.
+Every measured array contains exactly the count of binary64 or untagged numbers or nulls.
+A null or NaN is absent.
+The frame layout is required only for row frames.
 `Answer::Groups` keys contain a single timestamp.
 Bucket measures follow request order and reading cells are the value, basis (missing 0, observed 1, previous 2, next 3, linear 4), and nullable before and after timestamps.
 

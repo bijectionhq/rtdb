@@ -293,7 +293,7 @@ async fn scan<S: Seek, A: Admission>(
         let mut fold = if purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
         let (from, to) = support;
         // Only the nearest visible frame before the support can cross its left edge.
-        let prior = (plan.input == crate::series_query::Input::Frames)
+        let prior = plan.input.frames()
             .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
         let indexed = if purpose == Purpose::Replay && let Some(index) = source.as_ref().and_then(Seek::index) {
             let predecessor = prior.and_then(|(_, hi, _)|
@@ -509,7 +509,7 @@ impl Selection {
 
     fn touches(&self, query: &Query, edit: &crate::instant::Edit, extent: (i64, i64)) -> bool {
         if let Shape::InstantSeries { reduction: Some(plan), .. } = &query.shape
-            && plan.input == crate::series_query::Input::Frames
+            && plan.input.frames()
             && let ValidSelect::Overlaps(window) = query.predicate.valid
         {
             let first = self.boundaries.get(&(edit.place.clone(), edit.series_id.clone()))

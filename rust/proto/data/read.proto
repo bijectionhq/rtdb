@@ -158,12 +158,24 @@ message Query {
     SeriesReduction reduction = 6;
   }
   message SeriesReduction {
-    enum Input { INPUT_UNSPECIFIED = 0; FIELDS = 1; FRAMES = 2; }
+    // FIELDS and FRAMES use RTN1 and RTF1. ROW_* selects fields from the
+    // body record of a canonical row envelope, preserving the complete image.
+    enum Input { INPUT_UNSPECIFIED = 0; FIELDS = 1; FRAMES = 2; ROW_FIELDS = 3; ROW_FRAMES = 4; }
+    // Required exactly for ROW_FRAMES.
+    RowFrame row_frame = 4;
     Input input = 1;
     oneof operator {
       Buckets buckets = 2;
       Resample resample = 3;
     }
+  }
+  message RowFrame {
+    string samples = 1;
+    oneof spacing {
+      sint64 step_micros = 2;
+      string offsets = 3;
+    }
+    optional sint64 span_micros = 4;
   }
   message SeriesMeasure {
     oneof measure {

@@ -4,9 +4,9 @@ use super::*;
 use crate::read::series::Pending;
 use crate::{series_frames::{Frame, Spacing, MAX_FRAME_SAMPLES}, workspace::entry_bytes};
 
-fn malformed() -> Anomaly { invalid_predicate("Invalid numeric series value") }
+pub(super) fn malformed() -> Anomaly { invalid_predicate("Invalid numeric series value") }
 
-fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+pub(super) fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
     let (word, rest) = bytes.split_first_chunk::<N>().ok_or_else(malformed)?;
     *bytes = rest;
     Ok(*word)
