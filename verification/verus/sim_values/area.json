@@ -15,7 +15,10 @@
     "proof::trace::DiskActivity::since": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::push": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::effects": "rust/crates/sim/src/trace.rs",
-    "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs"
+    "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs",
+    "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs",
+    "proof::Duration::as_micros": "verification/verus/sim_values/proof.rs",
+    "proof::SimDiskFaults::calm": "verification/verus/sim_values/proof.rs"
   },
   "controls": {
     "sim_new": {
@@ -167,6 +170,57 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "divergence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "millis_as_micros": {
+      "defect": "Scales a millisecond as a microsecond in the nanosecond clock.",
+      "mutate": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "find": "Duration(ms as u128 * 1_000_000)",
+          "replace": "Duration(ms as u128 * 1_000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "function": "from_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "truncate_to_millis": {
+      "defect": "Reports milliseconds when the caller asks for microseconds.",
+      "mutate": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "find": "{ self.0 / 1000 }",
+          "replace": "{ self.0 / 1_000_000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sync_uses_write_delay": {
+      "defect": "Uses the shorter write delay for a calm disk sync.",
+      "mutate": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "find": "sync_max_delay_us: 200,",
+          "replace": "sync_max_delay_us: 100,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "function": "calm",
           "category": "postcondition not satisfied"
         }
       ]
