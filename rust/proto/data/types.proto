@@ -455,7 +455,6 @@ message Filter {
   // Contains{_units, binary unit} is served from the table's units index:
   // the read or guard seeks that unit's rows at every place at once instead
   // of the rows at its places, then applies its whole filter.
-  // Compare{_span, equal, binary} is served from the same index in the same way.
   message Contains {
     Column column = 1;
     TypedValue value = 2;
@@ -509,20 +508,8 @@ message Filter {
     repeated Selector selectors = 1;
     Filter residual = 2;
   }
-  // An outer filter for a predicate that names no place and no family.
-  // It selects the rows of the residual at every place that the reader may see.
-  // A write at any other place is no change of the selection, so a guard over it neither fails for one nor tells of it.
-  message Cleared {
-    // The spelling of the reader's label: a JSON array of clauses.
-    // A clause is a tag, or an array of tags of which one is enough.
-    // The label of a place is its text after the first zero byte, or all of it.
-    // It flows to the reader where the reader has a clause for each clause of it.
-    bytes reader = 1;
-    // Places that the selection leaves out, ascending and distinct.
-    repeated bytes except = 2;
-    // Required. A top-level conjunct names one unit (Contains{_units}) or one span (Compare{_span, equal}).
-    Filter residual = 3;
-  }
+  reserved 12;
+  reserved "cleared";
   oneof filter {
     Compare compare = 1;
     In in = 2;
@@ -535,7 +522,6 @@ message Filter {
     Filter not = 9;
     PlaceSet place_set = 10;
     PlaceSetUnion place_set_union = 11;
-    Cleared cleared = 12;
   }
 }
 

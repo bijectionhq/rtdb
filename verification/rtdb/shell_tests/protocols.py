@@ -2703,8 +2703,8 @@ class ProtocolsShellTests(ShellCase):
         shell = "read-consistency"
         for law, original, replacements in (
             ("predicate validation has no place or family count cap",
-             "self.check_filter(def, if self.is_cleared() { self.row_filter() } else { self.filter.as_ref() })",
-             ("if self.places.len() + self.families.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, if self.is_cleared() { self.row_filter() } else { self.filter.as_ref() })",)),
+             "self.check_filter(def, self.filter.as_ref())",
+             ("if self.places.len() + self.families.len() > 64 { return Err(String::new()); }\n        self.check_filter(def, self.filter.as_ref())",)),
             ("predicate guards draw from the whole append and sealed guards retain the operation cap",
              "// Predicate guards draw from the whole append envelope.\n    Ok(())",
              ("operation(guard)",)),

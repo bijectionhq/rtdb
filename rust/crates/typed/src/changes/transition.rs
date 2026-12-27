@@ -89,7 +89,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
             self.clear_image(row)
                 && (*projection != ChangeProjection::Full || row.conforms(def).is_ok())
         };
-        let source = changes_step::transition_source(def.valid_time(), def.reads_written(), self.before.len());
+        let source = changes_step::transition_source(def.valid_time(), self.before.len());
         if !step::source_allowed(def.table == self.table, source) || !self.before.iter().all(clear) {
             return false;
         }
@@ -145,11 +145,10 @@ mod tests {
     #[test]
     fn a_transition_has_zero_or_one_predecessors_at_both_checks() {
         for before in [0, 1, 2, usize::MAX] {
-            assert_eq!(changes_step::transition_source(false, false, before), before <= 1);
+            assert_eq!(changes_step::transition_source(false, before), before <= 1);
             assert_eq!(changes_step::transition_selection(false, true, before), before <= 1);
         }
-        assert!(!changes_step::transition_source(true, false, 1));
-        assert!(!changes_step::transition_source(false, true, 1));
+        assert!(!changes_step::transition_source(true, 1));
         assert!(!changes_step::transition_selection(true, true, 1));
         assert!(!changes_step::transition_selection(false, false, 1));
     }

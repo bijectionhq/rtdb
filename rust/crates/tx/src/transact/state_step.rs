@@ -166,19 +166,18 @@ pub fn adapter_submit_rebind_eligible(
     no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims
 }
 
-/// Checks that a typed table definition is non-temporal, non-expiring, unplaced, unstaged, and unread-written.
+/// Checks that a typed table definition is non-temporal, non-expiring, unplaced and unstaged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (!valid_time && !expires && !has_place_by && staged_empty && !reads_written),
+        out == (!valid_time && !expires && !has_place_by && staged_empty),
 ))]
 pub fn adapter_table_def_rebind_eligible(
     valid_time: bool,
     expires: bool,
     has_place_by: bool,
     staged_empty: bool,
-    reads_written: bool,
 ) -> bool {
-    !valid_time && !expires && !has_place_by && staged_empty && !reads_written
+    !valid_time && !expires && !has_place_by && staged_empty
 }
 
 /// Checks that the staged receipt ledger batch for an adapter rebind is a single home row without origin.

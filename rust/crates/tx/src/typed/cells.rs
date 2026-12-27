@@ -119,8 +119,7 @@ pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
         cells.insert(EXPIRES.to_owned(), timestamp(expires));
     }
     for (name, value) in &row.columns {
-        // The version filled at commit is read back from the written basis, never stored as a column.
-        if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {
+        if !value.is_null() {
             cells.insert(name.clone(), stored(value)?);
         }
     }
@@ -205,7 +204,6 @@ fn placed_row(
 pub fn untold_columns(defined: &Defined, mut aside: BTreeSet<String>) -> BTreeSet<String> {
     if aside.contains(SystemColumn::WrittenBasis.name()) {
         aside.extend(defined.added.keys().cloned());
-        aside.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned());
     }
     aside
 }
@@ -252,11 +250,7 @@ fn read_row(
         Some((from, end)) => ValidTime::stored(from, end),
         None => ValidTime::ALWAYS,
     };
-    let mut columns = read_columns(defined, written, selected, admit_default, value)?;
-    // SHARD-v2 R60: a table with an index over the version filled at commit reads it as `_written`, from the written basis.
-    if def.reads_written() && let Some(written) = written.and_then(|position| i64::try_from(position).ok()) {
-        columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
-    }
+    let columns = read_columns(defined, written, selected, admit_default, value)?;
     Ok(Row { id: id.to_vec(), place: keyed.to_vec(), units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
 }
 
@@ -385,7 +379,7 @@ mod tests {
         assert_eq!(untold, BTreeSet::from([PLACE.to_owned()]));
         assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().place, b"p");
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
-        assert!(untold.contains("owner") && untold.contains(rtdb_typed::model::WRITTEN_COLUMN) && !untold.contains("at"));
+        assert!(untold.contains("owner") && untold.contains(rtdb_typed::model::WRITTEN_BASIS) && !untold.contains("at"));
     }
 
     #[test]

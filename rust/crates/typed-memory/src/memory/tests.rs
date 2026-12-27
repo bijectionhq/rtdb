@@ -4,7 +4,7 @@ use rtdb_typed::{
     filter::ValidSelect,
     generation_floor::GenerationLease,
     interest::ChangeProjection,
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, Value},
     query::{AggregateFragment, Answer, Projection, Shape},
     submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
 };
@@ -12,7 +12,6 @@ use rtdb_index::total::TotalFrame;
 use rtdb_value::{scope::ScopeGrant, key_id::GenerationUnit};
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
-mod cleared_places;
 mod decided_submits;
 mod erased_everywhere;
 mod keyed_lane_law;
@@ -389,8 +388,6 @@ fn ordinary_history_is_closed_on_a_successor_even_when_its_image_is_still_held()
 
 #[test]
 fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
-    use rtdb_typed::model::WRITTEN_COLUMN;
-
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "body", b"unit/one")]);
     let data = &db.state.tables[&table()];
@@ -407,9 +404,8 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
     def.added.insert("extra".into(), event.at);
     assert!(matches!(event.read_row(&def), Some(Cow::Borrowed(_))));
     assert_eq!(event.stored_row(&def).as_ref(), Some(raw));
-    assert_eq!(event.image(&def).unwrap().row.columns[WRITTEN_COLUMN], Value::Int64(event.at as i64));
+    assert_eq!(&event.image(&def).unwrap().row, raw);
     def.added.insert("extra".into(), event.at + 1);
-    def.def.indexes.push(IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } });
     let copied = event.stored_row(&def).unwrap();
     assert_eq!(event.read_row(&def).unwrap().as_ref(), &copied);
     assert_eq!(event.image(&def).unwrap().row, copied);
@@ -417,10 +413,8 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
     let Cow::Owned(shaped) = event.stored_slice(&def, slice).unwrap() else { panic!("changed row") };
     assert_eq!(shaped.valid, slice);
     assert_eq!(shaped.columns["extra"], Value::Utf8("default".into()));
-    assert_eq!(shaped.columns[WRITTEN_COLUMN], Value::Int64(event.at as i64));
     assert_eq!(raw.valid, ValidTime::ALWAYS);
     assert!(!raw.columns.contains_key("extra"));
-    assert!(!raw.columns.contains_key(WRITTEN_COLUMN));
 }
 
 #[test]
@@ -4889,27 +4883,29 @@ fn disabling_work_leaves_the_report_unallocated_and_does_not_read_the_work_clock
     assert_eq!(profiled.result.work[0].serve_ns, 1);
 }
 
-// SHARD-v2 R60, RECONCILED-52 T2 (fixtures are guesses, unrun: the answer's rows are `(Row, _)` pairs). The version filled at commit
-// and the ordinal a request records within its commit order the requests of two commits.
+/// A declared column filled with the commit's position, and the ordinal a request records within its commit, order the requests
+/// of two commits.
 #[test]
-fn a_version_and_ordinal_index_orders_the_requests_of_two_commits() {
-    use rtdb_typed::{filter::{Column, OrderKey}, model::WRITTEN_COLUMN};
+fn a_commit_position_and_ordinal_index_orders_the_requests_of_two_commits() {
+    use rtdb_typed::filter::{Column, OrderKey};
     let request = |id: u8, ordinal: i64| {
         let Mutation::Put { table, mut row } = put(id, "request", b"unit/subject") else { unreachable!() };
+        row.columns.insert("committed".into(), Term::CommitPosition);
         row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
         Mutation::Put { table, row }
     };
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "committed".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
     def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
-    def.indexes = vec![IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into(), "ordinal".into()] } }];
+    def.indexes = vec![IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec!["committed".into(), "ordinal".into()] } }];
     def.validate().unwrap();
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     apply(&mut db, 2, vec![request(1, 1), request(2, 0)]);
     apply(&mut db, 3, vec![request(3, 1), request(4, 0)]);
     let mut query = text();
     let by = |name: &str| OrderKey { column: Column::Field(name.into()), descending: false };
-    query.shape = Shape::Rows { project: Projection::All, order: vec![by(WRITTEN_COLUMN), by("ordinal")], limit: 20, after: None };
+    query.shape = Shape::Rows { project: Projection::All, order: vec![by("committed"), by("ordinal")], limit: 20, after: None };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
     let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
     let ids: Vec<u8> = rows.iter().map(|(row, _)| row.id[0]).collect();

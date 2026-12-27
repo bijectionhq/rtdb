@@ -115,10 +115,7 @@ fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::St
     let Some(Stored::Binary(key)) = cells.get(ID) else {
         return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table)));
     };
-    let mut row = cells::row(defined, key, event.valid_time, cells)?;
-    if let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {
-        row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.into(), rtdb_typed::model::Value::Int64(written));
-    }
+    let row = cells::row(defined, key, event.valid_time, cells)?;
     Ok(Image { row, version: version_of(event) })
 }
 
@@ -127,10 +124,7 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
     let key = cells::event_binary(event, ID).ok_or_else(|| {
         Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table))
     })?;
-    let mut row = cells::event_row(defined, event, key)?;
-    if let Some(written) = cells::event_written_position(event).and_then(|position| i64::try_from(position).ok()) {
-        row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.into(), Value::Int64(written));
-    }
+    let row = cells::event_row(defined, event, key)?;
     Ok(Image { row, version: event.header().version().into() })
 }
 
@@ -2709,35 +2703,6 @@ mod tests {
         assert_eq!(versions(2, &mask), [version_of(&second)]);
         mask.extend([version_of(&second)]);
         assert!(versions(2, &mask).is_empty());
-    }
-
-    #[test]
-    fn a_staged_ordered_section_backfills_the_version_from_the_written_basis() {
-        use rtdb_format::SystemColumn;
-        use rtdb_typed::model::{StagedIndex, WRITTEN_COLUMN};
-        use rtdb_value::coord::Cut as Basis;
-
-        let mut staged = parts();
-        let index = IndexDef { name: "by_written".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } };
-        staged.staged.push(StagedIndex {
-            index: index.clone(), added_columns: vec![], target_expires: false,
-            owner: b"builder".to_vec(), expires_at_micros: 50, seed: None,
-        });
-        let identity = projection(&staged.def, &index, &[]).unwrap().identity();
-        let key = SectionKey { table: staged.def.table.table_ref(), identity, generation: 0 };
-        let mut retained = put(1, 4, &row(b"old", b"part"));
-        let StoredOperation::Put(stored) = &mut retained.operation else { unreachable!() };
-        stored.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([1; 16], 3).to_bytes().to_vec()));
-
-        let repaired = TypedDerivation { cut_time: Timestamp(45), definitions: [(staged.def.table.clone(), staged)].into() };
-        let history = BTreeMap::from([(retained.iid, vec![retained.clone()])]);
-        let sections = [repaired.derive(&key, std::slice::from_ref(&retained), &history).unwrap()];
-        let mask = EraseMask::default();
-        let read = IndexRead::new(&sections, 4, &mask);
-        let written = ordered_prefix(b"home", &[Value::Int64(3)]).unwrap();
-        let versions: Vec<_> = read.scan(&written).into_iter().map(|entry| entry.version).collect();
-        assert_eq!(versions, [version_of(&retained)]);
-        assert!(read.scan(&ordered_prefix(b"home", &[Value::Int64(4)]).unwrap()).is_empty());
     }
 
     #[test]

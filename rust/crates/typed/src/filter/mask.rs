@@ -241,6 +241,6 @@ pub(crate) fn masked(page: &Page<'_>, filter: &Filter, want: bool) -> Result<Mas
             }
             joined(page, terms, want, !want)
         }
-        Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } | Filter::Cleared { .. } => Err(kernels::unsupported()),
+        Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => Err(kernels::unsupported()),
     }
 }

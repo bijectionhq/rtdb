@@ -85,11 +85,6 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
             selectors: union.selectors().map(selector_to_wire).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
         }.into()),
-        Filter::Cleared { reader, except, residual } => Wire::Cleared(proto::filter::Cleared {
-            reader: reader.spelling().to_vec().into(),
-            except: except.iter().map(|place| place.clone().into()).collect(),
-            residual: Some(filter_to_wire(residual).into()),
-        }.into()),
     };
     proto::Filter {
         filter: Some(filter),

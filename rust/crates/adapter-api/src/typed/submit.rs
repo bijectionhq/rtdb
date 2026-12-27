@@ -558,7 +558,7 @@ fn put_columns(row: &PutRow) -> Result<(BTreeMap<String, Value>, Vec<proto::Comm
 
     let (mut columns, mut terms) = (BTreeMap::new(), Vec::new());
     for (column, term) in &row.columns {
-        if !model::column_identifier(column) {
+        if !model::declared_identifier(column) {
             return Err(invalid("a put field must have a declared column name"));
         }
         match term {

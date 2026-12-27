@@ -182,7 +182,7 @@ impl Filter {
             }
             Self::Contains { column, value } => (column, contained(column.shown(def)?.as_ref(), value)),
             Self::Prefix { column, prefix } => (column, kind::begun(Kind::of_type(column.shown(def)?.as_ref()), Kind::of_value(prefix))),
-            Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } | Self::Cleared { .. } => return None,
+            Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
             Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })

@@ -120,8 +120,8 @@ enum GuardRows<'a> {
 impl<'a> GuardRows<'a> {
     fn of(request: &'a super::super::AdapterSubmission, guard: &adapter::Guard, predicate: &Predicate) -> Self {
         let prefix = match guard {
-            // The entries of its unit or span cost less than the changes of every place.
-            adapter::Guard::Absent { .. } => request.staged_absent.get(predicate).filter(|_| !predicate.is_cleared()),
+            // The entries of its unit cost less than the changes of every place.
+            adapter::Guard::Absent { .. } => request.staged_absent.get(predicate),
             adapter::Guard::Unchanged { .. } if predicate.valid.is_present() => None,
             adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
             | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => return Self::None,
@@ -142,7 +142,7 @@ impl GuardSeek {
     }
 }
 
-/// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the entries of the required unit or span; the expiry index at each
+/// The first seeks of an `absent` guard's rows ([`GuardSeek`]): the entries of the required unit; the expiry index at each
 /// place and family; or each explicit place's rows and each family's member places, or the whole table.
 pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Vec<ReadKey> {
     let name = &predicate.table;

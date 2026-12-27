@@ -37,15 +37,10 @@ pub use table_name::TableName;
 pub use table_names::{is_application_schema, is_own_table, typed_table, MAX_NAME_BYTES, OWN};
 pub use valid_time::ValidTime;
 
-/// The pseudo-column an ordered index may name to order rows by the version filled at commit (SHARD-v2 R60, RECONCILED-52 T2): the
-/// log position of the batch that wrote the row version, which is the commit's place on the one version line, whichever shard owns
-/// the row. It is never declared, written or stored (no declared name starts with `_`); a read of a table with such an index shows
-/// it as an `Int64` column, so a keyset cursor over it resumes. A kernel that records each request's ordinal within its commit in
-/// a declared `Int64` column indexes `(_written, ordinal)`, which orders every request of every commit across owners.
-pub const WRITTEN_COLUMN: &str = "_written";
+/// The stored cell that says when a row version was written. An erase that cannot decode it names it among the columns a row does
+/// not tell.
+pub const WRITTEN_BASIS: &str = "_rtdb_written_basis";
 
-/// The type of [`WRITTEN_COLUMN`].
-static WRITTEN_TYPE: ColumnType = ColumnType::Int64;
 /// The most declared columns one table holds.
 pub const MAX_COLUMNS: usize = 1024;
 /// The most indexes one table declares.
@@ -67,17 +62,11 @@ pub fn declared_identifier(name: &str) -> bool {
     declared_name::is_declared(name.as_bytes(), MAX_NAME_BYTES)
 }
 
-/// Whether a table can declare a column `name`: a declared identifier, or [`SPAN`].
-pub fn column_identifier(name: &str) -> bool { name == SPAN || declared_identifier(name) }
-
 /// The system cells of a typed row.
 pub const ID: &str = "_id";
 pub const PLACE: &str = "_place";
 pub use rtdb_value::key_id::UNITS;
 pub const EXPIRES: &str = "_expires";
-/// The one column that a table declares under a system name. It is a nullable `Binary` column, and a read or a guard that
-/// requires a value of it seeks the rows that hold the value at every place at once ([`crate::seek::sought_posting`]).
-pub const SPAN: &str = "_span";
 /// The column that holds the amount of a counter row.
 pub const COUNT: &str = "n";
 pub const VALID_FROM: &str = "_valid_from";
@@ -624,11 +613,6 @@ impl IndexDef {
         }
     }
 
-    /// Whether this index orders by the version filled at commit ([`WRITTEN_COLUMN`]).
-    pub fn reads_written(&self) -> bool {
-        matches!(&self.kind, IndexKind::Ordered { columns } if columns.iter().any(|column| column == WRITTEN_COLUMN))
-    }
-
     /// Whether this index searches by the direction of a vector that is zero in the column that `value` gives.
     pub fn undirected<'v>(&self, value: impl Fn(&str) -> Option<&'v Value>) -> bool {
         matches!(&self.kind, IndexKind::Vector { column, .. }
@@ -904,18 +888,8 @@ impl TableDef {
 
     pub fn index(&self, name: &str) -> Option<&IndexDef> { self.indexes.iter().find(|index| index.name == name) }
 
-    /// Whether an index of this table orders by the version filled at commit, so its rows read with [`WRITTEN_COLUMN`].
-    pub fn reads_written(&self) -> bool { self.indexes.iter().any(IndexDef::reads_written) }
-
-    /// The type of `name` as a read or an order sees it: a declared column's, or [`WRITTEN_COLUMN`]'s `Int64` where an index of
-    /// this table orders by it.
-    pub fn readable_type(&self, name: &str) -> Option<&ColumnType> {
-        match self.column(name) {
-            Some(column) => Some(&column.ty),
-            None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),
-            None => None,
-        }
-    }
+    /// The type of the declared column `name`, as a read or an order sees it.
+    pub fn readable_type(&self, name: &str) -> Option<&ColumnType> { self.column(name).map(|column| &column.ty) }
 
     fn has_instant_column(&self, name: &str, ty: ColumnType, nullable: bool) -> bool {
         self.column(name).is_some_and(|c| c.ty == ty && c.nullable == nullable && c.backfill.is_none())
@@ -951,14 +925,10 @@ impl TableDef {
         if !model_step::table_bounds_within_limits(self.columns.len(), self.indexes.len()) {
             return Err(format!("Table {} declares too many columns or indexes", self.table));
         }
-        if self.columns.iter().any(|column| !column_identifier(&column.name))
+        if self.columns.iter().any(|column| !declared_identifier(&column.name))
             || self.indexes.iter().any(|index| !declared_identifier(&index.name))
         {
             return Err(format!("Table {} declares a name that is not an identifier", self.table));
-        }
-        // A row has the entry of its span from its put on. A backfill would give a stored row a span without one.
-        if self.column(SPAN).is_some_and(|span| span.ty != ColumnType::Binary || !span.nullable || span.backfill.is_some()) {
-            return Err(format!("Column {SPAN} of {} is a nullable binary column without a backfill", self.table));
         }
         self.validate_column_types()
     }
@@ -1034,7 +1004,7 @@ impl TableDef {
         let valid = match &index.kind {
             IndexKind::Ordered { columns } => {
                 !columns.is_empty() && distinct_names(columns)
-                    && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
+                    && columns.iter().all(|column| fits(column, &ColumnType::ordered))
             }
             IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } =>
                 self.validate_total_index(group_by, sums, *keeps_erased, *on_expire, bound)?,
@@ -1204,7 +1174,7 @@ impl Row {
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         self.check_row_identity(&def.table)?;
         def.check_row_times(self.valid, self.expires)?;
-        if let Some(name) = self.columns.keys().find(|name| name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()) {
+        if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
         }
         for column in &def.columns {
@@ -1319,18 +1289,12 @@ mod tests {
     }
 
     #[test]
-    fn a_span_is_the_one_system_column_that_a_table_declares() {
-        let with = |column: ColumnDef| {
+    fn a_table_declares_no_system_column() {
+        for name in ["_span", "_written", UNITS, PLACE] {
             let mut def = placed(None);
-            def.columns.push(column);
-            def.validate()
-        };
-        let span = ColumnDef { name: SPAN.into(), ty: ColumnType::Binary, nullable: true, backfill: None };
-        with(span.clone()).unwrap();
-        assert!(with(ColumnDef { ty: ColumnType::Utf8, ..span.clone() }).is_err());
-        assert!(with(ColumnDef { nullable: false, ..span.clone() }).is_err());
-        assert!(with(ColumnDef { backfill: Some(Value::Binary(Vec::new())), ..span.clone() }).is_err());
-        assert!(with(ColumnDef { name: UNITS.into(), ..span }).is_err());
+            def.columns.push(ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+            assert!(def.validate().is_err(), "{name}");
+        }
     }
 
     #[test]
@@ -1409,16 +1373,15 @@ mod tests {
         assert_eq!(serde_json::from_str::<TableDef>(&placed_json).unwrap().place_by, Some(PlaceBy::place()));
     }
 
-    // SHARD-v2 R60 (fixtures are guesses, unrun): an ordered index may order by the version filled at commit and a declared column.
     #[test]
-    fn an_ordered_index_may_name_the_version_filled_at_commit_and_no_row_may_write_it() {
+    fn an_ordered_index_names_declared_columns_only() {
         let mut def = backfilled(None);
-        def.indexes = vec![IndexDef { name: "by_commit".to_owned(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.to_owned(), "count".to_owned()] } }];
+        let by = |columns: &[&str]| vec![IndexDef { name: "by_commit".to_owned(), kind: IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() } }];
+        def.indexes = by(&["count"]);
         assert!(def.validate().is_ok());
-        assert!(def.reads_written());
-        assert_eq!(def.readable_type(WRITTEN_COLUMN), Some(&ColumnType::Int64), "a read and an order see it as an Int64");
-        assert_eq!(backfilled(None).readable_type(WRITTEN_COLUMN), None, "a table with no such index has no such column");
-        assert!(!declared_identifier(WRITTEN_COLUMN), "no declared column can take its name");
+        def.indexes = by(&["_written", "count"]);
+        assert!(def.validate().is_err());
+        assert_eq!(def.readable_type("_written"), None);
     }
 
     #[test]

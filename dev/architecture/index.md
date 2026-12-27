@@ -194,7 +194,7 @@ The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex
 | Vector, learned | The cell path of the committed model | The cells that the ranker opens | One model version for both; an answer that cannot be certified refuses | None for the seek |
 | Spatial, points | The leaf cell of the point | The leaf ranges of the area's cover | Every point of the area lies in a sought leaf | Verus `spatial_candidates`: its key is sought. That a cell which is told to miss holds nothing of the area is a premise |
 | Spatial, areas | The cover of the stored shape | The same, and the cells above each leaf | Both covers hold every leaf that the shapes meet | Verus `spatial_candidates`: one of its cells is sought, under the same premise |
-| `_units`, `_span`, `expires`, places | `seek/row_postings.rs` | `seek/reach.rs` | The digest of the unit or the span, or the instant, then the row's storage key | `RTDB.Read.IndexPostings.selected_version_is_found`, Verus `change_reach`; for the copies of one record in `rtdb.held`, `RTDB.Erase.HeldSource` |
+| `_units`, `expires`, places | `seek/row_postings.rs` | `seek/reach.rs` | The digest of the unit, or the instant, then the row's storage key | `RTDB.Read.IndexPostings.selected_version_is_found`, Verus `change_reach`; for the copies of one record in `rtdb.held`, `RTDB.Erase.HeldSource` |
 
 Under cell recipe v2 a stored area could lack a cell that it meets ([history](spatial-recipe-proposal.md)). Recipe v3 covers stored shapes and queries by one rule.
 SQL statements that write or assert, and reads inside a read-write transaction, therefore do not read a spatial index.

@@ -546,12 +546,8 @@ A query naming no place and no family selects every place and seeks its table wh
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed::seek::predicate_seeks`).
-A table may declare one column under a system name, the nullable `Binary` column `_span`, and a filter that requires a value of it seeks the same index under the digest of the span (`rtdb_typed::seek::Posting`).
-A `Filter::Cleared` is the outer filter of a predicate that names no place: it holds the label of a reader, places that it leaves out, and a residual that requires a unit or a span.
-It selects the rows at every place whose label flows to the reader's (`rtdb_value::place::Clearance`), and an entry at any other place is dropped by its key before its row is read.
-Its pages (`Shape::UnitRows`) follow the order of the row keys, and a page resumes only after a row that it returned, so no key of a hidden place leaves the reader.
-The budget is charged for the entries of the hidden places too, so a read can run out of it because of rows that it does not name.
-`RTDB.Read.ClearedPlaces` proves that the answer and its guards ignore the hidden places.
+A place is opaque bytes: a predicate selects by explicit places, by place family (the bytes up to the first zero byte), by an indexed place set, or every place.
+No predicate parses a place, so a caller that keeps labels in its places decides which places a reader may see and names them.
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
 An unrestricted scalar fallback compares the static seek with whole alternatives fitting one additional `MAX_ORDERED_PREFIXES` range allowance across distinct places.

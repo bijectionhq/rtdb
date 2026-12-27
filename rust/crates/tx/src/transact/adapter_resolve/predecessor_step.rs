@@ -329,7 +329,7 @@ pub fn unless_it_waits<T, E, F: FnOnce(&E) -> bool>(read: Result<T, E>, waits: F
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GuardSeek {
-    /// The `units` entries under the digest of the unit or the span that its filter requires, at every place.
+    /// The `units` entries under the digest of the unit that its filter requires, at every place.
     Units([u8; 32]),
     /// The expiry index, at each place and family, where its filter bounds `_expires` above.
     Expires(Option<i64>, i64),
@@ -337,7 +337,7 @@ pub enum GuardSeek {
     Places,
 }
 
-/// The seek of a guard whose filter requires the unit or the span with the digest `unit` and bounds the expiry to `ends`, where it does. A seek by unit or
+/// The seek of a guard whose filter requires the unit with the digest `unit` and bounds the expiry to `ends`, where it does. A seek by unit or
 /// by expiry leaves rows out that only their labels hide, and the judge has to refuse for those. So a `governed` table is sought
 /// by its places.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

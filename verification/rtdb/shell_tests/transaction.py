@@ -4297,52 +4297,19 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_embedded_apply_and_backfill_index_the_original_commit_version(self):
+    def test_an_index_is_projected_and_backfilled_while_it_is_staged(self):
         for law, original, mutants in (
-            ("memory index images include the commit version during apply (SHARD-v2 R60)",
-             "let mut row = self.backfilled_row(def)?.into_owned();\n        if let Ok(written) = i64::try_from(self.at) {",
-             ("let mut row = self.backfilled_row(def)?.into_owned();\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
-            ("memory index images include the commit version during apply (SHARD-v2 R60)",
-             "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
-            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
-             "event.image(&table.def)).flatten();", ("event.stored_row(&table.def).map(|row| Image { row, version: event.version })).flatten();",)),
-            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+            ("index images are projected for active and live staged indexes (SHARD-v2 R60)",
+             "active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))",
+             ("active.filter(move |(.., key)| seen.insert(key.identity))",)),
+            ("memory staged backfill derives index entries from stored images (SHARD-v2 R60)",
              "let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();",
              ("let image = event.image(&table.def);",)),
-            ("memory staged backfill derives index entries from commit-version images (SHARD-v2 R60)",
+            ("memory staged backfill derives index entries from stored images (SHARD-v2 R60)",
              "Some((event.at, event.version.system_from)), &missing, delta",
              ("Some((at, time)), &missing, delta",)),
         ):
             self.check_rejected_replacements("version-ordinal-index", law, original, mutants)
-
-    def test_an_ordered_index_may_order_by_the_version_filled_at_commit(self):
-        shell = "version-ordinal-index"
-        for law, original, mutants in (
-            ("an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60)",
-             "column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))", ("fits(column, &ColumnType::ordered))", "column == WRITTEN_COLUMN)")),
-            ("a row names no column it does not declare, but the version filled at commit is read back, never written (SHARD-v2 R60)",
-             "name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()", ("def.column(name).is_none()", "true")),
-            ("the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)",
-             "None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),", ("None if name == WRITTEN_COLUMN => Some(&WRITTEN_TYPE),", "None => None,")),
-            ("a table reads its version when an active index orders by it (SHARD-v2 R60)",
-             "self.indexes.iter().any(IndexDef::reads_written)", ("false", "true")),
-            ("index images are projected for active and live staged indexes (SHARD-v2 R60)",
-             "active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))",
-             ("active.filter(move |(.., key)| seen.insert(key.identity))",)),
-            ("an order or a filter may name the version filled at commit where the table reads it (SHARD-v2 R60)",
-             "Self::Field(name) => def.readable_type(name).map(Some)", ("Self::Field(name) => def.column(name).map(|column| Some(&column.ty))",)),
-            ("a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)",
-             "if def.reads_written() && let Some(written)", ("if false && let Some(written)", "if let Some(written)")),
-            ("hosted index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
-             "if let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
-             ("if defined.def.reads_written() && let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
-              "if let Ok(written) = i64::try_from(event.commit_position) {")),
-            ("the version filled at commit is never stored as a column (SHARD-v2 R60)",
-             "if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {", ("if !value.is_null() {",)),
-            ("the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)",
-             "if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_hosted_submit_binds_write_visibility_and_the_authenticated_principal(self):
         law = "a typed submit places the admitted principal scope on the writer decision"

@@ -958,7 +958,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"unit/subject".to_vec()].into(),
-        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible, expiries: BTreeSet::new(), spans: BTreeSet::new(),
+        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible, expiries: BTreeSet::new(),
     };
     assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");

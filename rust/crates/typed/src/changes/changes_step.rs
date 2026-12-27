@@ -143,12 +143,12 @@ pub(crate) fn marker_visible(governed: bool, unrestricted: bool) -> bool {
     !governed || unrestricted
 }
 
-/// A point transition has at most one predecessor and carries no system-time index evidence.
+/// A point transition has at most one predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> !valid_time && !reads_written && before <= 1,
+    out <==> !valid_time && before <= 1,
 ))]
-pub(crate) fn transition_source(valid_time: bool, reads_written: bool, before: usize) -> bool {
-    !valid_time && !reads_written && before <= 1
+pub(crate) fn transition_source(valid_time: bool, before: usize) -> bool {
+    !valid_time && before <= 1
 }
 
 /// Bind only an image-bearing selection over the entire valid-time axis.

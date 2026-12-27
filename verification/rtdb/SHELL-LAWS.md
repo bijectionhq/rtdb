@@ -463,7 +463,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`value-fields`](shells/value-fields.json) | 40 | 0 | - | `value` |
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `value` |
 | [`version-ceiling`](shells/version-ceiling.json) | 9 | 0 | - | `log` |
-| [`version-ordinal-index`](shells/version-ordinal-index.json) | 12 | 0 | - | `tx`, `typed-memory`, `typed` |
+| [`version-ordinal-index`](shells/version-ordinal-index.json) | 2 | 0 | - | `typed-memory`, `typed` |
 | [`version-time`](shells/version-time.json) | 87 | 4 | - | `**`, `catalog`, `database`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `session`, `tx`, `value`, `writer` |
 | [`view-cache`](shells/view-cache.json) | 101 | 3 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
 | [`wakeup-debt`](shells/wakeup-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |

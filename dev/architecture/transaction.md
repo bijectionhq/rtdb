@@ -940,11 +940,6 @@ At home, these turns wait in FIFO order before entering an owner write queue.
 The database grants one such all-owner transaction at a time, releases its slot when home learns the decision, and allows one outstanding turn per principal.
 Ordinary grants remain independent of SPAN capacity.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
-A guard that requires a value of `_span` seeks the entries of that span in the same index.
-A read over the places that flow to a reader's label (`Filter::Cleared`) is held by two guards: `Unchanged` over the places that it returned rows from, and `Absent` over the same cleared selection without them.
-A write at a place that the reader may not see breaks neither, so the reader learns nothing of it, and one that changes the selection at any other place breaks one of them.
-`Unchanged` over a cleared selection itself is refused.
-An erase of the last version with a span takes its entry too, and the decision names the digests of those spans in `Write::Erase.spans`.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `rtdb.held` under its hold; the erase ledger carries it to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).
 The rule is one pure check, `rtdb_typed::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.

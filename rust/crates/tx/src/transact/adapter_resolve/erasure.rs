@@ -387,7 +387,7 @@ fn carriers(
     Ok(())
 }
 
-/// The ends and the spans that the versions of one row hold.
+/// The ends that the versions of one row hold.
 fn held_ends(events: &[Cow<'_, StoredEvent>]) -> RowEnds {
     let mut ends = RowEnds::default();
     for event in events {
@@ -395,7 +395,6 @@ fn held_ends(events: &[Cow<'_, StoredEvent>]) -> RowEnds {
         if let Ok(Some(at)) = rtdb_fold_persisted::typed_cell::end_of(stored) {
             ends.held.push(Ending { name: version_at(event).into(), at });
         }
-        if let Some(span) = rtdb_fold_persisted::typed_cell::span_of(stored) { ends.spans.held.push((version_at(event), span)); }
     }
     ends
 }

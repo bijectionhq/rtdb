@@ -1103,14 +1103,8 @@ message Filter {
     repeated Selector selectors = 1;
     optional Filter residual = 2;
   }
-  // The rows at every place whose label flows to the reader's, but none of the places `except` (ascending, distinct).
-  message Cleared {
-    optional bytes reader = 1;
-    repeated bytes except = 2;
-    optional Filter residual = 3;
-    // How many entries `except` has. One that got lost would select its place.
-    optional uint64 except_count = 4;
-  }
+  reserved 12;
+  reserved "cleared";
   oneof kind {
     Compare compare = 1;
     In in = 2;
@@ -1123,7 +1117,6 @@ message Filter {
     Filter not = 9;
     PlaceSet place_set = 10;
     PlaceSetUnion place_set_union = 11;
-    Cleared cleared = 12;
   }
 }
 
@@ -2127,9 +2120,8 @@ message Write {
     optional uint64 units_count = 8;
     optional uint64 versions_count = 9;
     optional uint64 expiries_count = 10;
-    // The digests (ascending, distinct) of the spans that no version of the row has any more. Their `units` entries go too.
-    repeated bytes spans = 11;
-    optional uint64 spans_count = 12;
+    reserved 11, 12;
+    reserved "spans", "spans_count";
   }
   // A sweep's end of the `expires` entries at `expiries` (ascending, distinct, at least one) naming the row at `key`.
   message EndExpiries {

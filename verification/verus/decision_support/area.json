@@ -21,7 +21,6 @@
     "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_support/laws.rs",
     "proof::places::naming": "rust/crates/typed/src/filter/places.rs",
     "proof::places::takes": "rust/crates/typed/src/filter/places.rs",
-    "proof::places::cleared": "rust/crates/typed/src/filter/places.rs",
     "proof::places::is_closed": "rust/crates/typed/src/filter/places.rs",
     "proof::places::each_pair": "rust/crates/typed/src/filter/places.rs",
     "proof::laws::a_request_says_truly": "verification/verus/decision_support/laws.rs"

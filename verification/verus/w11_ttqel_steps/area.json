@@ -1479,8 +1479,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/changes/changes_step.rs",
-          "find": "    !valid_time && !reads_written && before <= 1\n}",
-          "replace": "    !valid_time && !reads_written && before <= 2\n}"
+          "find": "    !valid_time && before <= 1\n}",
+          "replace": "    !valid_time && before <= 2\n}"
         }
       ],
       "expect": [

@@ -12,7 +12,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::place::{Clearance, family_of, row_key};
+use rtdb_value::place::{family_of, row_key};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
@@ -259,10 +259,6 @@ pub enum Filter {
     PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
     /// Resolve the union of independently selected membership intervals at the read cut.
     PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
-    /// The rows at every place whose label flows to the reader's, but none of the places `except`, that pass the residual.
-    /// The place alone decides whether a row is one of them, so a write at a place that the reader may not see is no change
-    /// of the selection, whatever it writes.
-    Cleared { reader: Clearance, except: BTreeSet<Vec<u8>>, residual: Box<Filter> },
 }
 
 fn collect_column_field(column: &Column, out: &mut BTreeSet<String>) {
@@ -294,7 +290,6 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
                 collect_filter_fields(residual, out);
             }
         }
-        Filter::Cleared { residual, .. } => collect_filter_fields(residual, out),
     }
 }
 
@@ -453,7 +448,7 @@ impl Filter {
             Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
             Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
             Self::Not(term) => term.references_only(admits),
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } | Self::Cleared { .. } => false,
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
         }
     }
 
@@ -498,7 +493,6 @@ impl Filter {
             Self::And(nested) | Self::Or(nested) => Self::check_compound(nested, def, terms),
             Self::Not(term) => term.check_within(def, terms),
             Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
-            Self::Cleared { .. } => Err("A cleared selection must be the outer filter of its predicate".to_owned()),
         }
     }
 
@@ -526,7 +520,7 @@ impl Filter {
     /// Whether some part of the filter selects places, which no row test decides.
     pub fn contains_place_set(&self) -> bool {
         match self {
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } | Self::Cleared { .. } => true,
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => true,
             Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_place_set),
             Self::Not(term) => term.contains_place_set(),
             _ => false,
@@ -684,21 +678,9 @@ impl Predicate {
     pub fn row_filter(&self) -> Option<&Filter> {
         match &self.filter {
             Some(Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. }) => residual.as_deref(),
-            Some(Filter::Cleared { residual, .. }) => Some(residual),
             filter => filter.as_ref(),
         }
     }
-
-    /// Whether the reader that the selection names, if it names one, may see `place`.
-    fn clears(&self, place: &[u8]) -> bool {
-        match &self.filter {
-            Some(Filter::Cleared { reader, except, .. }) => !except.contains(place) && reader.admits(place),
-            _ => true,
-        }
-    }
-
-    /// Whether the selection takes the places that flow to a reader's label.
-    pub fn is_cleared(&self) -> bool { matches!(&self.filter, Some(Filter::Cleared { .. })) }
 
     /// The latest instant at which every selected row must be unexpired, where a conjunct of the filter is
     /// [`Filter::live_at`]. A ranked corpus judges its documents there too, because a score would otherwise count
@@ -725,7 +707,7 @@ impl Predicate {
     }
 
     /// Whether the predicate names no place, so that a read of it can find a row at any place of its table. It then selects
-    /// every place, or every one that its reader may see ([`Filter::Cleared`]).
+    /// every place.
     pub fn every_place(&self) -> bool { places::takes(self.naming(), Stands { listed: false, in_family: false, member: false }) }
 
     /// Whether a place that holds no row yet can join the selection.
@@ -751,15 +733,15 @@ impl Predicate {
     pub fn spans_places(&self) -> bool { filter_step::predicate_spans_places(self.places.len(), self.families.len()) }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
-    /// every place. A cleared selection takes only the places that its reader may see.
+    /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
-        places::cleared(places::takes(self.naming(), self.stands(place)), self.clears(place))
+        places::takes(self.naming(), self.stands(place))
     }
 
     /// Whether a read has a range at `place`, where `stood` says that the read found it among the places of the table or
     /// of its registry. A row at any other place that the predicate admits [can join](Self::grows).
     pub(crate) fn plans_place(&self, place: &[u8], stood: bool) -> bool {
-        places::cleared(places::plans(self.naming(), self.stands(place), stood), self.clears(place))
+        places::plans(self.naming(), self.stands(place), stood)
     }
 
     fn stands(&self, place: &[u8]) -> Stands {
@@ -817,24 +799,7 @@ impl Predicate {
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
-        self.check_cleared()?;
-        self.check_filter(def, if self.is_cleared() { self.row_filter() } else { self.filter.as_ref() })
-    }
-
-    /// A cleared selection reads the postings of one unit or one span at every place and no other row, and each place is
-    /// judged before its row is read.
-    fn check_cleared(&self) -> Result<(), String> {
-        let Some(Filter::Cleared { except, residual, .. }) = &self.filter else { return Ok(()) };
-        if !self.places.is_empty() || !self.families.is_empty() {
-            return Err("A cleared selection takes its places from its reader and names none".to_owned());
-        }
-        if !except.iter().all(|place| is_place(place)) {
-            return Err("A cleared selection leaves out a place that is empty or longer than a key".to_owned());
-        }
-        if crate::seek::sought_posting(residual).is_none() {
-            return Err("A cleared selection requires one unit or one span of its rows".to_owned());
-        }
-        Ok(())
+        self.check_filter(def, self.filter.as_ref())
     }
 
     fn outer_filter_kind(&self) -> filter_step::OuterFilterKind {
@@ -868,7 +833,6 @@ impl Predicate {
             }
         }
         self.check_read_places()?;
-        self.check_cleared()?;
         self.check_filter(def, self.row_filter())
     }
 
@@ -895,8 +859,7 @@ impl Predicate {
 
     /// The ids the predicate pins its rows to, if its filter does.
     pub fn pinned_ids(&self) -> Option<BTreeSet<Vec<u8>>> {
-        let filter = if self.is_cleared() { self.row_filter() } else { self.filter.as_ref() };
-        filter.and_then(Filter::pinned_ids)
+        self.filter.as_ref().and_then(Filter::pinned_ids)
     }
 }
 
@@ -955,29 +918,6 @@ mod tests {
     }
 
     fn n(op: Compare, value: i64) -> Filter { Filter::Compare { column: Column::Field("n".into()), op, value: Value::Int64(value) } }
-
-    /// The place decides before the row filter, and a place that the selection leaves out is as good as hidden.
-    #[test]
-    fn a_cleared_selection_takes_the_places_that_flow_to_its_reader_but_those_it_leaves_out() {
-        let selection = |residual| Predicate {
-            table: super::super::model::TableName::new("app", "t").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::Cleared {
-                reader: Clearance::read(br#"["a","b"]"#).unwrap(), except: [br#"["a"]"#.to_vec()].into(), residual: Box::new(residual),
-            }),
-        };
-        let unit = Filter::Contains { column: Column::Units, value: Value::Binary(b"u".to_vec()) };
-        let cleared = selection(unit.clone());
-        assert!(cleared.is_cleared() && cleared.every_place() && cleared.row_filter() == Some(&unit));
-        for (place, taken) in [
-            (b"[]".as_slice(), true), (br#"["b"]"#, true), (br#"["a","b"]"#, true), (br#"["a"]"#, false), (br#"["c"]"#, false), (b"home", false),
-        ] {
-            assert_eq!(cleared.admits_place(place), taken, "{place:?}");
-        }
-        assert_eq!(cleared.check_cleared(), Ok(()));
-        assert!(selection(n(Compare::Eq, 1)).check_cleared().is_err(), "no posting finds its rows");
-        assert!(Predicate { places: [b"[]".to_vec()].into(), ..cleared.clone() }.check_cleared().is_err());
-        assert!(Predicate { families: [b"[]".to_vec()].into(), ..cleared }.check_cleared().is_err());
-    }
 
     #[test]
     fn row_terms_borrow_wide_cells_and_a_decided_keyset_skips_later_fields() {

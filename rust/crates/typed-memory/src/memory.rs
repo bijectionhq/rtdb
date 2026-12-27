@@ -34,7 +34,7 @@ use rtdb_typed::{
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, TableName, ValidTime, Value, retention_hold_definition},
+    model::{Defined, Row, TableName, ValidTime, retention_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, AnswerWitness, ReadResult},
     reservation::{self, AfterConflict},
@@ -2884,11 +2884,8 @@ impl Event {
         }
     }
 
-    /// The digests of the `units` entries that find this version: those of its units and of its span.
-    fn posted(&self) -> impl Iterator<Item = [u8; 32]> + '_ {
-        let span = self.row().and_then(rtdb_typed::seek::span_of).map(|span| rtdb_typed::seek::span_digest(span));
-        self.units().into_iter().flatten().map(|unit| KeyId::of(unit).0).chain(span)
-    }
+    /// The digests of the `units` entries that find this version.
+    fn posted(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.units().into_iter().flatten().map(|unit| KeyId::of(unit).0) }
 
     /// What the history holds of this version, without the erase masks.
     fn stored(&self) -> EventOp {
@@ -2924,11 +2921,7 @@ impl Event {
     }
 
     fn image(&self, def: &Defined) -> Option<Image> {
-        let mut row = self.backfilled_row(def)?.into_owned();
-        if let Ok(written) = i64::try_from(self.at) {
-            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
-        }
-        Some(Image { row, version: self.version })
+        Some(Image { row: self.backfilled_row(def)?.into_owned(), version: self.version })
     }
 
     fn stored_row(&self, def: &Defined) -> Option<Row> {
@@ -2938,11 +2931,7 @@ impl Event {
     /// The event is already shared across snapshots. Borrow its payload until the
     /// definition or the surviving interval actually changes what the reader sees.
     fn read_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
-        let mut row = self.backfilled_row(def)?;
-        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
-            row.to_mut().columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
-        }
-        Some(row)
+        self.backfilled_row(def)
     }
 
     fn backfilled_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
@@ -3256,11 +3245,6 @@ impl Table {
     fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e EventList)) {
         if let Some(keys) = predicate.pinned_keys() {
             return keys.iter().filter_map(|key| self.rows.get(key)).for_each(visit);
-        }
-        if predicate.is_cleared() && let Some(posting) = predicate.row_filter().and_then(rtdb_typed::seek::sought_posting) {
-            return self.posted_keys(&posting.entries()).into_iter()
-                .filter(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
-                .filter_map(|key| self.rows.get(&key)).for_each(visit);
         }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {

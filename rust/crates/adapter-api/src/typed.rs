@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, place::Clearance, scope::ScopeTagColumn};
+use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, scope::ScopeTagColumn};
 use rtdb_wire::status::Status;
 
 use crate::{
@@ -762,16 +762,6 @@ fn decode_compound_filter(wire: &proto::filter::Filter) -> Result<Filter, Status
             Filter::PlaceSetUnion {
                 union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("an empty place-set union"))?,
                 residual: set.residual.as_ref().map(|op| self::filter(op).map(Box::new)).transpose()?,
-            }
-        }
-        Wire::Cleared(cleared) => {
-            if !cleared.except.is_sorted_by(|before, after| before < after) {
-                return Err(invalid("the places that a cleared selection leaves out are ascending and distinct"));
-            }
-            Filter::Cleared {
-                reader: Clearance::read(&cleared.reader).ok_or_else(|| invalid("the reader of a cleared selection is no label"))?,
-                except: cleared.except.iter().map(|place| place.to_vec()).collect(),
-                residual: Box::new(self::filter(cleared.residual.as_ref().ok_or_else(|| invalid("a cleared selection has no residual"))?)?),
             }
         }
         _ => return Err(invalid("missing typed filter")),
@@ -1821,7 +1811,7 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
     let valid_cols = selection.columns.as_ref().is_some_and(|cols| {
         cols.names.is_sorted_by(|before, after| before < after)
-            && cols.names.iter().all(|name| rtdb_typed::model::column_identifier(name))
+            && cols.names.iter().all(|name| rtdb_typed::model::declared_identifier(name))
     });
     match step::change_projection_kind(selection.ids_only, selection.columns.is_some(), valid_cols) {
         step::ChangeProjectionKind::Full => Ok(ChangeProjection::Full),

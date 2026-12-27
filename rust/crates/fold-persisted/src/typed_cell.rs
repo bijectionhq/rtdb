@@ -28,14 +28,6 @@ pub fn end_of(cells: &StructFields<Stored>) -> std::result::Result<Option<i64>, 
     }
 }
 
-/// The digest of the span that a stored version of a typed row has ([`rtdb_typed::model::SPAN`]).
-pub fn span_of(cells: &StructFields<Stored>) -> Option<[u8; 32]> {
-    match cells.get(rtdb_typed::model::SPAN) {
-        Some(Stored::Binary(span)) => Some(rtdb_typed::seek::span_digest(span)),
-        _ => None,
-    }
-}
-
 pub fn micros(stored: &Stored) -> Option<i64> {
     match stored {
         Stored::Timestamp { value, unit, .. } => step::ticks(unit.rescale_ticks(*value, TimeUnit::Microsecond)),

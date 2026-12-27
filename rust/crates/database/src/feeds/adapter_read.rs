@@ -3192,7 +3192,6 @@ fn filter_all_referenced_columns(filter: &rtdb_typed::filter::Filter, out: &mut 
             filter_all_referenced_columns(r, out)
         }
         Filter::PlaceSet { residual: None, .. } | Filter::PlaceSetUnion { residual: None, .. } => {}
-        Filter::Cleared { residual, .. } => filter_all_referenced_columns(residual, out),
     }
 }
 
@@ -3379,7 +3378,7 @@ fn plan_typed_covering_query(
     use rtdb_index::encoding::ColumnFidelity;
     use rtdb_typed::{
         index_projection::{projection as typed_projection, section_key as typed_section_key},
-        model::{ColumnType, IndexKind, PLACE, WRITTEN_COLUMN},
+        model::{ColumnType, IndexKind, PLACE},
         query::{Projection, Shape},
         seek::{self, ReadSeek},
     };
@@ -3475,9 +3474,6 @@ fn plan_typed_covering_query(
                         for col in &defined.def.columns {
                             requested.push(col.name.clone());
                         }
-                        if defined.def.reads_written() {
-                            requested.push(WRITTEN_COLUMN.to_owned());
-                        }
                     }
                     Projection::Columns(cols) => {
                         for col in cols {
@@ -3521,9 +3517,6 @@ fn plan_typed_covering_query(
         defined.def.valid_time(),
         defined.def.expires,
         |col_name| {
-            if col_name == WRITTEN_COLUMN {
-                return ColumnFidelity::Lossless;
-            }
             match defined.def.column(col_name).map(|c| &c.ty) {
                 Some(
                     ColumnType::Bool

@@ -206,9 +206,9 @@ pub(super) fn lower_onto<'a>(
                     index::remove_row(batch, table, key, false, units, edit, note).ok_or_else(invalid_record)?
                 };
             }
-            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries, spans } => {
+            adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } => {
                 let is_placed = names_place(placed(&table.table_ref()), defined_placed.contains(&table.table_ref()));
-                let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).chain(spans.iter().copied());
+                let digests = units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0);
                 batch = erase_posted(batch, table, key, digests, versions, expiries, Some(*permit), *ends_visible, is_placed)?;
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
@@ -227,7 +227,7 @@ pub(super) fn lower_onto<'a>(
 }
 
 /// `batch`, then the erase of exactly `versions` of the row at storage key `key`. The entries under `digests`, those of its
-/// erased units and of its spans that go, and the ends `expiries` go with them. The commit judge's erase by unit and a fork's
+/// erased units, and the ends `expiries` go with them. The commit judge's erase by unit and a fork's
 /// resolution of its family's erase both end here, so a guard hears of either.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn erase_posted<'a>(

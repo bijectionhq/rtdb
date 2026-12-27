@@ -5,7 +5,7 @@
 //! A query naming no place and no family selects every place, which admission grants the writer epoch alone: its
 //! table is sought whole, as one key range.
 //!
-//! A query whose filter requires a unit or a span ([`index::sought_posting`]) seeks its `units` entries
+//! A query whose filter requires a unit ([`index::sought_posting`]) seeks its `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
@@ -623,7 +623,7 @@ pub fn query_posting(query: &Query) -> Option<Posting> {
     }
 }
 
-/// Seek the entries of the unit or the span, then hydrate only the row keys they name.
+/// Seek the entries of the unit, then hydrate only the row keys they name.
 pub(crate) async fn unit_rows<S: SectionSource>(
     source: &S, defined: &Defined, predicate: &Predicate, unit: &Posting, destinations: Option<&BTreeSet<Vec<u8>>>,
     budget: &mut S::Budget,

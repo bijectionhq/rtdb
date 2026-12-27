@@ -105840,8 +105840,8 @@
         "state_step_adapter_table_def_rebind_eligible_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::adapter_table_def_rebind_eligible",
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    !valid_time && !expires && !has_place_by && staged_empty && !reads_written\n}",
-          "replace": "    !valid_time && !has_place_by && staged_empty && !reads_written\n}"
+          "find": "    !valid_time && !expires && !has_place_by && staged_empty\n}",
+          "replace": "    !valid_time && !has_place_by && staged_empty\n}"
         },
         "state_step_adapter_tx_write_rebind_eligible_breaks_postcondition": {
           "function": "rtdb_tx::transact::state_step::adapter_tx_write_rebind_eligible",
@@ -115033,8 +115033,8 @@
         "w11_chg_transition_source": {
           "function": "rtdb_typed::changes::changes_step::transition_source",
           "file": "rust/crates/typed/src/changes/changes_step.rs",
-          "find": "    !valid_time && !reads_written && before <= 1\n}",
-          "replace": "    !valid_time && !reads_written && before <= 2\n}"
+          "find": "    !valid_time && before <= 1\n}",
+          "replace": "    !valid_time && before <= 2\n}"
         },
         "w11_chg_valid_end_none_zero": {
           "function": "rtdb_typed::changes::changes_step::valid_end_bound",

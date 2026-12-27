@@ -1235,16 +1235,6 @@ entity TypedRead {
     -- The cursor pins the component selections and ranking at that cut, and each vector component reports how it served.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
-    -- A table may declare the nullable binary column _span. A filter whose top-level conjunction requires a value of it is sought
-    -- through the entries of that value in the same way, under a digest that no unit has.
-    -- A cleared selection names a reader's label in place of places, and its residual filter requires one unit or one span.
-    -- It takes the rows of the residual at every place whose label flows to the reader's, except the places that it leaves out.
-    -- A label flows to a reader's when each of its clauses has a clause of the reader's of which every tag is covered: by the same tag, or by a tag whose stem before its first colon is that tag.
-    -- A place that spells no label flows to no reader.
-    -- Each entry is judged by its place before its row is read, so the answer says nothing of a place that the reader may not see (RTDB.Read.ClearedPlaces.read_ignores_hidden).
-    -- The entries of the same unit or span at the other places are read and charged, so the budget of a read bounds them too.
-    -- Unit rows, counts and row aggregates answer a cleared selection. Every other shape is refused, it is never recorded, and no change feed follows it.
-    -- A cleared selection names no place, so it needs what any read of every place needs: the writer epoch or unrestricted Read.
     -- An embedded table maintains the same digest-to-key relation with its retained row histories.
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
@@ -1340,11 +1330,10 @@ entity TypedRead {
         index_seek_answer_digest == place_seek_answer_digest
     }
 
-    invariant VersionFilledAtCommitIsAnOrderedIndexColumn {
-        -- SHARD-v2 R60: an ordered index may name the version filled at commit, the log position of the batch that wrote the row version.
-        -- With a declared ordinal column it orders the requests of every commit, across owners, by (version, ordinal).
-        -- It is read from the written basis, never declared, written or stored.
-        index_order(written_version, ordinal) == submission_order
+    invariant IndexedColumnsAreDeclared {
+        -- An ordered index names declared columns only, and a place is opaque bytes that no index or filter parses.
+        -- A row that has to sort by its commit declares an Int64 column and fills it with the commit position term.
+        undeclared_index_columns == 0
     }
 
     invariant VisibleVersionsAnswerAsRetainedHistory {

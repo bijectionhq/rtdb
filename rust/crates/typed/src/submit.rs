@@ -1973,33 +1973,6 @@ pub struct RowEnds {
     pub held: Vec<Ending>,
     /// Those of `held` that a version has which the erase can not name, a superseded one too.
     pub kept: BTreeSet<i64>,
-    pub spans: RowSpans,
-}
-
-/// The spans that the stored versions of one row have ([`crate::model::SPAN`]), each by the digest that its `units` entry
-/// begins with. The entry names the row's key, as that of an end does.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct RowSpans {
-    /// Of the versions that the erase can name. One without a span is not listed.
-    pub held: Vec<(VersionAt, [u8; 32])>,
-    /// Those of `held` that a version has which the erase can not name.
-    pub kept: BTreeSet<[u8; 32]>,
-}
-
-impl RowSpans {
-    /// The spans whose entries go when `erased` go, where `put` are the spans that the same batch gives the row. Numbered in
-    /// their order they go by the rule of the ends ([`ends_taken`]).
-    pub fn taken(&self, erased: impl IntoIterator<Item = VersionAt>, put: impl IntoIterator<Item = [u8; 32]>) -> BTreeSet<[u8; 32]> {
-        if self.held.is_empty() { return BTreeSet::new(); }
-        let spans: BTreeSet<[u8; 32]> = self.held.iter().map(|(_, span)| *span).collect();
-        let numbers: BTreeMap<[u8; 32], i64> = spans.into_iter().zip(0..).collect();
-        let held: Vec<Ending> = self.held.iter()
-            .filter_map(|(version, span)| Some(Ending { name: (*version).into(), at: *numbers.get(span)? })).collect();
-        let kept: Vec<i64> = self.kept.iter().copied().chain(put).filter_map(|span| numbers.get(&span).copied()).collect();
-        let erased: Vec<VersionName> = erased.into_iter().map(VersionName::from).collect();
-        let taken = ends_taken(&held, &kept, &erased);
-        numbers.into_iter().filter(|(_, number)| taken.contains(number)).map(|(span, _)| span).collect()
-    }
 }
 
 impl RowEnds {
@@ -2333,11 +2306,10 @@ pub enum Write {
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
     /// whether one of `versions` is the row's version visible at the batch's time, so that the row reads as absent then.
     /// `expiries` are the ends that no version left has ([`RowEnds::taken`]). Their `expires` entries name the row's key, so
-    /// the erase takes them like those of its units. `spans` are the digests of the spans that no version left has
-    /// ([`RowSpans::taken`]), whose entries go for the same reason.
+    /// the erase takes them like those of its units.
     Erase {
         table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool,
-        expiries: BTreeSet<i64>, spans: BTreeSet<[u8; 32]>,
+        expiries: BTreeSet<i64>,
     },
     SetGlobal { key: Vec<u8>, value_digest: Digest },
 }

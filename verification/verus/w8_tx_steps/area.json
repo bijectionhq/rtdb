@@ -1502,8 +1502,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    !valid_time && !expires && !has_place_by && staged_empty && !reads_written\n}",
-          "replace": "    !valid_time && !has_place_by && staged_empty && !reads_written\n}"
+          "find": "    !valid_time && !expires && !has_place_by && staged_empty\n}",
+          "replace": "    !valid_time && !has_place_by && staged_empty\n}"
         }
       ],
       "expect": [

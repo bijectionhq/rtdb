@@ -32364,7 +32364,6 @@ rust/crates/tx/src/family/typed.rs	columns_of	shell	thin typed wire-codec shell 
 rust/crates/tx/src/family/typed.rs	compare_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	condition	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	condition_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	decode_cleared	shell	reads the parts of a cleared selection and refuses a lost one
 rust/crates/tx/src/family/typed.rs	decode_compound_filter	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_control_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	decode_define_mutation	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -32441,7 +32440,6 @@ rust/crates/tx/src/family/typed.rs	row_of	shell	thin typed wire-codec shell dele
 rust/crates/tx/src/family/typed.rs	scoped_unique	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	scoped_unique_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	set_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
-rust/crates/tx/src/family/typed.rs	spans_of	shell	reads span digests that travel ascending and distinct
 rust/crates/tx/src/family/typed.rs	stage_lease	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	stage_lease_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/family/typed.rs	submit	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
@@ -36024,7 +36022,6 @@ rust/crates/typed/src/filter.rs	admits_row	shell	thin predicate/filter shell ove
 rust/crates/typed/src/filter.rs	and	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	at	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed/src/filter.rs	check_cleared	shell	refuses a cleared selection that names places or that no posting serves
 rust/crates/typed/src/filter.rs	check_compound	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_filter	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_in	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36034,7 +36031,6 @@ rust/crates/typed/src/filter.rs	check_places	shell	thin predicate/filter shell o
 rust/crates/typed/src/filter.rs	check_read	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_read_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	check_within	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed/src/filter.rs	clears	shell	asks the reader of a cleared selection for one place; places::cleared combines the answer
 rust/crates/typed/src/filter.rs	closed_places	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	collect_column_field	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	collect_filter_fields	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36054,7 +36050,6 @@ rust/crates/typed/src/filter.rs	grows	shell	thin predicate/filter shell over ver
 rust/crates/typed/src/filter.rs	has_membership	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	index_shape	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	instant	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
-rust/crates/typed/src/filter.rs	is_cleared	shell	tells the variant of the outer filter
 rust/crates/typed/src/filter.rs	is_page_position	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	key_range	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
 rust/crates/typed/src/filter.rs	kind	shell	thin predicate/filter shell over verified filter_step and meaning/places steps
@@ -36247,7 +36242,7 @@ rust/crates/typed/src/judge.rs	classify_write	shell	thin judge shell over verifi
 rust/crates/typed/src/judge.rs	clear	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	clear_point	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	collect_folded_ended_rows	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed/src/judge.rs	collect_put_entries	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	collect_put_ends	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	collect_scoped_additions	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	compare_receipt	shell	counts the check and classifies the receipt
 rust/crates/typed/src/judge.rs	conditional_adds	shell	judged_adds and held_writes decide; names the live plan of the group
@@ -36972,7 +36967,6 @@ rust/crates/typed/src/model.rs	cmp	shell	thin typed-model shell delegating valid
 rust/crates/typed/src/model.rs	column	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	column_fits	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	column_fits_dyn	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed/src/model.rs	column_identifier	shell	admits the span column beside the declared names
 rust/crates/typed/src/model.rs	conforms	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	default	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	deserialize	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -37022,7 +37016,6 @@ rust/crates/typed/src/model.rs	place	shell	thin typed-model shell delegating val
 rust/crates/typed/src/model.rs	plain_components	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	predates	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	readable_type	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed/src/model.rs	reads_written	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	retention_hold_definition	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	seeded	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
@@ -38444,7 +38437,7 @@ rust/crates/typed/src/seek.rs	aggregate_summary_fields	shell	thin seek shell del
 rust/crates/typed/src/seek.rs	aggregate_width_covers	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	change_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	consumed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	digest	shell	names a unit by its key id and a span by its own hash
+rust/crates/typed/src/seek.rs	digest	shell	names a unit by its key id
 rust/crates/typed/src/seek.rs	digest_entries_at	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	entries	shell	the range of one digest
 rust/crates/typed/src/seek.rs	entries_at	shell	the ranges of one digest at the places, by digest_entries_at
@@ -38461,7 +38454,7 @@ rust/crates/typed/src/seek.rs	index_access	shell	range_rank orders the indexes; 
 rust/crates/typed/src/seek.rs	indexed	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_changes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_held_units	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	is_on	shell	asks a row for the unit or the span
+rust/crates/typed/src/seek.rs	is_on	shell	asks a row for the unit
 rust/crates/typed/src/seek.rs	is_restricted	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	is_units	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	label_value_ctor	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
@@ -38503,8 +38496,6 @@ rust/crates/typed/src/seek.rs	restricted_columns	shell	next_range_bounded and re
 rust/crates/typed/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	row_ranges	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
-rust/crates/typed/src/seek.rs	span_digest	shell	hashes a span under its own domain
-rust/crates/typed/src/seek.rs	span_of	shell	reads the span column of a row
 rust/crates/typed/src/seek.rs	spatial_prefixes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	split_changes_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	suffix_access	shell	ordered_page and is_restricted decide; names the order and the index of the page
@@ -40211,15 +40202,6 @@ rust/crates/value/src/ordered.rs	with_capacity	shell	thin ordered-collection wra
 rust/crates/value/src/ordered_hex.rs	invalid_storage_key	shell	attaches the invalid key text to the fixed INVALID_KEY refusal
 rust/crates/value/src/ordered_hex.rs	parse_lex_hex	shell	shortest::read_either_case decides on every input byte and its absence maps to invalid_storage_key
 rust/crates/value/src/place.rs	with_row_key	shell	borrows scratch storage for the key and passes it to the lookup
-rust/crates/value/src/place/clearance.rs	admits	shell	every clause of the place has a clause of the reader to flow to
-rust/crates/value/src/place/clearance.rs	clause_flows	shell	every tag held has a tag that flows to it
-rust/crates/value/src/place/clearance.rs	clauses_of	shell	parses the spelling of a label; an empty clause spells none
-rust/crates/value/src/place/clearance.rs	from	shell	moves the spelling out
-rust/crates/value/src/place/clearance.rs	label_of	shell	cuts the family off a place
-rust/crates/value/src/place/clearance.rs	read	shell	keeps a spelling with its clauses
-rust/crates/value/src/place/clearance.rs	spelling	shell	returns the spelling
-rust/crates/value/src/place/clearance.rs	tag_flows	shell	a tag flows to itself and to its stem
-rust/crates/value/src/place/clearance.rs	try_from	shell	forwards to read
 rust/crates/value/src/position.rs	capped_at	shell	projects instants to ordered seconds and nanos and collects capped partition times
 rust/crates/value/src/position.rs	fmt	shell	delegates position display to its underlying integer
 rust/crates/value/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal
