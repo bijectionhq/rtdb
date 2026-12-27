@@ -11,9 +11,12 @@ The composition crate joins the typed writer to the [local keeper](https://githu
 Use the same database identity, logical judge and recovery fold on local disk and on a simulated disk.
 The composition owns the host calls for opening, waiting for barriers, settling uncertain appends, checkpointing and retirement.
 The passive typed database emits a complete decided record on the caller's task.
-A record admission estimates the canonical encoded size of the next retained checkpoint including metadata, indexes, retained answers and outstanding claims.
-An uncertain estimate requires an exact bounded count before acceptance.
-Reject before appending if the resulting image exceeds the configured bound.
+Before appending, the writer counts the next full checkpoint through the native snapshot codecs, including indexes, retained answers, outstanding claims, reserved erase publication slots and the checkpoint envelope.
+Only the lengths of identical immutable history entries can be reused across admissions.
+The installation contributes a bound for all its metadata after replay and at each new projection, including any growth possible during collection.
+A rotation freezes the bound with the snapshot and refuses a larger host encoding.
+The framed decision and the complete checkpoint must each fit the keeper object limit.
+Capacity refusal leaves the writer live and settles any previously witnessed clock separately.
 Use 256 MiB by default and refuse configurations above 1 GiB.
 These are design limits for the whole-image implementation, pending measurement.
 Do not infer a maximum single append from them.
@@ -22,12 +25,20 @@ Every decision must independently fit the selected keeper's batch and record lim
 ## Physical order and logical versions
 
 The database registration binds one installation, database ID, storage incarnation and keeper head.
+Logkeeper issues the storage incarnation once at store creation and retains it across writer takeovers and checkpoints.
+The adapter binds both the installation and incarnation to each retry expectation and decision identity.
+Settlement on another store fails before consulting the receipt window, even if its database ID and bytes coincide.
+Simulated installations have a separate namespace and keep the case's initial incarnation draw through recovery.
 Each segment has a genesis with a fresh writer, selected predecessor and retained checkpoint reference.
 One native decision occupies one frame.
 A grouped barrier covers several complete frames.
 A reply for any one of them requires the entire claimed batch to be held.
 A failed or ambiguous barrier stops the session.
 Preserve the originating append expectation for settlement on reopen.
+Each withheld reply owns the ordinal interval it added, even if it made several decisions.
+Discarding it against its failed group exposes the held decisions, uncertain or refused append and unattempted decisions within that interval.
+The host can ask the reopened journal to settle the exact uncertain expectation.
+This physical settlement confers no authority to release the lost logical answer.
 
 The canonical body starts with the existing [decision kind](../../rust/crates/typed-memory/src/durable/stored.rs), the prior logical version and the resulting logical version.
 It binds the database, schema generation, decision fingerprint, result commitment and exact typed payload.
@@ -86,6 +97,11 @@ Erasure remains pending through retirement of all dependent segments, keys, cach
 A failed step retains the evidence needed to resume it.
 
 Physical order and takeover never consult a clock.
+An installed session holds the keeper generation guard while copying a live answer to its caller.
+The host serializes that copy with publication and releases the shared guard before a writer takes exclusive access.
+An idle receiver holds only an opaque answer epoch, so it cannot block a checkpoint.
+Delivery checks the epoch under a fresh guard even for a group of reads that appended nothing.
+A checkpoint retiring eligible erases changes the epoch before any further answer can leave.
 The host supplies time and a keystore callback.
 The effective local time is the maximum of the last held sample and the host observation.
 A backward clock stalls time.

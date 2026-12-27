@@ -237,7 +237,7 @@ impl TableStats {
         }
     }
 
-    pub(super) fn encode_full_snapshot(&self, out: &mut Vec<u8>) -> Result<()> {
+    pub(super) fn encode_full_snapshot(&self, out: &mut impl std::io::Write) -> Result<()> {
         if self.sketches_dropped {
             snapshot_write!(out, 0u8);
             return Ok(());

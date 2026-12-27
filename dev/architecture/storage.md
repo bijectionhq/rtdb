@@ -892,7 +892,7 @@ Logkeeper selects the checkpoint and recovers the complete consecutive suffix.
 RTDB checks the database, checkpoint position, stamped decisions and ancestry while rebuilding the host projection.
 Discard the entire candidate on a failed opening.
 
-Each keeper operation names an installation, a decision ordinal or checkpoint prefix, and a digest.
+Each keeper operation names an installation, its registered storage incarnation, a decision ordinal or checkpoint prefix, and a digest.
 A durable reply identifies the held operation.
 A refusal precedes publication.
 For `CommitError::Unknown`, reopen and call `settle` with the original expectation.
@@ -933,6 +933,9 @@ A changed register costs one bounded register image and includes end-of-commit a
 Full and materialized snapshots use version 14 and preserve live grants through their warning interval.
 
 Both profiles publish a checkpoint through an exact prefix.
+Before accepting each decision, [admission](embedded.md) counts the prospective full image against the keeper object limit.
+Installed writers charge the host projection as well as native state.
+The host holds an installed session's answer guard during delivery and rechecks the answer epoch after a queue wait.
 Use `checkpoint_due` to poll decision count and physical erase obligations.
 Offer a witnessed lower bound to `advance_retention` in a separate maintenance turn to enforce an age window.
 An idle probe with no collection leaves the live clock and journal unchanged.

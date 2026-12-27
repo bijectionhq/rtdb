@@ -1078,7 +1078,7 @@ impl FrozenPins {
 
     pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
 
-    pub(super) fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
+    pub(super) fn encode(&self, out: &mut impl std::io::Write) -> Result<()> {
         let closed: BTreeMap<_, _> = self.closed.entries().collect();
         snapshot_write!(out, (&*self.holds, self.witnessed_lo, &*self.refused, closed, &*self.done));
         Ok(())

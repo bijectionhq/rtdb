@@ -4,7 +4,8 @@ use std::io;
 use std::fs;
 
 use logkeeper_durable::segment;
-use rtdb_effects::journal::{Journal, JournalDirectory, Kind};
+use rtdb_effects::journal::{CommitError, Held, Journal, JournalDirectory, Kind, Position, Write};
+use super::DecisionOutcome;
 use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
@@ -32,13 +33,71 @@ pub(super) mod family;
 
 pub struct KeeperMedium(pub(super) Box<dyn Journal>);
 
+#[derive(Debug)]
+pub(super) struct AppendFailure {
+    pub(super) decisions: Vec<DecisionOutcome>,
+    source: CommitError,
+}
+
+impl std::fmt::Display for AppendFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("keeper append failed")
+    }
+}
+
+impl std::error::Error for AppendFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.source) }
+}
+
+impl KeeperMedium {
+    fn write_records(
+        &mut self, through: u64, records: &[Vec<u8>], delivered: impl Fn(Held) -> Result<Held, CommitError>,
+    ) -> io::Result<()> {
+        let start = self.0.end();
+        require!(start.checked_add(records.len() as u64) == Some(through), "unexpected decision ordinal");
+        let mut decisions = Vec::with_capacity(records.len());
+        for (index, bytes) in records.iter().enumerate() {
+            let at = start + index as u64 + 1;
+            let position = Position::Decision(at);
+            match self.0.commit(Write { position, bytes }).and_then(&delivered) {
+                Ok(Held(expected)) => {
+                    require!(expected.position == position && self.0.end() == at, "wrong keeper receipt");
+                    decisions.push(DecisionOutcome::Held(expected));
+                }
+                Err(source) => {
+                    decisions.push(match &source {
+                        CommitError::Unknown(expected, _) => {
+                            require!(expected.position == position, "wrong keeper expectation");
+                            DecisionOutcome::Unknown(*expected)
+                        }
+                        CommitError::Refused(_) => DecisionOutcome::Refused(at),
+                    });
+                    decisions.extend((at..through).map(|previous| DecisionOutcome::Unattempted(previous + 1)));
+                    return Err(io::Error::other(AppendFailure { decisions, source }));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Medium for KeeperMedium {
     type Error = io::Error;
 
+    fn object_limit(&self) -> usize { self.0.object_limit() }
+
     fn append(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
-        require!(self.0.end().checked_add(records.len() as u64) == Some(through), "unexpected decision ordinal");
-        for record in records { self.0.append(record)?; }
-        Ok(())
+        self.write_records(through, records, Ok)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn append_losing_reply(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
+        self.write_records(through, records, |held| {
+            if held.0.position == Position::Decision(through) {
+                return Err(CommitError::Unknown(held.0, io::Error::other("injected WAL sync failure")));
+            }
+            Ok(held)
+        })
     }
 }
 
@@ -203,7 +262,7 @@ impl LocalDatabase {
         self.ready()?;
         match &mut self.storage {
             Storage::Memory(db) => Ok(apply(db)),
-            Storage::Durable { journal, .. } => journal.register(&[], apply).map(|(reply, _)| reply),
+            Storage::Durable { journal, .. } => journal.register(&[], |_| Ok(0), apply).map(|(reply, _)| reply),
         }
     }
 
@@ -284,7 +343,7 @@ impl LocalDatabase {
             Storage::Durable { journal, .. } => {
                 let retention = crate::memory::RetentionPolicy::Keep;
                 journal.submit(input, |_| {
-                    Ok(Projection { retention, metadata: Vec::new(), value: () })
+                    Ok(Projection { retention, checkpoint_host_bytes: 0, metadata: Vec::new(), value: () })
                 })?.map_err(|_| invalid("unrequested epoch refusal"))?.answer
             }
             Storage::Memory(db) => input.order(db).map_err(|_| invalid("unrequested epoch refusal"))?.0,
@@ -452,6 +511,17 @@ mod tests {
         assert_eq!(keeper.settle(other)?, Settlement::Excluded);
         other.installation[0] ^= 1;
         assert!(keeper.settle(other).is_err());
+        let separate = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut independent = rtdb_embedded::Directory::new(&separate).create(Kind::Installation, ID, KEY, b"initial")?;
+        assert_eq!(independent.settle(one).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        let Held(another) = independent.commit(first).map_err(io::Error::other)?;
+        assert_eq!(one.installation, another.installation);
+        assert_ne!(one.incarnation, another.incarnation);
+        assert_eq!(independent.settle(one).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(keeper.settle(another).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(independent.settle(root).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        drop(independent);
+        fs::remove_dir_all(separate)?;
         let mut tail = Vec::new();
         keeper.replay(&mut |at, bytes| { tail.push((at, bytes.to_vec())); Ok(()) })?;
         assert_eq!(tail, [(2, b"second".to_vec())]);
@@ -490,6 +560,63 @@ mod tests {
 
     fn submit(db: &mut LocalDatabase) -> Evidence {
         db.submit(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn interrupted_group_discloses_only_each_turn_and_reopens_the_uncertain_decision() -> io::Result<()> {
+        use rtdb_effects::journal::Settlement;
+
+        struct LoseSecond(KeeperMedium);
+        impl Medium for LoseSecond {
+            type Error = io::Error;
+            fn object_limit(&self) -> usize { self.0.object_limit() }
+            fn append(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
+                self.0.write_records(through, records, |held| match held.0.position {
+                    Position::Decision(2) => Err(CommitError::Unknown(held.0, io::Error::other("lost second reply"))),
+                    _ => Ok(held),
+                })
+            }
+        }
+
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = || rtdb_embedded::Directory::new(&path);
+        let database = MemoryDatabase::create(ID, KEY);
+        let image = snapshot_bytes(FORMAT, &database, 0)?;
+        let keeper = dir().create(Kind::Database, ID, KEY, &image)?;
+        let mut writer = DurableSession::created(LoseSecond(KeeperMedium(keeper)), database);
+        assert!(writer.begin_group());
+        let first = writer.begin_reply()?;
+        assert!(writer.witness(WitnessedLower::from_persisted_widened(Timestamp(17)))?);
+        writer.flush()?;
+        let held = writer.defer(first, ())?;
+        let read = writer.begin_reply()?;
+        let stationary = writer.defer(read, ())?;
+        let second = writer.begin_reply()?;
+        for at in [18, 19] {
+            assert!(writer.witness(WitnessedLower::from_persisted_widened(Timestamp(at)))?);
+            writer.flush()?;
+        }
+        let split = writer.defer(second, ())?;
+        let last = writer.begin_reply()?;
+        assert!(writer.witness(WitnessedLower::from_persisted_widened(Timestamp(20)))?);
+        writer.flush()?;
+        let tail = writer.defer(last, ())?;
+
+        let failed = writer.end_group().err().expect("second reply lost");
+        assert!(writer.stopped());
+        assert!(matches!(failed.discard(held)?.as_slice(), [DecisionOutcome::Held(receipt)] if receipt.position == Position::Decision(1)));
+        assert!(failed.discard(stationary)?.is_empty());
+        let split = failed.discard(split)?;
+        let [DecisionOutcome::Unknown(expected), DecisionOutcome::Unattempted(3)] = split.as_slice() else {
+            panic!("expected an uncertain decision followed by an unsent record")
+        };
+        assert_eq!(failed.discard(tail)?, [DecisionOutcome::Unattempted(4)]);
+        drop(writer);
+        let mut reopened = LocalDatabase::open(dir(), ID, KEY, || Timestamp(100))?;
+        assert_eq!(session(&mut reopened).sequence(), 2);
+        assert_eq!(reopened.settle(*expected)?, Settlement::Held(Held(*expected)));
+        drop(reopened);
+        fs::remove_dir_all(path)
     }
 
     #[test]
@@ -780,6 +907,7 @@ mod tests {
         }
         impl Recovery for Seen {
             type Error = io::Error;
+            fn checkpoint_host_bytes(&self) -> io::Result<usize> { Ok(0) }
             fn project(&mut self, db: &MemoryDatabase, step: Transition, effect: Installed, host: &[u8]) -> io::Result<()> {
                 assert_eq!(step.after(), db.cut());
                 let kind = match effect {
@@ -814,6 +942,7 @@ mod tests {
         };
         let applied = writer.submit(input, |decision| Ok(Projection {
             retention: crate::memory::RetentionPolicy::Keep,
+            checkpoint_host_bytes: 0,
             metadata: b"custody".to_vec(),
             value: decision.kind(),
         }))?.expect("no epoch premise");

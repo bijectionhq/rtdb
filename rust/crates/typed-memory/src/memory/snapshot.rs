@@ -129,6 +129,65 @@ pub struct MaterializedSnapshot {
     answers: HeldAnswers,
 }
 
+/// A size belongs to the immutable entry, never to its position alone.
+/// Weak identity also invalidates a hit when Arc::make_mut edits a cut
+/// during collection, purge or a stationary deadline firing.
+#[derive(Default)]
+pub(crate) struct FullSnapshotSize {
+    entries: BTreeMap<u64, (std::sync::Weak<Entry>, usize)>,
+}
+
+struct Remaining(Option<usize>);
+
+impl Remaining {
+    fn charge(&mut self, length: usize) -> Result<()> {
+        self.0 = self.0.and_then(|left| left.checked_sub(length));
+        self.0.map(drop).ok_or_else(invalid)
+    }
+}
+
+impl std::io::Write for Remaining {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.charge(bytes.len()).map_err(|_| std::io::ErrorKind::FileTooLarge)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+impl FullSnapshotSize {
+    /// Count through the production codecs, stopping as soon as the
+    /// checkpoint cannot fit. Never allocate or authenticate a second image.
+    pub(crate) fn admit(&mut self, db: &MemoryDatabase, limit: usize) -> std::io::Result<()> {
+        let mut out = Remaining(Some(limit));
+        let result = self.count(db, &mut out);
+        if out.0.is_none() { return Err(std::io::ErrorKind::FileTooLarge.into()); }
+        result.map_err(std::io::Error::other)
+    }
+
+    fn count(&mut self, db: &MemoryDatabase, out: &mut Remaining) -> Result<()> {
+        out.charge(FULL_MAGIC.len() + FULL_FORMAT.to_le_bytes().len() + db.id.len() + FullSnapshotDigest::MAX_SEALED_BYTES)?;
+        snapshot_write!(out, db.publication.writer_image());
+        let family = db.detached_ledger()?;
+        db.encode_member_controls(&family, out, true)?;
+        self.entries.retain(|at, _| db.history.contains_key(at));
+        for at in db.birth.positions(db.retention.floor, db.head) {
+            let entry = db.history.get(&at).ok_or_else(invalid)?;
+            let identity = Arc::downgrade(entry);
+            if let Some((old, length)) = self.entries.get(&at)
+                && old.ptr_eq(&identity)
+            {
+                out.charge(*length)?;
+            } else {
+                let before = out.0.ok_or_else(invalid)?;
+                encode_full_entry(entry, out)?;
+                self.entries.insert(at, (identity, before - out.0.ok_or_else(invalid)?));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl MemoryDatabase {
     /// Clone this database at its current head in constant time using copy-on-write
     /// structural sharing, preserving all retained unpinned history with zero serialization
@@ -235,15 +294,14 @@ impl MemoryDatabase {
         Self::decode_full_body(id, key, &mut &body[26..])
     }
 
+    fn detached_ledger(&self) -> Result<purge::Family> {
+        let guard = self.erasures.lock().expect("memory erase ledger");
+        if !guard.has_member(DatabaseId(self.id)) { return Err(invalid()); }
+        Ok(guard.detach_snapshot(DatabaseId(self.id), None))
+    }
+
     fn encode_full(&self, out: &mut Vec<u8>) -> Result<()> {
-        let family = {
-            let guard = self.erasures.lock().expect("memory erase ledger");
-            if !guard.has_member(DatabaseId(self.id)) {
-                return Err(invalid());
-            }
-            guard.detach_snapshot(DatabaseId(self.id), None)
-        };
-        self.encode_member(&family, out, true)
+        self.encode_member(&self.detached_ledger()?, out, true)
     }
 
     /// A cohort encodes the ledger once. A standalone image carries its own detached ledger.
@@ -255,7 +313,7 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    pub(super) fn encode_member_controls(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
+    pub(super) fn encode_member_controls(&self, family: &purge::Family, out: &mut impl std::io::Write, write_ledger: bool) -> Result<()> {
         if !write_ledger { snapshot_write!(out, self.publication.writer_image().ok_or_else(invalid)?); }
         let answers = self.answers.lock().expect("memory answer holds").clone();
         let floor = self.retention.floor;
@@ -543,7 +601,7 @@ impl MaterializedSnapshot {
     }
 }
 
-fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, out: &mut Vec<u8>) -> Result<()> {
+fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, out: &mut impl std::io::Write) -> Result<()> {
     let closed = family.closed_units(id);
     snapshot_write!(out, receipts.len());
     for (key, receipt) in receipts {
@@ -563,7 +621,7 @@ fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, 
     Ok(())
 }
 
-fn encode_book(book: &reservation::Book, out: &mut Vec<u8>) -> Result<()> {
+fn encode_book(book: &reservation::Book, out: &mut impl std::io::Write) -> Result<()> {
     snapshot_write!(out, (book.sequence(), book.restore_fence(), book.succession(), book.len()));
     for (&sequence, turn) in book.live() {
         let footprint = reservation::Footprint::encode_all(&turn.footprint).map_err(|_| invalid())?;
@@ -614,7 +672,7 @@ fn decode_turn(input: &mut &[u8], book: &mut reservation::Book, sequence: u64) -
     Ok(())
 }
 
-pub(super) fn encode_full_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
+pub(super) fn encode_full_entry(entry: &Entry, out: &mut impl std::io::Write) -> Result<()> {
     encode_entry_with_mode(entry, out, SnapshotMode::Full)
 }
 
@@ -622,7 +680,7 @@ fn encode_entry(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
     encode_entry_with_mode(entry, out, SnapshotMode::Materialized)
 }
 
-fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) -> Result<()> {
+fn encode_entry_with_mode(entry: &Entry, out: &mut impl std::io::Write, mode: SnapshotMode) -> Result<()> {
     let state = &entry.state;
     encode_state(state, out)?;
     encode_epochs(&state.epochs, out)?;
@@ -637,7 +695,7 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
     encode_changes(entry, out)
 }
 
-fn encode_state(state: &State, out: &mut Vec<u8>) -> Result<()> {
+fn encode_state(state: &State, out: &mut impl std::io::Write) -> Result<()> {
     let catalog = Catalog {
         definitions: state.tables.values().map(|table| table.def.clone()).collect(),
         enrollments: state.reactions.enrollments().cloned().collect(),
@@ -650,7 +708,7 @@ fn encode_state(state: &State, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-fn encode_epochs(epochs: &StructuralEpochs, out: &mut Vec<u8>) -> Result<()> {
+fn encode_epochs(epochs: &StructuralEpochs, out: &mut impl std::io::Write) -> Result<()> {
     let domains: Vec<_> = epochs.domains().map(|(name, epoch)| (name, match epoch {
         DomainEpoch::Whole(value) => std::slice::from_ref(value),
         DomainEpoch::Partitioned(values) => values.as_slice(),
@@ -659,7 +717,7 @@ fn encode_epochs(epochs: &StructuralEpochs, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-fn encode_carries(carries: &CarryBook, out: &mut Vec<u8>) -> Result<()> {
+fn encode_carries(carries: &CarryBook, out: &mut impl std::io::Write) -> Result<()> {
     snapshot_write!(out, (&carries.kept_counts, &carries.settled, carries.reflected_erases, carries.grouped.len()));
     for (key, summary) in &carries.grouped {
         let sums: Vec<_> = summary.sums.iter().map(|sum| sum.to_le_bytes()).collect();
@@ -669,7 +727,7 @@ fn encode_carries(carries: &CarryBook, out: &mut Vec<u8>) -> Result<()> {
 }
 
 /// Adds the versions that a materialized table keeps to `retained`. A full one keeps all, so nothing asks which.
-fn encode_table(table: &Table, out: &mut Vec<u8>, mode: SnapshotMode, retained: &mut BTreeSet<VersionId>) -> Result<()> {
+fn encode_table(table: &Table, out: &mut impl std::io::Write, mode: SnapshotMode, retained: &mut BTreeSet<VersionId>) -> Result<()> {
     match mode {
         SnapshotMode::Materialized => {
             snapshot_write!(out, (table.defined_at, &table.visibility, table.generation, table.stats.sketches_dropped, table.rows.len()));
@@ -685,7 +743,7 @@ fn encode_table(table: &Table, out: &mut Vec<u8>, mode: SnapshotMode, retained: 
     Ok(())
 }
 
-fn encode_row(key: &[u8], events: &EventList, out: &mut Vec<u8>, mode: SnapshotMode, retained: &mut BTreeSet<VersionId>) -> Result<()> {
+fn encode_row(key: &[u8], events: &EventList, out: &mut impl std::io::Write, mode: SnapshotMode, retained: &mut BTreeSet<VersionId>) -> Result<()> {
     match mode {
         SnapshotMode::Materialized => {
             let kept = materialized_events(events);
@@ -706,7 +764,7 @@ fn encode_row(key: &[u8], events: &EventList, out: &mut Vec<u8>, mode: SnapshotM
 }
 
 /// Preserve signed postings (including partial valid-time retractions) for each retained version.
-fn encode_sections(state: &State, out: &mut Vec<u8>, mode: SnapshotMode, retained: &BTreeSet<VersionId>) -> Result<()> {
+fn encode_sections(state: &State, out: &mut impl std::io::Write, mode: SnapshotMode, retained: &BTreeSet<VersionId>) -> Result<()> {
     snapshot_write!(out, state.sections.len());
     for (key, section) in &state.sections {
         let entries: Vec<_> = section.entries()
@@ -716,7 +774,7 @@ fn encode_sections(state: &State, out: &mut Vec<u8>, mode: SnapshotMode, retaine
     Ok(())
 }
 
-fn encode_changes(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
+fn encode_changes(entry: &Entry, out: &mut impl std::io::Write) -> Result<()> {
     snapshot_write!(out, (&entry.delta, &entry.expiry_transfers, &entry.changes, &entry.erased.by_table,
         &entry.erased.labels, entry.erased.inherited, &entry.erased.series, entry.feed.len()));
     for event in entry.feed.iter() {
@@ -726,7 +784,7 @@ fn encode_changes(entry: &Entry, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-fn encode_event(event: &Event, out: &mut Vec<u8>) -> Result<()> {
+fn encode_event(event: &Event, out: &mut impl std::io::Write) -> Result<()> {
     snapshot_write!(out, (event.version, event.owner, event.valid));
     match &event.operation {
         EventOperation::Put(row) => snapshot_write!(out, (0u8, row)),

@@ -15,6 +15,9 @@
 -- Reopening a family completes missing dates only for a selected undated checkpoint after retiring all predecessor files and synchronizing the directory.
 -- An isolated snapshot reports memory settlement only.
 -- A cached local read checks the live writer before delivery.
+-- An installed session holds the shared keeper generation guard through copy-out, including for groups with no new decisions.
+-- A queued answer carries its opening's erase epoch across the wait and rechecks it under that guard on delivery.
+-- Publishing a checkpoint that retires eligible erases invalidates all earlier undelivered answers.
 -- A stopped writer or a superseded keeper generation cannot attest the current cut, even at the same position and time.
 -- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
 -- The exact set of live token keys authenticates every byte before any directory or database can open.
@@ -135,11 +138,16 @@
 -- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.
 -- The live and recovering writer decode the same record and check the same position and ancestry.
 -- A clock may already have been folded for live admission. Recovery installs it before the other effects of its entry.
--- Only a checkpoint serializes all retained history. Replaying a receipt alone consumes no WAL sequence.
+-- Before accepting a decision the writer bounds its framed record and full prospective checkpoint against the keeper object limit.
+-- The checkpoint count includes envelope, retained history, publication slots and the installation's complete host evidence bound.
+-- A capacity refusal appends no refused effect and leaves the writer live. An earlier witnessed clock is settled separately.
+-- A host supplies the recovered projection bound before repair and cannot encode a rotation above its captured bound.
+-- Replaying a receipt alone consumes no WAL sequence.
 -- An installation encodes a frozen prefix while later decisions enter the same keeper journal.
 -- Only the capturing writer can install that prefix and the keeper retains every later decision.
 -- An uncertain publication stops the writer until reopen.
--- Settlement compares the original installation, operation position and digest.
+-- Settlement compares the original installation, keeper store incarnation, operation position and digest.
+-- A different store refuses settlement even for identical bytes and positions, before checking expiry or exclusion.
 -- A checkpoint closes physical retries through its covered prefix. Expiry never proves exclusion.
 -- An incremental writer records clock advances even on turns that allocate no position.
 -- A clock decision retires exactly its listed receipts and installs any resulting register change at the recorded witness.
@@ -155,6 +163,10 @@
 -- A due deadline firing survives recovery even when the head position stands still.
 -- An embedded writer acknowledges a group only after the keeper holds every complete decision in order.
 -- A failed barrier stops that writer until a fresh opening and yields no completion.
+-- A keeper append failure withholds every reply and distinguishes the held prefix, one refused or uncertain decision and the unattempted suffix.
+-- Discarding a turn in its own failed group returns the evidence for precisely the decisions it added, possibly none.
+-- A fresh opening settles the original uncertain expectation without reissuing that decision.
+-- Physical evidence never releases a withheld logical answer or proves absence after retirement.
 -- A pending reply belongs to exactly one writer opening and group even when several groups share the same WAL sequence.
 -- Every admitted answer, including a recorded refusal or retry, requires coverage through its observed sequence.
 -- A stopped writer declines admission before a turn can produce an answer.

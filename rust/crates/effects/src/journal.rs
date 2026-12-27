@@ -55,6 +55,8 @@ pub struct Write<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Expectation {
     pub installation: [u8; 16],
+    /// Persistent keeper store identity across writer generations.
+    pub incarnation: [u8; 16],
     pub position: Position,
     pub digest: [u8; 32],
 }

@@ -32,12 +32,12 @@ macro_rules! require {
 mod checkpoint;
 pub mod archive;
 pub mod decisions;
-pub use checkpoint::{Installation, InstalledSession, Rotation};
-pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Settlement};
+pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, Rotation};
+pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Position, Settlement};
 use checkpoint::{Opening, Restored};
 mod writer;
 pub use writer::{
-    GroupCompletion, Installed, LocalSubmission, PendingReply, Projection, Published, Recovery, DurableSession, ReplyTurn,
+    DecisionOutcome, GroupCompletion, GroupFailure, Installed, LocalSubmission, PendingReply, Projection, Published, Recovery, DurableSession, ReplyTurn,
     Submission, SubmissionKind, Transition,
 };
 mod maintenance;

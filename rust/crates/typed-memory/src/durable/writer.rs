@@ -87,6 +87,9 @@ impl<'a> LocalSubmission<'a> {
 /// Only RTDB can create, install or publish the corresponding decision.
 pub struct Projection<T> {
     pub retention: crate::memory::RetentionPolicy,
+    /// Upper bound on the entire checkpoint projection after this decision,
+    /// including changes in fixed metadata during subsequent collection.
+    pub checkpoint_host_bytes: usize,
     pub metadata: Vec<u8>,
     pub value: T,
 }
@@ -216,6 +219,8 @@ pub enum Installed {
 /// The target under construction on open. A failed projection discards the entire opening.
 pub trait Recovery {
     type Error: From<io::Error>;
+    /// Size bound for the complete restored host projection after replay.
+    fn checkpoint_host_bytes(&self) -> Result<usize, Self::Error>;
     /// Check the end of the supplied image before a repair can extend it.
     fn replayed(&mut self, _sequence: u64) -> Result<(), Self::Error> { Ok(()) }
     fn project(&mut self, database: &MemoryDatabase, transition: Transition, installed: Installed, host: &[u8]) -> Result<(), Self::Error>;
@@ -223,6 +228,7 @@ pub trait Recovery {
 
 impl Recovery for () {
     type Error = io::Error;
+    fn checkpoint_host_bytes(&self) -> io::Result<usize> { Ok(0) }
     fn project(&mut self, _: &MemoryDatabase, _: Transition, _: Installed, host: &[u8]) -> io::Result<()> {
         require!(!writer_step::states(host), "unexpected metadata on a standalone database");
         Ok(())
@@ -326,20 +332,71 @@ fn install_stated_clock(database: &mut MemoryDatabase, clock: &[u8]) -> io::Resu
 
 /// A group allocation belongs to exactly one writer opening. Even two
 /// no-op groups ending at the same sequence have different identities.
+#[derive(Debug)]
 struct Group { start: u64 }
 
 /// One exclusive turn, opened before invoking the host. Even a stationary
 /// reply must come back to this same turn of this same writer opening.
 #[must_use]
-pub struct ReplyTurn(Arc<()>);
+pub struct ReplyTurn {
+    identity: Arc<()>,
+    before: u64,
+}
 
 /// The only route from a grouped turn to its reply. This carries the value,
 /// not a transferable permission to acknowledge an arbitrary answer.
 #[must_use]
 pub struct PendingReply<T> {
     group: Arc<Group>,
+    before: u64,
     required: u64,
     value: T,
+}
+
+/// Physical evidence only. A stopped writer cannot deliver even a reply
+/// whose decisions all happen to be held.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionOutcome {
+    Held(super::Expectation),
+    Unknown(super::Expectation),
+    Refused(u64),
+    Unattempted(u64),
+}
+
+#[derive(Debug)]
+pub struct GroupFailure {
+    group: Option<Arc<Group>>,
+    source: io::Error,
+}
+
+impl GroupFailure {
+    /// Consume the withheld value and disclose only decisions made by its
+    /// own turn. An observation can depend on a prefix without adding to it.
+    pub fn discard<T>(&self, pending: PendingReply<T>) -> io::Result<Vec<DecisionOutcome>> {
+        let group = self.group.as_ref().ok_or_else(|| invalid("no active WAL group"))?;
+        require!(Arc::ptr_eq(group, &pending.group), "reply outside its failed WAL group");
+        let failure = self.source.get_ref().and_then(|error| error.downcast_ref::<super::local::AppendFailure>())
+            .ok_or_else(|| invalid("no keeper append evidence"))?;
+        let begin = usize::try_from(pending.before - group.start).map_err(io::Error::other)?;
+        let end = usize::try_from(pending.required - group.start).map_err(io::Error::other)?;
+        failure.decisions.get(begin..end).map(<[_]>::to_vec).ok_or_else(|| invalid("missing keeper decision"))
+    }
+
+    pub fn kind(&self) -> io::ErrorKind { self.source.kind() }
+}
+
+impl std::fmt::Display for GroupFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("WAL group failed, reopen before settlement")
+    }
+}
+
+impl std::error::Error for GroupFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.source) }
+}
+
+impl From<GroupFailure> for io::Error {
+    fn from(error: GroupFailure) -> Self { io::Error::new(error.kind(), error) }
 }
 
 pub struct GroupCompletion {
@@ -371,6 +428,8 @@ pub struct DurableSession<F, D = ()> {
     group: Option<Arc<Group>>,
     pending: Option<Vec<u8>>,
     pub(super) checkpoint: u64,
+    pub(super) checkpoint_host_bytes: usize,
+    image_size: crate::memory::FullSnapshotSize,
     /// Last checkpoint head. A later erase still needs a replacement to
     /// remove payload even while pins prevent its key settlement.
     pub(super) replaced: Version,
@@ -404,6 +463,7 @@ impl<F: Medium<Error = io::Error>> DurableSession<F> {
         database.publication.attach_journal(Arc::new(()));
         Self {
             database, destination: (), rotation: None, turn: None, log: Log::opened(file, 0), group: None,
+            image_size: Default::default(), checkpoint_host_bytes: 0,
             pending: None, checkpoint: 0, replaced: Version(0), outstanding: BTreeMap::new(),
         }
     }
@@ -442,6 +502,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();
         let mut writer = Self {
             database, destination, rotation: None, turn: None, log, group: None,
+            image_size: Default::default(), checkpoint_host_bytes: target.checkpoint_host_bytes()?,
             pending: None, checkpoint, replaced, outstanding,
         };
         // A recovery repair is itself a committed decision. A host that
@@ -527,17 +588,17 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         require!(writer_step::permits_reply(ReplyPath::Group, self.grouping(), self.stopped()), "no active WAL group");
         let turn = Arc::new(());
         self.turn = Some(Arc::clone(&turn));
-        Ok(ReplyTurn(turn))
+        Ok(ReplyTurn { identity: turn, before: self.sequence() })
     }
 
     /// Require the same prefix for every admitted answer. In particular,
     /// refusal and retry variants cannot opt out by claiming no new write.
     pub fn defer<T>(&mut self, turn: ReplyTurn, value: T) -> io::Result<PendingReply<T>> {
         let group = self.group.as_ref().ok_or_else(|| invalid("no active WAL group"))?;
-        require!(self.turn.as_ref().is_some_and(|active| Arc::ptr_eq(active, &turn.0)), "reply outside its WAL turn");
+        require!(self.turn.as_ref().is_some_and(|active| Arc::ptr_eq(active, &turn.identity)), "reply outside its WAL turn");
         self.turn = None;
         require!(writer_step::turn_settled(self.stopped(), self.pending.is_some()), "unfinished WAL turn");
-        Ok(PendingReply { group: Arc::clone(group), required: self.sequence(), value })
+        Ok(PendingReply { group: Arc::clone(group), before: turn.before, required: self.sequence(), value })
     }
 
     /// Only a synchronous, ungrouped turn can answer here. A grouped turn
@@ -548,15 +609,16 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         Ok(value)
     }
 
-    pub fn end_group(&mut self) -> io::Result<GroupCompletion> {
+    pub fn end_group(&mut self) -> Result<GroupCompletion, GroupFailure> {
         self.turn = None;
-        let group = self.group.take().ok_or_else(|| invalid("no active WAL group"))?;
-        self.log.finish_turn(&self.pending).map_err(|error| match error {
-            FinishError::UnfinishedClock => invalid("unfinished clock decision"),
-            FinishError::Log(stop) => stopped(stop),
-        })?;
-        require!(!self.stopped(), "stopped WAL group");
-        Ok(GroupCompletion { group, through: self.sequence() })
+        let group = self.group.take().ok_or_else(|| GroupFailure { group: None, source: invalid("no active WAL group") })?;
+        let source = match self.log.finish_turn(&self.pending) {
+            Ok(()) if !self.stopped() => return Ok(GroupCompletion { group, through: self.sequence() }),
+            Ok(()) => invalid("stopped WAL group"),
+            Err(FinishError::UnfinishedClock) => invalid("unfinished clock decision"),
+            Err(FinishError::Log(stop)) => stopped(stop),
+        };
+        Err(GroupFailure { group: Some(group), source })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -569,9 +631,25 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         self.log.fail_sync = fail;
     }
 
+    fn admit(&mut self, next: &MemoryDatabase, host_bytes: usize, sealed_bytes: usize) -> io::Result<()> {
+        let limit = self.log.file.object_limit();
+        if sealed_bytes.checked_add(logkeeper_durable::segment::PREFIX).is_none_or(|length| length > limit) {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        let available = super::checkpoint::image_limit(limit, host_bytes)?;
+        self.image_size.admit(next, available)
+    }
+
+    fn publish(&mut self, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
+        self.publish_projected(decision, host, self.checkpoint_host_bytes)
+    }
+
     // Stage installation on a detached root, then expose the result only once the log took it.
     // The identical decoder runs on reopen. A group holds the serialization lock until end_group.
-    fn publish(&mut self, decision: Decision<'_>, host: &[u8]) -> io::Result<(Transition, Installed)> {
+    fn publish_projected(
+        &mut self, decision: Decision<'_>, host: &[u8], checkpoint_host_bytes: usize,
+    ) -> io::Result<(Transition, Installed)> {
+        let mut declined = false;
         let result = (|| {
             let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let mut entry = decision.encode(writer_step::pending_clock(&self.pending), host)?;
@@ -579,8 +657,16 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             self.database.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
             let (effect, _, _) = Decision::decode(writer_step::before_seal(&entry, length))?;
             let mut next = self.database.fork_snapshot();
+            let witness = matches!(effect, Decision::Witness);
             let installed = effect.install(&mut next)?;
             let transition = Transition::installed(self.database.cut(), next.cut(), sequence, &installed)?;
+            // A standalone witness was already admitted before it became
+            // visible to the turn. No other effect has entered the log yet.
+            if !witness {
+                self.admit(&next, checkpoint_host_bytes, entry.len()).inspect_err(|error| {
+                    declined = error.kind() == io::ErrorKind::FileTooLarge;
+                })?;
+            }
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
             require!(writer_w29_step::took_sequence(self.sequence(), sequence, self.stopped()), "WAL publication sequence mismatch");
             record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
@@ -588,10 +674,17 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             // Detached snapshots and register candidates never receive it.
             next.publication = self.database.publication.clone();
             self.database = next;
+            self.checkpoint_host_bytes = checkpoint_host_bytes;
             self.pending = None;
             Ok((transition, installed))
         })();
-        if result.is_err() { self.stop(); }
+        if declined {
+            // Keep the earlier witnessed clock durable even when its
+            // proposed companion effect cannot fit a future checkpoint.
+            self.flush()?;
+        } else if result.is_err() {
+            self.stop();
+        }
         result
     }
 
@@ -599,7 +692,14 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         require!(!self.stopped(), "stopped WAL writer");
         let Some(clock) = self.database.journal_clock(lower.as_timestamp()).map_err(io::Error::other)? else { return Ok(false) };
         self.flush()?;
-        self.database.install_clock(&clock).map_err(io::Error::other)?;
+        let mut next = self.database.fork_snapshot();
+        next.install_clock(&clock).map_err(io::Error::other)?;
+        let mut entry = Decision::Witness.encode(&clock, &[])?;
+        let sequence = self.log.next().ok_or_else(|| invalid("WAL sequence exhausted"))?;
+        self.database.seal_entry(sequence, &mut entry).map_err(io::Error::other)?;
+        self.admit(&next, self.checkpoint_host_bytes, entry.len())?;
+        next.publication = self.database.publication.clone();
+        self.database = next;
         self.pending = Some(clock);
         Ok(true)
     }
@@ -677,7 +777,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let encoded = proposed.record.encode().map_err(io::Error::other)?;
         let decision = Decision::Submit { record: &encoded, after: &clock, collection: &collection };
         let (transition, Installed::Submission { decision, answer, raised }) =
-            self.publish(decision, &projection.metadata)? else { unreachable!() };
+            self.publish_projected(decision, &projection.metadata, projection.checkpoint_host_bytes)? else { unreachable!() };
         if decision.kind != proposed.kind || decision.record != proposed.record {
             self.stop();
             return Err(invalid("published submission differs from proposal"));
@@ -685,8 +785,10 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         Ok(Published { answer: *answer, transition, projection: Some((projection.value, raised)) })
     }
 
+    /// The host counts its complete checkpoint metadata at the proposed cut.
     pub fn register<T>(
-        &mut self, host: &[u8], apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
+        &mut self, host: &[u8], checkpoint_bytes: impl FnOnce(TimedCut) -> io::Result<usize>,
+        apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
     ) -> io::Result<(Result<T, Anomaly>, Transition)> {
         require!(!self.stopped(), "stopped WAL writer");
         let before = self.database.cut();
@@ -701,9 +803,19 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let reply = apply(&mut candidate);
         require!(candidate.publication.belongs_to(&turn), "register callback replaced its candidate");
         let change = candidate.journal_register(basis).map_err(io::Error::other)?;
+        let after = candidate.cut();
         drop(candidate);
         let transition = match change {
-            Some(record) => self.publish(Decision::Register(&record), host)?.0,
+            Some(record) => {
+                let bound = match checkpoint_bytes(after) {
+                    Ok(bound) => bound,
+                    Err(error) => {
+                        self.flush()?;
+                        return Err(error);
+                    }
+                };
+                self.publish_projected(Decision::Register(&record), host, bound)?.0
+            }
             None => self.database.unchanged_since(before)?,
         };
         Ok((reply, transition))
@@ -842,24 +954,68 @@ mod tests {
     }
 
     #[test]
+    fn full_checkpoint_preflight_declines_only_the_effect_and_keeps_the_witness() -> io::Result<()> {
+        struct Bounded(usize);
+        impl Medium for Bounded {
+            type Error = io::Error;
+            fn object_limit(&self) -> usize { self.0 }
+            fn append(&mut self, _: u64, records: &[Vec<u8>]) -> io::Result<()> {
+                assert!(records.iter().all(|record| record.len() <= self.0));
+                Ok(())
+            }
+        }
+
+        let mut writer = DurableSession::created(Bounded(usize::MAX), MemoryDatabase::create([1; 16], [9; 32]));
+        let before = writer.database().cut();
+        let lower = WitnessedLower::from_persisted_widened(Timestamp(10));
+        let size = |db: &MemoryDatabase| super::super::checkpoint::snapshot_bytes(b"RTDBKPR1", db, 0).map(|bytes| bytes.len());
+        writer.log.file.0 = size(writer.database())?;
+        assert!(matches!(writer.witness(lower), Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
+        assert_eq!(writer.database().storage_witness(), None);
+        assert!(writer.idle());
+
+        writer.log.file.0 = usize::MAX;
+        assert!(writer.witness(lower)?);
+        let release = |db: &mut MemoryDatabase| db.release_feed_pin(5, b"reader", Timestamp(11));
+        let mut candidate = writer.database().fork_snapshot();
+        release(&mut candidate).map_err(io::Error::other)?;
+        let host = 1024;
+        writer.log.file.0 = size(&candidate)? + host;
+        let result = writer.register(b"release", |_| Ok(host + 1), release);
+        assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
+        assert_eq!(writer.database().cut(), before);
+        assert_eq!(writer.database().storage_witness(), Some(Timestamp(10)));
+        assert_eq!(writer.sequence(), 1);
+        assert!(writer.idle());
+
+        let (reply, _) = writer.register(b"release", |_| Ok(host), release)?;
+        reply.map_err(io::Error::other)?;
+        assert_eq!(writer.sequence(), 2);
+        assert_eq!(writer.database().cut(), candidate.cut());
+        assert_eq!(size(writer.database())? + host, writer.log.file.0);
+        Ok(())
+    }
+
+    #[test]
     fn only_a_detached_session_snapshot_can_acquire_linked_children() -> io::Result<()> {
         use crate::memory::ForkShare;
 
         struct Sink;
         impl Medium for Sink {
             type Error = io::Error;
+            fn object_limit(&self) -> usize { usize::MAX }
             fn append(&mut self, _: u64, _: &[Vec<u8>]) -> io::Result<()> { Ok(()) }
         }
         let managed = MemoryDatabase::create([2; 16], [9; 32]);
         let mut owners = crate::memory::family::ManagedFamilies::default();
         owners.register_root(&managed, None).map_err(io::Error::other)?;
         let mut journal = DurableSession::created(Sink, managed);
-        assert!(journal.register(&[], |_| -> Result<(), Anomaly> { panic!("unbound writer admitted") }).is_err());
+        assert!(journal.register(&[], |_| Ok(0), |_| -> Result<(), Anomaly> { panic!("unbound writer admitted") }).is_err());
         assert_eq!(journal.sequence(), 0);
         owners.trim_member(journal.database()).map_err(io::Error::other)?;
 
         let mut session = DurableSession::created(Sink, MemoryDatabase::create([1; 16], [9; 32]));
-        assert!(session.register(&[], |candidate| {
+        assert!(session.register(&[], |_| Ok(0), |candidate| {
             *candidate = candidate.fork_snapshot();
             Ok(())
         }).is_err());
@@ -886,6 +1042,7 @@ mod tests {
         struct NoFile;
         impl Medium for NoFile {
             type Error = io::Error;
+            fn object_limit(&self) -> usize { usize::MAX }
             fn append(&mut self, _: u64, _: &[Vec<u8>]) -> io::Result<()> { panic!("no record was offered") }
         }
         for clock_inside_group in [true, false] {

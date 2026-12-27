@@ -59,10 +59,18 @@ verus! {
 pub trait Medium: Sized {
     type Error;
 
+    /// Upper bound for each complete framed decision or replacement root.
+    fn object_limit(&self) -> usize;
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok ==> holds(*final(self)) == holds(*old(self)) + records@ && settled(*final(self)),
     ))]
     fn append(&mut self, through: u64, records: &[Vec<u8>]) -> Result<(), Self::Error>;
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn append_losing_reply(&mut self, through: u64, records: &[Vec<u8>]) -> Result<(), Self::Error> {
+        self.append(through, records)
+    }
 }
 
 /// Why the log took no more.
@@ -278,15 +286,18 @@ impl<F: Medium> Log<F> {
             && final(self).accepted() == old(self).accepted(),
     ))]
     fn write_out(&mut self) -> Result<(), Stop<F::Error>> {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.fail_sync {
+            self.sync_count += 1;
+            self.file.append_losing_reply(self.sequence, self.buffer.as_slice()).map_err(Stop::File)?;
+            return Err(Stop::Injected);
+        }
         if let Err(error) = self.file.append(self.sequence, self.buffer.as_slice()) {
             return Err(Stop::File(error));
         }
         #[cfg(any(test, feature = "test-support"))]
         {
             self.sync_count += 1;
-            if self.fail_sync {
-                return Err(Stop::Injected);
-            }
         }
         self.buffer.clear();
         #[cfg(verus_keep_ghost)]

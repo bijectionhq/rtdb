@@ -15,8 +15,16 @@ impl Directory {
     pub fn new(path: impl AsRef<Path>) -> Self { Self(path.as_ref().to_owned()) }
 }
 
-fn installation(kind: Kind, id: [u8; 16]) -> [u8; 16] {
-    let domain = match kind { Kind::Database => 1u8, Kind::Family => 2, Kind::Installation => 3, Kind::Attachment => 4 };
+enum Registration { Local(Kind), Simulation }
+
+fn installation(registration: Registration, id: [u8; 16]) -> [u8; 16] {
+    let domain = match registration {
+        Registration::Local(Kind::Database) => 1u8,
+        Registration::Local(Kind::Family) => 2,
+        Registration::Local(Kind::Installation) => 3,
+        Registration::Local(Kind::Attachment) => 4,
+        Registration::Simulation => 5,
+    };
     let digest = Sha256::new().chain_update(b"rtdb/local/installation/v1")
         .chain_update([domain]).chain_update(id).finalize();
     let mut installation = [0; 16];
@@ -51,7 +59,7 @@ impl JournalDirectory for Directory {
             Some(file)
         } else { None };
         logkeeper_durable::sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, logkeeper_durable::SyncPolicy::Full)?;
-        let installation = installation(kind, id);
+        let installation = installation(Registration::Local(kind), id);
         let mut log = LocalLog::create(path.join("keeper"), installation, id, key)?;
         log.checkpoint(0, image)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
@@ -65,7 +73,7 @@ impl JournalDirectory for Directory {
             file.try_lock().map_err(io::Error::from)?;
             Some(file)
         } else { None };
-        let installation = installation(kind, id);
+        let installation = installation(Registration::Local(kind), id);
         let log = LocalLog::open(path.join("keeper"), installation, id, key)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
@@ -92,28 +100,30 @@ pub struct Simulated(pub Box<dyn Disk>);
 impl JournalDirectory for Simulated {
     fn create(self, kind: Kind, id: [u8; 16], _: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
         if !matches!(kind, Kind::Installation) { return Err(io::ErrorKind::Unsupported.into()); }
-        let log = Backend::Simulation(simulation::Journal::create(self.0, image)?);
-        Ok(Box::new(BoundJournal { log, installation: installation(kind, id), _cache: None }))
+        let installation = installation(Registration::Simulation, id);
+        let log = Backend::Simulation(simulation::Journal::create(self.0, installation, image)?);
+        Ok(Box::new(BoundJournal { log, installation, _cache: None }))
     }
 
     fn open(self, kind: Kind, id: [u8; 16], _: [u8; 32]) -> io::Result<Box<dyn Journal>> {
         if !matches!(kind, Kind::Installation) { return Err(io::ErrorKind::Unsupported.into()); }
-        let log = Backend::Simulation(simulation::Journal::open(self.0)?);
-        Ok(Box::new(BoundJournal { log, installation: installation(kind, id), _cache: None }))
+        let installation = installation(Registration::Simulation, id);
+        let log = Backend::Simulation(simulation::Journal::open(self.0, installation)?);
+        Ok(Box::new(BoundJournal { log, installation, _cache: None }))
     }
 }
 
-fn operation(installation: [u8; 16], ordinal: u64, digest: [u8; 32]) -> [u8; 32] {
-    Sha256::new().chain_update(b"rtdb/local/decision/v2")
-        .chain_update(installation).chain_update(ordinal.to_be_bytes()).chain_update(digest).finalize().into()
+fn operation(expected: Expectation, ordinal: u64) -> [u8; 32] {
+    Sha256::new().chain_update(b"rtdb/local/decision/v3")
+        .chain_update(expected.installation).chain_update(expected.incarnation)
+        .chain_update(ordinal.to_be_bytes()).chain_update(expected.digest).finalize().into()
 }
 
 impl Journal for BoundJournal {
     fn answer_guard(&self) -> io::Result<AnswerGuard> {
         match &self.log {
             Backend::Local(log) => log.answer_guard().map(AnswerGuard::new),
-            Backend::Simulation(log) if log.uncertain() => Err(io::ErrorKind::InvalidData.into()),
-            Backend::Simulation(_) => Ok(AnswerGuard::new(())),
+            Backend::Simulation(log) => log.answer_guard().map(AnswerGuard::new),
         }
     }
     fn object_limit(&self) -> usize { logkeeper_local::MAX_LOCAL_BYTES }
@@ -122,10 +132,13 @@ impl Journal for BoundJournal {
 
     fn commit(&mut self, write: Write<'_>) -> Result<Held, CommitError> {
         let digest = Sha256::digest(write.bytes).into();
-        let expected = Expectation { installation: self.installation, position: write.position, digest };
+        let expected = Expectation {
+            installation: self.installation, incarnation: journal!(&self.log, incarnation()),
+            position: write.position, digest,
+        };
         let result = match write.position {
             Position::Decision(at) => {
-                let identity = operation(self.installation, at, digest);
+                let identity = operation(expected, at);
                 journal!(&mut self.log, append(at, identity, write.bytes)).and_then(|held| {
                     if held == at { Ok(()) } else { Err(io::ErrorKind::InvalidData.into()) }
                 })
@@ -140,13 +153,15 @@ impl Journal for BoundJournal {
     }
 
     fn settle(&self, expected: Expectation) -> io::Result<Settlement> {
-        if expected.installation != self.installation { return Err(io::ErrorKind::InvalidInput.into()); }
+        if expected.installation != self.installation || expected.incarnation != journal!(&self.log, incarnation()) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let _guard = self.answer_guard()?;
         let (through, image) = self.root();
         let held = match expected.position {
             Position::Decision(at) => {
                 if at <= through { return Ok(Settlement::Retired); }
-                let identity = operation(self.installation, at, expected.digest);
+                let identity = operation(expected, at);
                 journal!(&self.log, receipt(at))? == Some((identity, expected.digest))
             }
             Position::Checkpoint(at) => {

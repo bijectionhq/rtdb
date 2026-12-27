@@ -65,6 +65,14 @@ fn encode(
     Ok(bytes)
 }
 
+/// The header, sequence and CRC all have fixed width. Use the same
+/// encoder as rotation so a format change cannot omit envelope bytes.
+pub(super) fn image_limit(object_limit: usize, host_bytes: usize) -> io::Result<usize> {
+    let envelope = encode(&[0; 8], [0; 16], [0; 32], 0, &[], &[])?;
+    object_limit.checked_sub(envelope.len()).and_then(|left| left.checked_sub(host_bytes))
+        .ok_or_else(|| io::ErrorKind::FileTooLarge.into())
+}
+
 pub(super) fn snapshot_bytes(format: &[u8; 8], database: &MemoryDatabase, sequence: u64) -> io::Result<Vec<u8>> {
     let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
     encode(format, database.cut().basis.database_id(), checkpoint_step::standalone_key(), sequence, &[], &image)
@@ -80,7 +88,13 @@ pub struct Installation {
 pub struct Destination {
     format: [u8; 8],
     key: [u8; 32],
+    answers: Arc<()>,
 }
+
+/// A queued answer cannot hold a keeper lock while its receiver is idle.
+/// The receiving turn checks this identity under a fresh answer guard.
+#[derive(Clone)]
+pub struct AnswerEpoch(Arc<()>);
 
 pub type InstalledSession = DurableSession<KeeperMedium, Destination>;
 
@@ -111,7 +125,7 @@ impl Installation {
             Restored::read(&format, journal.root().1, Opening::Installation)?;
         require!(database.cut().basis.database_id() == id, "installation identity mismatch");
         let mut target = load(&database, host_key, metadata)?;
-        let destination = Destination { format, key: host_key };
+        let destination = Destination { format, key: host_key, answers: Arc::new(()) };
         let writer = local::restore(journal, sequence, database, destination, &mut target, now)?;
         Ok((writer, target))
     }
@@ -126,6 +140,7 @@ pub struct Rotation {
     format: [u8; 8],
     key: [u8; 32],
     snapshot: MemoryDatabase,
+    host_limit: usize,
     encoded: Option<Vec<u8>>,
     eligible: Vec<rtdb_value::coord::Version>,
 }
@@ -136,6 +151,7 @@ impl Rotation {
     pub fn encode(&mut self, host: &[u8]) -> io::Result<()> {
         require!(Arc::strong_count(&self.identity) == 2, "checkpoint session closed");
         require!(self.encoded.is_none(), "checkpoint already encoded");
+        require!(host.len() <= self.host_limit, "checkpoint projection exceeded the admitted host bound");
         let image = self.snapshot.export_full_snapshot_bytes().map_err(io::Error::other)?;
         self.encoded = Some(encode(&self.format, self.cut.basis.database_id(), self.key, self.sequence, host, &image)?);
         Ok(())
@@ -180,6 +196,21 @@ impl DurableSession<super::local::KeeperMedium> {
 }
 
 impl DurableSession<KeeperMedium, Destination> {
+    /// Keep the session borrowed or serialized until copy-out completes.
+    /// A publication takes the same keeper lock exclusively.
+    pub fn answer_guard(&self) -> io::Result<super::AnswerGuard> {
+        require!(!self.stopped(), "cannot answer from a stopped installation");
+        self.log.file.0.answer_guard()
+    }
+
+    pub fn answer_epoch(&self) -> AnswerEpoch {
+        AnswerEpoch(self.destination.answers.clone())
+    }
+
+    pub fn accepts_answer(&self, epoch: &AnswerEpoch) -> bool {
+        !self.stopped() && Arc::ptr_eq(&self.destination.answers, &epoch.0)
+    }
+
     /// Rotation can shorten the WAL or discharge a physical obligation.
     /// A retained key alone cannot be released by another identical copy.
     pub fn checkpoint_due(&self, wal_limit: NonZeroU64) -> io::Result<bool> {
@@ -221,6 +252,7 @@ impl DurableSession<KeeperMedium, Destination> {
         self.rotation = Some(Arc::clone(&identity));
         Ok(Rotation {
             format: self.destination.format, key: self.destination.key, identity, cut, sequence: self.sequence(), snapshot, encoded: None,
+            host_limit: self.checkpoint_host_bytes,
             eligible: self.checkpointable_erases().collect(),
         })
     }
@@ -236,6 +268,9 @@ impl DurableSession<KeeperMedium, Destination> {
         let Some(image) = rotation.encoded else { return Ok(()) };
         self.publish_prefix(rotation.sequence, &image)?;
         self.replaced = rotation.cut.basis.version();
+        if !rotation.eligible.is_empty() {
+            self.destination.answers = Arc::new(());
+        }
         // Decisions accepted during encoding remain in the keeper suffix.
         self.record_barrier(rotation.eligible, now).map(drop)
     }

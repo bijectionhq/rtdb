@@ -54,6 +54,7 @@ use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witn
 #[macro_use]
 mod snapshot;
 pub use snapshot::MaterializedSnapshot;
+pub(crate) use snapshot::FullSnapshotSize;
 
 mod ancestry;
 pub mod family;

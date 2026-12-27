@@ -1423,7 +1423,7 @@ impl Family {
         self.members.contains_key(&id)
     }
 
-    pub(super) fn encode_full_snapshot(&self, id: DatabaseId, out: &mut Vec<u8>) -> Result<()> {
+    pub(super) fn encode_full_snapshot(&self, id: DatabaseId, out: &mut impl std::io::Write) -> Result<()> {
         if !self.members.contains_key(&id) {
             return Err(super::snapshot::invalid());
         }
