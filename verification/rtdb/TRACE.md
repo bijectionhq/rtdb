@@ -1212,7 +1212,7 @@ The table says what is registered. A run record says what passed.
 | [`holder_step`](../verus/holder_step/area.json) | 4 | 5 | `rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs` |
 | [`home_step`](../verus/home_step/area.json) | 8 | 8 | `rust/crates/writer/src/pipeline/cut_evidence/home_step.rs` |
 | [`host_supervision`](../verus/host_supervision/area.json) | 2 | 4 | `rust/crates/host/src/driver/supervision.rs` |
-| [`hosted_case`](../verus/hosted_case/area.json) | 3 | 3 | `rust/crates/conformance/src/hosted.rs` |
+| [`hosted_case`](../verus/hosted_case/area.json) | 4 | 4 | `rust/crates/conformance/src/hosted.rs` |
 | [`hosted_reach`](../verus/hosted_reach/area.json) | 7 | 4 | `rust/crates/adapter-services/src/cell/lifecycle/reach_step.rs` |
 | [`hot_run`](../verus/hot_run/area.json) | 10 | 9 | `rust/crates/cell/src/lifecycle/seats/hot_run.rs` |
 | [`id_bounds`](../verus/id_bounds/area.json) | 10 | 8 | `rust/crates/typed-engine/src/recorded_answer/early_page.rs`, `rust/crates/typed-model/src/read/point_ids.rs` |

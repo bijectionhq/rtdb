@@ -10,7 +10,6 @@ use vstd::prelude::*;
 pub enum HostedCase {
     ReadRequestBytes,
     ByteBudgetedSelectors,
-    /// Owner, lineage and placement scope of hosted dues; the embedded engine has no placement to address.
     /// An erased put on a page with event positions; the embedded engine names the row there.
     ErasedAddress,
     /// Work reports of reads and their refusals, requested per call at the transport.
@@ -26,6 +25,17 @@ pub enum HostedCase {
     Join,
 }
 
+/// The port a hosted case exercises, with only the probes that port can perform.
+pub(crate) enum Probe {
+    Read(ReadProbe),
+    Submit(SubmitProbe),
+    ErasedAddress,
+    FamilyScopeKeys,
+}
+
+pub(crate) enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed, Join }
+pub(crate) enum SubmitProbe { RefusalWork, RecipeBudget }
+
 impl HostedCase {
     pub const ALL: [Self; 9] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::ErasedAddress,
@@ -35,10 +45,40 @@ impl HostedCase {
     ];
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            (out is FamilyScopeKeys) <==> requires_family_spec(self),
+            features_spec(self).len() > 0,
+            features_spec(self)[0] == match out {
+                Probe::Read(ReadProbe::RequestBytes) => Feature::ReadRequestBytes,
+                Probe::Read(ReadProbe::Selectors) => Feature::ByteBudgetedSelectors,
+                Probe::Read(ReadProbe::RefusalWork) => Feature::RefusalQueryWork,
+                Probe::Read(ReadProbe::Unwitnessed) => Feature::UnwitnessedRead,
+                Probe::Read(ReadProbe::Join) => Feature::Join,
+                Probe::Submit(SubmitProbe::RefusalWork) => Feature::RefusalSubmitWork,
+                Probe::Submit(SubmitProbe::RecipeBudget) => Feature::SharedAnswerRecipeBudget,
+                Probe::ErasedAddress => Feature::ChangeErasedAddress,
+                Probe::FamilyScopeKeys => Feature::FamilyScopeKeys,
+            },
+    ))]
+    pub(crate) const fn probe(self) -> Probe {
+        match self {
+            Self::ReadRequestBytes => Probe::Read(ReadProbe::RequestBytes),
+            Self::ByteBudgetedSelectors => Probe::Read(ReadProbe::Selectors),
+            Self::RefusalQueryWork => Probe::Read(ReadProbe::RefusalWork),
+            Self::UnwitnessedRead => Probe::Read(ReadProbe::Unwitnessed),
+            Self::Join => Probe::Read(ReadProbe::Join),
+            Self::RefusalSubmitWork => Probe::Submit(SubmitProbe::RefusalWork),
+            Self::AnswerRecipeBudget => Probe::Submit(SubmitProbe::RecipeBudget),
+            Self::ErasedAddress => Probe::ErasedAddress,
+            Self::FamilyScopeKeys => Probe::FamilyScopeKeys,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == requires_family_spec(*self),
     ))]
     pub const fn requires_family(&self) -> bool {
-        matches!(self, Self::FamilyScopeKeys)
+        matches!(self.probe(), Probe::FamilyScopeKeys)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

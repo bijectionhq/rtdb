@@ -574,16 +574,26 @@ pub fn now() -> Timestamp {
 
 impl crate::HostedCase {
     pub async fn run(self, adapter: &mut Adapter) -> Result<()> {
-        match self {
-            Self::ReadRequestBytes => adapter.read_request_bytes().await,
-            Self::ByteBudgetedSelectors => adapter.byte_budgeted_selectors().await,
-            Self::ErasedAddress => adapter.erased_address().await,
-            Self::RefusalQueryWork => adapter.refusal_query_work().await,
-            Self::RefusalSubmitWork => adapter.refusal_submit_work().await,
-            Self::AnswerRecipeBudget => adapter.shared_answer_recipe_budget().await,
-            Self::FamilyScopeKeys => adapter.family_scope_keys().await,
-            Self::UnwitnessedRead => adapter.unwitnessed_read().await,
-            Self::Join => adapter.join().await,
+        use crate::hosted::{Probe, SubmitProbe};
+        match self.probe() {
+            Probe::Read(read) => adapter.run_read(read).await,
+            Probe::Submit(SubmitProbe::RefusalWork) => adapter.refusal_submit_work().await,
+            Probe::Submit(SubmitProbe::RecipeBudget) => adapter.shared_answer_recipe_budget().await,
+            Probe::ErasedAddress => adapter.erased_address().await,
+            Probe::FamilyScopeKeys => adapter.family_scope_keys().await,
+        }
+    }
+}
+
+impl Adapter {
+    async fn run_read(&mut self, probe: crate::hosted::ReadProbe) -> Result<()> {
+        use crate::hosted::ReadProbe;
+        match probe {
+            ReadProbe::RequestBytes => self.read_request_bytes().await,
+            ReadProbe::Selectors => self.byte_budgeted_selectors().await,
+            ReadProbe::RefusalWork => self.refusal_query_work().await,
+            ReadProbe::Unwitnessed => self.unwitnessed_read().await,
+            ReadProbe::Join => self.join().await,
         }
     }
 }

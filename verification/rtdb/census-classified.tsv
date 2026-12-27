@@ -9960,6 +9960,7 @@ rust/crates/conformance/src/adapter.rs	registration	shell	Decodes the supplied s
 rust/crates/conformance/src/adapter.rs	request	shell	Adds the route and supplied authorization and feature metadata to a tonic request.
 rust/crates/conformance/src/adapter.rs	require_revision	shell	Requests capabilities and compares the deployed revision with the fixture.
 rust/crates/conformance/src/adapter.rs	run	shell	Dispatches each hosted case to its matching adapter method.
+rust/crates/conformance/src/adapter.rs	run_read	shell	Forwards the read probe selected by HostedCase to its matching adapter method.
 rust/crates/conformance/src/adapter.rs	seal	shell	Reports that the shared fixture has no terminal seal port.
 rust/crates/conformance/src/adapter.rs	sealed_indexed_changes	shell	Requests one terminal window and reads the indexed page or the prefix and registry pin.
 rust/crates/conformance/src/adapter.rs	sealed_keys	shell	Decodes the named projection and collects row addresses in page order.

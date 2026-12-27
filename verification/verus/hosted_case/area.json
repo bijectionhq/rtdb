@@ -1,6 +1,7 @@
 {
-  "summary": "All twelve hosted cases occur in the roster. Exactly three require a family fixture. Each case reports its ordered feature names, including both secondary capabilities.",
+  "summary": "All nine hosted cases occur in the roster. Each probe serves its first advertised feature. Only scope keys require a family fixture.",
   "caller_sources": [
+    "rust/crates/conformance/src/adapter.rs",
     "rust/crates/conformance/src/lib.rs"
   ],
   "flags": [
@@ -9,7 +10,8 @@
   "required_functions": {
     "proof::hosted::HostedCase::requires_family": "rust/crates/conformance/src/hosted.rs",
     "proof::hosted::HostedCase::features": "rust/crates/conformance/src/hosted.rs",
-    "proof::hosted::roster_complete": "rust/crates/conformance/src/hosted.rs"
+    "proof::hosted::roster_complete": "rust/crates/conformance/src/hosted.rs",
+    "proof::hosted::HostedCase::probe": "rust/crates/conformance/src/hosted.rs"
   },
   "controls": {
     "hosted_case_scope_keys": {
@@ -17,7 +19,7 @@
       "mutate": [
         {
           "file": "rust/crates/conformance/src/hosted.rs",
-          "find": "matches!(self, Self::FamilyScopeKeys)",
+          "find": "matches!(self.probe(), Probe::FamilyScopeKeys)",
           "replace": "false"
         }
       ],
@@ -60,6 +62,23 @@
           "file": "rust/crates/conformance/src/hosted.rs",
           "function": "roster_complete",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "hosted_case_probe": {
+      "defect": "Routes a join to the unwitnessed count probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "find": "Self::Join => Probe::Read(ReadProbe::Join)",
+          "replace": "Self::Join => Probe::Read(ReadProbe::Unwitnessed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/hosted.rs",
+          "function": "probe",
+          "category": "postcondition not satisfied"
         }
       ]
     }
