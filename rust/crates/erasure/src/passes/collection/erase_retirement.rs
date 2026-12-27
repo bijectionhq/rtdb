@@ -190,7 +190,7 @@ impl Reclamation<'_> {
             let mut retiring = None;
             if let Some(enabled) = enabled {
                 *held = Some((position, HeldBy::Window));
-                let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
+                let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now.witnessed_lower(), previous) else {
                     result.pending += 1;
                     break;
                 };

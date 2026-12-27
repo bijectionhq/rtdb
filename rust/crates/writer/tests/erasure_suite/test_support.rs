@@ -192,7 +192,7 @@ impl Marks {
 
     fn observe(&self, key: &rtdb_blob::key::ObjectKey) {
         let register = key.as_str().strip_prefix(rtdb_blob::FamilySpace::Register.prefix()).and_then(|key| key.strip_prefix('/')).unwrap_or(key.as_str());
-        if register.starts_with("masking-mark/") {
+        if register.contains("/rtdb-erase-ledger/masking-mark/") {
             self.reads.fetch_add(1, Ordering::SeqCst);
         }
         if register.starts_with("suspension/") {

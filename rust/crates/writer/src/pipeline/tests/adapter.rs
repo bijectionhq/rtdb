@@ -10894,7 +10894,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
     let now = cell.keeper_time(DATABASE).witness().await.unwrap();
     let previous = retirement::frontier(&cell.store, domain, DATABASE).await.unwrap();
-    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now, previous)
+    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now.witnessed_lower(), previous)
         .expect("the erase has settled and its windows are over");
     retirement::publish(&cell.store, domain, eligible).await.unwrap();
 }

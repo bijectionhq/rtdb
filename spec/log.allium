@@ -1861,3 +1861,6 @@ invariant DeclaredLossCoversSuffix {
 -- Hot and final segment geneses belong to the requested database across pool moves.
 
 -- Probe timeouts and applied watches use the injected monotonic clock.
+
+-- Historical decisions and seal evidence occupy separate removable cell register families.
+-- Only a checked drop or loss supplies the ended issuer to the masking ledger.

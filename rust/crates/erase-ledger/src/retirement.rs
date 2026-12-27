@@ -3,15 +3,14 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use bytes::Bytes;
-use rtdb_blob::{CreateOutcome, Dated, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_blob::{Dated, key::ObjectKey};
+use rtdb_store::register::{CasOutcome, Expected, GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 use rtdb_fold_core::erasure::ErasedSubjects;
-use rtdb_log::Witnessed;
+use rtdb_domain::lapse::WitnessedLower;
 use rtdb_reclaim::decide_retired_erase;
 use rtdb_typed::purge::{StoreSurface, router_line};
-use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, format_tag, timestamp::Timestamp, key_id::PurgedGenerations};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, key_id::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -31,8 +30,12 @@ pub(crate) mod window;
 pub use record::Retirement;
 pub(crate) use record::{entries, through};
 
-const RECORD: &[u8] = format_tag::named(b"rtdb/erase-retirement/v1\0");
-const HEAD: &[u8] = format_tag::named(b"rtdb/erase-retirement-head/v1\0");
+const RECORD: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_store::register_owner!(), "erase-retirement", 1,
+);
+const HEAD: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "erase-retirement-head", 1,
+);
 
 /// A checked next journal entry, bound to its own issuer and previous retirement commitment.
 pub struct EligibleRetirement {
@@ -49,8 +52,8 @@ pub struct EligibleRetirement {
 #[serde(deny_unknown_fields)]
 struct Head {
     retirement: Retirement,
+    #[serde(with = "generation_map")]
     generations: PurgedGenerations,
-    #[serde(default = "RetirementWindows::unknown_history")]
     windows: RetirementWindows,
     retired_through: Option<Timestamp>,
 }
@@ -80,10 +83,7 @@ impl RetirementWindows {
         Self { w_floor: self.w_floor.min(other.w_floor), skew_ceil: self.skew_ceil.max(other.skew_ceil) }
     }
 
-    fn unknown_history() -> Self {
-        // A pre-CU1 retirement head has no recorded extrema. Keep its proposal horizon closed.
-        Self { w_floor: Duration::ZERO, skew_ceil: Duration::MAX }
-    }
+
 }
 
 /// The service's maximum old-witness lifetime, maximum decision lease, and its skew allowance.
@@ -181,40 +181,36 @@ fn invalid() -> Anomaly {
     Anomaly::from_code(crate::errors::ERASE_LEDGER, "The erase retirement journal is inconsistent")
 }
 
-fn record_prefix(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
-    rtdb_log::terminal_register::component("domain", domain)?;
-    Ok(ObjectKey::new(format!("lineage/{}/erase-retirement/{domain}", issuer.simple()))?)
+// KeyId is binary, so the generation map cannot be a JSON object in the register envelope.
+mod generation_map {
+    use rtdb_value::key_id::PurgedGenerations;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &PurgedGenerations, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(value, &mut bytes).map_err(serde::ser::Error::custom)?;
+        bytes.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PurgedGenerations, D::Error> {
+        let bytes = Vec::<u8>::deserialize(deserializer)?;
+        rtdb_value::cbor_record::decode(&bytes).map_err(|_| serde::de::Error::custom("Invalid generation map"))
+    }
 }
 
-fn record_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(record_prefix(domain, issuer)?.join(&ObjectKey::new(format!("{position:016x}"))?)?)
+fn record_key(domain: &str, issuer: Uuid, position: u64) -> Result<RegisterKey> {
+    RECORD.key(domain, &[&issuer.simple().to_string(), &format!("{position:016x}")])
 }
 
-fn head_key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
-    Ok(record_prefix(domain, issuer)?.join(&ObjectKey::new("head")?)?)
-}
-
-fn decode(bytes: &[u8]) -> Result<Retirement> {
-    let record: Retirement = rtdb_value::cbor_record::decode(format_tag::body(RECORD, bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
-    if !head_step::record_floor_valid(record.through, record.floor) { return Err(invalid()); }
-    Ok(record)
-}
-
-fn encode(record: &Retirement) -> Result<Bytes> {
-    let mut bytes = RECORD.to_vec();
-    ciborium::into_writer(record, &mut bytes).map_err(|_| invalid())?;
-    Ok(Bytes::from(bytes))
+fn head_key(domain: &str, issuer: Uuid) -> Result<RegisterKey> {
+    HEAD.key(domain, &[&issuer.simple().to_string()])
 }
 
 async fn stored_record(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Retirement>> {
     let key = record_key(domain, issuer, position)?;
-    let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
-        Ok(bytes) => bytes,
-        Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let record = decode(&bytes)?;
-    if record.through != position {
+    let Some(held) = store.register_family::<Retirement>(RECORD).read(&key).await? else { return Ok(None) };
+    let record = held.value;
+    if !head_step::record_floor_valid(record.through, record.floor) || record.through != position {
         return Err(invalid());
     }
     Ok(Some(record))
@@ -235,11 +231,11 @@ pub async fn is_retired(store: &UnitStore, domain: &str, issuer: Uuid, position:
     Ok(head_step::reached(frontier(store, domain, issuer).await?, position))
 }
 
-async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
-    store.get_tagged(key).await?.map(|(bytes, tag)| {
-        let head: Head = rtdb_value::cbor_record::decode(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
+async fn observed_head(store: &UnitStore, key: &RegisterKey) -> Result<Option<(Head, rtdb_store::register::Tag)>> {
+    store.register_family::<Head>(HEAD).read(key).await?.map(|held| {
+        let head = held.value;
         if !head_step::record_floor_valid(head.retirement.through, head.retirement.floor) { return Err(invalid()); }
-        Ok((head, tag))
+        Ok((head, held.tag))
     }).transpose()
 }
 
@@ -297,10 +293,10 @@ pub fn is_covered(issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedS
 /// Checks the next ordinary erase without consulting history roots.
 pub fn retire_through(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,
-    enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,
+    enabled: EnabledRetirement, now: WitnessedLower, previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
     let mask = settled_mask(issuer, position, entry, subjects, archive?)?;
-    ordinary_retirement(issuer, position, entry, mask, enabled.windows(), now.lower(), previous)
+    ordinary_retirement(issuer, position, entry, mask, enabled.windows(), now.as_timestamp(), previous)
 }
 
 fn settled_mask(
@@ -365,9 +361,9 @@ fn eligible(
 
 async fn stage_record(store: &UnitStore, domain: &str, issuer: Uuid, record: Retirement) -> Result<Retirement> {
     let key = record_key(domain, issuer, record.through)?;
-    match store.create(&key, encode(&record)?).await? {
-        CreateOutcome::Created(_) => Ok(record),
-        CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
+    match store.register_family(RECORD).create(&key, &record).await? {
+        CasOutcome::Applied(_) => Ok(record),
+        CasOutcome::Conflict => stored_record(store, domain, issuer, record.through).await?
             .filter(|winner| winner.digest == record.digest).ok_or_else(invalid),
     }
 }
@@ -390,19 +386,10 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
         generations.join(&old.generations);
         windows = windows.join(old.windows);
     }
-    let mut body = HEAD.to_vec();
-    // This swap makes the entry retired. Its policy moves in the same swap, before any deletion.
-    ciborium::into_writer(&Head { retirement: record, generations, windows, retired_through }, &mut body).map_err(|_| invalid())?;
-    let bytes = Bytes::from(body);
-    let advanced = swap_head(store, head, observed.map(|(_, tag)| tag), bytes).await?;
+    let expected = Expected::at(head.as_str(), observed.as_ref().map(|(_, tag)| tag))?;
+    let next = Head { retirement: record, generations, windows, retired_through };
+    let advanced = store.register_family(HEAD).cas(expected, &next).await?.applied().is_some();
     if advanced { Ok(record) } else { at(store, domain, issuer, record.through).await?.ok_or_else(erase_retired) }
-}
-
-async fn swap_head(store: &UnitStore, head: ObjectKey, observed: Option<Tag>, bytes: Bytes) -> Result<bool> {
-    Ok(match observed {
-        Some(tag) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-        None => matches!(store.create(&head, bytes).await?, CreateOutcome::Created(_)),
-    })
 }
 
 /// Moves the frontier of `issuer` to its next erase, at `position`, without the evidence that a collection needs. The entry stays.
@@ -419,6 +406,9 @@ pub async fn retire_for_test(store: &UnitStore, domain: &str, issuer: Uuid, posi
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use bytes::Bytes;
+    use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
+    use rtdb_store::ObjectRead;
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
@@ -564,15 +554,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn legacy_retirement_heads_have_no_time_floor_and_unknown_fields_are_refused() {
-        let prior = serde_json::json!({
-            "retirement": { "through": 5, "floor": 10, "digest": vec![0; 32], "entries": 1 },
-            "generations": PurgedGenerations::default(),
-        });
-        let head: Head = serde_json::from_value(prior.clone()).unwrap();
-        assert_eq!(head.retirement.through, 5);
-        assert_eq!(head.retired_through, None);
-        assert_eq!(head.windows, RetirementWindows::unknown_history());
+    fn retirement_heads_require_recorded_windows_and_refuse_unknown_fields() {
+        let mut prior = serde_json::to_value(Head {
+            retirement: Retirement { through: 5, floor: 10, digest: [0; 32], entries: 1 },
+            generations: PurgedGenerations::default(), windows: WINDOWS, retired_through: None,
+        }).unwrap();
+        let windows = prior.as_object_mut().unwrap().remove("windows").unwrap();
+        assert!(serde_json::from_value::<Head>(prior.clone()).is_err());
+        prior["windows"] = windows;
+        assert!(serde_json::from_value::<Head>(prior.clone()).is_ok());
 
         for field in ["head", "retirement"] {
             let mut corrupted = prior.clone();

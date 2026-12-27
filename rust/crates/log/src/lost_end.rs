@@ -40,6 +40,10 @@ pub struct LostEnd {
     sealed_at_end: bool,
 }
 
+impl rtdb_domain::end_order::EndedIssuer for LostEnd {
+    fn ended_database(self) -> Uuid { self.db() }
+}
+
 impl LostEnd {
     /// Whether a checked head declares a loss, including a loss with no successor.
     pub fn is_lost(head: &Head) -> bool {

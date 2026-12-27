@@ -78,7 +78,7 @@ impl DatabaseHeads for FinalHead {
 #[tokio::test]
 async fn register_disposal_collects_only_unselected_terminal_evidence() {
     use rtdb_cell_records::records::{ControlFamily, TerminalSealEvidenceRecord};
-    use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
+    use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
     use rtdb_value::coord::TerminalCut;
 
     let registers = DueStore::in_memory();
@@ -109,7 +109,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
     };
-    assert!(matches!(cas_at(registers.directory().shared(), rtdb_store::register::Expected::at(&terminal_key, None).unwrap(), &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
+    assert!(matches!(fixture_decisions(registers.directory().shared()).create(&terminal_key, &fixture).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
     let claim = claimed(&registers, &marker, &node).await;
@@ -305,7 +305,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         TerminalRegisters::terminal_seal_key(&cell, db).unwrap(),
         TerminalRegisters::terminal_key(&cell, db).unwrap(),
     ] {
-        objects.create(&key, vec![1_u8]).await.unwrap();
+        objects.create(key.as_str(), vec![1_u8]).await.unwrap();
     }
     for location in [&former, &pool] {
         let report = (rtdb_attachment::due::ReportPosition::cover(1), rtdb_attachment::due::DueSet::empty());
@@ -473,8 +473,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::PoolSigner => {}
         }
     }
-    for (prefix, stays) in [("terminal/", false), ("terminal-seal/", false), ("masking-mark/", true)] {
-        let holds = |set: &BTreeSet<String>| set.iter().any(|key| key.starts_with(prefix) && key.contains(&db_str));
+    for (prefix, stays) in [("/rtdb-log/terminal/", false), ("/rtdb-log/terminal-seal/", false), ("/rtdb-erase-ledger/masking-mark/", true)] {
+        let holds = |set: &BTreeSet<String>| set.iter().any(|key| key.contains(prefix) && key.contains(&db_str));
         assert!(holds(&before), "fixture did not produce {prefix}");
         assert_eq!(holds(&after), stays, "{prefix}");
     }

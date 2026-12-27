@@ -1421,3 +1421,6 @@ entity DisposalSettled {
 -- On a current root, a manifest that is missing or differs from its summary, or a run without its source, ends the walk with an error, so no object is deleted on it.
 -- On a birth root, an object that is gone leaves a gap, and no object counts as absent over a gap.
 -- A missing live unit header blocks successor reach for collection, outside-scope protection and fork rewrite scheduling even if the descriptor still routes reads.
+
+-- Each domain owns typed register families for masking marks, carried erases, receipts, unproven erases and retirement.
+-- Retirement entries are create-only and the head advances by CAS with its generation map and policy extrema.

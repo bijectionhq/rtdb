@@ -6,8 +6,14 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_log::terminal_register::{cas, component, read};
-use rtdb_store::register::{Expected, RegisterStore, unsettled};
+
+use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+
+const FAMILY: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_store::register_owner!(), "erase-unproven", 1,
+);
+
+use rtdb_store::register::{RegisterStore, unsettled};
 use rtdb_typed::purge::MissingLine;
 use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -51,13 +57,12 @@ pub struct UnprovenErases<'a> {
 impl<'a> UnprovenErases<'a> {
     pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str) -> Self { Self { registers, domain } }
 
-    fn key(&self, issuer: Uuid, position: u64) -> Result<String> {
-        component("domain", self.domain)?;
-        Ok(format!("erase-unproven/{}/{}/{position:016x}", self.domain, issuer.simple()))
+    fn key(&self, issuer: Uuid, position: u64) -> Result<RegisterKey> {
+        FAMILY.key(self.domain, &[&issuer.simple().to_string(), &format!("{position:016x}")])
     }
 
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<UnprovenErase>> {
-        let Some(record) = read::<UnprovenErase>(self.registers, &self.key(issuer, position)?).await? else { return Ok(None) };
+        let Some(record) = self.registers.family::<UnprovenErase>(FAMILY).read(&self.key(issuer, position)?).await? else { return Ok(None) };
         record.value.check(issuer, position)?;
         Ok(Some(record.value))
     }
@@ -66,9 +71,9 @@ impl<'a> UnprovenErases<'a> {
     pub async fn record(&self, issuer: Uuid, position: u64, erase: &UnprovenErase) -> Result<()> {
         erase.check(issuer, position)?;
         let key = self.key(issuer, position)?;
-        if cas(self.registers, Expected::at(&key, None)?, erase).await?.applied().is_some() || self.read(issuer, position).await?.is_some() {
+        if self.registers.family::<UnprovenErase>(FAMILY).create(&key, erase).await?.applied().is_some() || self.read(issuer, position).await?.is_some() {
             return Ok(());
         }
-        Err(unsettled(&key))
+        Err(unsettled(key.as_str()))
     }
 }

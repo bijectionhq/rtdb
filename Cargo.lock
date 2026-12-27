@@ -4584,7 +4584,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-lineage",
- "rtdb-log",
  "rtdb-reclaim",
  "rtdb-store",
  "rtdb-typed",

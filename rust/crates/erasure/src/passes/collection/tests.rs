@@ -340,7 +340,7 @@ async fn a_damaged_head_of_a_retirement_journal_is_told() {
     let short = || cell.incidents.count(crate::incidents::LEDGER_SHORT_TOTAL);
     cell.erasure.active_erases(DATABASE).await.unwrap();
     assert_eq!(short(), 0);
-    let head = format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), DATABASE.simple());
+    let head = format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), DATABASE.simple());
     store.create(&ObjectKey::new(head).unwrap(), Bytes::from_static(b"no head")).await.unwrap();
     for told in 1..=2 {
         let Err(refused) = cell.erasure.active_erases(DATABASE).await else {
@@ -4669,4 +4669,16 @@ fn a_disposal_that_fails_on_damaged_bytes_names_the_object_and_an_outage_names_n
 
     let away = Anomaly::from(rtdb_blob::error::Error::ReadQueueFull);
     assert_eq!(super::damage_told(database, &away), None);
+}
+
+#[test]
+fn refusal_or_regression_is_not_evidence_of_loss() {
+    use rtdb_erase_ledger::failed_read::FailedRead;
+    use rtdb_log::errors;
+    for code in [
+        errors::LOG_REGRESSED, errors::REFUSED_FAULT, errors::REFUSED_NOT_FOUND, errors::REFUSED_UNAVAILABLE,
+        errors::REFUSED_BUSY, errors::REFUSED_CONFLICT, errors::REFUSED_INCORRECT,
+    ] {
+        assert_eq!(FailedRead::of(&rtdb_value::error::Anomaly::from_code(code, "read")), FailedRead::NotKnown);
+    }
 }

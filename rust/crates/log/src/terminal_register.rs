@@ -1,9 +1,9 @@
-//! Shared register access and the retained records of the original terminal protocol.
+//! Historical terminal decisions and seal evidence.
 //!
 //! `DatabaseLog::seal_terminal_at` selects the evidence for terminal Ends.
 //! It applies Logkeeper's seal law at the exact predecessor and retains its quorum judgment for Hot loss.
-//! `terminal/<cell>/<db>` supplies historical evidence to retained reads and disposal.
-//! The terminal register port opens that record. After proven disposal it forgets the record and its `terminal-seal/<cell>/<db>`.
+//! `terminal/<db>` supplies historical evidence to retained reads and disposal.
+//! The terminal register port opens that record. After proven disposal it forgets the record and its `terminal-seal/<db>`.
 
 #[path = "terminal_register_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -12,46 +12,25 @@ use terminal_register_step as step;
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_store::register::{
-    CasOutcome, Cell, Db, Expected, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
+    Cell, Db, GrantClass, Pool, RegisterFamily, RegisterKey, RegisterStore, RemovableRegister, Tagged, WriteDiscipline,
 };
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 
 use crate::{ended::{HeadEnd, ReadEnd}, terminal_memo::TerminalMemo};
 
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
 
-/// The format every record this module writes carries (L8).
-pub const FORMAT: u32 = 1;
+const TERMINAL: RegisterFamily = RegisterFamily::new(
+    GrantClass::CellMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "terminal", TERMINAL_REGISTER_FORMAT,
+);
+const SEAL: RegisterFamily = RegisterFamily::new(
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(), "terminal-seal", 1,
+);
 
-pub fn component(what: &str, value: &str) -> Result<()> {
-    if !step::single_component(value.as_bytes()) {
-        return Err(Anomaly::from_code(rtdb_store::errors::KEY, format!("A {what} cannot contain '/'")));
-    }
-    check_component(value)
-}
-
-pub async fn read<T: DeserializeOwned>(store: &RegisterStore, key: &str) -> Result<Option<Tagged<T>>> {
-    read_at(store, key, FORMAT).await
-}
-
-pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
-    let record = store.get_tagged(key).await?.map(|(bytes, tag)| {
-        decode_envelope(format, &bytes).map(|value| Tagged { value, tag })
-    });
-    step::decoded(record)
-}
-
-/// Where a record of this module's format stands, for [`RegisterStore::exchange`]. A disposal may delete such a record, so a
-/// read-back proves as little as that allows.
-pub fn place(key: &str) -> RecordPlace<'_> { RecordPlace { key, format: FORMAT, discipline: WriteDiscipline::CasThenDelete } }
-
-pub async fn cas<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, value: &T) -> Result<CasOutcome> {
-    cas_at(store, expected, value, FORMAT).await
-}
-
-pub async fn cas_at<T: Serialize>(store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32) -> Result<CasOutcome> {
-    store.cas(expected, encode_envelope(format, value)?).await
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn fixture_decisions(store: &RegisterStore) -> RemovableRegister<ScopedTerminalRecord> {
+    store.removable(rtdb_store::removable_family!(TERMINAL))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,7 +99,7 @@ pub enum TerminalRefusal {
     Ended,
 }
 
-/// The scope and state of `terminal/<cell>/<db>`.
+/// The scope and state of `terminal/<db>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedTerminalRecord {
     pub pool: Pool,
@@ -183,25 +162,16 @@ pub struct TerminalRegisters<'a> {
     store: &'a RegisterStore,
 }
 
-const TERMINALS: RemovableRoot = RemovableRoot::new("terminal/");
-const TERMINAL_SEALS: RemovableRoot = RemovableRoot::new("terminal-seal/");
-
-fn register_key(cell: &Cell, db: Db, seal: bool) -> Result<String> {
-    component("cell", cell.as_str())?;
-    let root = step::key_root(seal, "terminal", "terminal-seal");
-    Ok(format!("{root}/{cell}/{db}"))
-}
-
 impl<'a> TerminalRegisters<'a> {
     pub fn new(store: &'a RegisterStore) -> Self { Self { store } }
 
-    pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
-        register_key(cell, db, false)
+    pub fn terminal_key(cell: &Cell, db: Db) -> Result<RegisterKey> {
+        TERMINAL.key(cell.as_str(), &[&db.to_string()])
     }
 
     /// `db`'s historical terminal register and its recorded retention terms.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<ScopedTerminalRecord>>> {
-        let record = read_at::<ScopedTerminalRecord>(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await?;
+        let record = self.store.family::<ScopedTerminalRecord>(TERMINAL).read(&Self::terminal_key(cell, db)?).await?;
         let Some(record) = record else { return Ok(None); };
         let check = record.value.check_retention();
         step::checked_record(record, check)
@@ -212,22 +182,23 @@ impl<'a> TerminalRegisters<'a> {
         Ok(step::drop_witness(self.terminal(cell, db).await?.map(|record| record.value.dropped())))
     }
 
-    pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<String> {
-        register_key(cell, db, true)
+    pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<RegisterKey> {
+        SEAL.key(cell.as_str(), &[&db.to_string()])
     }
 
     pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&TERMINALS.removable_key(&Self::terminal_key(cell, db)?)?).await
+        self.store.removable::<ScopedTerminalRecord>(rtdb_store::removable_family!(TERMINAL)).delete(&Self::terminal_key(cell, db)?).await
     }
 
     pub async fn forget_seal(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&TERMINAL_SEALS.removable_key(&Self::terminal_seal_key(cell, db)?)?).await
+        self.store.removable::<()>(rtdb_store::removable_family!(SEAL)).delete(&Self::terminal_seal_key(cell, db)?).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_store::register::{decode_envelope, encode_envelope};
 
     #[test]
     fn the_terminal_register_refuses_the_single_successor_format() {

@@ -569,18 +569,17 @@ impl MaskingMarks {
 
     /// The mark of the database that `ended`. One that never wrote an entry has an open mark at no position.
     pub async fn standing(
-        &self, store: &UnitStore, ended: impl Into<super::masking_mark::EndedIssuer>,
+        &self, store: &UnitStore, ended: impl rtdb_domain::end_order::EndedIssuer,
     ) -> Result<super::masking_mark::MarkStanding> {
         use super::masking_mark::MarkStanding;
-        let ended = ended.into();
         let registers = MaskingMarkRegisters::new(&self.registers);
         match registers.standing(&self.domain, ended).await? {
             None | Some(MarkStanding::Open(MaskingMark { erase: None, .. })) => {}
             Some(standing) => return Ok(standing),
         }
-        let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
+        let (retired, positions) = retained_positions(store, &self.domain, ended.ended_database()).await?;
         // A mark that was lost and opened again stands at no position too, and closing it there would hide the loss.
-        let told = retired.is_some() || self.had_a_mark(store, ended.database(), &positions).await?;
+        let told = retired.is_some() || self.had_a_mark(store, ended.ended_database(), &positions).await?;
         // The first entry follows the register and the second its first raise, so the register is read once more.
         Ok(match registers.standing(&self.domain, ended).await? {
             None if is_whole(None, positions.len(), told) => MarkStanding::Open(MaskingMark::default()),
@@ -593,13 +592,12 @@ impl MaskingMarks {
     /// Closes the mark of the database that `ended`: none of its erases can be published after this. Closing a lost mark at no
     /// position would hide the loss, so it refuses as every reader does.
     pub async fn close(
-        &self, store: &UnitStore, ended: impl Into<super::masking_mark::EndedIssuer>,
+        &self, store: &UnitStore, ended: impl rtdb_domain::end_order::EndedIssuer,
     ) -> Result<super::masking_mark::ClosedMark> {
-        let ended = ended.into();
-        let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
-        if self.read(ended.database()).await?.erase.is_none() {
-            let told = retired.is_some() || self.had_a_mark(store, ended.database(), &positions).await?;
-            self.reread(ended.database(), positions.len(), told).await?;
+        let (retired, positions) = retained_positions(store, &self.domain, ended.ended_database()).await?;
+        if self.read(ended.ended_database()).await?.erase.is_none() {
+            let told = retired.is_some() || self.had_a_mark(store, ended.ended_database(), &positions).await?;
+            self.reread(ended.ended_database(), positions.len(), told).await?;
         }
         MaskingMarkRegisters::new(&self.registers).close(&self.domain, ended).await
     }
@@ -3343,7 +3341,7 @@ mod tests {
             assert_eq!(reader.reading().unwrap().mark(), &initial_mark);
             let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
             let new_page = Raw::at(&page_key("test", parent, 4, 0, 0, 0).unwrap());
-            let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
+            let parent_head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
             let (new_entry_reads, new_page_reads) = (probe.reads_under(&new_key), probe.reads_under(&new_page));
             let head_reads = probe.reads_under(&parent_head);
             let refreshed = reader.refresh(line(&chain), AncestorMarks::Fresh).await.unwrap();
@@ -3852,7 +3850,7 @@ mod tests {
             assert_eq!(refresh(later).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert!(marks.lost(store.as_ref(), later, false).await.unwrap().is_some() && marks.lost(store.as_ref(), first, false).await.unwrap().is_none());
             // An ended database whose mark was lost is not closed at no position, which would hide the loss from its descendants.
-            let ended = crate::masking_mark::EndedIssuer::assumed;
+            let ended = crate::masking_mark::AssumedEnd;
             assert!(matches!(marks.standing(store.as_ref(), ended(later)).await.unwrap(), MarkStanding::Lost));
             assert_eq!(marks.close(store.as_ref(), ended(later)).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             assert!(marks.closed(later).await.unwrap().is_none());
@@ -3904,7 +3902,7 @@ mod tests {
                 assert!(refused.message.is_some_and(|text| text.contains("A first entry that cannot be read") && text.contains(&issuer.to_string())));
                 for closes in [false, true] {
                     probe.fail_next_read(&entry, Error::Task("stopped".into()));
-                    let ended = crate::masking_mark::EndedIssuer::assumed(issuer);
+                    let ended = crate::masking_mark::AssumedEnd(issuer);
                     let refused = if closes { marks.close(&store, ended).await.map(drop) } else { marks.standing(&store, ended).await.map(drop) };
                     assert_eq!(refused.unwrap_err().code, rtdb_blob::error::TASK);
                 }
@@ -4326,7 +4324,7 @@ mod tests {
                 write(memory.writer(), "test", member, at, Timestamp(20), Timestamp(30), &[], &[], &[], resolves,
                     &[member], None, EraseInflight::default()).await.unwrap();
             }
-            let head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
+            let head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
             assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap().last, Some(4));
             assert_eq!(probe.reads_under(&head), 2);
             for at in [1, 4] {

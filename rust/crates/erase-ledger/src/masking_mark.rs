@@ -1,7 +1,13 @@
 //! Masking marks track acknowledged erase positions per database.
 
 use rtdb_lineage::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
-use rtdb_log::{ended::LogEnded, lost_end::LostEnd, terminal_register::{cas, component, place, read}};
+use rtdb_domain::end_order::EndedIssuer;
+use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+
+const FAMILY: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "masking-mark", 1,
+);
+
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, Expected, RegisterStore, Ruling, Tag, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -28,25 +34,13 @@ impl MarkRegister {
     fn mark(&self) -> MaskingMark { MaskingMark { erase: self.erase, entries: self.entries } }
 }
 
-/// A database whose log a checked End closed, by a drop or by a declared loss. Only such an End gives one, so no mark is closed,
-/// and no fence of its family's slot is freed, while the database can still commit.
-#[derive(Clone, Copy, Debug)]
-pub struct EndedIssuer(Uuid);
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) struct AssumedEnd(pub(crate) Uuid);
 
-impl EndedIssuer {
-    pub(crate) fn database(self) -> Uuid { self.0 }
-
-    /// A database that a test takes as ended.
-    #[cfg(test)]
-    pub(crate) fn assumed(db: Uuid) -> Self { Self(db) }
-}
-
-impl From<LogEnded> for EndedIssuer {
-    fn from(ended: LogEnded) -> Self { Self(ended.db()) }
-}
-
-impl From<LostEnd> for EndedIssuer {
-    fn from(lost: LostEnd) -> Self { Self(lost.db()) }
+#[cfg(test)]
+impl EndedIssuer for AssumedEnd {
+    fn ended_database(self) -> Uuid { self.0 }
 }
 
 /// Passive single-writer register codec for `masking-mark/<domain>/<db>`.
@@ -59,26 +53,25 @@ impl<'a> MaskingMarkRegisters<'a> {
         Self { store }
     }
 
-    pub fn masking_mark_key(domain: &str, db: Db) -> Result<String> {
-        component("domain", domain)?;
-        Ok(format!("masking-mark/{domain}/{db}"))
+    pub fn masking_mark_key(domain: &str, db: Db) -> Result<RegisterKey> {
+        FAMILY.key(domain, &[&db.to_string()])
     }
 
     pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
-        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
+        Ok(self.store.family::<MarkRegister>(FAMILY).read(&Self::masking_mark_key(domain, db)?).await?
             .map(|mark| Tagged { value: mark.value.mark(), tag: mark.tag }))
     }
 
     /// The mark of `db` and whether it is closed, in one read. A closed mark never moves again.
     pub async fn closing(&self, domain: &str, db: Db) -> Result<(MaskingMark, bool)> {
-        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?
+        Ok(self.store.family::<MarkRegister>(FAMILY).read(&Self::masking_mark_key(domain, db)?).await?
             .map_or((MaskingMark::default(), false), |mark| (mark.value.mark(), mark.value.closed)))
     }
 
     /// Closes the masking mark of the database that `ended`, by CAS from the mark as read, and answers the last erase it
     /// covers. A publisher delayed since before the End can then no longer raise it. Repeating it changes nothing.
-    pub async fn close(&self, domain: &str, ended: EndedIssuer) -> Result<ClosedMark> {
-        self.close_database(domain, Db(ended.database())).await
+    pub async fn close(&self, domain: &str, ended: impl EndedIssuer) -> Result<ClosedMark> {
+        self.close_database(domain, Db(ended.ended_database())).await
     }
 
     /// The mark of `db`, if it is closed. Only a checked End closes one, so a closed mark shows that the database ended.
@@ -88,9 +81,9 @@ impl<'a> MaskingMarkRegisters<'a> {
     }
 
     /// The register of the database that `ended`, or `None` where it has none.
-    pub(crate) async fn standing(&self, domain: &str, ended: EndedIssuer) -> Result<Option<MarkStanding>> {
-        let db = Db(ended.database());
-        Ok(read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?.map(|mark| {
+    pub(crate) async fn standing(&self, domain: &str, ended: impl EndedIssuer) -> Result<Option<MarkStanding>> {
+        let db = Db(ended.ended_database());
+        Ok(self.store.family::<MarkRegister>(FAMILY).read(&Self::masking_mark_key(domain, db)?).await?.map(|mark| {
             if mark.value.closed {
                 MarkStanding::Closed(ClosedMark { database: db.0, erase: mark.value.erase })
             } else {
@@ -102,14 +95,14 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Changes the register at `key` by the rule of `step`, and answers what it holds then. A write that may have landed is an
     /// `OUTCOME_UNKNOWN` error, and a repeat finds it.
     async fn change(
-        &self, key: &str, step: impl FnMut(Option<&MarkRegister>) -> Ruling<MarkRegister, MarkRefusal>,
+        &self, key: &RegisterKey, step: impl FnMut(Option<&MarkRegister>) -> Ruling<MarkRegister, MarkRefusal>,
     ) -> Result<std::result::Result<Option<MarkRegister>, MarkRefusal>> {
-        match self.store.exchange(place(key), Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
+        match self.store.family::<MarkRegister>(FAMILY).exchange(key, Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
             Exchanged::Written(written) => Ok(Ok(Some(written.value))),
             Exchanged::Kept(held) => Ok(Ok(held.map(|held| held.value))),
             Exchanged::Refused(refusal) => Ok(Err(refusal)),
-            Exchanged::Contended => Err(contended(key)),
-            Exchanged::Unsettled => Err(unsettled(key)),
+            Exchanged::Contended => Err(contended(key.as_str())),
+            Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
 
@@ -121,9 +114,10 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Loses a mark, which nothing in production does.
     #[cfg(test)]
     pub(crate) async fn lose(&self, domain: &str, db: Db) -> Result<()> {
-        let key = rtdb_blob::key::ObjectKey::new(Self::masking_mark_key(domain, db)?)?;
-        let held = self.store.space().get_tagged(&key, &rtdb_blob::ReadContext::foreground()).await?;
-        if let Some((_, tag)) = held { self.store.space().delete_tagged(&key, &tag).await?; }
+        let marks = self.store.removable::<MarkRegister>(rtdb_store::removable_family!(FAMILY));
+        if let Some(held) = marks.read(&Self::masking_mark_key(domain, db)?).await? {
+            marks.delete_tagged(&held.tag).await?;
+        }
         Ok(())
     }
 
@@ -149,7 +143,7 @@ impl<'a> MaskingMarkRegisters<'a> {
 
     /// The register of `db` where it does not say what its ledger shows, unless it is closed.
     pub(crate) async fn lost(&self, domain: &str, db: Db, positions: Vec<u64>, retired: Option<Retirement>, told: bool) -> Result<Option<LostMark>> {
-        let observed = read::<MarkRegister>(self.store, &Self::masking_mark_key(domain, db)?).await?;
+        let observed = self.store.family::<MarkRegister>(FAMILY).read(&Self::masking_mark_key(domain, db)?).await?;
         let register = observed.as_ref().map(|mark| mark.value.erase);
         if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), told || retired.is_some()) {
             return Ok(None);
@@ -165,7 +159,7 @@ impl<'a> MaskingMarkRegisters<'a> {
         let entries = proved.erase().map_or(0, |at| lost.listing.number_of(at));
         let register = MarkRegister { erase: proved.erase(), entries, closed: false };
         let key = Self::masking_mark_key(domain, db)?;
-        Ok(cas(self.store, Expected::at(&key, lost.observed.as_ref())?, &register).await?.applied().is_some())
+        Ok(self.store.family::<MarkRegister>(FAMILY).cas(Expected::at(key.as_str(), lost.observed.as_ref())?, &register).await?.applied().is_some())
     }
 }
 
@@ -276,10 +270,10 @@ mod tests {
             let marks = MaskingMarkRegisters::new(&registers);
             let key = MaskingMarkRegisters::masking_mark_key("blue", db).unwrap();
             let old = serde_json::json!({"erase": 7, "publisher_marks": {"inherited": null, "through": {"1": 7}}});
-            assert!(cas(&registers, Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+            assert!(registers.family(FAMILY).create(&key, &old).await.unwrap().applied().is_some());
             assert!(marks.masking_mark("blue", db).await.is_err());
             assert!(marks.advance_masking_mark("blue", db, 8, None, 1).await.is_err());
-            assert_eq!(read::<serde_json::Value>(&registers, &key).await.unwrap().unwrap().value, old);
+            assert_eq!(registers.family::<serde_json::Value>(FAMILY).read(&key).await.unwrap().unwrap().value, old);
         })
     }
 

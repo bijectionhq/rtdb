@@ -7,7 +7,7 @@ use rtdb_cell::PoolLogs;
 use rtdb_cell::lifecycle::{acts::SealOutcome, pool_heads::PoolHeads};
 use rtdb_cell_records::records::{NameRecord, NamedRecord, TerminalSealEvidenceRecord};
 use rtdb_cell_due::due_store::DueStore;
-use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
+use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -97,7 +97,7 @@ pub async fn seal_with_hold(
         retain_until,
     };
     let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
-    assert!(matches!(cas_at(registers.directory().shared(), rtdb_store::register::Expected::at(&key, None).unwrap(), &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(fixture_decisions(registers.directory().shared()).create(&key, &scoped).await.unwrap(), CasOutcome::Applied(_)));
     cut.position
 }
 

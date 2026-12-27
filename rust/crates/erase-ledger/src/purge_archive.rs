@@ -1,7 +1,13 @@
 //! Create-only archive of the settled R53 receipt, indexed on the issuer's erase ledger.
 
 use crate::erase_ledger::Entry;
-use rtdb_log::terminal_register::{cas, component, place, read};
+
+use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+
+const FAMILY: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "erase-receipt", 1,
+);
+
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
 use rtdb_typed::purge::{PurgeEvidence, PurgeReport, StoreSurface};
 use rtdb_value::{
@@ -146,9 +152,8 @@ impl<'a> PurgeArchive<'a> {
         Ok(())
     }
 
-    fn key(&self, issuer: Uuid, position: u64) -> Result<String> {
-        component("domain", self.domain)?;
-        Ok(format!("erase-receipt/{}/{}/{position:016x}", self.domain, issuer.simple()))
+    fn key(&self, issuer: Uuid, position: u64) -> Result<RegisterKey> {
+        FAMILY.key(self.domain, &[&issuer.simple().to_string(), &format!("{position:016x}")])
     }
 
     /// The whole receipt of what the archive stores. The Log line binds the databases that stood there before, so a stored list
@@ -168,7 +173,7 @@ impl<'a> PurgeArchive<'a> {
     }
 
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<ArchivedPurge>> {
-        let Some(record) = read::<Standing>(self.registers, &self.key(issuer, position)?).await? else {
+        let Some(record) = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await? else {
             return Ok(None);
         };
         let Receipt::PublishedDelta(receipt) = record.value.receipt else { return Ok(None) };
@@ -190,10 +195,10 @@ impl<'a> PurgeArchive<'a> {
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held: Option<&Standing>| proposing(held, &receipt, judged)).await? {
+        match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::UpTo(1), |held: Option<&Standing>| proposing(held, &receipt, judged)).await? {
             // Losing this write is safe: publish opens and checks the winner at this same key.
             Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Contended | Exchanged::Refused(Published) => Ok(()),
-            Exchanged::Unsettled => Err(unsettled(&key)),
+            Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
 
@@ -201,19 +206,19 @@ impl<'a> PurgeArchive<'a> {
     /// one stands: it is final.
     pub async fn withdraw(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| {
+        match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::Unbounded, |held: Option<&Standing>| {
             beside_debts(held, withdrawing(held.map(|held| &held.receipt)))
         }).await? {
             Exchanged::Written(_) | Exchanged::Kept(_) => Ok(None),
             Exchanged::Refused(Published) => self.published(issuer, position, entry).await,
             // The withdrawal may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
-            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
 
     /// How many roots were owed to the erase ([`Self::owe`]). Read it before the evidence that a receipt or a last word is judged on.
     pub async fn debts(&self, issuer: Uuid, position: u64) -> Result<u64> {
-        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        let held = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await?;
         Ok(owed(held.as_ref().map(|record| &record.value)))
     }
 
@@ -223,7 +228,7 @@ impl<'a> PurgeArchive<'a> {
     /// If this would reuse an earlier count, refuse the debt and leave the root unpublished.
     pub async fn owe(&self, issuer: Uuid, position: u64, database: Uuid, at: Timestamp) -> Result<()> {
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| {
+        match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::Unbounded, |held: Option<&Standing>| {
             let mut late = held.and_then(|held| held.late.clone()).unwrap_or_default();
             late.entry(DatabaseId::from_uuid(database)).or_insert(at);
             owing(held, late)
@@ -233,14 +238,14 @@ impl<'a> PurgeArchive<'a> {
                 Kind::Fault(FaultKind::UnrecordableDecision).code(), "The purge archive cannot count another owed root",
             )),
             // It may have landed. A repeat needs another count before publication.
-            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
 
     /// Each database that owed a root after the receipt was given up, with the time of the first one. It stays here when the debt
     /// is settled, so the caller asks the progress whether it is.
     pub async fn owed_late(&self, issuer: Uuid, position: u64) -> Result<std::collections::BTreeMap<DatabaseId, Timestamp>> {
-        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        let held = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await?;
         Ok(held.and_then(|record| record.value.late).unwrap_or_default())
     }
 
@@ -248,18 +253,18 @@ impl<'a> PurgeArchive<'a> {
     /// [`Self::debts`] that was read before the lines that are missing.
     pub async fn give_up(&self, issuer: Uuid, position: u64, judged: u64) -> Result<GaveUp> {
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| giving_up(held, judged)).await? {
+        match self.registers.family::<Standing>(FAMILY).exchange(&key, Attempts::Unbounded, |held: Option<&Standing>| giving_up(held, judged)).await? {
             Exchanged::Written(_) | Exchanged::Kept(_) => Ok(GaveUp::GivenUp),
             Exchanged::Refused(Stays::Published) => Ok(GaveUp::Published),
             Exchanged::Refused(Stays::OwedSince) => Ok(GaveUp::OwedSince),
             // It may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
-            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
 
     /// Whether the receipt was given up ([`Self::give_up`]).
     pub async fn given_up(&self, issuer: Uuid, position: u64) -> Result<bool> {
-        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        let held = self.registers.family::<Standing>(FAMILY).read(&self.key(issuer, position)?).await?;
         Ok(held.is_some_and(|record| matches!(record.value.receipt, Receipt::GivenUp)))
     }
 
@@ -268,7 +273,7 @@ impl<'a> PurgeArchive<'a> {
     pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
-        let record = read::<Standing>(self.registers, &key).await?.ok_or_else(missing)?;
+        let record = self.registers.family::<Standing>(FAMILY).read(&key).await?.ok_or_else(missing)?;
         match publishing(&record.value, |proposed: &ArchivedPurge| {
             self.check_live(proposed, issuer, position, entry)?;
             compact(proposed.clone())
@@ -280,7 +285,7 @@ impl<'a> PurgeArchive<'a> {
             }
             Publication::Nothing => Ok(None),
             Publication::Write(published, proposed) => {
-                if cas(self.registers, Expected::held(&record.tag), &published).await?.applied().is_some() {
+                if self.registers.family::<Standing>(FAMILY).cas(Expected::held(&record.tag), &published).await?.applied().is_some() {
                     return Ok(Some(proposed.clone()));
                 }
                 // Another publisher won, or the proposal was withdrawn.
@@ -446,7 +451,7 @@ pub(crate) mod tests {
             let [issuer, relative] = [1, 2].map(Uuid::from_u128);
             let key = archive.key(issuer, 8).unwrap();
             let old = Standing { owed: u64::MAX - 1, receipt: Receipt::Withdrawn, late: None };
-            assert!(cas(&registers, Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+            assert!(registers.family(FAMILY).create(&key, &old).await.unwrap().applied().is_some());
             archive.owe(issuer, 8, relative, Timestamp(20)).await.unwrap();
             assert_eq!(archive.debts(issuer, 8).await.unwrap(), u64::MAX);
             let error = archive.owe(issuer, 8, relative, Timestamp(30)).await.unwrap_err();
@@ -540,7 +545,7 @@ pub(crate) mod tests {
             assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
             assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), Some(original.clone()));
             let key = archive.key(issuer, 8).unwrap();
-            let stored = read::<Standing>(&registers, &key).await.unwrap().unwrap();
+            let stored = registers.family::<Standing>(FAMILY).read(&key).await.unwrap().unwrap();
             let Receipt::PublishedDelta(delta) = stored.value.receipt else { panic!("expected published receipt") };
             assert_eq!(delta.evidence.databases, [lost, later]);
             for extras in [vec![lost], vec![lost, lost], vec![lost, child, later], vec![later, lost]] {

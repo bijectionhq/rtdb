@@ -531,7 +531,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
             .await.unwrap().applied().unwrap();
         marks.open_masking_mark(domain.as_str(), db).await.unwrap();
         marks.advance_masking_mark(domain.as_str(), db, 1, None, 1).await.unwrap();
-        objects.create(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new()).await.unwrap();
+        objects.create(TerminalRegisters::terminal_seal_key(&cell, db).unwrap().as_str(), Vec::new()).await.unwrap();
         for sent in [2, 3] {
             let evidence = rtdb_cell_records::records::QuarantineEvidenceRecord {
                 database: db, genesis: vec![1], held: None, sent: vec![sent],
@@ -563,7 +563,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
         let incidents = parks.quarantine_evidence().list_page(&prefix, None, 3).await.unwrap();
         assert_eq!(incidents.into_items().len(), 2, "the evidence of an incident outlives its database");
         let key = TerminalRegisters::terminal_seal_key(&cell, db).unwrap();
-        assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
+        assert_eq!(objects.get_tagged(key.as_str()).await.unwrap().is_some(), retained);
     }
     let timers = registers.timers();
     assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);

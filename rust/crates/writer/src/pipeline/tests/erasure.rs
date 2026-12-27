@@ -337,7 +337,7 @@ async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() 
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));
     assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap(), None);
 
-    lose_mark(&registers, &key).await;
+    lose_mark(&registers, key.as_str()).await;
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap_err().code, MASKING_MARK_MISSING);
     writer.erasure_work().finish_owed_erasure().await.unwrap();
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(second));
@@ -346,7 +346,7 @@ async fn a_writer_puts_a_lost_masking_mark_back_and_stores_the_incident_first() 
     assert_eq!(incident.told_through, first, "the log shows that the first erase was told, and nothing about the second");
     assert_eq!(cell.incidents.count(crate::incidents::MASKING_MARK_LOST_TOTAL), 1);
 
-    lose_mark(&registers, &key).await;
+    lose_mark(&registers, key.as_str()).await;
     MaskingMarkRegisters::new(&registers).open_masking_mark("test", Db(DATABASE)).await.unwrap();
     assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap_err().code, MASKING_MARK_MISSING,
         "a mark at no position over two entries is a lost one");
@@ -393,7 +393,7 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the second erase");
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
     cell.store.delete(&entry).await.unwrap();
-    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), &mark).await;
+    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 
     assert_eq!(writer.erasure_work().finish_owed_erasure().await.unwrap_err().code, MASKING_MARK_MISSING);
     assert_eq!(LostMark::of(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().outcome, Outcome::Undecided);
@@ -427,7 +427,7 @@ async fn an_erase_that_only_the_head_names(cell: &Cell) -> (u64, rtdb_blob::key:
     let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the erase");
     let mark = MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
     cell.store.delete(&entry).await.unwrap();
-    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), &mark).await;
+    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
     (only, entry, kept)
 }
 
@@ -480,7 +480,7 @@ pub(super) async fn lose_ledger(cell: &Cell, database: Uuid) {
     let entries = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", database.simple())).unwrap();
     for entry in cell.store.list(Some(&entries)).await.unwrap() { cell.store.delete(&entry.key).await.unwrap(); }
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(database)).unwrap();
-    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), &mark).await;
+    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 }
 
 /// The erase that an incident over a silent ledger of `database` names, if one is stored.
@@ -593,7 +593,7 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", DATABASE.simple(), entries[1])).unwrap();
     cell.store.delete(&entry).await.unwrap();
     let mark = rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::masking_mark_key("test", rtdb_store::register::Db(DATABASE)).unwrap();
-    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), &mark).await;
+    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
     let Some(DuePurpose::Erase { due_at_micros: Some(at) }) = due(Disposition::Parked).await else { panic!("a lost ledger hides no due") };
     assert!(at <= head.cut().system_time.0, "a ledger that reads as empty settles nothing");
 }
@@ -620,7 +620,7 @@ async fn a_loss_that_no_writer_can_decide_is_counted_once_and_ends_when_the_entr
     let (kept, _) = cell.store.get_tagged(&entry).await.unwrap().expect("the entry of the first erase");
     let mark = MaskingMarkRegisters::masking_mark_key("test", Db(DATABASE)).unwrap();
     cell.store.delete(&entry).await.unwrap();
-    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), &mark).await;
+    lose_mark(&rtdb_store::register::RegisterStore::new(cell.marks_space()), mark.as_str()).await;
 
     let metric = crate::incidents::MASKING_MARK_LOST_TOTAL;
     for _ in 0..2 {

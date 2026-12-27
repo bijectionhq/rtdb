@@ -112,6 +112,10 @@ pub struct LogEnded {
 
 impl MayStop<Anomaly> for TerminalDrop {}
 
+impl rtdb_domain::end_order::EndedIssuer for LogEnded {
+    fn ended_database(self) -> Uuid { self.db() }
+}
+
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
     /// decision's: a pool move's database lives on, a declared loss's successor forks from its roots, and a decision
@@ -362,7 +366,7 @@ mod tests {
     use bytes::Bytes;
     use rtdb_store::register::{CasOutcome, Expected};
     use rtdb_value::coord::TerminalCut;
-    use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
+    use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
 
     use super::fixtures::{annex, closed, closed_at, closed_cause, cut, head, lost, open, sealed, split, successor};
     use super::*;
@@ -485,12 +489,12 @@ mod tests {
         let sealed = ScopedTerminalRecord {
             pool: rtdb_store::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         };
-        let CasOutcome::Applied(tag) = cas_at(&registers, Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
+        let CasOutcome::Applied(tag) = fixture_decisions(&registers).create(&key, &sealed).await.unwrap() else {
             panic!("the terminal record fixture must be vacant");
         };
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "sealed, never dropped");
         let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision()), ..sealed };
-        assert!(matches!(cas_at(&registers, Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(fixture_decisions(&registers).cas(Expected::held(&tag), &dropped).await.unwrap(), CasOutcome::Applied(_)));
         let dropped = crate::terminal_register::TerminalRegisters::new(&registers).terminal_dropped(&cell, Db(db)).await.unwrap().unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &head, dropped: &dropped }).unwrap().end(), Lsn(3));

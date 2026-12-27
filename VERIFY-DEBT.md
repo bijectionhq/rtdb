@@ -914,6 +914,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(registers): replace the shared log wrapper with RegisterStore (unverified)**
   Owes `cargo test --locked -p rtdb-log ended`, grant roots, masking marks, host and disposal fixtures and the affected static and proof gates.
+
+- **refactor(storage): type terminal, masking, purge and retirement registers (unverified)**
+  Owes `cargo test --locked -p rtdb-erase-ledger`, terminal and disposal tests, erase retirement publication races, and register IAM qualification and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

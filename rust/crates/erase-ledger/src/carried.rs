@@ -23,8 +23,14 @@ mod naming;
 use std::collections::BTreeSet;
 
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
-use rtdb_log::terminal_register::{cas, component, read};
-use rtdb_store::{register::{Expected, RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
+
+use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+
+const FAMILY: RegisterFamily = RegisterFamily::new(
+    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_store::register_owner!(), "erase-carried", 1,
+);
+
+use rtdb_store::{register::{RegisterStore, unsettled}, value_envelope::{decode_value, encode_value}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Version, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -240,13 +246,12 @@ pub struct CarriedErases<'a> {
 impl<'a> CarriedErases<'a> {
     pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str) -> Self { Self { registers, domain } }
 
-    fn key(&self, issuer: Uuid, position: u64) -> Result<String> {
-        component("domain", self.domain)?;
-        Ok(format!("erase-carried/{}/{}/{position:016x}", self.domain, issuer.simple()))
+    fn key(&self, issuer: Uuid, position: u64) -> Result<RegisterKey> {
+        FAMILY.key(self.domain, &[&issuer.simple().to_string(), &format!("{position:016x}")])
     }
 
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<CarriedErase>> {
-        let Some(record) = read::<CarriedErase>(self.registers, &self.key(issuer, position)?).await? else { return Ok(None) };
+        let Some(record) = self.registers.family::<CarriedErase>(FAMILY).read(&self.key(issuer, position)?).await? else { return Ok(None) };
         if record.value.position != position { return Err(malformed("The record of a carried erase names another position")); }
         record.value.check()?;
         Ok(Some(record.value))
@@ -256,11 +261,11 @@ impl<'a> CarriedErases<'a> {
     pub async fn record(&self, issuer: Uuid, erase: &CarriedErase) -> Result<()> {
         erase.check()?;
         let key = self.key(issuer, erase.position)?;
-        if cas(self.registers, Expected::at(&key, None)?, erase).await?.applied().is_some() { return Ok(()); }
+        if self.registers.family::<CarriedErase>(FAMILY).create(&key, erase).await?.applied().is_some() { return Ok(()); }
         match self.read(issuer, erase.position).await? {
             Some(standing) if standing == *erase => Ok(()),
             Some(_) => Err(malformed("Two images tell different things of one erase")),
-            None => Err(unsettled(&key)),
+            None => Err(unsettled(key.as_str())),
         }
     }
 }

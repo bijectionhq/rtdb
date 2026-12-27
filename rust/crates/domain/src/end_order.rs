@@ -77,3 +77,9 @@ mod tests {
         assert_eq!(EndOrder::named(*orders[2].bytes()), EndOrder::on_statement(&statement, Some(&one), None));
     }
 }
+
+/// Evidence supplied by the log owner after it has checked a drop or a declared loss.
+/// A live issuer must never implement this port.
+pub trait EndedIssuer: Copy {
+    fn ended_database(self) -> uuid::Uuid;
+}

@@ -2029,7 +2029,7 @@ async fn retained_end(
 ) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, logkeeper_contract::Versioned<logkeeper_contract::Head>) {
     use logkeeper_contract::{Ending, Next};
     use rtdb_value::coord::TerminalCut;
-    use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
+    use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
@@ -2050,12 +2050,12 @@ async fn retained_end(
     let sealed = ScopedTerminalRecord {
         pool: Pool::new(scope.pool.name.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision.clone()), retain_until: Some(until),
     };
-    let CasOutcome::Applied(tag) = cas_at(&registers, rtdb_store::register::Expected::at(&key, None).unwrap(), &sealed, 6).await.unwrap() else {
+    let CasOutcome::Applied(tag) = fixture_decisions(&registers).create(&key, &sealed).await.unwrap() else {
         panic!("the terminal record fixture must be vacant");
     };
     assert!(LogEnded::read(&registers, &cell_name, db, &ended).await.is_err());
     let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed };
-    assert!(matches!(cas_at(&registers, rtdb_store::register::Expected::held(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
+    assert!(matches!(fixture_decisions(&registers).cas(rtdb_store::register::Expected::held(&tag), &dropped).await.unwrap(), CasOutcome::Applied(_)));
     (pool, registers, cell_name, ended)
 }
 
