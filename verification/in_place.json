@@ -120607,7 +120607,7 @@
         "w9_rec_ordered_candidates_drops_spatial": {
           "function": "rtdb_typed::recorded_answer::recorded_answer_step::reads_ordered_candidates_check",
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": ") -> bool {\n    is_ordered_page || is_spatial_region\n}",
+          "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
         },
         "w9_rec_place_set_allows_multi_family": {
@@ -120616,11 +120616,11 @@
           "find": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len == 1\n}",
           "replace": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len >= 1\n}"
         },
-        "w9_rec_ranked_capture_allows_spatial_vt": {
+        "w9_rec_ranked_capture_rejects_derived": {
           "function": "rtdb_typed::recorded_answer::recorded_answer_step::ranked_capture_refused",
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": ") -> bool {\n    is_ranked_or_fuse && ((valid_time && is_spatial) || is_place_selection)\n}",
-          "replace": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}"
+          "find": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}",
+          "replace": ") -> bool {\n    is_ranked_or_fuse\n}"
         },
         "w9_rec_same_count_ignores_witness": {
           "function": "rtdb_typed::recorded_answer::recorded_answer_step::same_count_selection_check",

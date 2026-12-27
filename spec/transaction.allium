@@ -578,8 +578,10 @@ rule CommitTransaction {
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.
 -- Expiry of an admitted staged addition can require re-evaluation without an intervening committed write.
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
--- A spatial answer on a table with one visible version per row key records ordered projected rows, scores and the logical continuation position.
--- Spatial continuation replay uses the prior cursor's score and row key as an exclusive bound at the ordered predecessor.
+-- A spatial answer records ordered projected slices, scores and the logical continuation position.
+-- Spatial continuation replay uses the prior cursor's score, cell, ID and place as the exclusive bound for a single-slice selection.
+-- When several valid slices can qualify, the bound also orders ties by originating version, ordinal and valid start.
+-- A region work cut excludes every slice of its last admitted identity.
 -- An exact vector guard replays cosine scoring and the logical rank boundary for one visible version per row key.
 -- Its observed answer includes the number of admitted candidates scored, including candidates before the cursor.
 -- An ordered row section observation includes the result of the page work bound and its logical continuation position.

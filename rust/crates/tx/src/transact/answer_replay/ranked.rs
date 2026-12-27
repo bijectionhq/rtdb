@@ -62,7 +62,7 @@ impl rtdb_budget::admission::Admission for Budget<'_> {
 }
 
 /// The position at which the version that `event` put was written.
-fn committed_position(event: &StoredEvent) -> Result<u64> {
+pub(in crate::transact) fn committed_position(event: &StoredEvent) -> Result<u64> {
     let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
     step::row_position(cells::written_position(stored), event.position.map(|at| at.transaction.0)).ok_or_else(crate::errors::invalid_record)
 }

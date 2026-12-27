@@ -275,19 +275,20 @@ impl<'a> SpatialProbe<'a> {
     fn row_cell(&self, row: &Row) -> Option<u64> {
         match row.columns.get(self.column)? {
             Value::Point { lon, lat } => point_leaf([lon.0, lat.0]),
-            // A value that is not admitted stands where its entries do, so the read meets it and refuses it.
-            Value::Geometry(wkb) => match stored_shape(wkb) {
-                Some(geometry) => self.shape_cell(&geometry),
-                None => cover_cell_in(&unread_cover(), &self.full),
-            },
+            Value::Geometry(wkb) => self.shape_cell(wkb),
             _ => None,
         }
     }
 
-    /// Where a region read meets a stored geometry in leaf order: a point's leaf, or the first leaf where a shape's
-    /// cover meets the read's leaves. None for an empty geometry, or one the read cannot meet.
-    fn shape_cell(&self, geometry: &Geometry) -> Option<u64> {
-        shape_cell_in(geometry, &self.full)
+    /// Regions meet a shape against the original cover even after a cursor clips the seek.
+    /// Distance replay removes the version once the current ring reaches it.
+    fn shape_cell(&self, wkb: &[u8]) -> Option<u64> {
+        let leaves = if self.is_region() { &self.full } else { &self.leaves };
+        match stored_shape(wkb) {
+            Some(geometry) => shape_cell_in(&geometry, leaves),
+            // A value that is not admitted stands where its entries do, so the read meets it and refuses it.
+            None => cover_cell_in(&unread_cover(), leaves),
+        }
     }
 
     /// The posting ranges every ring can seek at `place`. Over a geometry column it starts

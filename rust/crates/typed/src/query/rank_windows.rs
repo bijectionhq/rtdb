@@ -6,7 +6,7 @@ use crate::model::{IndexKind, Row, TableDef, TableName};
 use rtdb_budget::admission::Admission;
 use super::{
     Answer, FusedHit, Nearness, Projection, Query, RankedPage, RankedWindow, ReadFootprint, Shape, VectorCandidates, VectorRanking,
-    fuse::{FuseLegs, collect_fuse_legs, fused_side_bytes, invalid_fuse_legs, largest_fuse_key, scored_candidates}, other_shape, ranked::RankOrder,
+    fuse::{FuseLegs, collect_fuse_legs, fused_side_bytes, invalid_fuse_legs, largest_fuse_key, scored_candidates}, other_shape, ranked::{After, RankOrder},
     vector::VectorBudget,
 };
 
@@ -15,7 +15,7 @@ pub trait RankQuery {
     /// A page of a spatial read, bound to the cut and the generation of its source.
     fn spatial_window<R: Clone>(&self, cut: TimedCut, generation: [u8; 32]) -> Result<RankedWindow<'_, R>>;
     /// The window of a recorded spatial page, at its logical boundary.
-    fn spatial_replay_window(&self, cut: Cut) -> Result<RankedWindow<'_, ()>>;
+    fn spatial_replay_window(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, ()>>;
     /// A page of a text read.
     fn text_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
@@ -46,9 +46,16 @@ impl RankQuery for Query {
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
-    fn spatial_replay_window(&self, cut: Cut) -> Result<RankedWindow<'_, ()>> {
+    fn spatial_replay_window(&self, cut: Cut, def: &TableDef) -> Result<RankedWindow<'_, ()>> {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
-        Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid))
+        let valid = self.predicate.valid;
+        let footprint = (&self.predicate).into();
+        if !def.valid_time() || matches!(valid, crate::filter::ValidSelect::At(_)) {
+            return Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, footprint, valid));
+        }
+        // Spatial ties order by origin before valid start, so a later hit can have an earlier start.
+        let after = after.as_ref().map(|cursor| After::Version(&cursor.position));
+        Ok(RankedWindow::at_position(RankOrder::Spatial, cut, [0; 32], [0; 32], after, project, *limit, footprint))
     }
 
     fn text_window<R: Clone>(

@@ -14,8 +14,8 @@ use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_enc
 use crate::filter::{NamedPlaces, ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset, index_projection::{Image, index_targets, section_key}, model::{Defined, F64, IndexKind, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankQuery, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, leaf_place, leaf_walk::{self, LeafHead}},
-    read::{KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
+    query::{AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankQuery, RankedPage, SectionPosition, Shape, SpatialProbe, leaf_place, leaf_walk::{self, LeafHead}},
+    read::{KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged},
     seek, total_basis::TotalBasis, total_rule::Carry, workspace::Workspace,
 };
 use rtdb_budget::admission::Admission;
@@ -216,6 +216,9 @@ pub fn recipe_digest(recipe: &[u8]) -> Digest {
     Sha256::new_with_prefix(b"rtdb.read/answer-recipe-digest/v1\0").chain_update(recipe).finalize().into()
 }
 
+/// A visible slice and the spatial tie breakers supplied by its originating put.
+type ReplaySlice<'a> = (&'a Row, (Version, u64));
+
 /// A ranked resume without its physical origin: score, spatial cell, id and place.
 type LogicalPosition<'a> = (F64, u64, &'a [u8], &'a [u8]);
 
@@ -260,7 +263,8 @@ enum AnswerValue<'a> {
     Count(u64),
     Groups(Cow<'a, [Group]>),
     Total { count: u64, sums: &'a [i128] },
-    Spatial { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<LogicalPosition<'a>> },
+    // The same prefix can name a hit or a work cut past every slice of the identity.
+    Spatial { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<(LogicalPosition<'a>, i64)> },
     SectionRows { rows: Vec<ProjectedRow<'a>>, position: &'a SectionPosition },
     Vector { rows: Vec<(ProjectedRow<'a>, F64)>, resume: Option<LogicalPosition<'a>>, served: VectorReport },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
@@ -490,8 +494,7 @@ impl RecordedAnswer {
         let active = match &bounded { Some(q) => q, None => query };
         let footprint = Self::capture_footprint(answer);
         if recorded_answer_step::ranked_capture_refused(
-            Self::is_ranked_or_fuse_shape(&active.shape), Self::is_spatial_shape(&active.shape),
-            answer.def.valid_time(), footprint.is_place_selection(),
+            Self::is_ranked_or_fuse_shape(&active.shape), footprint.is_place_selection(),
         ) { return None; }
         Some((bounded, footprint))
     }
@@ -776,20 +779,22 @@ impl RecordedAnswer {
         self.staged_dependencies(access, visibility).any(|row| !row.live_at(time.0))
     }
 
+    /// Each visible slice retains the position and ordinal of the put that supplied it.
     pub fn agrees<'a>(
-        &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        &'a self, def: &'a TableDef, rows: impl Iterator<Item = ReplaySlice<'a>>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        let rows = rows.filter(|row| recorded_answer_step::agrees_row_visible(
+        let rows = rows.filter(|(row, _)| recorded_answer_step::agrees_row_visible(
             self.query.reads_expiry(), row.live_at(time.0),
             access.admits(visibility.and_then(|column| row.scope_label(column))),
         ));
-        if matches!(self.query.shape, Shape::Spatial { .. }) {
+        if Self::is_spatial_shape(&self.query.shape) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
         if self.replays_sections(def, access, visibility) { return Err(AnswerReadToken::invalid()); }
         if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
+        let rows = rows.map(|(row, _)| row);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }
@@ -819,62 +824,84 @@ impl RecordedAnswer {
         self.agrees_signed_answer(&answer)
     }
 
-    /// Ordered section pages and spatial region pages count candidates before the residual predicate.
+    /// Ordered section pages and spatial pages count candidates before the residual predicate.
     pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
         recorded_answer_step::reads_ordered_candidates_check(
             self.is_ordered_page(def, access, visibility),
-            matches!(self.query.shape, Shape::Spatial { area: SpatialArea::Within { .. } | SpatialArea::Intersects { .. }, .. }),
+            Self::is_spatial_shape(&self.query.shape),
         )
     }
 
     fn agrees_spatial<'a>(
-        &'a self, def: &TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        &'a self, def: &TableDef, rows: impl Iterator<Item = ReplaySlice<'a>>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        if def.valid_time() { return Ok(false); }
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
-        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
+        probe.cover();
         let mut state = Workspace::unlimited();
-        let mut window = self.query.spatial_replay_window(self.witness.cut().basis)?;
-        if !probe.is_region() {
-            for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-                if let Some(rank) = probe.competitive_score(row, &window)? { window.add(row, &(), rank, &mut state)?; }
-            }
-            return Ok(digest(&Answer::Ranked(window.finish()?))? == Some(self.digest));
+        let mut window = self.query.spatial_replay_window(self.witness.cut().basis, def)?;
+        for row in admitted_staged_rows(&self.query.staged, time, access, visibility) {
+            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
-        self.agrees_spatial_region(&mut probe, rows, additions, window, &mut state)
+        if probe.is_region() {
+            return self.agrees_spatial_region(&mut probe, rows, window, &mut state);
+        }
+
+        // A version can survive in disjoint pieces. Meet its cover in the first ring that reaches it.
+        let mut pending = BTreeMap::new();
+        for (row, position) in rows {
+            if !recorded_answer_step::spatial_replay_row_admitted(
+                true, self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
+            ) { continue; }
+            pending.entry((&row.place, &row.id, position)).or_insert_with(Vec::new).push(row);
+        }
+        loop {
+            let reached: Vec<_> = pending.extract_if(.., |_, pieces| {
+                pieces.first().is_some_and(|row| probe.sought_cell(row).is_some())
+            }).collect();
+            for ((_, _, position), pieces) in reached {
+                probe.charge_candidate()?;
+                for row in pieces {
+                    if let Some(rank) = probe.competitive_score(row, &window)? {
+                        window.add_version(row, &(), rank, position, &mut state)?;
+                    }
+                }
+            }
+            if pending.is_empty() || !probe.widen(&window) { break; }
+        }
+        Ok(digest(&Answer::Ranked(window.finish()?))? == Some(self.digest))
     }
 
     fn agrees_spatial_region<'a>(
-        &'a self, probe: &mut SpatialProbe<'_>, rows: impl Iterator<Item = &'a Row>,
-        additions: impl Iterator<Item = &'a Row>, mut window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
+        &'a self, probe: &mut SpatialProbe<'_>, rows: impl Iterator<Item = ReplaySlice<'a>>,
+        window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
     ) -> Result<bool> {
-        probe.cover();
-        for row in additions {
-            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, state)?; }
-        }
-        let heads = rows.filter_map(|row| probe.sought_cell(row)
-            .map(|cell| Some(LeafHead { order: (cell, row.id.clone(), row.place.clone()), entry: row }))).collect();
+        let heads = rows.filter_map(|(row, position)| {
+            let order = (probe.sought_cell(row)?, row.id.clone(), row.place.clone());
+            recorded_answer_step::spatial_replay_row_admitted(
+                probe.resumes(&order), self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
+            ).then_some(LeafHead { order, entry: (row, position) })
+        }).map(Some).collect();
         self.agrees_spatial_region_walk(probe, heads, window, state)
     }
 
     fn agrees_spatial_region_walk<'a>(
-        &'a self, probe: &mut SpatialProbe<'_>, heads: Vec<Option<LeafHead<&'a Row>>>,
+        &'a self, probe: &mut SpatialProbe<'_>, heads: Vec<Option<LeafHead<ReplaySlice<'a>>>>,
         mut window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
     ) -> Result<bool> {
         let mut walk = leaf_walk::begin_walk(heads);
         let (mut last, mut cut): (Option<LeafOrder>, _) = (None, None);
-        while let Some(LeafHead { order, entry: row }) = leaf_walk::take_entry(&mut walk, None) {
-            if !recorded_answer_step::spatial_replay_row_admitted(
-                probe.resumes(&order), self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
-            ) { continue; }
-            match probe.meet(&window, leaf_place(&order), last.as_ref().map(leaf_place)) {
-                Met::Taken => {}
-                Met::Behind => break,
-                Met::Left(left) => { cut = Some(left); break; }
+        while let Some(LeafHead { order, entry: (row, position) }) = leaf_walk::take_entry(&mut walk, None) {
+            // Equal prefixes are contiguous. All versions and pieces share one admission before the residual.
+            if last.as_ref() != Some(&order) {
+                match probe.meet(&window, leaf_place(&order), last.as_ref().map(leaf_place)) {
+                    Met::Taken => {}
+                    Met::Behind => break,
+                    Met::Left(left) => { cut = Some(left); break; }
+                }
+                last = Some(order);
             }
-            last = Some(order);
-            if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, state)?; }
+            if let Some(rank) = probe.row_score(row)? { window.add_version(row, &(), rank, position, state)?; }
         }
         let page = window.finish_cut(cut)?;
         Ok(digest(&Answer::Ranked(page))? == Some(self.digest))
@@ -1153,7 +1180,7 @@ fn digest_ranked<'a, R>(answer: &'a Answer<(Row, R)>) -> Option<AnswerValue<'a>>
     let value = match answer {
         Answer::Ranked(page) => {
             let (rows, resume) = shown_page(page);
-            AnswerValue::Spatial { rows: scored_rows(rows), resume: resume.map(logical_position) }
+            AnswerValue::Spatial { rows: scored_rows(rows), resume: resume.map(|at| (logical_position(at), at.valid_from)) }
         }
         Answer::Nearest { page, served } => {
             let (rows, resume) = shown_page(page);

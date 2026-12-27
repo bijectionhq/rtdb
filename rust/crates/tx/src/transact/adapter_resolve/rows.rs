@@ -140,10 +140,16 @@ fn an_unreadable_family_member_is_not_an_empty_family() {
     assert!(family_place(&key).is_err());
 }
 
-fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<typed::Row>> {
+fn visible_points<R>(
+    view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>,
+    origin: impl Fn(&StoredEvent) -> Result<R>,
+) -> Result<Vec<(typed::Row, R)>> {
     let mut rows = Vec::new();
-    walks::each(&mut rows, standing(view, table, keys)?.into_iter(), |rows: &mut Vec<typed::Row>, (id, events)| -> Result<()> {
-        rows.extend(cells::visible_rows(defined, &id, unmasked(view, table, events).iter().map(Cow::as_ref))?);
+    walks::each(&mut rows, standing(view, table, keys)?.into_iter(), |rows: &mut Vec<_>, (id, events)| -> Result<()> {
+        let events = unmasked(view, table, events);
+        for (event, row) in cells::visible_versions(defined, &id, events.iter().map(Cow::as_ref), |_| true)? {
+            rows.push((row, origin(event)?));
+        }
         Ok(())
     })?;
     Ok(rows)
@@ -153,6 +159,13 @@ fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BT
 /// places, the rows the expiry index names where its filter bounds `_expires` above, and each selected place's own key
 /// range, or the whole table for every place, otherwise.
 pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Result<Vec<typed::Row>> {
+    Ok(sought_versions(view, defined, predicate, |_| Ok(()))?.into_iter().map(|(row, ())| row).collect())
+}
+
+/// Keep each slice paired with what the comparison needs from its originating put.
+pub(super) fn sought_versions<R>(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, origin: impl Fn(&StoredEvent) -> Result<R>,
+) -> Result<Vec<(typed::Row, R)>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let rows = match GuardSeek::of(predicate, view.meta().visibility(&table)) {
@@ -163,23 +176,26 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
                 let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
                 if predicate.admits_place(place) { keys.insert(key); }
             }
-            visible_points(view, defined, &table, keys)?
+            visible_points(view, defined, &table, keys, origin)?
         }
         GuardSeek::Expires(from, to) => {
             let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, Some(to));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
-            visible_points(view, defined, &table, keys)?
+            visible_points(view, defined, &table, keys, origin)?
         }
         GuardSeek::Places => {
             let mut rows = Vec::new();
             for (id, events) in seeks(view, &table, selected_rows(view, &def.table, predicate)?)?.into_iter().flatten() {
-                rows.extend(cells::visible_rows(defined, id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
+                let events = unmasked(view, &table, events);
+                for (event, row) in cells::visible_versions(defined, id, events.iter().map(Cow::as_ref), |_| true)? {
+                    rows.push((row, origin(event)?));
+                }
             }
             rows
         }
     };
-    Ok(row_history::sought_rows(rows, Sought::Any, |row| (predicate.admits_place(&row.place), row.expires)))
+    Ok(row_history::sought_rows(rows, Sought::Any, |(row, _)| (predicate.admits_place(&row.place), row.expires)))
 }
 
 pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
@@ -265,7 +281,7 @@ pub(super) fn staged_absence_rows(
         return sought_rows(view, defined, predicate);
     }
     let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;
-    visible_points(view, defined, &table, keys)
+    Ok(visible_points(view, defined, &table, keys, |_| Ok(()))?.into_iter().map(|(row, ())| row).collect())
 }
 
 pub(super) fn staged_place_changes(

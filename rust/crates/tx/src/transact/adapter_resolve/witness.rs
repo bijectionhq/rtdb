@@ -363,17 +363,24 @@ pub(super) fn answer_changed(
     if answer.reads_ordered_candidates(&defined.def, access, label) {
         selection.filter = None;
     }
+    let seek = |selection: &Predicate| {
+        rows::sought_versions(view, defined, selection, |event| {
+            let position = super::answer_replay::committed_position(event)?;
+            let version = rtdb_fold_persisted::index::derive::version_of(event);
+            Ok((Version(position), version.ordinal))
+        })
+    };
     let rows = match &members {
         Some(places) => match selection.at(places.clone()) {
-            Some(selection) => sought_rows(view, defined, &selection)?,
+            Some(selection) => seek(&selection)?,
             None => Vec::new(),
         },
-        None => sought_rows(view, defined, &selection)?,
+        None => seek(&selection)?,
     };
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = (view.cut.system_time, view.cut.basis.position());
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
-        let agrees = answer.agrees_total(defined, generation, rows.iter(), members.as_ref(), time, access, label, |section, admitted, valid_until| {
+        let agrees = answer.agrees_total(defined, generation, rows.iter().map(|(row, _)| row), members.as_ref(), time, access, label, |section, admitted, valid_until| {
             let places: BTreeSet<_> = view.meta().kept_erased_places(section, through).filter(|place| admitted(place)).collect();
             places.into_iter().try_fold(0, |count, place| {
                 let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
@@ -396,7 +403,7 @@ pub(super) fn answer_changed(
         })?;
         return Ok(conflict(!agrees));
     }
-    Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
+    Ok(conflict(!answer.agrees(&defined.def, rows.iter().map(|(row, position)| (row, *position)), time, access, label)?))
 }
 
 /// The commits, router change and expiry that the places of the witness saw since its cut, at `view`'s head; `None` where the

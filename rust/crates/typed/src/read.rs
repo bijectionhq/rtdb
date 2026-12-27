@@ -307,7 +307,7 @@ pub enum AdapterOrigin {
 }
 
 impl AdapterOrigin {
-    fn rank_position(self, ordinal: u64) -> (Version, u64) {
+    pub fn rank_position(self, ordinal: u64) -> (Version, u64) {
         match self {
             Self::Committed { position, .. } => (Version(position), ordinal),
             Self::Staged => (Version(0), 0),

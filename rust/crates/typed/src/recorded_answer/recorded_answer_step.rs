@@ -59,21 +59,12 @@ pub fn can_reuse_count_erasure(
         && has_row_erasure
 }
 
-/// Checks whether `RecordedAnswer::capture` must refuse a ranked or fused shape due to valid time or missing derived footprint.
+/// A ranked or fused observation requires a derived footprint, including on valid-time tables.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (
-            is_ranked_or_fuse
-            && ((valid_time && is_spatial) || is_place_selection)
-        ),
+    ensures out <==> (is_ranked_or_fuse && is_place_selection),
 ))]
-pub fn ranked_capture_refused(
-    is_ranked_or_fuse: bool,
-    is_spatial: bool,
-    valid_time: bool,
-    is_place_selection: bool,
-) -> bool {
-    is_ranked_or_fuse && ((valid_time && is_spatial) || is_place_selection)
+pub fn ranked_capture_refused(is_ranked_or_fuse: bool, is_place_selection: bool) -> bool {
+    is_ranked_or_fuse && is_place_selection
 }
 
 /// Checks whether any component of a fused query slot pairing failed validation in `ReadResult::record_pages`.
@@ -131,7 +122,7 @@ pub fn live_min_row_contributes(
     valid_admits && live_at_cut && pred_matches && access_admits && min_contributes
 }
 
-/// Checks whether a spatial-region replay candidate row passes cursor, valid-time, and staged-edit gates.
+/// Checks whether a spatial replay candidate row passes cursor, valid-time, and staged-edit gates.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (resumes && valid_admits && !staged_edits),
 ))]
@@ -202,13 +193,13 @@ pub fn agrees_series_matches(
 
 /// Checks whether an observation counts ordered candidates before residual filtering.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_ordered_page || is_spatial_region),
+    ensures out <==> (is_ordered_page || is_spatial),
 ))]
 pub fn reads_ordered_candidates_check(
     is_ordered_page: bool,
-    is_spatial_region: bool,
+    is_spatial: bool,
 ) -> bool {
-    is_ordered_page || is_spatial_region
+    is_ordered_page || is_spatial
 }
 
 /// Checks whether an `AnswerErasure` intersects closed units or hidden versions.

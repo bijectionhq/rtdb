@@ -660,9 +660,11 @@ A read failure leaves no comparison for that key.
 The decision must acquire evidence again after interruption.
 `Guard.witnessed` redeems the sealed empty hash interval as a dependency from its answering cut forward.
 The shared ordered witness matcher tests its exact index range through the predecessor, including matching writes since removed by another commit.
-For spatial reads on tables without custom valid time, a guard replays the scored page at the assigned instant using the original logical cursor position.
+For spatial reads, a guard replays the scored page at the assigned instant using the original cursor.
+A selection that can see multiple valid slices per key retains the originating version, ordinal and valid start to resolve ties.
+A single-slice selection excludes the same logical cursor row even after a rewrite.
 The comparison includes scores, projected rows and any logical resume position.
-Exact vector observations on the same table shape replay the flat cosine scorer and record its scored candidate count.
+Exact vector observations on tables without custom valid time replay the flat cosine scorer and record its scored candidate count.
 An ordered row section guard compares the projected rows and the scan continuation after applying the original range and work bound.
 Its witness includes the tail of a truncated scan because a continuation also observes that the scan has work left.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.

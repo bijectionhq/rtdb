@@ -120,8 +120,12 @@ It stops when the page holds its lookahead hit within the current ring, since ev
 A posting must match a visible live row version before accounting or scoring.
 A region spends its 65,536 candidate allowance before filtering and resumes after the last admitted identity even when no hit survives.
 Seek by cell and escaped ID within each place, retaining later slices for a hit cursor and skipping all slices for a work cut.
-Replay follows this same order including filtered rows.
+Recorded replay walks the same leaf order and spends one unit per cell, ID and place across all surviving versions and valid slices.
+The replay keeps each slice's originating position and ordinal because an older version can survive on both sides of a later put.
+A hit can therefore resume at an earlier valid start of a newer version.
 A distance page deduplicates versions across rings and refuses beyond 65,536 candidates rather than returning an uncertified prefix.
+Replay groups the selected slices of each committed version and scores every piece in the first ring that reaches it.
+In both modes a staged edit masks the entire committed timeline, and a live, visible replacement competes with its own valid interval.
 Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges that can still change the page, including empty ranges (`SpatialProbe::settle`).
 With a lookahead these are a distance read's leaves within the lookahead's distance, or a region's leaves through the lookahead's cell, because no row ranked past a standing lookahead can enter the page or end its continuation.

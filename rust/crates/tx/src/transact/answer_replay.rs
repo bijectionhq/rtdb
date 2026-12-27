@@ -15,6 +15,7 @@ use crate::typed::derive::TypedDerivation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod comparison;
 mod ranked;
+pub(super) use ranked::committed_position;
 
 use comparison::Read;
 

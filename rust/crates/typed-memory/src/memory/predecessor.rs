@@ -988,14 +988,16 @@ impl PredecessorView<'_> {
             selection.families.clear();
             selection.filter = None;
         }
+        if answer.reads_ordered_candidates(&table.def.def, access, label) { selection.filter = None; }
         let selected = if members.as_ref().is_some_and(BTreeSet::is_empty) { Vec::new() } else { table.selected_events(&selection) };
-        let rows: ReplayRows<'_> = selected.into_iter()
-            .flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
-            .map(|(row, _)| row).collect();
+        let visible = selected.into_iter().flat_map(|events| table.visible(events, |event| event.erased(self.erased)));
         let agrees = if matches!(query.shape, Shape::Total { .. }) {
+            let rows = visible.map(|(row, _)| row).collect();
             self.replay_total_agrees(answer, table, &rows, &members, time, access, label)
         } else {
-            answer.agrees(&table.def.def, rows.iter(), time, access, label)
+            let rows: Vec<_> = visible.collect();
+            let slices = rows.iter().map(|(row, event)| (row.as_ref(), event.origin(self.db.id).rank_position(event.version.ordinal)));
+            answer.agrees(&table.def.def, slices, time, access, label)
         }.map_err(invalid)?;
         Ok(if agrees { None } else { Some(Version(self.db.head)) })
     }

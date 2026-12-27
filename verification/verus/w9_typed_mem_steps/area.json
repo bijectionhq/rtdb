@@ -877,13 +877,13 @@
         }
       ]
     },
-    "w9_rec_ranked_capture_allows_spatial_vt": {
-      "defect": "Fails to refuse spatial capture on valid-time table.",
+    "w9_rec_ranked_capture_rejects_derived": {
+      "defect": "Refuses ranked capture even with a derived footprint.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": ") -> bool {\n    is_ranked_or_fuse && ((valid_time && is_spatial) || is_place_selection)\n}",
-          "replace": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}"
+          "find": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}",
+          "replace": ") -> bool {\n    is_ranked_or_fuse\n}"
         }
       ],
       "expect": [
@@ -1048,11 +1048,11 @@
       ]
     },
     "w9_rec_ordered_candidates_drops_spatial": {
-      "defect": "Omits spatial_region from ordered candidate counting.",
+      "defect": "Omits spatial reads from candidate counting before the residual.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": ") -> bool {\n    is_ordered_page || is_spatial_region\n}",
+          "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
         }
       ],

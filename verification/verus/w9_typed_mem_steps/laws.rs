@@ -83,13 +83,15 @@ fn planning_access_window_and_multiplier_invariants_hold(
     assert(pobs == 1_000u64);
 }
 
-/// Recorded-answer replay bounds reject backward cuts, spatial valid-time capture is
-/// refused, body tag selection is total, and visibility requires access admission.
+/// Recorded-answer replay bounds reject backward cuts, ranked capture requires a derived
+/// footprint, body tag selection is total, and visibility requires access admission.
 fn recorded_answer_replay_and_tag_invariants_hold(
     through: u64, basis: u64, window: u64, instant: i64, cut: i64,
 ) {
-    let rcr = recorded_answer_step::ranked_capture_refused(true, true, true, false);
-    assert(rcr);
+    let derived = recorded_answer_step::ranked_capture_refused(true, false);
+    assert(!derived);
+    let places = recorded_answer_step::ranked_capture_refused(true, true);
+    assert(places);
     let crce = recorded_answer_step::can_reuse_count_erasure(true, true, true, true, true, true);
     assert(!crce);
     let rbtk0 = recorded_answer_step::recorded_body_tag_kind(true, true);

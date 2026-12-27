@@ -513,7 +513,7 @@ pub struct RankedWindow<'q, R> {
     max_page_bytes: Option<u64>,
 }
 
-enum After<'q> {
+pub(super) enum After<'q> {
     Version(&'q RankedPosition),
     Row(&'q RankedPosition),
     Slice(&'q RankedPosition),
@@ -598,7 +598,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn at_position(
+    pub(super) fn at_position(
         order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<After<'q>>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Self {

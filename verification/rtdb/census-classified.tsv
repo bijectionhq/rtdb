@@ -32822,6 +32822,7 @@ rust/crates/tx/src/transact/adapter_resolve/rows.rs	row_images	shell	maps stored
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	rows_since	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	rows_that_expired	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	seeks	shell	collects read-set entries and opens the indexed rows selected by the predicate
+rust/crates/tx/src/transact/adapter_resolve/rows.rs	sought_versions	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	selected_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	slot_left	shell	maps stored events, masks and changed slices into typed images
 rust/crates/tx/src/transact/adapter_resolve/rows.rs	sought_rows	shell	collects read-set entries and opens the indexed rows selected by the predicate
