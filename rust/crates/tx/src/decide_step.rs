@@ -12,6 +12,34 @@ pub enum Source<W, R, C> {
 
 pub enum First<W, R, C> { Write(W), Router(R), Calibration(C), Empty }
 
+pub enum Dispatch<W> {
+    Publication,
+    Transaction(Option<W>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Publication) <==> (source is Publication),
+        out matches Dispatch::Transaction(write) ==> write == bounded(source),
+))]
+pub(super) fn dispatch_route<W, R, C>(source: Source<W, R, C>) -> Dispatch<W> {
+    match source {
+        Source::Publication => Dispatch::Publication,
+        Source::Write(write) => Dispatch::Transaction(Some(write)),
+        Source::Resolution | Source::HeldCopies | Source::Router(_) | Source::Calibration(_) => Dispatch::Transaction(None),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match asking { Some(view) => view, None => head },
+))]
+pub(super) fn dispatch_head<'a, H>(asking: Option<&'a H>, head: &'a H) -> &'a H {
+    match asking {
+        Some(view) => view,
+        None => head,
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn plan<W, R, C>(source: Source<W, R, C>) -> First<W, R, C> {

@@ -33967,6 +33967,7 @@ rust/crates/tx/src/adapter/frame.rs	wire_refusal	shell	maps each refusal that a 
 rust/crates/tx/src/anchors.rs	anchor_namespace	shell	Hashes the fixed anchor receipt domain with SHA-256
 rust/crates/tx/src/decide.rs	decide	shell	Unwraps the transaction decision or reports an unexpected publication.
 rust/crates/tx/src/decide.rs	dispatch	shell	Routes each request payload to its owning decider and records write admission.
+rust/crates/tx/src/decide.rs	dispatch_request	shell	Builds the view selected by dispatch_route and dispatch_head, translates dispatch outcomes and checks read progress through progressing.
 rust/crates/tx/src/decide.rs	for_kernel	shell	Pairs the frame and horizon with the default kernel write context.
 rust/crates/tx/src/decide.rs	new	shell	Initializes the write context with the configured receipt and erasure defaults.
 rust/crates/tx/src/decide.rs	progressing	shell	Maps a rejected next_round to the invalid record anomaly.

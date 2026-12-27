@@ -96,7 +96,7 @@
         "rust/crates/tx/src/decide.rs"
       ],
       "require": {
-        "each round of a write is decided with the answers that it keeps": "let asking = write\\.and_then\\(\\|write\\| write\\.looked_up\\(\\)\\)\\.map\\(\\|own\\| head\\.asking\\(own\\)\\);\\s*let head = asking\\.as_ref\\(\\)\\.unwrap_or\\(head\\);[\\s\\S]*?state::prepare\\(head, memory, reads, submit,"
+        "each round of a write is decided with the answers that it keeps": "let asking = write\\.and_then\\(\\|write\\| write\\.looked_up\\(\\)\\)\\.map\\(\\|own\\| head\\.asking\\(own\\)\\);\\s*let head = decide_step::dispatch_head\\(asking\\.as_ref\\(\\), head\\);[\\s\\S]*?state::prepare\\(head, memory, reads, RequestDecision \\{ request, context \\}\\)"
       }
     },
     {

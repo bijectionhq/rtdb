@@ -108261,6 +108261,8 @@
         "rtdb_tx::claim_step::resolution": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::unchanged": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::written_after": "rust/crates/tx/src/claim_step.rs",
+        "rtdb_tx::decide::decide_step::dispatch_route": "rust/crates/tx/src/decide_step.rs",
+        "rtdb_tx::decide::decide_step::dispatch_head": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::first_reads": "rust/crates/tx/src/decide_step.rs",
         "rtdb_tx::decide::decide_step::has_reads": "rust/crates/tx/src/decide_step.rs",
@@ -109321,6 +109323,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_dispatch_route": {
+          "function": "rtdb_tx::decide::decide_step::dispatch_route",
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "find": "Source::Write(write) => Dispatch::Transaction(Some(write)),",
+          "replace": "Source::Write(_) => Dispatch::Transaction(None),"
+        },
+        "tx_dispatch_head": {
+          "function": "rtdb_tx::decide::decide_step::dispatch_head",
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "find": "        Some(view) => view,",
+          "replace": "        Some(_) => head,"
+        },
         "candidate_step_column_name_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::column_name_valid",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",

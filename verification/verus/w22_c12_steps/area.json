@@ -44,6 +44,8 @@
     "proof::like_runs::Place::literal": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
+    "proof::decide_step::dispatch_route": "rust/crates/tx/src/decide_step.rs",
+    "proof::decide_step::dispatch_head": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::first_reads": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::bounded_write": "rust/crates/tx/src/decide_step.rs",
     "proof::decide_step::prefetch_write": "rust/crates/tx/src/decide_step.rs",
@@ -72,6 +74,40 @@
     "proof::laws::a_nonempty_page_advances": "verification/verus/w22_c12_steps/laws.rs"
   },
   "controls": {
+    "tx_dispatch_route": {
+      "defect": "A write loses its prior lookups before dispatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "find": "Source::Write(write) => Dispatch::Transaction(Some(write)),",
+          "replace": "Source::Write(_) => Dispatch::Transaction(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "function": "dispatch_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_dispatch_head": {
+      "defect": "Dispatch ignores the head carrying the prior answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "find": "        Some(view) => view,",
+          "replace": "        Some(_) => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/decide_step.rs",
+          "function": "dispatch_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w22_c12_like_accepts_missing_scalar": {
       "defect": "A missing character satisfies the next place.",
       "mutate": [{

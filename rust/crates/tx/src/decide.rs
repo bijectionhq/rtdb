@@ -180,24 +180,22 @@ pub fn dispatch_request(
     request: &Request,
     context: DecisionContext<'_>,
 ) -> Result<Dispatched> {
-    if let Request::Publication(_) = request {
-        let reads = db_writer::Reads::new(reads, head);
-        let view = View { head, cut: head.cut(), reads: &reads };
-        return match dispatch(&view, request, context)? {
-            DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
-            DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
-        };
-    }
-    let write = match request {
-        Request::Write(write) => Some(write),
-        _ => None,
+    let write = match decide_step::dispatch_route(read_source(request)) {
+        decide_step::Dispatch::Publication => {
+            let reads = db_writer::Reads::new(reads, head);
+            let view = View { head, cut: head.cut(), reads: &reads };
+            return match dispatch(&view, request, context)? {
+                DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
+                DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
+            };
+        }
+        decide_step::Dispatch::Transaction(write) => write,
     };
-    let submit = write.and_then(|write| write.adapter_submit()).map(|(_, submit)| submit);
     // The decision finds what its write looked up before. The head itself stays as it is for every other one.
     let asking = write.and_then(|write| write.looked_up()).map(|own| head.asking(own));
-    let head = asking.as_ref().unwrap_or(head);
+    let head = decide_step::dispatch_head(asking.as_ref(), head);
     let replays = context.write.answer_replays;
-    let resolved = state::prepare(head, memory, reads, submit, RequestDecision { request, context })?;
+    let resolved = state::prepare(head, memory, reads, RequestDecision { request, context })?;
     Ok(match resolved {
         Resolved::Answered(receipt) => Dispatched::Answered(receipt),
         Resolved::NotYet { retry_after } => Dispatched::NotYet { retry_after },
