@@ -10,7 +10,7 @@ use rtdb_lineage::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, TableTries, database_id}, history::DbHead, persisted::HeldVersions};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries, database_id}, history::DbHead, persisted::HeldVersions};
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
@@ -37,6 +37,8 @@ use search_step::{is_below, ordered_below, searched_below};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plan_w34_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod search_step;
 
@@ -275,6 +277,9 @@ pub(super) struct Visited {
     pub(super) unseen: Unseen,
 }
 
+/// The files that [`Erased::unnamed_files`] finds, by table, each with the version that an unnamed version in it lies below.
+type UnnamedFiles = BTreeMap<TableRef, BTreeMap<ObjectName, u64>>;
+
 impl Erased<'_> {
     /// The files that can hold a version that carries a closed unit and that no ledger entry names, each with the version
     /// that such a version lies below. There are two kinds.
@@ -289,41 +294,68 @@ impl Erased<'_> {
     ///
     /// In the newest root the cap of a restore lies on each such file. In an older root a file the newest one no longer names
     /// is judged by the versions it covers. Each base file is judged by its unit evidence, which a posting file does not have.
-    async fn unnamed_files(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<BTreeMap<TableRef, BTreeMap<ObjectName, u64>>> {
-        let mut unnamed = BTreeMap::<_, BTreeMap<_, u64>>::new();
+    async fn unnamed_files(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<UnnamedFiles> {
+        let mut unnamed = UnnamedFiles::new();
         if self.closed_units.is_empty() { return Ok(unnamed); }
         for member in members {
             let Some(head) = plan.storage.open_head(&member.catalog)? else { continue };
-            let restored = head.undid_versions();
             let mut newest = BTreeMap::new();
             for (root, catalog) in plan.retained_catalogs(member).await?.iter().enumerate() {
-                for table in catalog.table_catalog().tables().keys() {
-                    let posting = rtdb_typed::seek::is_units(table);
-                    let rows = rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some();
-                    // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
-                    if rtdb_value::id::survives_restore(table) || !(posting || rows) { continue; }
-                    // The entry that hid a row of the table that stood took its posting whole, so no posting is left unnamed.
-                    let shown_from = if posting { 0 } else { head.shown_now(table) };
-                    if !restored && shown_from == 0 { continue; }
-                    for file in catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?.files() {
-                        if !posting && !file.descriptor.may_contain_units(self.closed_units.iter().copied().map(UnitDigest))? { continue; }
-                        let name = file.meta.object.name;
-                        let undone = restored && if root == 0 {
-                            let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| cap.position < file.capped_at.0);
-                            newest.insert((table.clone(), name), capped);
-                            capped
-                        } else {
-                            newest.get(&(table.clone(), name)).copied()
-                                .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
-                        };
-                        let Some(below) = searched_below(undone, file.first.0, shown_from) else { continue };
-                        let known = unnamed.entry(table.clone()).or_default().entry(name).or_insert(below);
-                        *known = (*known).max(below);
-                    }
-                }
+                self.unnamed_in_root(&head, root, catalog, &mut newest, &mut unnamed).await?;
             }
         }
         Ok(unnamed)
+    }
+
+    /// Adds the unnamed files of `catalog` to `unnamed`. It is the root at place `root` of a member whose newest root holds
+    /// `head`. `newest` says of each file of that newest root whether a restore undid versions in it.
+    async fn unnamed_in_root(
+        &self, head: &DbHead, root: usize, catalog: &BoundedCatalog, newest: &mut BTreeMap<(TableRef, ObjectName), bool>,
+        unnamed: &mut UnnamedFiles,
+    ) -> Result<()> {
+        let restored = head.undid_versions();
+        for table in catalog.table_catalog().tables().keys() {
+            let posting = rtdb_typed::seek::is_units(table);
+            let rows = rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some();
+            // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
+            if !plan_w34_step::is_searched(rtdb_value::id::survives_restore(table), posting, rows) { continue; }
+            let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
+            if !restored && shown_from == 0 { continue; }
+            let tries = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+            Self::note_unnamed(head, root, table, shown_from, &self.files_with_units(&tries, posting)?, newest, unnamed);
+        }
+        Ok(())
+    }
+
+    /// The files of `tries` that can hold a closed unit. A posting file has no unit evidence, so each one is among them.
+    fn files_with_units<'t>(&self, tries: &'t TableTries, posting: bool) -> Result<Vec<&'t CatalogFile>> {
+        let mut files = Vec::new();
+        for file in tries.files() {
+            if posting || file.descriptor.may_contain_units(self.closed_units.iter().copied().map(UnitDigest))? { files.push(file); }
+        }
+        Ok(files)
+    }
+
+    /// Adds those of `files`, of one table, that can hold a version that a restore undid or that lies below `shown_from`.
+    fn note_unnamed(
+        head: &DbHead, root: usize, table: &TableRef, shown_from: u64, files: &[&CatalogFile],
+        newest: &mut BTreeMap<(TableRef, ObjectName), bool>, unnamed: &mut UnnamedFiles,
+    ) {
+        let restored = head.undid_versions();
+        for file in files {
+            let name = file.meta.object.name;
+            let undone = restored && if root == 0 {
+                let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| cap.position < file.capped_at.0);
+                newest.insert((table.clone(), name), capped);
+                capped
+            } else {
+                newest.get(&(table.clone(), name)).copied()
+                    .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
+            };
+            let Some(below) = searched_below(undone, file.first.0, shown_from) else { continue };
+            let known = unnamed.entry(table.clone()).or_default().entry(name).or_insert(below);
+            *known = (*known).max(below);
+        }
     }
 
     /// What each retained root of `members` shows of each file with index sections, for every table of which some root hides
@@ -511,20 +543,13 @@ impl Erased<'_> {
         let derived: BTreeSet<&ObjectKey> = reached.iter()
             .filter(|object| matches!(object.kind, PageKind::WriteHistory | PageKind::Artefact))
             .map(|object| &object.object).collect();
-        let mut held = BTreeSet::new();
         let issuer = *self.issuer.as_bytes();
         let objects = file.artefacts.iter().filter(|artefact| artefact.planned_before(issuer, self.position))
             .filter_map(|artefact| artefact.object.as_ref())
             .chain(file.unit_set.iter())
             .chain(file.index_backfills.iter().filter(|backfill| backfill.planned_before(issuer, self.position))
                 .flat_map(publication::IndexBackfill::objects));
-        for object in objects {
-            if let Some(name) = object.name.clone() {
-                let key = ObjectKey::new(published_object_key(name.try_into()?)?)?;
-                if derived.contains(&key) { held.insert(key); }
-            }
-        }
-        Ok(held)
+        keys_among(objects, &derived)
     }
 
     /// [`Self::held`] of `file`, a file of `table`, over its footprint.
@@ -554,6 +579,40 @@ impl Erased<'_> {
             hidden.push((key, seal));
         }
         Ok(hidden)
+    }
+}
+
+/// The keys of those of `objects` that are in `derived`.
+fn keys_among<'a>(
+    objects: impl Iterator<Item = &'a publication::PhysicalObject>, derived: &BTreeSet<&ObjectKey>,
+) -> Result<BTreeSet<ObjectKey>> {
+    let mut held = BTreeSet::new();
+    for object in objects {
+        if let Some(name) = object.name.clone() {
+            let key = ObjectKey::new(published_object_key(name.try_into()?)?)?;
+            if derived.contains(&key) { held.insert(key); }
+        }
+    }
+    Ok(held)
+}
+
+/// The catalog root that `image` of `database` opens, the position that it reaches, and the ancestor whose catalog a birth root
+/// names. An empty database opens none.
+fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_value::object::ObjectRef, Lsn, Option<Uuid>)> {
+    use plan_w34_step::{BornOn, continues_owner};
+    match image {
+        ColdRoot::Root(root) => Some((root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None)),
+        ColdRoot::Fork(fork) => {
+            let parent = continues_owner(BornOn::Fork, fork.catalog_owner() == fork.parent).then_some(fork.parent);
+            Some((fork.catalog_root(), Lsn(fork.at), parent))
+        }
+        // Erasure reaches every object the image was projected into through the imported catalog; an in-Cell
+        // successor reads that of the replacement it continues, which joins its ancestors.
+        ColdRoot::Imported(imported) => {
+            let owner = continues_owner(BornOn::Import, imported.owner == database).then_some(imported.owner);
+            Some((imported.catalog_root(), Lsn(0), owner))
+        }
+        ColdRoot::Empty { .. } => None,
     }
 }
 
@@ -948,16 +1007,7 @@ impl<'a> ErasePlan<'a> {
         let lost = image.as_ref().and_then(ColdRoot::lost);
         let published = matches!(image, Some(ColdRoot::Root(_)));
         let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
-        let (root, through, born_of) = match image {
-            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None),
-            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
-            // Erasure reaches every object the image was projected into through the imported catalog; an in-Cell
-            // successor reads that of the replacement it continues, which joins its ancestors.
-            Some(ColdRoot::Imported(imported)) => (
-                imported.catalog_root(), Lsn(0), (imported.owner != database).then_some(imported.owner),
-            ),
-            Some(ColdRoot::Empty { .. }) | None => return Ok(None),
-        };
+        let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image)) else { return Ok(None) };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
         let meta = self.storage.open_head(&catalog)?;
         let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));

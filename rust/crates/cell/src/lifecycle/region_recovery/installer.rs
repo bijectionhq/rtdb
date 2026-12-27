@@ -511,14 +511,7 @@ impl RegionalReplacementInstaller {
             Ok::<_, Infallible>(self.import_act(intent, cut, act).await.unwrap_or_else(Told::Failed))
         };
         let Ok(end) = drive(import_run::begin(), port).await;
-        end.map(|installed| installed.proof).map_err(|unfinished| match unfinished {
-            import_run::Unfinished::Refused(Why::Used) => used_id(intent.replacement),
-            import_run::Unfinished::Refused(Why::Elsewhere) => another_import(),
-            import_run::Unfinished::Overtaken => overtaken(intent.replacement),
-            import_run::Unfinished::Failed { why, wrote: false } => why,
-            import_run::Unfinished::Failed { why, wrote: true } => why.with_prior_use_unknown(),
-            import_run::Unfinished::Unsettled => unsettled(),
-        })
+        end.map(|installed| installed.proof).map_err(|unfinished| not_installed(intent.replacement, unfinished))
     }
 
     /// Carries out one act of the import. An error says nothing of whether a write landed.
@@ -600,6 +593,18 @@ impl RegionalReplacementInstaller {
             self.history.release(intent.replacement, &held).await?;
         }
         Ok(())
+    }
+}
+
+fn not_installed(replacement: Uuid, unfinished: import_run::Unfinished<Anomaly>) -> Anomaly {
+    use import_run::Unfinished;
+    match unfinished {
+        Unfinished::Refused(Why::Used) => used_id(replacement),
+        Unfinished::Refused(Why::Elsewhere) => another_import(),
+        Unfinished::Overtaken => overtaken(replacement),
+        Unfinished::Failed { why, wrote: false } => why,
+        Unfinished::Failed { why, wrote: true } => why.with_prior_use_unknown(),
+        Unfinished::Unsettled => unsettled(),
     }
 }
 

@@ -1,12 +1,12 @@
 use std::{borrow::Cow, collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, MapArray, NullArray, TimestampMicrosecondArray, UnionArray,
-    cast::AsArray, make_array, types::{ArrowPrimitiveType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type}};
+    cast::AsArray, make_array, types::{ArrowPrimitiveType, BinaryType, ByteArrayType, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Utf8Type}};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
-use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedGenericByteBuilder, FundedPrimitiveBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
@@ -16,11 +16,15 @@ use rtdb_value::column_type::ColumnKind;
 #[path = "selected_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selected_step;
+#[path = "selected_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selected_w34_step;
 
 use selected_step::{
     bitmap_bytes, defers_size, extends_span, fits_buffer, fixed_ceiling, is_clean_tail, layout_bytes, masked_places, next_offset,
     ranges_fit, sequence_ceiling, tells_fault, with_cell,
 };
+use selected_w34_step::{has_width, null_cell, payload_after};
 
 /// It dominates the fixed charges in `estimate_read_cell_bytes`, including each struct entry and sequence element.
 const READ_SLOT: usize = 1024 + 32 * (std::mem::size_of::<Value>() + std::mem::size_of::<String>());
@@ -257,113 +261,121 @@ fn plain_cells<'a, E: EncodedEvent, T: 'a>(
 ) -> impl Iterator<Item = Option<Option<T>>> + 'a {
     events.iter().map(move |&event| {
         match event.put_column(target.name()) {
-            Some(PutColumn::Stored(field, array, row)) if field.metadata().is_empty()
-                && field.data_type() == target.data_type() && array.data_type() == target.data_type()
-                && row < array.len() => {
-                    if array.is_valid(row) { Some(Some(stored(array, row))) }
-                    else { target.is_nullable().then_some(None) }
-                }
-            Some(PutColumn::Absent) => target.is_nullable().then_some(None),
-            None => match event.put_cell(target.name(), logical).ok()? {
-                Cow::Borrowed(Value::Null) => target.is_nullable().then_some(None),
-                Cow::Borrowed(value) => scalar(value).map(Some),
-                Cow::Owned(_) => None,
-            },
-            _ => None,
+            Some(PutColumn::Absent) => null_cell(target.is_nullable()),
+            Some(column) => stored_cell(column, target, &stored),
+            None => scalar_cell(event.put_cell(target.name(), logical), target.is_nullable(), &scalar),
         }
     })
+}
+
+/// The cell of a stored column of the target's own type, and none for any other.
+fn stored_cell<'a, T>(column: PutColumn<'a>, target: &Field, stored: &impl Fn(&'a dyn Array, usize) -> T) -> Option<Option<T>> {
+    match column {
+        PutColumn::Stored(field, array, row) if field.metadata().is_empty()
+            && field.data_type() == target.data_type() && array.data_type() == target.data_type()
+            && row < array.len() => {
+                if array.is_valid(row) { Some(Some(stored(array, row))) }
+                else { target.is_nullable().then_some(None) }
+            }
+        _ => None,
+    }
+}
+
+/// The cell of a value that lies in its document, and none for one that would have to be decoded first.
+fn scalar_cell<'a, T>(held: Result<Cow<'a, Value>>, nullable: bool, scalar: &impl Fn(&'a Value) -> Option<T>) -> Option<Option<T>> {
+    match held.ok()? {
+        Cow::Borrowed(Value::Null) => null_cell(nullable),
+        Cow::Borrowed(value) => scalar(value).map(Some),
+        Cow::Owned(_) => None,
+    }
 }
 
 pub(super) fn plain_leaf_column<E: EncodedEvent>(
     events: &[&E], target: &Field, logical: &LogicalType, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ArrayRef>> {
-    let ty = target.data_type();
-    if !target.metadata().is_empty() || !matches!(ty, DataType::Boolean | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(1..))
-        || !events.iter().any(|event| matches!(event.put_column(target.name()), Some(PutColumn::Stored(..))))
-    {
+    if !is_plain_leaf(target) || !events.iter().any(|event| matches!(event.put_column(target.name()), Some(PutColumn::Stored(..)))) {
         return Ok(None);
     }
-    let rows = events.len();
-    let credit = Credit::with_chunk(memory, 0);
-    macro_rules! variable_width {
-        ($builder:ty, $stored:expr, $scalar:expr) => {{
-            let cells = || plain_cells(events, target, logical, $stored, $scalar);
-            let Some(payload) = cells().try_fold(0usize, |bytes, cell| {
-                bytes.checked_add(cell?.map_or(0, |value| value.len()))
-            }) else { return Ok(None); };
-            if i32::try_from(payload).is_err() { return Ok(None); }
-            let mut output = match <$builder>::with_capacity(&credit, rows, payload) {
-                Ok(output) => output,
-                Err(error) if error.is_memory_exhausted() => return Ok(None),
-                Err(error) => return Err(error),
-            };
-            for cell in cells() {
-                let Some(cell) = cell else { return Ok(None); };
-                match output.append_option(cell) {
-                    Ok(()) => (),
-                    Err(error) if error.is_memory_exhausted() => return Ok(None),
-                    Err(error) => return Err(error),
-                }
-            }
-            output.finish()
-        }};
+    leaf_column(events, target, logical, &Credit::with_chunk(memory, 0)).transpose().map_or(Ok(None), funded)
+}
+
+fn is_plain_leaf(target: &Field) -> bool {
+    target.metadata().is_empty()
+        && matches!(target.data_type(), DataType::Boolean | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(1..))
+}
+
+/// The column of a plain leaf type, or none where a cell is not of that type.
+fn leaf_column<E: EncodedEvent>(
+    events: &[&E], target: &Field, logical: &LogicalType, credit: &Credit,
+) -> Result<Option<FundedColumn>> {
+    match target.data_type() {
+        DataType::Utf8 => byte_column::<Utf8Type, _, _>(
+            || plain_cells(events, target, logical, |array, row| array.as_string::<i32>().value(row), text_of), events.len(), credit),
+        DataType::Binary => byte_column::<BinaryType, _, _>(
+            || plain_cells(events, target, logical, |array, row| array.as_binary::<i32>().value(row), bytes_of), events.len(), credit),
+        DataType::Boolean => flag_column(events, target, logical, credit),
+        DataType::FixedSizeBinary(width) => fixed_column(events, target, logical, *width, credit),
+        _ => Ok(None),
     }
-    let built = match ty {
-        DataType::Utf8 => variable_width!(FundedStringBuilder, |array, row| array.as_string::<i32>().value(row), |value| {
-            if let Value::Utf8(text) = value { Some(text.as_str()) } else { None }
-        }),
-        DataType::Binary => variable_width!(FundedBinaryBuilder, |array, row| array.as_binary::<i32>().value(row), |value| {
-            if let Value::Binary(bytes) = value { Some(bytes.as_slice()) } else { None }
-        }),
-        DataType::Boolean => {
-            let cells = || plain_cells(events, target, logical, |array, row| array.as_boolean().value(row), |value| {
-                if let Value::Bool(value) = value { Some(*value) } else { None }
-            });
-            if !cells().all(|cell| cell.is_some()) { return Ok(None); }
-            let mut output = match FundedBooleanBuilder::with_capacity(&credit, rows) {
-                Ok(output) => output,
-                Err(error) if error.is_memory_exhausted() => return Ok(None),
-                Err(error) => return Err(error),
-            };
-            for cell in cells() {
-                let Some(cell) = cell else { return Ok(None); };
-                match output.append_option(cell) {
-                    Ok(()) => (),
-                    Err(error) if error.is_memory_exhausted() => return Ok(None),
-                    Err(error) => return Err(error),
-                }
-            }
-            output.finish()
-        }
-        DataType::FixedSizeBinary(width) => {
-            let cells = || plain_cells(events, target, logical, |array, row| array.as_fixed_size_binary().value(row), |value| {
-                if let Value::FixedSizeBinary(bytes) = value && bytes.len() == *width as usize {
-                    Some(bytes.as_slice())
-                } else { None }
-            });
-            if !cells().all(|cell| cell.is_some()) { return Ok(None); }
-            let mut output = match FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width) {
-                Ok(output) => output,
-                Err(error) if error.is_memory_exhausted() => return Ok(None),
-                Err(error) => return Err(error),
-            };
-            for cell in cells() {
-                let Some(cell) = cell else { return Ok(None); };
-                let res = match cell {
-                    Some(value) => output.append_value(value),
-                    None => output.append_null(),
-                };
-                match res {
-                    Ok(()) => (),
-                    Err(error) if error.is_memory_exhausted() => return Ok(None),
-                    Err(error) => return Err(error),
-                }
-            }
-            output.finish()
-        }
-        _ => return Ok(None),
+}
+
+fn text_of(value: &Value) -> Option<&str> {
+    if let Value::Utf8(text) = value { Some(text.as_str()) } else { None }
+}
+
+fn bytes_of(value: &Value) -> Option<&[u8]> {
+    if let Value::Binary(bytes) = value { Some(bytes.as_slice()) } else { None }
+}
+
+fn byte_column<T, V, I>(cells: impl Fn() -> I, rows: usize, credit: &Credit) -> Result<Option<FundedColumn>>
+where
+    T: ByteArrayType,
+    T::Offset: Send + Sync + std::panic::RefUnwindSafe + 'static,
+    V: AsRef<T::Native>,
+    I: Iterator<Item = Option<Option<V>>>,
+{
+    let length = |value: V| {
+        let native: &T::Native = value.as_ref();
+        let bytes: &[u8] = native.as_ref();
+        bytes.len()
     };
-    funded(built)
+    let Some(payload) = cells().try_fold(0usize, |total, cell| payload_after(total, cell?.map(length))) else { return Ok(None); };
+    let mut output = FundedGenericByteBuilder::<T>::with_capacity(credit, rows, payload)?;
+    for cell in cells() {
+        let Some(cell) = cell else { return Ok(None); };
+        output.append_option(cell)?;
+    }
+    output.finish().map(Some)
+}
+
+fn flag_column<E: EncodedEvent>(
+    events: &[&E], target: &Field, logical: &LogicalType, credit: &Credit,
+) -> Result<Option<FundedColumn>> {
+    let cells = || plain_cells(events, target, logical, |array, row| array.as_boolean().value(row), |value| {
+        if let Value::Bool(value) = value { Some(*value) } else { None }
+    });
+    if !cells().all(|cell| cell.is_some()) { return Ok(None); }
+    let mut output = FundedBooleanBuilder::with_capacity(credit, events.len())?;
+    for cell in cells() {
+        let Some(cell) = cell else { return Ok(None); };
+        output.append_option(cell)?;
+    }
+    output.finish().map(Some)
+}
+
+fn fixed_column<E: EncodedEvent>(
+    events: &[&E], target: &Field, logical: &LogicalType, width: i32, credit: &Credit,
+) -> Result<Option<FundedColumn>> {
+    let cells = || plain_cells(events, target, logical, |array, row| array.as_fixed_size_binary().value(row), move |value| {
+        if let Value::FixedSizeBinary(bytes) = value && has_width(bytes.len(), width) { Some(bytes.as_slice()) } else { None }
+    });
+    if !cells().all(|cell| cell.is_some()) { return Ok(None); }
+    let mut output = FundedFixedSizeBinaryBuilder::with_capacity(credit, events.len(), width)?;
+    for cell in cells() {
+        let Some(cell) = cell else { return Ok(None); };
+        output.append_option(cell)?;
+    }
+    output.finish().map(Some)
 }
 
 fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: usize) -> bool {

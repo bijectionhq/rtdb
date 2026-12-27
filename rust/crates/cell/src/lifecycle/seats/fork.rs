@@ -35,6 +35,8 @@ use super::*;
 mod fork_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_w34_step;
 use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
@@ -71,6 +73,10 @@ struct Preparing<'a> {
 
 fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
+}
+
+fn conflict() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
 }
 
 /// Refuses a fork that names itself as its parent, and a continuation that takes a filter.
@@ -236,8 +242,7 @@ impl Seats {
         record: &mut Option<futures::future::BoxFuture<'_, Result<()>>>,
     ) -> Result<bear_run::Told<ArmedForkEdge, (Bytes, RootBasis), rtdb_log::scoped_head::HeadObservation, Anomaly>> {
         use bear_run::{Act, Told};
-        let Preparing { child, fork, selection, version, parent_log, .. } = *preparing;
-        let parent = fork.parent;
+        let Preparing { child, fork, .. } = *preparing;
         Ok(match act {
             // The timer of a refused preparation ends by itself.
             Act::Arm => {
@@ -249,6 +254,19 @@ impl Seats {
                 self.records.require_open_route_pool(&self.cell, &self.pool).await?;
                 Told::PoolOpen
             }
+            behind => self.prepare_behind_edge(preparing, behind, record).await?,
+        })
+    }
+
+    /// Opens the edge of a preparation, and judges its parent and takes its id behind that.
+    async fn prepare_behind_edge(
+        &self, preparing: &Preparing<'_>, act: bear_run::Act<ArmedForkEdge, (Bytes, RootBasis)>,
+        record: &mut Option<futures::future::BoxFuture<'_, Result<()>>>,
+    ) -> Result<bear_run::Told<ArmedForkEdge, (Bytes, RootBasis), rtdb_log::scoped_head::HeadObservation, Anomaly>> {
+        use bear_run::{Act, Told};
+        let Preparing { child, fork, version, parent_log, .. } = *preparing;
+        let parent = fork.parent;
+        Ok(match act {
             Act::Open => Told::Opened(self.arm_fork_edge(parent, child, false).await?),
             Act::Judge(edge) => match self.forkable_parent(parent, parent_log, version).await {
                 Ok(_) => Told::Admitted(edge),
@@ -261,6 +279,17 @@ impl Seats {
                     Err(why) => Told::Refused { edge, why },
                 },
             },
+            birth => self.prepare_birth(preparing, birth).await,
+        })
+    }
+
+    /// Writes the image of a preparation whose id is taken, creates its head, and closes the edge behind either outcome.
+    async fn prepare_birth(
+        &self, preparing: &Preparing<'_>, act: bear_run::Act<ArmedForkEdge, (Bytes, RootBasis)>,
+    ) -> bear_run::Told<ArmedForkEdge, (Bytes, RootBasis), rtdb_log::scoped_head::HeadObservation, Anomaly> {
+        use bear_run::{Act, Told};
+        let Preparing { child, fork, selection, .. } = *preparing;
+        match act {
             Act::Write(edge) => match self.stage_fork(preparing).await {
                 Ok(image) => Told::Written(edge, image),
                 Err(why) => Told::Refused { edge, why },
@@ -279,7 +308,8 @@ impl Seats {
                 self.abort_fork_edge(&edge).await;
                 Told::GivenUp
             }
-        })
+            Act::Arm | Act::AskPool | Act::Open | Act::Judge(_) | Act::Record(_) => Told::Odd,
+        }
     }
 
     /// Writes the birth image of a prepared fork under a staging attempt of its own.
@@ -990,9 +1020,6 @@ impl Seats {
 impl Seats {
     /// Checks the occupied child's signed birth or registered birth image against the discard request.
     pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
-        let conflict = || {
-            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
-        };
         let log = self.log(child);
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
         let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
@@ -1018,25 +1045,41 @@ impl Seats {
             }
             return Ok(VerifiedDiscardBirth::Sealed(birth.encode()?));
         }
-        let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let registered = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::current(
-            buffers.object_store().as_ref(), child.0,
-        ).await?.ok_or_else(conflict)?;
-        let image = registered.image();
-        let basis = match &observed.head.value {
+        self.unsigned_discard_birth(child, target, requested, &observed.head.value, &feed_key).await
+    }
+
+    /// The registered birth image of a child whose head carries no signed birth.
+    async fn registered_birth(&self, child: Db) -> Result<RegisteredForkBirth> {
+        let buffers = self.databases.opener().buffers();
+        RegisteredForkBirth::current(buffers.object_store().as_ref(), child.0).await?.ok_or_else(conflict)
+    }
+
+    /// The basis on which `head` stands over the birth image. None where it stands over another root.
+    fn birth_basis<'a>(head: &'a Head, image: &RootImage, feed_key: &FeedKey) -> Option<&'a RootBasis> {
+        let basis = match head {
             Head::Cold(cold) if cold.root == image.root => &cold.basis,
-            Head::Hot { genesis, .. } if genesis.feed_key == feed_key => match &genesis.predecessor {
-                Predecessor::Root { basis, digest, through, .. }
-                    if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,
-                _ => return Err(conflict()),
-            },
-            Head::End { root, end, basis, .. } if *end == image.through
-                && root.as_ref().is_none_or(|root| root == &image.root) => basis,
-            _ => return Err(conflict()),
+            Head::Hot { genesis, .. } if genesis.feed_key == *feed_key => return Self::hot_birth_basis(&genesis.predecessor, image),
+            Head::End { root, end, basis, .. } if fork_w34_step::ended_over_image(
+                *end == image.through, root.as_ref().map(|root| root == &image.root),
+            ) => basis,
+            _ => return None,
         };
-        let fork = registered.fork();
+        Some(basis)
+    }
+
+    fn hot_birth_basis<'a>(predecessor: &'a Predecessor, image: &RootImage) -> Option<&'a RootBasis> {
+        let basis = match predecessor {
+            Predecessor::Root { basis, digest, through, .. }
+                if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,
+            _ => return None,
+        };
+        Some(basis)
+    }
+
+    /// Refuses a registered birth on another basis, of another parent, of a declared loss, or with another selection.
+    fn require_ordered_birth(child: Db, target: &ForkDiscardTarget, registered: &RegisteredForkBirth, basis: &RootBasis) -> Result<()> {
         use rtdb_fold_persisted::durable_roots::ForkCut;
+        let (image, fork) = (registered.image(), registered.fork());
         if basis != &image.basis || fork.parent != target.parent.0 || matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
             return Err(conflict());
         }
@@ -1051,6 +1094,17 @@ impl Seats {
         if time_micros != target.cut.time_micros || fork.filtered.is_some() != target.filtered {
             return Err(conflict());
         }
+        Ok(())
+    }
+
+    /// Checks the registered birth image of a child without a signed birth, and gives the cut of its root.
+    async fn unsigned_discard_birth(
+        &self, child: Db, target: &ForkDiscardTarget, requested: Version, head: &Head, feed_key: &FeedKey,
+    ) -> Result<VerifiedDiscardBirth> {
+        let registered = self.registered_birth(child).await?;
+        let image = registered.image();
+        let basis = Self::birth_basis(head, image, feed_key).ok_or_else(conflict)?;
+        Self::require_ordered_birth(child, target, &registered, basis)?;
         let folded = self.fold_fork_birth(&registered).await?;
         if folded.inherited_birth_version() != Some(requested) {
             return Err(conflict());

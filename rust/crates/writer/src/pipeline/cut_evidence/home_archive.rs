@@ -47,40 +47,9 @@ impl HomeArchive {
         let owner = single_log_scope_owner(window, hint)?;
         let limit = through.min(home.cut().basis.version());
         let top = Version(step::applied_top(through.0, applied.0));
-        let marker = Version(home.meta.newest_incarnation());
-        let idle = if home_step::shows_time_alone(partial, after.0, limit.0, top.0) {
-            let checkpoint = self.idle_time_checkpoint().await?;
-            self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)
-                .await?.filter(|frame| time_folded(&frame.opening.header, home))
-        } else {
-            None
-        };
-        let (version, frame) = match idle {
-            Some(frame) => (Version(frame.open().map_err(Invalid::anomaly)?.version), frame),
-            None => {
-                let cut = single_log_page_cut(after, limit, partial).ok_or_else(missing)?;
-                let frame = self.home_certificate_frame(cut).await?.ok_or_else(missing)?;
-                (cut, frame)
-            }
-        };
+        let (version, frame) = self.page_frame(home, through, after, limit, top, partial).await?;
         home.check_not_undone(version.0)?;
-        let header = &frame.opening.header;
-        let judged = |proving| home_step::judges_itself(proving).then_some(SingleLogTimeWitness::Judge);
-        let proving = Proving {
-            timed: header.system_time()?.is_some(), folded: time_folded(header, home), version: version.0,
-            restored: home.meta.incarnation_at(version.0), at: None, checkpoint: None,
-        };
-        let witness = if let Some(judge) = judged(proving) {
-            Some(judge)
-        } else {
-            let checkpoint = self.idle_time_checkpoint().await?;
-            let at = header.coordinates()?.lsn(version).map(|at| at.0);
-            match judged(Proving { at, checkpoint: checkpoint.map(|through| through.0), ..proving }) {
-                Some(judge) => Some(judge),
-                None => self.latest_home_certificate_frame(home, version, Version(proving.restored), checkpoint).await?
-                    .map(|frame| SingleLogTimeWitness::OwnerFrame(Box::new(frame))),
-            }
-        };
+        let witness = self.page_witness(home, version, &frame.opening.header).await?;
         let mut client = ClientState::default();
         let kind = ReadKind::OwnerPage { after: after.0, owner, witness: witness.clone() };
         let verified = certificate::verify_single_log_owner_cut(
@@ -89,6 +58,46 @@ impl HomeArchive {
         ).map_err(Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
         Ok(CertifiedHomePage { version, frame, witness, owner })
+    }
+
+    /// The version that a page shows and its frame: that of a later time alone where the page has no commit left, else its cut.
+    async fn page_frame(
+        &self, home: &HeadState, through: Version, after: Version, limit: Version, top: Version, partial: bool,
+    ) -> Result<(Version, certificate::SealedFrame)> {
+        let missing = || owner_certificate_required(through);
+        let marker = Version(home.meta.newest_incarnation());
+        let idle = if home_step::shows_time_alone(partial, after.0, limit.0, top.0) {
+            let checkpoint = self.idle_time_checkpoint().await?;
+            self.latest_home_certificate_frame(home, top, limit.max(after).max(marker), checkpoint)
+                .await?.filter(|frame| time_folded(&frame.opening.header, home))
+        } else {
+            None
+        };
+        if let Some(frame) = idle {
+            return Ok((Version(frame.open().map_err(Invalid::anomaly)?.version), frame));
+        }
+        let cut = single_log_page_cut(after, limit, partial).ok_or_else(missing)?;
+        let frame = self.home_certificate_frame(cut).await?.ok_or_else(missing)?;
+        Ok((cut, frame))
+    }
+
+    /// What proves the time of a page at `version`: its own record, where that can be judged, else the newest one that can.
+    async fn page_witness(
+        &self, home: &HeadState, version: Version, header: &rtdb_history::frame_header::FrameHeader,
+    ) -> Result<Option<SingleLogTimeWitness>> {
+        let judged = |proving| home_step::judges_itself(proving).then_some(SingleLogTimeWitness::Judge);
+        let proving = Proving {
+            timed: header.system_time()?.is_some(), folded: time_folded(header, home), version: version.0,
+            restored: home.meta.incarnation_at(version.0), at: None, checkpoint: None,
+        };
+        if let Some(judge) = judged(proving) { return Ok(Some(judge)); }
+        let checkpoint = self.idle_time_checkpoint().await?;
+        let at = header.coordinates()?.lsn(version).map(|at| at.0);
+        if let Some(judge) = judged(Proving { at, checkpoint: checkpoint.map(|through| through.0), ..proving }) {
+            return Ok(Some(judge));
+        }
+        Ok(self.latest_home_certificate_frame(home, version, Version(proving.restored), checkpoint).await?
+            .map(|frame| SingleLogTimeWitness::OwnerFrame(Box::new(frame))))
     }
 
     async fn idle_time_checkpoint(&self) -> Result<Option<Lsn>> {
@@ -132,11 +141,7 @@ impl HomeArchive {
         for at in (1..=end.0).rev().map(Lsn) {
             let Some(frame) = self.source.frame(&self.log, at).await? else { continue };
             let Some((version, time)) = admit_aligned_frame(&frame)? else { continue };
-            let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
-                && frame.frame.opening.header.idle_witness().is_some();
-            let record = Candidate {
-                version: version.0, tells_time: time.is_some() || idle, undone: home.meta.undone_restore(version.0).is_some(),
-            };
+            let record = candidate(home, at, &frame, version, time, idle_through);
             match home_step::picks(record, floor.0, after.0, through.0) {
                 Pick::Take => return as_certificate_frame(frame).map(Some),
                 Pick::Older => {}
@@ -145,6 +150,19 @@ impl HomeArchive {
         }
         Ok(None)
     }
+}
+
+/// What the search for a time looks at in the record at `at`. A record that only witnesses a time tells it once a root covers it.
+#[allow(clippy::let_and_return, reason = "The shell gate reads the record as one named value.")]
+fn candidate(
+    home: &HeadState, at: Lsn, frame: &SealedFrame, version: Version, time: Option<Timestamp>, idle_through: Option<Lsn>,
+) -> Candidate {
+    let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
+        && frame.frame.opening.header.idle_witness().is_some();
+    let record = Candidate {
+        version: version.0, tells_time: time.is_some() || idle, undone: home.meta.undone_restore(version.0).is_some(),
+    };
+    record
 }
 
 /// Whether the head has taken in the time that `header` only witnessed.

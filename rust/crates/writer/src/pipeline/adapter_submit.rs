@@ -8,7 +8,7 @@ use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::Refusal;
+use logkeeper_contract::{Lsn, Refusal, SegmentRef};
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::transact::{Receipt, GuardedWrite};
@@ -213,6 +213,13 @@ impl WriteView<'_> {
         }
         let stand = seat.stand();
         let Some((holding, holding_end)) = stand.segment_holding(at) else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
+        self.seal_in(seat, holding, holding_end, at).await
+    }
+
+    /// The seal of the batch that holds `at` in the segment `holding`, which ends at `holding_end` where a later one follows.
+    async fn seal_in(
+        &self, seat: &rtdb_log::segment_log::SeatedLog, holding: &SegmentRef, holding_end: Option<Lsn>, at: Lsn,
+    ) -> Result<Option<WriterSeal>> {
         let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
         let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
         match seat.writer.committed_seal_holding(at).await {

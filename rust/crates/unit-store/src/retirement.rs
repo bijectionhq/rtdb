@@ -110,7 +110,6 @@ impl ObjectRetirement {
     }
 
     async fn pay(&self, store: &UnitStore, key: &ObjectKey, family: KeyFamily, request: Request) -> Result<()> {
-        use pay_run::Refusal;
         let register = &admission_key(key)?;
         let payment = &Admission::payment(Admission::read(store, register).await?, request);
         let port = |ask| async move {
@@ -118,7 +117,13 @@ impl ObjectRetirement {
             Ok::<_, Infallible>(told.unwrap_or_else(pay_run::Told::Failed))
         };
         let Ok(end) = drive(pay_run::begin(payment, family.ships_to_recovery()), port).await;
-        end.map_err(|refusal| match refusal {
+        end.map_err(|refusal| Self::unpaid(key, register, refusal))
+    }
+
+    /// Why the payment for `key` did not settle `register`.
+    fn unpaid(key: &ObjectKey, register: &ObjectKey, refusal: pay_run::Refusal<Anomaly>) -> Anomaly {
+        use pay_run::Refusal;
+        match refusal {
             Refusal::Unrecorded => Error::MissingObject(register.to_string()).into(),
             Refusal::NotClosed => Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no closed retirement reservation")),
             Refusal::NoCopy => Error::InvalidKey(key.to_string()).into(),
@@ -126,7 +131,7 @@ impl ObjectRetirement {
             Refusal::Changed => Error::ConflictingObject(key.to_string()).into(),
             Refusal::Failed(error) => error,
             Refusal::Stray => Anomaly::from_code(OBJECT_HELD, format!("The retirement of {key} lost its place; repeat it")),
-        })
+        }
     }
 
     /// Carries out one act of a payment. This node's sealed copy of `key` is dropped before the erase, and again before each
@@ -222,6 +227,18 @@ const ADMISSION_READS: usize = 16;
 
 /// The register that holds the admission encoded as `record`.
 fn stored(record: Vec<u8>) -> Bytes { retirement_step::tagged_record(ADMISSION_REGISTER, record).into() }
+
+fn lost_send(object: &ObjectKey) -> Error {
+    Error::Remote { key: object.to_string(), message: "the send of this object lost its place".into() }
+}
+
+/// Why no receipt came of a send of `object`.
+fn unsent(object: &ObjectKey, refusal: send_run::Refusal<Error>) -> Error {
+    match refusal {
+        send_run::Refusal::Failed(error) => error,
+        send_run::Refusal::Stray => lost_send(object),
+    }
+}
 
 fn closed_name(object: &ObjectKey) -> Error {
     Anomaly::from_code(ADMISSION_CLOSED, format!("Admission has closed for {object}")).into()
@@ -405,8 +422,7 @@ impl UnitStore {
     /// Cancellation, process loss and an unknown reply leave the send counted. A later successful retry accounts only for its
     /// own send, even when it found the expected bytes.
     pub(crate) async fn store_announced<T, F: Future<Output = StorageResult<T>>>(&self, object: &ObjectKey, send: F) -> StorageResult<T> {
-        use send_run::{Ask, Refusal, Told};
-        let lost = || Error::Remote { key: object.to_string(), message: "the send of this object lost its place".into() };
+        use send_run::{Ask, Told};
         let port = |(ask, mut send): (Ask, Option<F>)| async move {
             let told = match ask {
                 Ask::Announce => self.change_admission(object, Change::Send).await.map(|()| Told::Done),
@@ -416,17 +432,14 @@ impl UnitStore {
                         Ok(receipt) => Told::Stored(receipt),
                         Err(error) => Told::NotStored { unknown: error.is_unknown_write(), error },
                     },
-                    None => Told::NotStored { error: lost(), unknown: true },
+                    None => Told::NotStored { error: lost_send(object), unknown: true },
                 }),
                 Ask::CountOff => self.change_admission(object, Change::Answer).await.map(|()| Told::Done),
             };
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), send))
         };
         let Ok((end, _)) = drive(lent(send_run::begin(), Some(send)), port).await;
-        end.map_err(|refusal| match refusal {
-            Refusal::Failed(error) => error,
-            Refusal::Stray => lost(),
-        })
+        end.map_err(|refusal| unsent(object, refusal))
     }
 
     /// Every admission, including the first, installs a positive revision.

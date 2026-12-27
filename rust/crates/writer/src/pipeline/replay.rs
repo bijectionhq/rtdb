@@ -15,16 +15,20 @@ use evidence_step::{Delivery, Judged, Witness};
 use kept::{Keeps, Stopped, kept};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result}};
 
-use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::Health};
+use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, Occupant}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kept;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_w34_step;
 
 /// Whether `error` says that the log holds another history than the applied one.
 fn contradicts(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Fault(FaultKind::Regressed) | Kind::Interrupted(InterruptedKind::Equivocated))
+    replay_w34_step::tells_other_history(
+        matches!(error.kind, Kind::Fault(FaultKind::Regressed)), matches!(error.kind, Kind::Interrupted(InterruptedKind::Equivocated)),
+    )
 }
 
 impl<T> Recorded<T> {
@@ -279,29 +283,34 @@ impl WriterCore {
             match state.verify_unchanged_head(&self.db_log).await {
                 Ok(Some(end)) => return Ok(Some(end)),
                 Ok(None) => (),
-                Err(error) => return Err(match kept(Stopped::Failed { prefix: true, contradicts: contradicts(&error) }) {
-                    Keeps::Fault => self.fail_regressed(error),
-                    Keeps::Prefix | Keeps::Nothing => error,
-                }),
+                Err(error) => return Err(self.refused_tip(error)),
             }
         }
         // A cancelled replay drops the prefix and its writer together.
         let (previous, occupant) = self.seat.phase.take_prefix();
+        self.replay_from(end, previous, occupant).await
+        }).await
+    }
+
+    /// The refusal of the held tip. A log that contradicts it withdraws the writer for good.
+    fn refused_tip(&mut self, error: Anomaly) -> Anomaly {
+        match kept(Stopped::Failed { prefix: true, contradicts: contradicts(&error) }) {
+            Keeps::Fault => self.fail_regressed(error),
+            Keeps::Prefix | Keeps::Nothing => error,
+        }
+    }
+
+    /// Goes on from the prefix that was taken out, and puts its writer back beside what the replay leaves.
+    async fn replay_from(
+        &mut self, end: Option<Lsn>, previous: Option<Committed>, occupant: Option<Occupant>,
+    ) -> Result<Option<FreshEnd>> {
         let class = if evidence_step::is_foreground(occupant.as_ref().map(|occupant| occupant.serves())) {
             IoClass::Foreground
         } else {
             IoClass::Replay
         };
-        let mut catalogs = self.catalogs.clone();
-        catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
         let observed = self.db_log.observe();
-        let result = match end {
-            Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await
-                .map(|replayed| (replayed, None)),
-            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await
-                .map(|(replayed, end)| (replayed, Some(end))),
-        };
-        let (replayed, end) = match result {
+        let (replayed, end) = match self.read_log(end, previous, class).await {
             Ok(replayed) => replayed,
             Err(error) => {
                 let error = self.keep_replayed(error);
@@ -315,16 +324,33 @@ impl WriterCore {
         }
         self.install_committed(replayed, observed).await?;
         self.seat.phase.reoccupy(occupant);
-        if let Some(state) = self.seat.phase.ready() {
-            let captured = state.capture_basis(state.transactions.head().clone())?;
-            if let Some(writer) = self.seat.phase.writer_mut()
-                && writer.pipeline.durable().cut() == captured.cut()
-            {
-                writer.pipeline.rebase_acknowledged(captured)?;
-            }
-        }
+        self.rebase_writer()?;
         Ok(end)
-        }).await
+    }
+
+    /// Reads the log through `end`, or through the end that a fresh round answers, which it then gives as well.
+    async fn read_log(
+        &self, end: Option<Lsn>, previous: Option<Committed>, class: IoClass,
+    ) -> std::result::Result<(Committed, Option<FreshEnd>), ReplayError> {
+        let mut catalogs = self.catalogs.clone();
+        catalogs.store = Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
+        let retention = self.options.adapter_receipt_retention;
+        match end {
+            Some(end) => Committed::read_through(&self.db_log, &catalogs, retention, end, previous).await.map(|replayed| (replayed, None)),
+            None => Committed::read_head(&self.db_log, &catalogs, retention, previous).await.map(|(replayed, end)| (replayed, Some(end))),
+        }
+    }
+
+    /// Gives a writer whose acknowledged cut is the installed one the basis of the installed prefix.
+    fn rebase_writer(&mut self) -> Result<()> {
+        let Some(state) = self.seat.phase.ready() else { return Ok(()) };
+        let captured = state.capture_basis(state.transactions.head().clone())?;
+        if let Some(writer) = self.seat.phase.writer_mut()
+            && writer.pipeline.durable().cut() == captured.cut()
+        {
+            writer.pipeline.rebase_acknowledged(captured)?;
+        }
+        Ok(())
     }
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {

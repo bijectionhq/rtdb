@@ -285,16 +285,34 @@ impl<'a> FeedReader<'a> {
     /// took the put, or a reader of labels is to be told of an erase by an older put that he could read.
     async fn page_histories(&mut self, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
         if iids.is_empty() { return Ok(Vec::new()); }
-        let Some(window) = self.needs.window else {
-            let sources = self.sources(selection(iids)).await?;
-            return Ok(self.histories(&sources, iids).await?.into_iter().map(|(events, _)| events).collect());
-        };
+        match self.needs.window {
+            Some(window) => self.windowed_histories(iids, window).await,
+            None => self.whole_histories(iids).await,
+        }
+    }
+
+    async fn whole_histories(&mut self, iids: &[Iid]) -> Result<Vec<Vec<StoredEvent>>> {
+        let sources = self.sources(selection(iids)).await?;
+        Ok(self.histories(&sources, iids).await?.into_iter().map(|(events, _)| events).collect())
+    }
+
+    async fn windowed_histories(&mut self, iids: &[Iid], window: FeedWindow) -> Result<Vec<Vec<StoredEvent>>> {
         let before = self.charge.bytes;
         let charge = &mut self.charge;
         let read = self.reader.page_histories(self.table, iids, window, self.columns.as_deref(), &mut |event| charge.hold(feed_event_bytes(event)?)).await?;
         // Each event is charged again as its row takes it.
         self.release_since(before);
+        let (mut rows, whole) = self.windowed_rows(iids, read)?;
+        if whole.is_empty() { return Ok(rows); }
+        for (iid, events) in whole.iter().zip(self.whole_histories(&whole).await?) {
+            let index = iids.binary_search(iid).map_err(|_| inconsistent_key())?;
+            *numbered_mut(&mut rows, index)? = events;
+        }
+        Ok(rows)
+    }
 
+    /// The rows that the windowed read settles, with the ids of those that have to be read whole. Such a row stays empty here.
+    fn windowed_rows(&mut self, iids: &[Iid], read: Vec<visible::BelievedHistory>) -> Result<(Vec<Vec<StoredEvent>>, Vec<Iid>)> {
         // An entry whose rows the masks left in the ledger lies before the window: a feed that starts before it reads them
         // first, and `RangeErasures::new` refuses one that did not. No file holds a row of such an entry any more.
         let erased = self.reader.snapshot.lineage_erasures().named_rows(self.table, |_| false).ok().flatten();
@@ -312,13 +330,7 @@ impl<'a> FeedReader<'a> {
             for event in history.into_events() { row.take(needs, event, &mut self.charge, pool)?; }
             rows.push(row.finish(needs, &mut self.charge, pool)?.0);
         }
-        if whole.is_empty() { return Ok(rows); }
-        let sources = self.sources(selection(&whole)).await?;
-        for (iid, (events, _)) in whole.iter().zip(self.histories(&sources, &whole).await?) {
-            let index = iids.binary_search(iid).map_err(|_| inconsistent_key())?;
-            *numbered_mut(&mut rows, index)? = events;
-        }
-        Ok(rows)
+        Ok((rows, whole))
     }
 
     /// Gives back what was charged since the charge stood at `before`.
@@ -465,20 +477,10 @@ impl<'a> FeedReader<'a> {
         mut self, bounds: &[(Vec<u8>, Option<Vec<u8>>)], owner: Option<rtdb_domain::cell::CellRange>,
     ) -> Result<FeedRanges> {
         let owned = owned_iids(owner)?;
-        let mut held = bounds.len().saturating_mul(128)
-            .saturating_add(bounds.iter().map(|(lo, _)| lo.len()).max().unwrap_or(0).saturating_mul(4));
-        let mut scratch = self.reader.memory.reserve(held)?;
+        let held = nomination_room(bounds);
+        let scratch = self.reader.memory.reserve(held)?;
         let row_iids = self.reader.snapshot.row_iids(self.table)?;
-        let mut routes = Vec::with_capacity(bounds.len());
-        let mut intervals = Vec::with_capacity(bounds.len());
-        for (lo, hi) in bounds {
-            let hi = hi.as_deref().unwrap_or_default();
-            let Some(route) = route(&row_iids, owned, lo, hi) else { continue };
-            routes.push(route);
-            intervals.push((lo.as_slice(), hi));
-        }
-        merge_routes(&mut routes);
-        merge_intervals(&mut intervals);
+        let (routes, intervals) = routed(&row_iids, owned, bounds);
         if routes.is_empty() { return Ok(FeedRanges { rows: Vec::new(), bytes: 0 }); }
         if routes.iter().all(|(lo, hi)| lo == hi) {
             let iids = routes.iter().map(|(iid, _)| *iid).collect::<Vec<_>>();
@@ -486,44 +488,53 @@ impl<'a> FeedReader<'a> {
             let rows = self.addressed(histories, &intervals, |_| true)?;
             return self.finish(rows);
         }
-        let mut keys = BTreeMap::<Iid, Nomination>::new();
+        self.nominated(&routes, &intervals, Nominations { keys: BTreeMap::new(), held, scratch }).await
+    }
+
+    /// Finds the rows whose puts name a key in `intervals`, then reads their histories from the same sources.
+    async fn nominated(
+        mut self, routes: &[(Iid, Iid)], intervals: &[(&[u8], &[u8])], mut nominations: Nominations,
+    ) -> Result<FeedRanges> {
         let table = self.table;
-        let selection = EventSelection::Intervals { iids: &routes, keys: &intervals };
+        let selection = EventSelection::Intervals { iids: routes, keys: intervals };
         let sources = self.sources(selection).await?;
         let charge = &mut self.charge;
         self.reader.visit_feed(table, selection, &sources.cold, Some(&self.identity), &self.identity,
-            &mut |event| {
-                let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-                let iid = event.iid;
-                let id = cells.get("_id").ok_or_else(inconsistent_key)?;
-                let key = match index_key(id) {
-                    Some(key) => key,
-                    None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => &iid.0,
-                    None => return Err(unordered_id(table)),
-                };
-                if !contains(&intervals, key) { return Ok(()); }
-                if let Some(previous) = keys.get_mut(&iid) {
-                    if previous.key.as_slice() != key { return Err(inconsistent_key()); }
-                    previous.puts = step::one_more(previous.puts).ok_or_else(inconsistent_key)?;
-                } else {
-                    held = held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
-                    grow(&mut scratch, held)?;
-                    charge.hold(key.len())?;
-                    keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
-                }
-                Ok(())
-            }).await?;
-        let iids = keys.keys().copied().collect::<Vec<_>>();
+            &mut |event| nominations.nominate(&event, table, intervals, charge)).await?;
+        let iids = nominations.keys.keys().copied().collect::<Vec<_>>();
         let histories = self.histories(&sources, &iids).await?;
         self.charge.hold(iids.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(iids.len());
         for (iid, (events, puts)) in iids.into_iter().zip(histories) {
-            let nomination = keys.remove(&iid).ok_or_else(inconsistent_key)?;
+            let nomination = nominations.keys.remove(&iid).ok_or_else(inconsistent_key)?;
             nomination.confirm(iid, &events, puts)?;
             rows.push((nomination.key, events));
         }
         self.finish(rows)
     }
+}
+
+/// The room that the routes and intervals of `bounds` take before a row is nominated.
+fn nomination_room(bounds: &[(Vec<u8>, Option<Vec<u8>>)]) -> usize {
+    bounds.len().saturating_mul(128)
+        .saturating_add(bounds.iter().map(|(lo, _)| lo.len()).max().unwrap_or(0).saturating_mul(4))
+}
+
+/// The merged ids and keys of every interval of `bounds` that has a route.
+fn routed<'b>(
+    row_iids: &RowIids, owned: (Iid, Iid), bounds: &'b [(Vec<u8>, Option<Vec<u8>>)],
+) -> (Vec<(Iid, Iid)>, Vec<(&'b [u8], &'b [u8])>) {
+    let mut routes = Vec::with_capacity(bounds.len());
+    let mut intervals = Vec::with_capacity(bounds.len());
+    for (lo, hi) in bounds {
+        let hi = hi.as_deref().unwrap_or_default();
+        let Some(route) = route(row_iids, owned, lo, hi) else { continue };
+        routes.push(route);
+        intervals.push((lo.as_slice(), hi));
+    }
+    merge_routes(&mut routes);
+    merge_intervals(&mut intervals);
+    (routes, intervals)
 }
 
 /// The ids of the rows in the cells that `owner` holds, all of them without one.
@@ -615,6 +626,48 @@ fn place_bounds(row_iids: &RowIids, place: &[u8], hi: &[u8]) -> Option<std::ops:
         return Some(first..=last);
     }
     None
+}
+
+/// The rows that a first pass over the sources found within the bounds, with the room that they take.
+struct Nominations {
+    keys: BTreeMap<Iid, Nomination>,
+    held: usize,
+    scratch: Arc<MemoryReservation>,
+}
+
+impl Nominations {
+    /// Counts a put whose key lies in `intervals` for its row.
+    fn nominate(
+        &mut self, event: &StoredEvent, table: &TableRef, intervals: &[(&[u8], &[u8])], charge: &mut Charge<'_>,
+    ) -> Result<()> {
+        let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+        let key = ordered_key(cells.get("_id").ok_or_else(inconsistent_key)?, &event.iid, table, intervals)?;
+        if !contains(intervals, key) { return Ok(()); }
+        self.count(event.iid, key, charge)
+    }
+
+    /// Charges the first put of a row before it is kept. Each later one has to name the same key.
+    fn count(&mut self, iid: Iid, key: &[u8], charge: &mut Charge<'_>) -> Result<()> {
+        if let Some(previous) = self.keys.get_mut(&iid) {
+            if previous.key.as_slice() != key { return Err(inconsistent_key()); }
+            previous.puts = step::one_more(previous.puts).ok_or_else(inconsistent_key)?;
+            return Ok(());
+        }
+        self.held = self.held.saturating_add(256 + size_of::<Iid>() + size_of::<Vec<StoredEvent>>());
+        grow(&mut self.scratch, self.held)?;
+        charge.hold(key.len())?;
+        self.keys.insert(iid, Nomination { key: key.to_vec(), puts: 1 });
+        Ok(())
+    }
+}
+
+/// The bytes that order a row among `intervals`. An id without an order is taken only where every key is asked for.
+fn ordered_key<'e>(id: &'e Value, iid: &'e Iid, table: &TableRef, intervals: &[(&[u8], &[u8])]) -> Result<&'e [u8]> {
+    match index_key(id) {
+        Some(key) => Ok(key),
+        None if intervals.iter().all(|(lo, hi)| lo.is_empty() && hi.is_empty()) => Ok(&iid.0),
+        None => Err(unordered_id(table)),
+    }
 }
 
 struct Nomination {

@@ -417,33 +417,53 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
     }
 }
 
-/// Adds what a lowered node holds besides its own type.
+/// Adds what a lowered node holds besides its own type. Each kind of node is counted in one of the two halves.
 fn add_lowered(bytes: usize, node: &LoweredNode) -> Result<usize> {
+    add_stated(add_operands(bytes, node)?, node)
+}
+
+/// Adds the operands of a node that computes over other nodes.
+fn add_operands(bytes: usize, node: &LoweredNode) -> Result<usize> {
     match node {
-        LoweredNode::Literal { value, .. } => add_size(bytes, value.retained_bytes()?),
-        LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. } => Ok(bytes),
+        LoweredNode::Literal { .. } | LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. }
+        | LoweredNode::RowCopy { .. } | LoweredNode::Like { .. } | LoweredNode::Selection(_) => Ok(bytes),
         LoweredNode::RunConst { inner, .. } | LoweredNode::Drawn { inner, .. } | LoweredNode::Cast { input: inner, .. } =>
             add_node(bytes, inner),
-        LoweredNode::Unary { input, kernel, .. } => {
-            let bytes = rtdb_budget::allocation::checked_add(bytes, node_retained_bytes(input)?)?;
-            match kernel {
-                Some(kernel) => rtdb_budget::allocation::checked_add(bytes, kernel.retained_bytes()?),
-                None => Ok(bytes),
-            }
-        }
-        LoweredNode::Binary { left, right, kernel, .. } => {
-            [node_retained_bytes(left)?, node_retained_bytes(right)?, kernel.retained_bytes()?].into_iter()
-                .try_fold(bytes, rtdb_budget::allocation::checked_add)
-        }
+        LoweredNode::Unary { input, kernel, .. } => add_unary(bytes, input, kernel.as_ref()),
+        LoweredNode::Binary { left, right, kernel, .. } => add_binary(bytes, left, right, kernel),
         LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } =>
             add_nodes(bytes, args),
         LoweredNode::Field { input, name, .. } => add_operand(add_size(bytes, name.len())?, input),
         LoweredNode::Subscript { input, index, .. } => add_operand(add_node(bytes, input)?, index),
         LoweredNode::Struct { fields, .. } => add_fields(bytes, fields),
+    }
+}
+
+/// Adds what a node states itself: a value, the columns it copies, a pattern or a selection.
+fn add_stated(bytes: usize, node: &LoweredNode) -> Result<usize> {
+    match node {
+        LoweredNode::Literal { value, .. } => add_size(bytes, value.retained_bytes()?),
         LoweredNode::RowCopy { columns, .. } => add_columns(bytes, columns),
         LoweredNode::Like { input, pattern, .. } => add_pattern(add_node(bytes, input)?, pattern),
         LoweredNode::Selection(selection) => add_size(bytes, selection_retained_bytes(selection)?),
+        LoweredNode::Column { .. } | LoweredNode::Parameter { .. } | LoweredNode::Correlated { .. } | LoweredNode::RunConst { .. }
+        | LoweredNode::Drawn { .. } | LoweredNode::Cast { .. } | LoweredNode::Unary { .. } | LoweredNode::Binary { .. }
+        | LoweredNode::Call { .. } | LoweredNode::TextScore { .. } | LoweredNode::List { .. } | LoweredNode::Field { .. }
+        | LoweredNode::Subscript { .. } | LoweredNode::Struct { .. } => Ok(bytes),
     }
+}
+
+fn add_unary(bytes: usize, input: &ProgramNode, kernel: Option<&BoundOperator<1>>) -> Result<usize> {
+    let bytes = rtdb_budget::allocation::checked_add(bytes, node_retained_bytes(input)?)?;
+    match kernel {
+        Some(kernel) => rtdb_budget::allocation::checked_add(bytes, kernel.retained_bytes()?),
+        None => Ok(bytes),
+    }
+}
+
+fn add_binary(bytes: usize, left: &ProgramNode, right: &ProgramNode, kernel: &BoundOperator<2>) -> Result<usize> {
+    [node_retained_bytes(left)?, node_retained_bytes(right)?, kernel.retained_bytes()?].into_iter()
+        .try_fold(bytes, rtdb_budget::allocation::checked_add)
 }
 
 fn selection_retained_bytes(selection: &SelectionNode) -> Result<usize> {

@@ -646,6 +646,12 @@ impl LifecycleActs {
             return Ok(true);
         }
         if !self.heads.forks_no_more(parent, child).await? { return Ok(false); }
+        if !self.claims_refused_id(child, parent).await? { return Ok(false); }
+        self.fence_refused_fork_slot(child, origin).await
+    }
+
+    /// Whether the refused fork `child` of `parent` may take its id, and arms the timer of the record that this writes.
+    async fn claims_refused_id(&self, child: Db, parent: Db) -> Result<bool> {
         // The id may be planned for another birth, whose head slot this is.
         match self.records.named(&self.cell, child).await? {
             Some(named) if named.value.fork_source.as_ref().is_none_or(|source| source.parent != parent)
@@ -654,7 +660,7 @@ impl LifecycleActs {
             // The fence below writes a record, and this timer ends it if this call stops in between.
             None => { self.heads.arm_unbound_birth(child).await?; }
         }
-        self.fence_refused_fork_slot(child, origin).await
+        Ok(true)
     }
 
     /// Fences the head slot of `db`, whose birth does not come any more. It takes the id as a birth does, with the record that
@@ -862,20 +868,23 @@ impl LifecycleActs {
     async fn discard_act_look(
         &self, child: Db, order: ForkDiscard, target: &ForkDiscardTarget,
     ) -> Result<discard_run::Told<Tagged<ForkDisposition>, DiscardedHead, ForkDiscardFence, Anomaly>> {
-        use discard_run::{Found, Told};
-        Ok(Told::Found(match self.records.fork_disposition(&self.pool, child).await? {
-            None => Found::Free,
-            Some(state) => match &state.value {
-                ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Found::Attached,
-                ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::EndsItself,
-                ForkDisposition::Discarded { order: recorded, target: original, fence }
-                    if *recorded == order && original == target =>
-                    Found::Finished { end: fence.clone(), fenced: matches!(fence, ForkDiscardFence::Unborn(_)) },
-                ForkDisposition::Discarding { order: recorded, target: original }
-                    if *recorded == order && original == target => Found::Mine(state),
-                ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. } => Found::Another,
-            },
-        }))
+        let state = self.records.fork_disposition(&self.pool, child).await?;
+        Ok(discard_run::Told::Found(state.map_or(discard_run::Found::Free, |state| Self::discard_found(state, order, target))))
+    }
+
+    /// What the reservation `state` says to a discard under `order` of `target`.
+    fn discard_found(
+        state: Tagged<ForkDisposition>, order: ForkDiscard, target: &ForkDiscardTarget,
+    ) -> discard_run::Found<Tagged<ForkDisposition>, ForkDiscardFence> {
+        use discard_run::Found;
+        match &state.value {
+            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Found::Attached,
+            ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::EndsItself,
+            ForkDisposition::Discarded { order: recorded, target: original, fence } if *recorded == order && original == target =>
+                Found::Finished { end: fence.clone(), fenced: fences_unborn(fence) },
+            ForkDisposition::Discarding { order: recorded, target: original } if *recorded == order && original == target => Found::Mine(state),
+            ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. } => Found::Another,
+        }
     }
 
     /// Carries out one act of a discard. An error says nothing of whether a write landed.
@@ -1032,6 +1041,9 @@ struct DiscardedHead {
     position: u64,
     standing: Standing,
 }
+
+/// Whether a discard fenced the head slot of a fork that was never born.
+fn fences_unborn(fence: &ForkDiscardFence) -> bool { matches!(fence, ForkDiscardFence::Unborn(_)) }
 
 fn discard_evidence(order: ForkDiscard, target: &ForkDiscardTarget) -> DropEvidence {
     DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }

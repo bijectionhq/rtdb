@@ -1,0 +1,209 @@
+{
+  "summary": "Pure decisions for founder births, unread heads, the files that an erase searches and the images that hold it.",
+  "caller_sources": [
+    "rust/crates/cell/src/control.rs",
+    "rust/crates/cell/src/head_access.rs",
+    "rust/crates/erasure/src/passes/erasure/plan.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::control_w34_step::is_family_member": "rust/crates/cell/src/control/control_w34_step.rs",
+    "proof::control_w34_step::conflicts_with_birth": "rust/crates/cell/src/control/control_w34_step.rs",
+    "proof::head_access_w34_step::tell_failure": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
+    "proof::plan_w34_step::is_searched": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+    "proof::plan_w34_step::shown_from": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+    "proof::plan_w34_step::continues_owner": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+    "proof::images_w34_step::history_left": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+    "proof::images_w34_step::newest_root_answers": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+    "proof::images_w34_step::holds_upload": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+    "proof::images_w34_step::first_kept": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+    "proof::laws::an_unused_id_refuses_no_founder": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_record_never_says_both": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::an_uncovered_caller_learns_nothing_of_a_failure": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_covered_caller_hears_each_failure": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_posting_is_searched_below_no_version": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::rows_that_survive_are_not_searched": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_birth_root_continues_by_its_kind": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_standing_member_keeps_its_history": "verification/verus/w34_c10_steps/laws.rs",
+    "proof::laws::a_disposed_member_records_no_root": "verification/verus/w34_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w34_c10_control_is_family_member": {
+      "defect": "Commissions a family member as a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/control_w34_step.rs",
+          "find": "        Some(inherits) => inherits,\n",
+          "replace": "        Some(_inherits) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/control_w34_step.rs",
+          "function": "is_family_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_control_conflicts_with_birth": {
+      "defect": "Refuses the birth that the genesis declaration names, and takes any other.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/control_w34_step.rs",
+          "find": "        Some(matches) => !matches,\n",
+          "replace": "        Some(matches) => matches,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/control_w34_step.rs",
+          "function": "conflicts_with_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_head_tell_failure": {
+      "defect": "Tells an uncovered caller of the failure and hides it from a covered one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
+          "find": "pub(super) fn tell_failure<T, E>(covered: bool, error: E) -> Result<Option<T>, E> {\n    if covered { Err(error) } else { Ok(None) }\n",
+          "replace": "pub(super) fn tell_failure<T, E>(covered: bool, error: E) -> Result<Option<T>, E> {\n    if !covered { Err(error) } else { Ok(None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
+          "function": "tell_failure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_plan_is_searched": {
+      "defect": "Searches a table whose rows no restore undoes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "find": "pub(super) fn is_searched(survives_restore: bool, posting: bool, rows: bool) -> bool {\n    !survives_restore && (posting || rows)\n",
+          "replace": "pub(super) fn is_searched(survives_restore: bool, posting: bool, rows: bool) -> bool {\n    posting || rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "function": "is_searched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_plan_shown_from": {
+      "defect": "Searches a posting file below the version of the rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "find": "pub(super) fn shown_from(posting: bool, shown_now: u64) -> u64 {\n    if posting { 0 } else { shown_now }\n",
+          "replace": "pub(super) fn shown_from(posting: bool, shown_now: u64) -> u64 {\n    shown_now\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "function": "shown_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_plan_continues_owner": {
+      "defect": "Takes an imported database for its own ancestor.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "find": "pub(super) fn continues_owner(born: BornOn, same: bool) -> bool {\n    match born {\n        BornOn::Fork => same,\n        BornOn::Import => !same,\n",
+          "replace": "pub(super) fn continues_owner(born: BornOn, same: bool) -> bool {\n    match born {\n        BornOn::Fork => same,\n        BornOn::Import => same,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/plan/plan_w34_step.rs",
+          "function": "continues_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_images_history_left": {
+      "defect": "Lets a disposed member answer from a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "find": "pub(super) fn history_left<T>(oldest: Option<T>, disposed: bool) -> Option<T> {\n    if disposed { None } else { oldest }\n",
+          "replace": "pub(super) fn history_left<T>(oldest: Option<T>, disposed: bool) -> Option<T> {\n    oldest\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "function": "history_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_images_newest_root_answers": {
+      "defect": "Asks the newest root of a disposed member.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "find": "pub(super) fn newest_root_answers(ended: bool, disposed: bool) -> bool {\n    !ended && !disposed\n",
+          "replace": "pub(super) fn newest_root_answers(ended: bool, disposed: bool) -> bool {\n    !ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "function": "newest_root_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_images_holds_upload": {
+      "defect": "Holds the erase for an upload that a claim proves clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "find": "    rows && !proven\n",
+          "replace": "    rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "function": "holds_upload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c10_images_first_kept": {
+      "defect": "Records a root for a member that keeps none.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
+          "function": "first_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

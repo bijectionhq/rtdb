@@ -227,16 +227,22 @@ impl LeafPage {
                 return Err(corrupt("A live catalog descriptor lacks data or metadata"));
             }
             for object in descriptor.objects() {
-                let name: ObjectName = object.name.clone()
-                    .ok_or_else(|| corrupt("A live catalog object lacks its name"))?.try_into()?;
-                let digest: Digest = object.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())
-                    .ok_or_else(|| corrupt("A live catalog object lacks its full digest"))?;
+                let (name, digest) = Self::named_edge(object)?;
                 if edges.insert(name, digest).is_some_and(|existing| existing != digest) {
                     return Err(corrupt("One catalog object has conflicting digests"));
                 }
             }
         }
         Ok(edges.into_iter().map(|(name, digest)| ObjectRef { name, digest }).collect())
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn named_edge(object: &publication::PhysicalObject) -> Result<(ObjectName, Digest)> {
+        let name: ObjectName = object.name.clone()
+            .ok_or_else(|| corrupt("A live catalog object lacks its name"))?.try_into()?;
+        let digest: Digest = object.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| corrupt("A live catalog object lacks its full digest"))?;
+        Ok((name, digest))
     }
 
     pub(super) fn of(leaf: &Leaf) -> Self {

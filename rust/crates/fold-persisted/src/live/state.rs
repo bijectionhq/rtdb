@@ -81,13 +81,21 @@ fn identical_type(left: &LogicalType, right: &LogicalType) -> bool {
         (LogicalType::Struct(left), LogicalType::Struct(right)) => identical_types(left, right),
         (LogicalType::Union(left), LogicalType::Union(right)) =>
             layout_step::same_arity(left.len(), right.len()) && left.iter().zip(right.iter()).all(|(left, right)| identical_type(left, right)),
+        (LogicalType::Struct(_) | LogicalType::Union(_), _) => false,
+        (LogicalType::List { .. } | LogicalType::Maybe(_) | LogicalType::RunEndEncoded { .. }, _) => identical_wrapper(left, right),
+        (LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_), _) => left == right,
+    }
+}
+
+/// [`identical_type`] of a type that wraps one other. No other type is identical to one of these.
+fn identical_wrapper(left: &LogicalType, right: &LogicalType) -> bool {
+    match (left, right) {
         (LogicalType::List { kind: left_kind, element: left }, LogicalType::List { kind: right_kind, element: right }) =>
             left_kind == right_kind && identical_type(left, right),
         (LogicalType::Maybe(left), LogicalType::Maybe(right)) => identical_type(left, right),
         (LogicalType::RunEndEncoded { width: left_width, value: left }, LogicalType::RunEndEncoded { width: right_width, value: right }) =>
             left_width == right_width && identical_type(left, right),
-        (LogicalType::Struct(_) | LogicalType::Union(_) | LogicalType::List { .. } | LogicalType::Maybe(_) | LogicalType::RunEndEncoded { .. }, _) => false,
-        (LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_), _) => left == right,
+        _ => false,
     }
 }
 

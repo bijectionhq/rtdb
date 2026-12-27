@@ -11,9 +11,18 @@ use crate::{
     model::{Row as TypedRow, TableDef, TableName, ValidMode, Value},
     query::{Projection, Query, Shape},
 };
-use super::{Continuation, Frontier};
+use super::{Continuation, Frontier, replication_w33_step::{is_span, names_relations}};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observation_step;
+use observation_step as step;
 
 const MAX_BYTES: usize = 256 << 20;
+/// How many units a tip may depend on.
+const MAX_UNITS: usize = MAX_BYTES / 32;
+/// A larger set of changed ids is read by the bounded scan, avoiding an oversized IN filter.
+const MAX_NAMED_IDS: usize = 64;
+
 fn codec() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().with_limit(MAX_BYTES as u64).reject_trailing_bytes()
 }
@@ -85,13 +94,17 @@ pub struct Turn {
 type Rows = BTreeMap<RowKey, Vec<u8>>;
 
 fn charge(remaining: &mut usize, amount: usize) -> Result<(), Refusal> {
-    *remaining = remaining.checked_sub(amount).ok_or(Refusal::TooLarge)?;
+    *remaining = step::left(*remaining, amount).ok_or(Refusal::TooLarge)?;
     Ok(())
+}
+
+fn encoded_size(value: &impl Serialize) -> Result<usize, Refusal> {
+    codec().serialized_size(value).map(|bytes| bytes as usize).map_err(|_| Refusal::TooLarge)
 }
 
 fn name(relation: &Relation) -> Result<TableName, Refusal> {
     let table = TableName::try_from(relation.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
-    if relation.place.is_empty() || table.schema != "app" { return Err(Refusal::InvalidHistory); }
+    if !step::names_rows(relation.place.len(), table.schema == "app") { return Err(Refusal::InvalidHistory); }
     Ok(table)
 }
 
@@ -103,10 +116,8 @@ async fn catalog(
         let table = name(relation)?;
         if schema.contains_key(&table) { continue; }
         let def = db.describe(&table, at).await?;
-        // Instant series use their own change algebra. A wall clock expiry
-        // does not require an edit and cannot use this address stream.
-        if def.valid_mode == ValidMode::Instant || def.expires { return Err(Refusal::InvalidHistory); }
-        charge(&mut limit, codec().serialized_size(&def).map_err(|_| Refusal::TooLarge)? as usize)?;
+        if !step::streams_edits(def.valid_mode == ValidMode::Instant, def.expires) { return Err(Refusal::InvalidHistory); }
+        charge(&mut limit, encoded_size(&def)?)?;
         schema.insert(table, def);
     }
     Ok(schema.into_values().collect())
@@ -130,39 +141,52 @@ async fn tip(
     Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
 }
 
+/// The rows of one place, or those of `ids` there.
+fn population(table: &TableName, place: &[u8], ids: Option<&BTreeSet<Vec<u8>>>) -> Predicate {
+    Predicate {
+        table: table.clone(), places: BTreeSet::from([place.to_vec()]), families: BTreeSet::new(),
+        valid: ValidSelect::All,
+        filter: ids.map(|ids| Filter::In { column: Column::Id, values: ids.iter().cloned().map(Value::Id).collect() }),
+    }
+}
+
+/// The next page of whole rows after `after`.
+fn page_of(predicate: &Predicate, after: &Option<Keyset>) -> Query {
+    let shape = Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: after.clone() };
+    Query { predicate: predicate.clone(), shape, staged: Default::default(), section_after: None }
+}
+
+/// Holds one row that was read under its address. A row that nobody asked for, or that comes twice, is no history.
+fn hold(
+    rows: &mut Rows, relation: &Relation, table: &TableName, ids: Option<&BTreeSet<Vec<u8>>>, row: &TypedRow, remaining: &mut usize,
+) -> Result<(), Refusal> {
+    if !step::is_asked(row.place == relation.place, ids.map(|ids| ids.contains(&row.id))) { return Err(Refusal::InvalidHistory); }
+    let address = codec().serialize(&(table, &row.place, &row.id, row.valid.from)).map_err(|_| Refusal::TooLarge)?;
+    let key = Sha256::digest(address).into();
+    let bytes = codec().serialize(&(table, row)).map_err(|_| Refusal::TooLarge)?;
+    charge(remaining, 64)?;
+    charge(remaining, bytes.len())?;
+    if rows.insert(key, bytes).is_some() { return Err(Refusal::InvalidHistory); }
+    Ok(())
+}
+
 async fn selected(
     db: &impl Capture, relation: &Relation, position: u64, ids: Option<&BTreeSet<Vec<u8>>>, remaining: &mut usize,
 ) -> Result<Rows, Refusal> {
     let table = name(relation)?;
-    let place = &relation.place;
-    let predicate = Predicate {
-        table: table.clone(), places: BTreeSet::from([place.clone()]), families: BTreeSet::new(),
-        valid: ValidSelect::All,
-        filter: ids.map(|ids| Filter::In { column: Column::Id, values: ids.iter().cloned().map(Value::Id).collect() }),
-    };
-    let mut rows = Rows::new();
+    let predicate = population(&table, &relation.place, ids);
     let scope = ReaderScope::scoped(LabelScope { read: predicate.places.clone(), write: BTreeSet::new() });
+    let mut rows = Rows::new();
     let mut after: Option<Keyset> = None;
     loop {
-        let shape = Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: after.clone() };
-        let request = Query { predicate: predicate.clone(), shape, staged: Default::default(), section_after: None };
-        let (page, resume) = db.read(position, request, &scope).await?;
-        if resume.is_some() && (page.is_empty() || resume == after) { return Err(Refusal::InvalidHistory); }
-        for row in page {
-            if &row.place != place || ids.is_some_and(|ids| !ids.contains(&row.id)) { return Err(Refusal::InvalidHistory); }
-            let address = codec().serialize(&(&table, &row.place, &row.id, row.valid.from)).map_err(|_| Refusal::TooLarge)?;
-            let key = Sha256::digest(address).into();
-            let bytes = codec().serialize(&(&table, &row)).map_err(|_| Refusal::TooLarge)?;
-            charge(remaining, 64)?;
-            charge(remaining, bytes.len())?;
-            if rows.insert(key, bytes).is_some() { return Err(Refusal::InvalidHistory); }
-        }
+        let (page, resume) = db.read(position, page_of(&predicate, &after), &scope).await?;
+        if !step::page_advances(resume.is_some(), page.is_empty(), resume == after) { return Err(Refusal::InvalidHistory); }
+        for row in &page { hold(&mut rows, relation, &table, ids, row, remaining)?; }
         if resume.is_none() { break; }
         after = resume;
     }
     Ok(rows)
 }
-
 
 /// After a guarded reconciliation a replacement population may advance,
 /// never move to a different source or splice a sibling at the same cut.
@@ -170,10 +194,9 @@ async fn selected(
 pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
     prior.writer == next.writer && prior.database == next.database
         && prior.incarnation == next.incarnation && prior.relations == next.relations
-        && next.position >= minimum.max(prior.position)
-        && next.timestamp_us >= prior.timestamp_us
-        && (next.position != prior.position
-            || (next.ancestry == prior.ancestry && next.timestamp_us == prior.timestamp_us))
+        && step::follows(
+            prior.position, prior.timestamp_us, next.position, next.timestamp_us, minimum, next.ancestry == prior.ancestry,
+        )
 }
 
 /// A private custody request. A resumed observation targets the head by
@@ -212,51 +235,83 @@ impl Captured {
     /// it to a reducer. The caller separately verifies the pool signature
     /// and holds the authority to publish.
     pub fn check(&self, request: &Request) -> Result<(), Refusal> {
-        let head = self.head.basis.position();
-        let database = self.head.basis.database_id();
-        let timestamp = u64::try_from(self.head.system_time.0).map_err(|_| Refusal::Corrupt)?;
-        let at_head = |tip: &SourceTip| tip.database == database && tip.position == head
-            && timestamp == tip.timestamp_us;
+        let timestamp_us = u64::try_from(self.head.system_time.0).map_err(|_| Refusal::Corrupt)?;
+        let head = CapturedHead {
+            database: self.head.basis.database_id(), position: self.head.basis.position(), timestamp_us,
+        };
         let matches = match (request, &self.observation) {
-            (Request::Baseline { relations, dependencies }, Observation::Baseline { tip, .. }) => {
-                let mut selected = relations.clone();
-                selected.sort_unstable();
-                at_head(tip) && tip.relations == selected && dependencies.is_subset(&tip.dependencies)
-            }
-            (Request::Resume { prior, through }, Observation::Resumed(plan)) => {
-                let target = through.unwrap_or(head);
-                if !matches!(plan, Continuation::Replaced) && (prior.database != database
-                    || prior.position > target || target > head || prior.timestamp_us > timestamp) {
-                    return Err(Refusal::Corrupt);
-                }
-                match plan {
-                    Continuation::Replaced => true,
-                    Continuation::Current(tip) => target == head && tip == prior && at_head(tip),
-                    Continuation::Collected { floor } => *floor > prior.position && *floor <= head,
-                    Continuation::Invalidated { closed } => !closed.is_empty(),
-                    Continuation::BudgetExceeded { through } => *through >= prior.position && *through < target,
-                    Continuation::Changes((tip, turns)) => {
-                        let mut last = (prior.position, prior.timestamp_us);
-                        for turn in turns {
-                            if last.0.checked_add(1) != Some(turn.position) || last.1 > turn.timestamp_us {
-                                return Err(Refusal::Corrupt);
-                            }
-                            last = (turn.position, turn.timestamp_us);
-                        }
-                        !turns.is_empty() && tip.database == database && tip.position == target
-                            && tip.timestamp_us <= timestamp && (target != head || at_head(tip))
-                            && last == (tip.position, tip.timestamp_us) && continues(prior, tip, target)
-                            && prior.dependencies.is_subset(&tip.dependencies)
-                    }
-                }
-            }
+            (Request::Baseline { relations, dependencies }, Observation::Baseline { tip, .. }) =>
+                head.founds(relations, dependencies, tip),
+            (Request::Resume { prior, through }, Observation::Resumed(plan)) =>
+                head.resumes(prior, through.unwrap_or(head.position), plan),
             (Request::Reconcile { prior }, Observation::Reconciled { position, closed }) =>
-                prior.database == database && prior.position <= head && *position == head
-                    && closed.is_subset(&prior.dependencies),
+                head.reconciles(prior, *position, closed),
             _ => false,
         };
         if matches { Ok(()) } else { Err(Refusal::Corrupt) }
     }
+}
+
+/// The head that an answer was captured under.
+struct CapturedHead {
+    database: [u8; 16],
+    position: u64,
+    timestamp_us: u64,
+}
+
+impl CapturedHead {
+    fn is(&self, tip: &SourceTip) -> bool {
+        tip.database == self.database && step::is_at(tip.position, tip.timestamp_us, self.position, self.timestamp_us)
+    }
+
+    /// Whether `tip` is a baseline at the head over the relations and units that were asked for.
+    fn founds(&self, relations: &[Relation], dependencies: &BTreeSet<Digest>, tip: &SourceTip) -> bool {
+        let mut selected = relations.to_vec();
+        selected.sort_unstable();
+        self.is(tip) && tip.relations == selected && dependencies.is_subset(&tip.dependencies)
+    }
+
+    /// A replaced predecessor may be of any history. Every other answer continues one that reaches `target`.
+    fn resumes(&self, prior: &SourceTip, target: u64, plan: &Advancement) -> bool {
+        matches!(plan, Continuation::Replaced) || (step::may_resume(
+            prior.database == self.database, prior.position, target, self.position, prior.timestamp_us, self.timestamp_us,
+        ) && self.answers(prior, target, plan))
+    }
+
+    fn answers(&self, prior: &SourceTip, target: u64, plan: &Advancement) -> bool {
+        match plan {
+            Continuation::Replaced => true,
+            Continuation::Current(tip) => target == self.position && tip == prior && self.is(tip),
+            Continuation::Collected { floor } => step::is_collected(*floor, prior.position, self.position),
+            Continuation::Invalidated { closed } => !closed.is_empty(),
+            Continuation::BudgetExceeded { through } => step::is_short_of(*through, prior.position, target),
+            Continuation::Changes((tip, turns)) => self.changes(prior, target, tip, turns),
+        }
+    }
+
+    /// Whether `turns` lead from the predecessor to a tip at `target` that keeps its source and its units.
+    fn changes(&self, prior: &SourceTip, target: u64, tip: &SourceTip, turns: &[Turn]) -> bool {
+        tip.database == self.database
+            && step::reaches(tip.position, tip.timestamp_us, target, self.position, self.timestamp_us)
+            && leads(prior, tip, turns)
+            && continues(prior, tip, target)
+            && prior.dependencies.is_subset(&tip.dependencies)
+    }
+
+    fn reconciles(&self, prior: &SourceTip, position: u64, closed: &BTreeSet<Digest>) -> bool {
+        prior.database == self.database && prior.position <= self.position && position == self.position
+            && closed.is_subset(&prior.dependencies)
+    }
+}
+
+/// Whether each turn comes right after the one before it, from the predecessor to the tip.
+fn leads(prior: &SourceTip, tip: &SourceTip, turns: &[Turn]) -> bool {
+    let mut last = (prior.position, prior.timestamp_us);
+    for turn in turns {
+        if !step::is_next_turn(last.0, last.1, turn.position, turn.timestamp_us) { return false; }
+        last = (turn.position, turn.timestamp_us);
+    }
+    !turns.is_empty() && last == (tip.position, tip.timestamp_us)
 }
 
 /// A trusted installation may use the same release operation under either an
@@ -289,7 +344,7 @@ pub fn encode(value: &impl Serialize) -> Result<Vec<u8>, Refusal> {
 }
 
 pub fn from_wire<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Refusal> {
-    if bytes.len() > MAX_WIRE_BYTES { return Err(Refusal::TooLarge); }
+    if !step::within(bytes.len(), MAX_WIRE_BYTES) { return Err(Refusal::TooLarge); }
     serde_json::from_slice(bytes).map_err(|_| Refusal::Corrupt)
 }
 
@@ -297,7 +352,7 @@ impl Request {
     pub async fn execute(self, db: &impl Capture, bytes: usize, turns: u64) -> Result<Observation, Refusal> {
         let bytes = bytes.min(MAX_BYTES);
         let frontier = db.frontier();
-        if frontier.floor > frontier.head { return Err(Refusal::OutsideArchive); }
+        if !is_span(frontier.floor, frontier.head) { return Err(Refusal::OutsideArchive); }
         match self {
             Self::Baseline { relations, dependencies } => {
                 let (tip, baseline) = baseline_tracking(db, relations, dependencies, bytes).await?;
@@ -307,17 +362,27 @@ impl Request {
                 let result = resume(db, &prior, through.unwrap_or(frontier.head), bytes, turns.min(4096)).await?;
                 Ok(Observation::Resumed(result))
             }
-            Self::Reconcile { prior } => {
-                if !frontier.owns(&prior) { return Err(Refusal::InvalidHistory); }
-                let ancestry = if prior.position >= frontier.floor {
-                    db.ancestry(prior.position).await?
-                } else { None };
-                let closed = db.closed(&prior.dependencies)?;
-                let closed = frontier.reconcile(&prior, |_| ancestry, || closed)?;
-                Ok(Observation::Reconciled { position: frontier.head, closed })
-            }
+            Self::Reconcile { prior } => reconciled(db, frontier, &prior).await,
         }
     }
+}
+
+async fn reconciled(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<Observation, Refusal> {
+    if !frontier.owns(prior) { return Err(Refusal::InvalidHistory); }
+    let ancestry = if step::is_retained(true, prior.position, frontier.floor) {
+        db.ancestry(prior.position).await?
+    } else { None };
+    let closed = db.closed(&prior.dependencies)?;
+    let closed = frontier.reconcile(prior, |_| ancestry, || closed)?;
+    Ok(Observation::Reconciled { position: frontier.head, closed })
+}
+
+/// Puts the relations of a request in order. It names each once, and no more units than a tip may depend on.
+fn admit(relations: &mut [Relation], dependencies: &BTreeSet<Digest>) -> Result<(), Refusal> {
+    if !step::within(dependencies.len(), MAX_UNITS) { return Err(Refusal::TooLarge); }
+    relations.sort();
+    if !names_relations(relations.len(), relations.is_sorted_by(|left, right| left != right)) { return Err(Refusal::InvalidHistory); }
+    Ok(())
 }
 
 /// A subscriber can still hold units it saw in earlier cuts, even for
@@ -325,16 +390,12 @@ impl Request {
 pub async fn baseline_tracking(
     db: &impl Capture, mut relations: Vec<Relation>, mut dependencies: BTreeSet<Digest>, budget: usize,
 ) -> Result<(SourceTip, Baseline), Refusal> {
-    if dependencies.len() > MAX_BYTES / 32 { return Err(Refusal::TooLarge); }
-    relations.sort();
-    if !(1..=256).contains(&relations.len()) || relations.windows(2).any(|p| matches!(p, [left, right] if left == right)) {
-        return Err(Refusal::InvalidHistory);
-    }
+    admit(&mut relations, &dependencies)?;
     let position = db.frontier().head;
     let budget = budget.min(MAX_BYTES);
     let schema = catalog(db, &relations, position, budget).await?;
     let mut remaining = budget;
-    charge(&mut remaining, codec().serialized_size(&schema).map_err(|_| Refusal::TooLarge)? as usize)?;
+    charge(&mut remaining, encoded_size(&schema)?)?;
     let mut records: Vec<Record> = Vec::new();
     for relation in &relations {
         records.extend(selected(db, relation, position, None, &mut remaining).await?
@@ -364,82 +425,125 @@ fn difference(mut before: Rows, after: Rows) -> Vec<Edit> {
 fn observe(units: &mut BTreeSet<[u8; 32]>, record: &Record) -> Result<(), Refusal> {
     for unit in decode(&record.bytes)?.units {
         units.insert(unit_id(&unit));
-        if units.len() > MAX_BYTES / 32 { return Err(Refusal::TooLarge); }
+        if !step::within(units.len(), MAX_UNITS) { return Err(Refusal::TooLarge); }
     }
     Ok(())
+}
+
+/// The ancestry of the predecessor, where the frontier still has it.
+async fn standing(db: &impl Capture, frontier: &Frontier, prior: &SourceTip) -> Result<Option<Digest>, Refusal> {
+    if !step::is_retained(frontier.owns(prior), prior.position, frontier.floor) { return Ok(None); }
+    db.ancestry(prior.position).await?.ok_or(Refusal::OutsideArchive).map(Some)
+}
+
+/// The catalog of a predecessor that still stands, with those of its units that were closed. Its tip is made again from the
+/// history and has to be the one that was handed in.
+async fn opened(
+    db: &impl Capture, prior: &SourceTip, ancestry: Option<Digest>, budget: usize,
+) -> Result<(Option<Vec<TableDef>>, BTreeSet<Digest>), Refusal> {
+    let relations = &prior.relations;
+    if !names_relations(relations.len(), ancestry == Some(prior.ancestry)) { return Ok((None, BTreeSet::new())); }
+    let schema = catalog(db, relations, prior.position, budget).await?;
+    if &tip(db, relations, prior.position, &schema, prior.dependencies.clone()).await? != prior {
+        return Err(Refusal::InvalidHistory);
+    }
+    Ok((Some(schema), db.closed(&prior.dependencies)?))
 }
 
 pub async fn resume(
     db: &impl Capture, prior: &SourceTip, through: u64, budget: usize, turns: u64,
 ) -> Result<Advancement, Refusal> {
     let frontier = db.frontier();
-    let turns = turns.min(4096);
     let budget = budget.min(MAX_BYTES);
-    let relations = &prior.relations;
-    let ancestry = if frontier.owns(prior) && prior.position >= frontier.floor {
-        Some(db.ancestry(prior.position).await?.ok_or(Refusal::OutsideArchive)?)
-    } else { None };
-    let mut opened = None;
-    if ancestry == Some(prior.ancestry) && (1..=256).contains(&relations.len()) {
-        let schema = catalog(db, relations, prior.position, budget).await?;
-        if &tip(db, relations, prior.position, &schema, prior.dependencies.clone()).await? != prior {
-            return Err(Refusal::InvalidHistory);
-        }
-        opened = Some(schema);
-    }
-    let closed = if opened.is_some() { db.closed(&prior.dependencies)? } else { BTreeSet::new() };
-    let plan = frontier.plan(prior, through, turns, |_| ancestry,
+    let ancestry = standing(db, &frontier, prior).await?;
+    let (opened, closed) = opened(db, prior, ancestry, budget).await?;
+    let plan = frontier.plan(prior, through, turns.min(4096), |_| ancestry,
         || opened.ok_or(Refusal::InvalidHistory), || closed)?;
-    let mut schema = match plan {
-        Continuation::Current(_) => return Ok(Continuation::Current(prior.clone())),
-        Continuation::Changes(schema) => schema,
-        Continuation::Invalidated { closed } => return Ok(Continuation::Invalidated { closed }),
-        Continuation::Collected { floor } => return Ok(Continuation::Collected { floor }),
-        Continuation::Replaced => return Ok(Continuation::Replaced),
-        Continuation::BudgetExceeded { through } => return Ok(Continuation::BudgetExceeded { through }),
-    };
-    let mut remaining = budget;
-    let mut dependencies = prior.dependencies.clone();
-    let mut records = Vec::new();
-    for position in prior.position + 1..=through {
-        let cut = db.stamp(position).await?;
-        let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
-        let next = match catalog(db, relations, position, budget).await {
-            Err(Refusal::TooLarge) => return Ok(Continuation::BudgetExceeded { through: position - 1 }),
-            result => result?,
-        };
-        let mut edits = Vec::new();
-        for relation in relations {
-            let ids = db.changed_addresses(&name(relation)?, &relation.place, position);
-            if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
-            // Large key sets use the bounded scan, avoiding an oversized IN filter.
-            let ids = ids.as_ref().filter(|keys| keys.len() <= 64);
-            let before = match selected(db, relation, position - 1, ids, &mut remaining).await {
-                Err(Refusal::TooLarge) => return Ok(Continuation::BudgetExceeded { through: position - 1 }),
-                result => result?,
-            };
-            let after = match selected(db, relation, position, ids, &mut remaining).await {
-                Err(Refusal::TooLarge) => return Ok(Continuation::BudgetExceeded { through: position - 1 }),
-                result => result?,
-            };
-            edits.extend(difference(before, after));
-        }
-        let changed = if next != schema {
-            if charge(&mut remaining, codec().serialized_size(&next).map_err(|_| Refusal::TooLarge)? as usize).is_err() {
-                return Ok(Continuation::BudgetExceeded { through: position - 1 });
-            }
-            schema = next;
-            Some(schema.clone())
-        } else { None };
-        for edit in &edits {
-            if let Some(record) = edit.images().1 { observe(&mut dependencies, record)?; }
-        }
-        records.push(Turn { position, timestamp_us, schema: changed, edits });
+    match plan {
+        Continuation::Current(_) => Ok(Continuation::Current(prior.clone())),
+        Continuation::Changes(schema) => replay(db, prior, schema, through, budget).await,
+        Continuation::Invalidated { closed } => Ok(Continuation::Invalidated { closed }),
+        Continuation::Collected { floor } => Ok(Continuation::Collected { floor }),
+        Continuation::Replaced => Ok(Continuation::Replaced),
+        Continuation::BudgetExceeded { through } => Ok(Continuation::BudgetExceeded { through }),
     }
+}
+
+/// Reads each turn after the predecessor up to `through`, as far as the budget goes.
+async fn replay(
+    db: &impl Capture, prior: &SourceTip, schema: Vec<TableDef>, through: u64, budget: usize,
+) -> Result<Advancement, Refusal> {
+    let relations = prior.relations.as_slice();
+    let mut replay = Replay { db, relations, budget, remaining: budget, dependencies: prior.dependencies.clone(), schema };
+    let mut turns = Vec::new();
+    for position in prior.position + 1..=through {
+        let Some(turn) = replay.turn(position).await? else {
+            return Ok(Continuation::BudgetExceeded { through: position - 1 });
+        };
+        turns.push(turn);
+    }
+    let Replay { dependencies, schema, .. } = replay;
     let closed = db.closed(&dependencies)?;
     if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
     let tip = tip(db, relations, through, &schema, dependencies).await?;
-    Ok(Continuation::Changes((tip, records)))
+    Ok(Continuation::Changes((tip, turns)))
+}
+
+/// What was read, or None where it did not fit in the budget.
+fn within_budget<T>(read: Result<T, Refusal>) -> Result<Option<T>, Refusal> {
+    match read {
+        Err(Refusal::TooLarge) => Ok(None),
+        read => read.map(Some),
+    }
+}
+
+/// The state that the turns after a predecessor are read under.
+struct Replay<'a, C> {
+    db: &'a C,
+    relations: &'a [Relation],
+    budget: usize,
+    remaining: usize,
+    dependencies: BTreeSet<Digest>,
+    schema: Vec<TableDef>,
+}
+
+impl<C: Capture> Replay<'_, C> {
+    /// The turn at `position`, or None where it does not fit in the budget.
+    async fn turn(&mut self, position: u64) -> Result<Option<Turn>, Refusal> {
+        let cut = self.db.stamp(position).await?;
+        let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
+        let Some(next) = within_budget(catalog(self.db, self.relations, position, self.budget).await)? else { return Ok(None) };
+        let Some(edits) = within_budget(self.edits(position).await)? else { return Ok(None) };
+        let mut schema = None;
+        if next != self.schema {
+            let size = encoded_size(&next)?;
+            if charge(&mut self.remaining, size).is_err() { return Ok(None); }
+            schema = Some(next.clone());
+            self.schema = next;
+        }
+        self.observe(&edits)?;
+        Ok(Some(Turn { position, timestamp_us, schema, edits }))
+    }
+
+    async fn edits(&mut self, position: u64) -> Result<Vec<Edit>, Refusal> {
+        let mut edits = Vec::new();
+        for relation in self.relations {
+            let ids = self.db.changed_addresses(&name(relation)?, &relation.place, position);
+            if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
+            let ids = ids.as_ref().filter(|ids| step::within(ids.len(), MAX_NAMED_IDS));
+            let before = selected(self.db, relation, position - 1, ids, &mut self.remaining).await?;
+            let after = selected(self.db, relation, position, ids, &mut self.remaining).await?;
+            edits.extend(difference(before, after));
+        }
+        Ok(edits)
+    }
+
+    fn observe(&mut self, edits: &[Edit]) -> Result<(), Refusal> {
+        for edit in edits {
+            if let Some(record) = edit.images().1 { observe(&mut self.dependencies, record)?; }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

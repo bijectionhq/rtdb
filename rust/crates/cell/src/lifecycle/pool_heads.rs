@@ -14,6 +14,10 @@
 //! create-only [`TerminalSealEvidenceRecord`](rtdb_cell_records::records::TerminalSealEvidenceRecord) written
 //! before the `End` that references it.
 
+#[path = "pool_heads_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_heads_w34_step;
+
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -417,6 +421,16 @@ pub(super) enum ResumeWrite {
     Complete,
     /// Take the selection back. Only the parked head that it stands on allows that: no writer was seated under it.
     Withdraw,
+}
+
+/// What a refusal of a move stands on: the head that it was read from.
+struct MoveGround {
+    id: uuid::Uuid,
+    version: u64,
+    sealed: SealOutcome,
+    standing: Standing,
+    /// The step of the fence that selects the move, and the id that the fence names.
+    selected: Option<(MoveStep, uuid::Uuid)>,
 }
 
 /// What a reading of [`LedgerReads::unread_entry`] says of the ledgers, once no entry is known to be lost.
@@ -862,7 +876,9 @@ impl PoolHeads {
         let committed = self.expect(db, version).await?;
         let unparkable = unparkable(db, &committed, ledgers, evidence).await?;
         self.judge_drop(db, version, &committed, unparkable, evidence, None)?;
-        if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
+        if pool_heads_w34_step::takes_no_mark(committed.standing.is_quarantined(), only_ends(&committed.head)) {
+            return Ok((version, committed.standing));
+        }
         let next_version = next_u64(version, || log_error(Refusal::Exhausted))?;
         let Some(next) = committed.standing.relied_on_by(rtdb_cell_records::records::SuspensionOrder::Drop, next_version)? else {
             return Ok((version, committed.standing));
@@ -1507,29 +1523,45 @@ impl PoolHeads {
     pub(super) async fn refuse_move(
         &self, db: Db, to: &Pool, authority: &rtdb_cell_records::records::MoveAuthority,
     ) -> Result<SealOutcome> {
-        use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
-        use rtdb_cell_records::standing::{StandingEvent, StandingRefusal};
+        use rtdb_cell_records::records::MoveAuthority;
 
         let log = self.log(db);
         let id = move_id(db, authority)?;
         let observed = log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&log, &observed.head.value)?;
         let selecting = MoveFence::open(&log, &observed).await?;
-        let (version, sealed, standing, selected) = match &selecting {
-            // An attach ends a prepared fork in its own way, and no route is given back for it.
-            Some(_) if matches!(authority, MoveAuthority::PreparedFork(_)) => return Err(rtdb_log::moving(id)),
-            Some((fence, step)) => {
-                fence.require_order(&self.pool, to, authority)?;
-                let sealed = SealOutcome::Sealed {
-                    version: observed.head.version.0, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
-                };
-                (observed.head.version.0, sealed, fence.standing.clone(), Some((*step, fence.id()?)))
-            }
-            None => {
-                let committed = self.read(db).await?.ok_or_else(no_head)?;
-                (committed.version(), committed.sealed(), committed.standing, None)
-            }
-        };
+        // An attach ends a prepared fork in its own way, and no route is given back for it.
+        if pool_heads_w34_step::fork_keeps_move(selecting.is_some(), matches!(authority, MoveAuthority::PreparedFork(_))) {
+            return Err(rtdb_log::moving(id));
+        }
+        let ground = self.move_ground((db, id), to, authority, &observed, selecting).await?;
+        self.refuse_on(db, to, authority, &log, observed, ground).await
+    }
+
+    async fn move_ground(
+        &self, (db, id): (Db, uuid::Uuid), to: &Pool, authority: &rtdb_cell_records::records::MoveAuthority,
+        observed: &HeadObservation, selecting: Option<(MoveFence, MoveStep)>,
+    ) -> Result<MoveGround> {
+        if let Some((fence, step)) = selecting {
+            fence.require_order(&self.pool, to, authority)?;
+            let sealed = SealOutcome::Sealed {
+                version: observed.head.version.0, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+            };
+            let selected = Some((step, fence.id()?));
+            return Ok(MoveGround { id, version: observed.head.version.0, sealed, standing: fence.standing, selected });
+        }
+        let committed = self.read(db).await?.ok_or_else(no_head)?;
+        Ok(MoveGround { id, version: committed.version(), sealed: committed.sealed(), standing: committed.standing, selected: None })
+    }
+
+    async fn refuse_on(
+        &self, db: Db, to: &Pool, authority: &rtdb_cell_records::records::MoveAuthority, log: &DatabaseLog,
+        observed: HeadObservation, ground: MoveGround,
+    ) -> Result<SealOutcome> {
+        use rtdb_cell_records::records::{MoveGuard, MovePhase};
+        use rtdb_cell_records::standing::{StandingEvent, StandingRefusal};
+
+        let MoveGround { id, version, sealed, standing, selected } = ground;
         MoveGuard::new(&self.records, &self.cell, db, &self.pool, to, authority, MovePhase::Adopt).check().await?;
         let step = selected.map(|(step, _)| step);
         match move_refusal(standing.is_ended(), standing.retired_move(id), standing.is_quarantined(), step) {

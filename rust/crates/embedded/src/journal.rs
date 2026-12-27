@@ -14,6 +14,7 @@ use crate::{Directory, site};
 use self::journal_step::{Registration, Standing};
 
 mod journal_step;
+mod journal_w34_step;
 
 /// Where Logkeeper keeps the journal inside its directory.
 const KEEPER: &str = "keeper";
@@ -199,7 +200,7 @@ impl Journal for BoundJournal {
             previous = ordinal;
             Ok(())
         }))?;
-        if previous != self.end() { return Err(io::ErrorKind::InvalidData.into()); }
+        if !journal_w34_step::replays_whole(previous, self.end()) { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(())
     }
 }

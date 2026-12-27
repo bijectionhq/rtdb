@@ -1,0 +1,206 @@
+{
+  "summary": "Pure decisions for the obligations of derived copies, the first image of a suspension register and the visible bytes of lent spans.",
+  "caller_sources": [
+    "rust/crates/columnar/src/gather.rs",
+    "rust/crates/typed/src/replication/custody.rs",
+    "rust/crates/typed/src/suspension.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::custody_step::is_pending": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::custody_step::is_current": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::custody_step::may_stand": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::custody_step::follows": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::custody_step::succeeds": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::custody_step::accepted": "rust/crates/typed/src/replication/custody/custody_step.rs",
+    "proof::suspension_w34_step::opening": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+    "proof::suspension_w34_step::no_receipt": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+    "proof::gather_w34_step::visible_after": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+    "proof::gather_w34_step::known_visible": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+    "proof::laws::one_population_fits_a_phase": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::a_reconciled_copy_owes_nothing": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::an_empty_destination_is_no_successor": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::nothing_succeeds_unprepared": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::a_generation_has_one_successor": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::the_order_of_views_shows_the_same_bytes": "verification/verus/w34_c06_steps/laws.rs",
+    "proof::laws::a_view_hides_nothing_counted": "verification/verus/w34_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w34_c06_custody_is_pending": {
+      "defect": "Forgets the reconciliation that a published copy owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "Stage::Published => !reconciled,\n    }\n}\n\n/// Whether the observed birth",
+          "replace": "Stage::Published => false,\n    }\n}\n\n/// Whether the observed birth"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "is_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_custody_is_current": {
+      "defect": "Takes a birth of the same generation under another head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "    same_generation && same_head\n",
+          "replace": "    same_generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_custody_may_stand": {
+      "defect": "Takes a destination that holds what it held before the preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "Stage::Prepared { was_empty } => populated != was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`",
+          "replace": "Stage::Prepared { was_empty } => populated == was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_custody_follows": {
+      "defect": "Takes any later generation for the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "observed == generation + 1\n}\n\n/// Whether another",
+          "replace": "observed > generation\n}\n\n/// Whether another"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_custody_succeeds": {
+      "defect": "Settles a publication on another head than the prepared one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "Some(same) => populated && follows && same,",
+          "replace": "Some(_) => populated && follows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "succeeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_custody_accepted": {
+      "defect": "Lets a succession settle an obligation at its own birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "find": "if current { stands } else { succeeds }\n}",
+          "replace": "stands || succeeds\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
+          "function": "accepted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_suspension_opening": {
+      "defect": "Opens a register suspended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "find": "    (1, false)\n",
+          "replace": "    (1, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_suspension_no_receipt": {
+      "defect": "States a digest where the register keeps no receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "find": "    [0; 32]\n",
+          "replace": "    [1; 32]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "function": "no_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_gather_visible_after": {
+      "defect": "Counts a view without a size as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+          "find": "Some(bytes) => sum.checked_add(bytes),\n        None => None,",
+          "replace": "Some(bytes) => sum.checked_add(bytes),\n        None => Some(sum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+          "function": "visible_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c06_gather_known_visible": {
+      "defect": "Takes an unknown sum for one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/gather/gather_w34_step.rs",
+          "function": "known_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,9 @@
 #[path = "owed_erase_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_erase_step;
+#[path = "owed_erase_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owed_erase_w34_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -226,6 +229,25 @@ pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool
     }
 }
 
+/// Releases the holds of a lost database that the custodian decided about. The call that recorded the decision can have stopped
+/// before it did.
+async fn release_decided_holds(records: &CollectionRecords<'_>, database: Uuid) -> Result<()> {
+    let holds = records.loss_holds(database).await;
+    if holds.is_ok_and(|holds| owed_erase_w34_step::releases(holds.map(|holds| holds.decided()))) {
+        records.release_lost_holds(database).await?;
+    }
+    Ok(())
+}
+
+/// Tells an operator of an instance that a database without its masking mark still has in the fence slot of its family.
+async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid, born: bool) -> Result<()> {
+    let store = storage.store().as_ref();
+    if born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
+        ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
+    }
+    Ok(())
+}
+
 /// Frees what a lost database left in the fence slot of its family. Each instance gates the writes of its descendants, its
 /// successor among them. So this waits for neither a root of the successor nor the decision about legal holds. The instance of
 /// a hold leaves the slot too, but its units stay gated from the record of the lost database until that decision
@@ -239,11 +261,8 @@ pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool
 /// ledger either.
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
     let (store, database) = (storage.store().as_ref(), lost.db());
-    // The call that recorded the decision can have stopped before it released the holds.
     let records = CollectionRecords::new(store);
-    if records.loss_holds(database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.decided())) {
-        records.release_lost_holds(database).await?;
-    }
+    release_decided_holds(&records, database).await?;
     let born = lineage_secrets::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
     if !born && records.fork_staging_closed(database).await? { return Ok(()); }
@@ -258,9 +277,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
         MarkStanding::Lost => {
             // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
             LostHolds::open(store, database, !lost.sealed_at_end()).await?;
-            if born && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
-                ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
-            }
+            tell_standing_instance(storage, database, born).await?;
             return Ok(());
         }
     };
@@ -286,6 +303,33 @@ pub(super) async fn require_ended_mark(
     Err(kept(UnreadWait::MaskingMark))
 }
 
+/// The code of the refusal to publish the erase that `log` may owe, or `None` once it owes none. A lost mark leaves nothing to raise.
+async fn publication_refused(log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>, lost_mark: bool) -> Option<String> {
+    let database = ended.db();
+    if lost_mark {
+        Some(rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name.to_string())
+    } else {
+        order.owed.publish(log, ended).await.err().map(|error| {
+            tracing::warn!(%database, code = %error.code.name, "The erase that a dropped database may owe was not published");
+            error.code.name.to_string()
+        })
+    }
+}
+
+/// What the judgement of a close goes on from once the publication was refused.
+struct Unpublished<'a> {
+    marks: &'a MaskingMarks,
+    log: &'a DatabaseLog,
+    ended: LogEnded,
+    order: &'a DropOrder<'a>,
+    erased_through: Option<u64>,
+    lost_mark: bool,
+    /// The newest stored root.
+    rooted: u64,
+    /// The code of the refusal.
+    refusal: String,
+}
+
 impl Collector {
     pub(super) fn keeps_open(&self, database: Uuid, wait: UnreadWait) -> Anomaly {
         tracing::warn!(%database, %wait, "A dropped database is kept");
@@ -306,11 +350,12 @@ impl Collector {
         &self, marks: &MaskingMarks, log: &DatabaseLog, ended: LogEnded, order: &DropOrder<'_>,
         erased_through: Option<u64>, lost_mark: bool,
     ) -> Result<MarkCloseAdmission> {
-        let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
-        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database).await?.newest_root().unwrap_or(0);
+        let (store, database) = (self.storage.store().as_ref(), ended.db());
+        let rooted = StoredGenerations::read(store, self.storage.domain_name(), database).await?.newest_root();
+        let rooted = owed_erase_step::ledger_floor(rooted);
         let mut facts = OwedFacts {
             readers: FamilyReaders::Unknown,
-            masked: ended.kind() == EndKind::Dropped && ended.last_masking().0 > rooted,
+            masked: owed_erase_w34_step::masked_above(ended.kind() == EndKind::Dropped, ended.last_masking().0, rooted),
             published: false, opened_clear: false, impossible: false, recorded: false,
         };
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
@@ -319,17 +364,17 @@ impl Collector {
         facts.readers = known(&relatives(store, &records, database).await?);
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
 
-        let refused = if lost_mark {
-            Some(rtdb_erase_ledger::errors::MASKING_MARK_MISSING.name.to_string())
-        } else {
-            order.owed.publish(log, ended).await.err().map(|error| {
-                tracing::warn!(%database, code = %error.code.name, "The erase that a dropped database may owe was not published");
-                error.code.name.to_string()
-            })
-        };
+        let refused = publication_refused(log, ended, order, lost_mark).await;
         facts.published = refused.is_none();
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
-        let refusal = refused.unwrap_or_default();
+        let owed = Unpublished { marks, log, ended, order, erased_through, lost_mark, rooted, refusal: refused.unwrap_or_default() };
+        self.judge_unpublished(owed, facts).await
+    }
+
+    /// Judges the close where the owed erase was not published, by what still opens of the log above the newest root.
+    async fn judge_unpublished(&self, owed: Unpublished<'_>, mut facts: OwedFacts) -> Result<MarkCloseAdmission> {
+        let Unpublished { marks, log, ended, order, erased_through, lost_mark, rooted, refusal } = owed;
+        let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
         let above_root = [(rooted + 1, end)];
         let history = match log.account_uncovered(ended, &above_root, Asked::Every, erased_through, order.destroyed).await? {
             Accounting::Whole(history) => history,
@@ -343,6 +388,17 @@ impl Collector {
         let lost = unreadable(&history);
         facts.opened_clear = lost.is_empty() && !history.owes_erase();
         facts.impossible = lost_mark || !lost.is_empty();
+        self.record_or_keep(ended, (erased_through, rooted), lost, refusal, facts).await
+    }
+
+    /// Flags every living relative with an erase that can never be published, and admits the close if that settles it. Otherwise
+    /// the disposal waits.
+    async fn record_or_keep(
+        &self, ended: LogEnded, (erased_through, rooted): (Option<u64>, u64), lost: Vec<UnreadableRange>, refusal: String,
+        mut facts: OwedFacts,
+    ) -> Result<MarkCloseAdmission> {
+        let (store, database, end) = (self.storage.store().as_ref(), ended.db(), ended.end().0);
+        let records = CollectionRecords::new(store);
         // The attempt can have taken long, and a fork taken meanwhile needs a flag too. So the family is read again, and once
         // more after the flags are stored.
         let mut family = relatives(store, &records, database).await?;
@@ -351,7 +407,7 @@ impl Collector {
         if owed_verdict(database, &facts) == OwedVerdict::Record && let Relatives::Named(living) = &family {
             let incident = OwedErase {
                 database, end, erased_through, last_masking: ended.last_masking().0, unreadable: lost, refusal: refusal.clone(),
-                named: named_erases(&self.storage, database, erased_through.unwrap_or(0).max(rooted)).await?,
+                named: named_erases(&self.storage, database, owed_erase_w34_step::unnamed_above(erased_through, rooted)).await?,
                 relatives: living.clone(),
             };
             // The alert goes first. A stored record closes the mark, so a pass that stops between the two repeats the alert.
@@ -363,10 +419,10 @@ impl Collector {
         }
         match owed_verdict(database, &facts) {
             OwedVerdict::Close(admission) => Ok(admission),
-            OwedVerdict::Record | OwedVerdict::Wait => Err(self.keeps_open(database, match family.wait() {
-                Some(wait) if facts.impossible => wait,
-                _ => UnreadWait::OwedErase { code: refusal },
-            })),
+            OwedVerdict::Record | OwedVerdict::Wait => {
+                let owed = UnreadWait::OwedErase { code: refusal };
+                Err(self.keeps_open(database, owed_erase_w34_step::told_wait(facts.impossible, family.wait(), owed)))
+            }
         }
     }
 }

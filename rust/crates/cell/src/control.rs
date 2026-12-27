@@ -9,6 +9,8 @@ mod balancer;
 pub(crate) mod administration;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_w34_step;
 mod fence_recovery;
 pub use fence_recovery::CensusDrop;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -174,55 +176,9 @@ impl ActDispatcher for ControlDispatcher {
             return Err(dispatch_unavailable());
         }
         if let LifecycleAct::Create { name, access, statement, claim, .. } = &act {
-            let control = self.dialer.identity();
-            let cell = Cell::new(control.scope().cell.as_str());
-            let records = self.registers.control_records();
-            let named = records.named(&cell, db).await?.map(|record| record.value);
-            if named.as_ref().is_some_and(NamedRecord::inherits_founder) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "A family member cannot be commissioned as a founder"));
-            }
-            let bound_micros = match claim {
-                IdClaim::Genesis => {
-                    let declaration = GenesisDatabase::require_pending(&records, &cell, pool, name, db, access, *statement).await?;
-                    if named.as_ref().is_some_and(|birth| !GenesisDatabase::matches_birth(name, access, *statement, birth)) {
-                        return Err(declaration.conflict());
-                    }
-                    declaration.stale_work_bound_micros
-                }
-                IdClaim::First | IdClaim::Again => {
-                    let provision = named.and_then(|birth| birth.provisioned).filter(|birth| &birth.pool == pool)
-                        .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
-                            "Create requires the founder's exact birth reservation in its commissioning pool"))?;
-                    provision.stale_work_bound_micros
-                }
-            };
-            let initial_bound = match bound_micros {
-                Some(micros) => StaleWorkBound::Declared(micros),
-                None => StaleWorkBound::Undeclared,
-            };
-            match records.open_founder_birth(&cell, db, pool).await {
-                Ok(_) => {}
-                Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => {
-                    if records.read_route(&cell, db).await?.is_some() {
-                        records.open_founder_birth(&cell, db, pool).await?;
-                    } else {
-                        let reference = self.head_reference(&cell, pool, db).await?;
-                        match self.heads.read(&reference).await {
-                            Err(logkeeper_contract::Refusal::NotFound) => {
-                                records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
-                            }
-                            Ok(_) => {
-                                records.open_founder_birth(&cell, db, pool).await?;
-                            }
-                            Err(error) => return Err(rtdb_log::log_error(error)),
-                        }
-                    }
-                }
-                Err(error) => return Err(error),
-            }
+            self.commission(pool, db, FounderBirth { name, access, statement, claim: *claim }).await?;
         }
-        let request = peer::Request::Act(act);
-        self.dispatch_to_targets(targets, &request, budget).await
+        self.send_act(targets, act, budget).await
     }
 
     async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
@@ -278,7 +234,86 @@ fn unexpected_peer_read() -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")
 }
 
+/// The birth that a create asks for, as far as its founder authority depends on it.
+struct FounderBirth<'a> {
+    name: &'a DatabaseName,
+    access: &'a rtdb_database::attached::TenantAccess,
+    statement: &'a rtdb_history::lineage::BirthStatement,
+    claim: IdClaim,
+}
+
 impl ControlDispatcher {
+    /// The bound on stale work that was declared for `birth`, by its genesis declaration or by the reservation of its pool.
+    async fn declared_bound(&self, pool: &Pool, db: Db, birth: FounderBirth<'_>) -> Result<Option<u64>> {
+        let FounderBirth { name, access, statement, claim } = birth;
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        let records = self.registers.control_records();
+        let named = records.named(&cell, db).await?.map(|record| record.value);
+        if control_w34_step::is_family_member(named.as_ref().map(NamedRecord::inherits_founder)) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "A family member cannot be commissioned as a founder"));
+        }
+        let bound_micros = match claim {
+            IdClaim::Genesis => {
+                let declaration = GenesisDatabase::require_pending(&records, &cell, pool, name, db, access, *statement).await?;
+                let matches = named.as_ref().map(|birth| GenesisDatabase::matches_birth(name, access, *statement, birth));
+                if control_w34_step::conflicts_with_birth(matches) { return Err(declaration.conflict()); }
+                declaration.stale_work_bound_micros
+            }
+            IdClaim::First | IdClaim::Again => {
+                let provision = named.and_then(|birth| birth.provisioned).filter(|birth| &birth.pool == pool)
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN,
+                        "Create requires the founder's exact birth reservation in its commissioning pool"))?;
+                provision.stale_work_bound_micros
+            }
+        };
+        Ok(bound_micros)
+    }
+
+    /// Opens the founder authority of `birth`, or creates it for an id that no database was ever born under. The act of the
+    /// birth is sent after it.
+    async fn commission(&self, pool: &Pool, db: Db, birth: FounderBirth<'_>) -> Result<()> {
+        let bound_micros = self.declared_bound(pool, db, birth).await?;
+        let initial_bound = match bound_micros {
+            Some(micros) => StaleWorkBound::Declared(micros),
+            None => StaleWorkBound::Undeclared,
+        };
+        let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
+        let records = self.registers.control_records();
+        match records.open_founder_birth(&cell, db, pool).await {
+            Ok(_) => Ok(()),
+            Err(error) if error.is(&Kind::NotFound(NotFoundKind::FounderUndeclared)) => self.found(pool, db, initial_bound).await,
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Creates the founder authority of an id without a route and without a head. Where either stands, another dispatch can have
+    /// created the authority since, so it is opened again.
+    async fn found(&self, pool: &Pool, db: Db, initial_bound: StaleWorkBound) -> Result<()> {
+        let control = self.dialer.identity();
+        let cell = Cell::new(control.scope().cell.as_str());
+        let records = self.registers.control_records();
+        if records.read_route(&cell, db).await?.is_some() {
+            records.open_founder_birth(&cell, db, pool).await?;
+            return Ok(());
+        }
+        let reference = self.head_reference(&cell, pool, db).await?;
+        match self.heads.read(&reference).await {
+            Err(logkeeper_contract::Refusal::NotFound) => {
+                records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
+            }
+            Ok(_) => {
+                records.open_founder_birth(&cell, db, pool).await?;
+            }
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        }
+        Ok(())
+    }
+
+    async fn send_act(&self, targets: Vec<WriterPeer>, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+        let request = peer::Request::Act(act);
+        self.dispatch_to_targets(targets, &request, budget).await
+    }
+
     async fn wait_act_delay(sends: &ActSends, budget: &DispatchBudget) -> bool {
         // A node that names another candidate asks for no wait.
         if let Some(error) = sends.last().filter(|error| error.kind.retry() == Retry::Later)

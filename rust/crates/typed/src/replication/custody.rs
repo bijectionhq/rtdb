@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod custody_step;
+use custody_step::{self as step, Stage};
+
 pub type RegistrationId = [u8; 32];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,25 +31,35 @@ pub struct Obligation {
 
 impl Obligation {
     pub fn pending(&self) -> bool {
+        step::is_pending(self.stage(), self.reconciled_at.is_some())
+    }
+
+    fn stage(&self) -> Stage {
         match self.phase {
-            Phase::Bound | Phase::Retired { .. } => false,
-            Phase::Prepared { .. } => true,
-            Phase::Published => self.reconciled_at.is_none(),
+            Phase::Bound => Stage::Bound,
+            Phase::Prepared { was_empty, .. } => Stage::Prepared { was_empty },
+            Phase::Published => Stage::Published,
+            Phase::Retired { .. } => Stage::Retired,
+        }
+    }
+
+    /// Whether `head` is the prepared successor. `None` where nothing is prepared.
+    fn names_successor(&self, head: [u8; 32]) -> Option<bool> {
+        match self.phase {
+            Phase::Prepared { successor, .. } => Some(successor == head),
+            Phase::Bound | Phase::Published | Phase::Retired { .. } => None,
         }
     }
 
     /// The observed birth is the lookup key. Never infer continuity from
     /// the size of a revision number or the presence of a path.
     pub fn accepts(&self, generation: u64, head: [u8; 32], populated: bool) -> bool {
-        if self.generation == generation && self.head == head {
-            return match self.phase {
-                Phase::Bound => !populated,
-                Phase::Prepared { was_empty, .. } => populated != was_empty,
-                Phase::Published | Phase::Retired { .. } => populated,
-            };
-        }
-        populated && self.generation.checked_add(1) == Some(generation)
-            && matches!(self.phase, Phase::Prepared { successor, .. } if successor == head)
+        let current = step::is_current(self.generation == generation, self.head == head);
+        let follows = step::follows(self.generation, generation);
+        step::accepted(
+            current, step::may_stand(self.stage(), populated),
+            step::succeeds(populated, follows, self.names_successor(head)),
+        )
     }
 }
 

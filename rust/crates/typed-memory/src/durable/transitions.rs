@@ -12,6 +12,20 @@ pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
 use super::{AnswerGuard, LocalDatabase, archive::{MAX_BYTES, Refusal}};
 use crate::memory::MemoryDatabase;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transitions_w34_step;
+
+use transitions_w34_step::{self as step, Fault, Planned};
+
+/// The fault of a step as the archive's own refusal.
+fn refusal(fault: Fault) -> Refusal {
+    match fault {
+        Fault::InvalidHistory => Refusal::InvalidHistory,
+        Fault::OutsideArchive => Refusal::OutsideArchive,
+        Fault::TooLarge => Refusal::TooLarge,
+    }
+}
+
 /// A live, trusted owner. The holder must exclude writer movement through
 /// release, either by borrow plus guard, or an enclosing family observation.
 pub trait Source: private::Sealed + Sync {
@@ -79,9 +93,8 @@ fn frontier(owner: &dyn Source, db: &MemoryDatabase) -> rtdb_typed::replication:
 }
 
 fn hold(owner: &dyn Source, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, Refusal> {
-    let (cut, guard) = owner.guard_cut().map_err(|_| Refusal::InvalidHistory)?;
-    if cut != db.cut() { return Err(Refusal::InvalidHistory); }
-    Ok(guard)
+    let (cut, guard) = step::owned(owner.guard_cut()).map_err(refusal)?;
+    step::guarded(cut == db.cut(), guard).map_err(refusal)
 }
 
 /// For the installation's custody owner only. A durable source must
@@ -90,7 +103,7 @@ fn hold(owner: &dyn Source, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, 
 pub fn with_closures<T>(
     owner: &dyn Source, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
 ) -> Result<T, Refusal> {
-    let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
+    let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let observed = frontier(owner, &db);
     let _guard = hold(owner, &db)?;
     let closed = observed.reconcile(prior, |position| db.transition_ancestry(position), || db.transition_closures())?;
@@ -115,10 +128,10 @@ impl Capture for LocalCapture<'_> {
         Ok(self.db.transition_ancestry(position))
     }
     async fn stamp(&self, position: u64) -> Result<TimedCut, Refusal> {
-        self.db.retained_stamp(position).ok_or(Refusal::OutsideArchive)
+        step::stamped(self.db.retained_stamp(position)).map_err(refusal)
     }
     async fn describe(&self, table: &TableName, position: u64) -> Result<TableDef, Refusal> {
-        self.db.place_relation_at(table, position).cloned().map_err(|_| Refusal::InvalidHistory)
+        step::owned(self.db.place_relation_at(table, position).cloned()).map_err(refusal)
     }
     fn changed_addresses(&self, table: &TableName, place: &[u8], position: u64) -> Option<BTreeSet<Vec<u8>>> {
         self.db.changed_addresses(table, place, position)
@@ -127,12 +140,14 @@ impl Capture for LocalCapture<'_> {
         -> Result<(Vec<TypedRow>, Option<Keyset>), Refusal> {
         let at = self.stamp(position).await?;
         let db = self.db;
-        let read = db.read(&[request], Some(position), scope, 64 << 20, at.system_time, None)
-            .await.map_err(|_| Refusal::InvalidHistory)?;
-        if db.admit_read(&read).map_err(|_| Refusal::InvalidHistory)?.cut() != at { return Err(Refusal::InvalidHistory); }
-        let answer = read.result.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;
-        let Answer::Rows { rows: page, resume } = answer.answer else { return Err(Refusal::InvalidHistory) };
-        Ok((page.into_iter().map(|(row, _)| row).collect(), resume))
+        let read = step::owned(db.read(&[request], Some(position), scope, 64 << 20, at.system_time, None).await).map_err(refusal)?;
+        let at_cut = step::owned(db.admit_read(&read)).map_err(refusal)?.cut() == at;
+        let page = read.result.answers.into_iter().next().and_then(|answer| match answer.answer {
+            Answer::Rows { rows, resume } => Some((rows, resume)),
+            _ => None,
+        });
+        let (rows, resume) = step::answered(at_cut, page).map_err(refusal)?;
+        Ok((rows.into_iter().map(|(row, _)| row).collect(), resume))
     }
 }
 
@@ -141,7 +156,7 @@ impl Capture for LocalCapture<'_> {
 async fn capture<T>(
     owner: &dyn Source, request: Request, publish: impl FnOnce(Captured) -> T,
 ) -> Result<T, Refusal> {
-    let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
+    let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let guard = hold(owner, &db)?;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };
     let observation = request.execute(&capture, MAX_BYTES, 4096).await?;
@@ -176,7 +191,7 @@ pub async fn reference_observation(
 pub async fn baseline_tracking(
     owner: &dyn Source, relations: Vec<Relation>, dependencies: BTreeSet<[u8; 32]>,
 ) -> Result<Export<'_, Baseline>, Refusal> {
-    let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
+    let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };
     let (tip, records) = observation::baseline_tracking(&capture, relations, dependencies, MAX_BYTES).await?;
     Ok(Export { _owner: owner, tip, records, _held: hold(owner, &db)? })
@@ -185,7 +200,7 @@ pub async fn baseline_tracking(
 /// Only a missing or invalidated predecessor permits an automatic reset.
 /// Malformed history, authorization loss and read failures remain errors.
 pub async fn resume<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Continuation<'a>, Refusal> {
-    let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
+    let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let _guard = hold(owner, &db)?;
     use rtdb_typed::replication::Continuation as Plan;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };
@@ -201,10 +216,11 @@ pub async fn resume<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) 
 
 /// An archive that requires an exact contiguous suffix cannot substitute a baseline.
 pub async fn suffix<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Export<'a, Vec<Turn>>, Refusal> {
-    match resume(owner, prior, through).await? {
-        Continuation::Changes(export) => Ok(export),
-        Continuation::Collected { .. } => Err(Refusal::OutsideArchive),
-        Continuation::BudgetExceeded { .. } => Err(Refusal::TooLarge),
-        Continuation::Invalidated { .. } | Continuation::Current(_) | Continuation::Replaced => Err(Refusal::InvalidHistory),
-    }
+    let planned = match resume(owner, prior, through).await? {
+        Continuation::Changes(export) => Planned::Changes(export),
+        Continuation::Collected { .. } => Planned::Collected,
+        Continuation::BudgetExceeded { .. } => Planned::OverBudget,
+        Continuation::Invalidated { .. } | Continuation::Current(_) | Continuation::Replaced => Planned::NoSuffix,
+    };
+    step::exact_suffix(planned).map_err(refusal)
 }

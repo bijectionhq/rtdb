@@ -3,14 +3,17 @@
 #[path = "terminal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_step;
+#[path = "terminal_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_w34_step;
 
-use logkeeper_contract::{Head, Refusal};
+use logkeeper_contract::{Head, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_log::{log_error, no_head};
+use rtdb_log::{DatabaseLog, log_error, no_head};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, Pool};
 use rtdb_lineage::lineage::ChildBirth;
 use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_value::error::{Anomaly, MovedHead, Result};
@@ -43,6 +46,29 @@ pub(in crate::lifecycle) fn counters_unread(db: Db, mut error: Anomaly) -> Anoma
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
         format!("{db} still owes owner counters, which nobody would deliver after its end; settle them first. A suspended database has to be resumed for that"))
+}
+
+/// The checked head of a branch that is bound and served where its route says, or none.
+async fn served_head(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
+    let head = match log.head().await {
+        Ok(head) => head,
+        Err(Refusal::NotFound) => return Ok(None),
+        Err(error) => return Err(log_error(error)),
+    };
+    rtdb_log::checked_head(log, &head.value)?;
+    if !terminal_w34_step::may_serve(matches!(&head.value, Head::End { .. }), head.pool == log.db.pool) { return Ok(None); }
+    let unbound = rtdb_cell_records::standing::Standing::read_live(log, &head).await?.is_unbound();
+    Ok((!unbound).then_some(head))
+}
+
+/// The branch that the signed birth under `head` states, if it leads from `parent` to `child`.
+async fn signed_branch(log: &DatabaseLog, head: &Head, parent: Db, child: Db) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
+    let birth = log.fork_birth_evidence(head).await?.ok_or_else(|| {
+        Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The published child's signed birth is unavailable")
+    })?;
+    let birth = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
+    let branch = birth.branch().map(|point| (u128::from_be_bytes(point.cut.basis.database.0), point));
+    Ok(terminal_w34_step::branch_between(branch, u128::from_be_bytes(birth.child().0), (parent.0.as_u128(), child.0.as_u128())))
 }
 
 impl Seats {
@@ -81,30 +107,18 @@ impl Seats {
     async fn published_branch(
         &self, parent: Db, child: Db, pools: &dyn crate::PoolLogs,
     ) -> Result<Option<rtdb_history::lineage::ForkPoint>> {
-        let Some(named) = self.records.binding(&self.cell, child).await? else { return Ok(None) };
-        if named.access.is_hidden() { return Ok(None); }
-        let Some(route) = self.records.read_route(&self.cell, child).await? else { return Ok(None) };
-        if route.value.database != child { return Ok(None); }
-        let log = pools.of(&route.value.pool).await?.database(child.0);
-        let head = match log.head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(log_error(error)),
-        };
-        rtdb_log::checked_head(&log, &head.value)?;
-        if matches!(&head.value, Head::End { .. }) || head.pool != log.db.pool { return Ok(None); }
-        if rtdb_cell_records::standing::Standing::read_live(&log, &head).await?.is_unbound() {
-            return Ok(None);
-        }
-        let birth = log.fork_birth_evidence(&head.value).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The published child's signed birth is unavailable")
-        })?;
-        let birth = birth.forked(log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
-        let Some(point) = birth.branch() else { return Ok(None) };
-        if point.cut.basis.database.0 != parent.0.into_bytes() || birth.child().0 != child.0.into_bytes() {
-            return Ok(None);
-        }
-        Ok(Some(point))
+        let Some(pool) = self.published_pool(child).await? else { return Ok(None) };
+        let log = pools.of(&pool).await?.database(child.0);
+        let Some(head) = served_head(&log).await? else { return Ok(None) };
+        signed_branch(&log, &head.value, parent, child).await
+    }
+
+    /// The pool that the published route of a visible `child` names.
+    async fn published_pool(&self, child: Db) -> Result<Option<Pool>> {
+        let named = self.records.binding(&self.cell, child).await?;
+        if !terminal_w34_step::is_visible(named.map(|named| named.access.is_hidden())) { return Ok(None); }
+        let route = self.records.read_route(&self.cell, child).await?;
+        Ok(terminal_w34_step::routed(route.map(|route| (route.value.database == child, route.value.pool))))
     }
 
     /// Verifies that the successor or ordered filtered split children named in `evidence` were

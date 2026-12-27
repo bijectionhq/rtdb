@@ -7,6 +7,9 @@
 #[path = "fired_databases_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fired_databases_step;
+#[path = "fired_databases_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fired_databases_w34_step;
 
 use std::collections::BTreeSet;
 
@@ -15,6 +18,7 @@ use rtdb_row_deadlines::TimerId;
 
 use super::{*, judge_step::{AtDatabase, at_database}, row_deadlines::{JudgedFired, unread_fired}};
 use fired_databases_step::{entries_wanted, first_untold, page_keeps, resumes_at, stands_within, walk_ends};
+use fired_databases_w34_step::{passed_names, resume_after};
 
 /// One page of databases with a fired, unclaimed deadline, by database id, each with its first such deadline by timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +53,31 @@ fn walk_start(resume: &FiredDatabasePosition) -> (Option<String>, Option<(Db, Ti
     (Some(db.to_string()), stands_within(db, timer))
 }
 
+/// What a page has of its walk so far.
+struct Walk {
+    dues: Vec<FiredRowDue>,
+    unjudged: BTreeSet<Db>,
+    examined: usize,
+    /// How many databases in a row may still give no answer.
+    silent: usize,
+    limit: usize,
+}
+
+impl Walk {
+    /// Takes what was found of `db` into the page, and answers where the next page goes on if this one ends here.
+    fn take(&mut self, db: Db, first: FirstFired) -> Option<FiredDatabasePosition> {
+        match first {
+            FirstFired::Refused => return None,
+            FirstFired::Stopped(timer) => return Some(FiredDatabasePosition::Within(db, timer)),
+            FirstFired::Pending(due) => self.dues.push(due),
+            FirstFired::Unjudged => { self.unjudged.insert(db); }
+            FirstFired::Nothing => {}
+        }
+        let ends = page_ends(self.dues.len(), self.limit, self.examined, FIRED_DEADLINE_SCAN, self.silent);
+        resume_after(ends, FiredDatabasePosition::Past(db))
+    }
+}
+
 impl HeadAccess {
     /// One page of the databases of `pool` that hold a fired, unclaimed deadline, at most `limit` and at most
     /// [`FIRED_DEADLINE_SCAN`] examined entries. A database leaves the walk at its first pending deadline, so one with a
@@ -65,45 +94,82 @@ impl HeadAccess {
         &self, pool: &str, resume: Option<&FiredDatabasePosition>, limit: usize, mut admits: impl FiredDueGate,
     ) -> Result<FiredDatabasePage> {
         let pool = Pool::new(pool);
-        let mut dues = Vec::new();
-        let mut unjudged = BTreeSet::new();
-        let (mut unnamed, mut examined, mut silent) = (0, 0, SILENT_DATABASES);
-        // `scan` walks the index. `after` is the last database the caller may see, the only one a token names.
+        let mut walk = Walk { dues: Vec::new(), unjudged: BTreeSet::new(), examined: 0, silent: SILENT_DATABASES, limit };
+        let mut unnamed = 0;
+        // `scan` walks the index. A token names only a database that the caller may see.
         let (mut scan, mut within) = resume.map_or((None, None), walk_start);
-        let mut after = resume.copied();
-        loop {
-            let databases = match within.take() {
-                Some((db, timer)) => vec![(Some(db), Some(timer))],
-                None => {
-                    let listed = self.registers.fired_dues().databases(&pool, scan.as_deref(), LIST_PAGE).await?;
-                    scan = listed.through;
-                    listed.names.into_iter().map(|db| (db, None)).collect()
-                }
-            };
+        let resume = loop {
+            let databases = self.next_databases(&pool, within.take(), &mut scan).await?;
+            let (passed, stop) = self.walk_listed(&pool, databases, &mut walk, &mut admits).await?;
+            unnamed = passed_names(unnamed, passed);
+            if stop.is_some() { break stop; }
+            if walk_ends(scan.is_some()) { break None; }
+        };
+        Ok(FiredDatabasePage { dues: walk.dues, unjudged: walk.unjudged, unnamed, resume })
+    }
+
+    /// The databases that the walk judges next: the one that its position stands in, or the next listing behind `scan`.
+    async fn next_databases(
+        &self, pool: &Pool, within: Option<(Db, TimerId)>, scan: &mut Option<String>,
+    ) -> Result<Vec<(Option<Db>, Option<TimerId>)>> {
+        if let Some((db, timer)) = within { return Ok(vec![(Some(db), Some(timer))]); }
+        let listed = self.registers.fired_dues().databases(pool, scan.as_deref(), LIST_PAGE).await?;
+        *scan = listed.through;
+        Ok(listed.names.into_iter().map(|db| (db, None)).collect())
+    }
+
+    /// Judges `databases` in order. It answers how many names were no database's, and where the next page goes on if this one
+    /// ends among them.
+    async fn walk_listed(
+        &self, pool: &Pool, databases: Vec<(Option<Db>, Option<TimerId>)>, walk: &mut Walk, admits: &mut impl FiredDueGate,
+    ) -> Result<(u64, Option<FiredDatabasePosition>)> {
+        let mut unnamed = 0;
+        let stop = 'listed: {
             for (db, from) in databases {
                 let Some(db) = db else {
                     unnamed += 1;
                     continue;
                 };
                 let mut strayed = false;
-                let first = self.first_fired(&pool, db, from, (&mut examined, &mut silent, &mut strayed), &mut admits).await?;
+                let first = self.first_fired(pool, db, from, (&mut walk.examined, &mut walk.silent, &mut strayed), admits).await?;
+                let unjudged = &mut walk.unjudged;
                 if strayed && !matches!(first, FirstFired::Refused) && admits.admits_database(db).await? { unjudged.insert(db); }
-                match first {
-                    FirstFired::Refused => continue,
-                    FirstFired::Stopped(timer) => {
-                        return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: Some(FiredDatabasePosition::Within(db, timer)) });
-                    }
-                    FirstFired::Pending(due) => dues.push(due),
-                    FirstFired::Unjudged => { unjudged.insert(db); }
-                    FirstFired::Nothing => {}
-                }
-                after = Some(FiredDatabasePosition::Past(db));
-                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN, silent) {
-                    return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: after });
-                }
+                let stop = walk.take(db, first);
+                if stop.is_some() { break 'listed stop; }
             }
-            if walk_ends(scan.is_some()) { return Ok(FiredDatabasePage { dues, unjudged, unnamed, resume: None }); }
+            None
+        };
+        Ok((unnamed, stop))
+    }
+
+    /// What the entry of `timer` says of `db`: `Nothing` where it is gone, or its head does not hold it fired and pending.
+    async fn examined_entry(
+        &self, pool: &Pool, db: Db, timer: TimerId, (examined, silent): (&mut usize, &mut usize), admits: &mut impl FiredDueGate,
+    ) -> Result<FirstFired> {
+        let due = match self.registers.fired_dues().entry(pool, db, timer).await {
+            Err(error) if matches!(after_error(&error, 0, 0), AfterRefusal::Names { .. }) => {
+                if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }
+                *examined += 1;
+                unread_fired(db, &error);
+                return Ok(FirstFired::Unjudged);
+            }
+            due => due?,
+        };
+        let Some(due) = due else { return Ok(FirstFired::Nothing) };
+        self.admitted_entry(pool, due, (examined, silent), admits).await
+    }
+
+    async fn admitted_entry(
+        &self, pool: &Pool, due: FiredDue, (examined, silent): (&mut usize, &mut usize), admits: &mut impl FiredDueGate,
+    ) -> Result<FirstFired> {
+        if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }
+        *examined += 1;
+        match self.judged_fired(pool, due, silent).await? {
+            JudgedFired::Listed(due) => return Ok(FirstFired::Pending(due)),
+            JudgedFired::Unjudged => return Ok(FirstFired::Unjudged),
+            JudgedFired::Nothing => {}
         }
+        Ok(FirstFired::Nothing)
     }
 
     /// `db`'s first entry after `after` that its head holds fired and pending. It sets `strayed` where it passed a key of the
@@ -122,22 +188,10 @@ impl HeadAccess {
                     *strayed = true;
                     continue;
                 };
-                let due = match fired.entry(pool, db, timer).await {
-                    Err(error) if matches!(after_error(&error, 0, 0), AfterRefusal::Names { .. }) => {
-                        if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }
-                        *examined += 1;
-                        unread_fired(db, &error);
-                        return Ok(FirstFired::Unjudged);
-                    }
-                    due => due?,
-                };
-                let Some(due) = due else { continue };
-                if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }
-                *examined += 1;
-                match self.judged_fired(pool, due, silent).await? {
-                    JudgedFired::Listed(due) => return Ok(FirstFired::Pending(due)),
-                    JudgedFired::Unjudged => return Ok(FirstFired::Unjudged),
-                    JudgedFired::Nothing => {}
+                // An entry that is gone was not examined. The share is never used up here, so it ends nothing either.
+                match self.examined_entry(pool, db, timer, (&mut *examined, &mut *silent), admits).await? {
+                    FirstFired::Nothing => {}
+                    first => return Ok(first),
                 }
                 if *examined >= FIRED_DEADLINE_SCAN { return Ok(FirstFired::Stopped(timer)); }
             }

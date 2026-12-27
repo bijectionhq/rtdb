@@ -36,6 +36,8 @@ use rtdb_row_deadlines::{EventTimer, TimerId};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_queue_w34_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unindex_run;
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
@@ -738,7 +740,7 @@ impl ArmedDeadlinePosition {
     /// shard's time index after the index's own prefix.
     pub fn from_parts(pool: &Pool, shard: String, suffix: &str) -> Option<Self> {
         let shard = DueBucket::try_from(shard).ok()?;
-        (!suffix.is_empty() && check_component(pool.as_str()).is_ok())
+        due_queue_w34_step::names_position(suffix.len(), check_component(pool.as_str()).is_ok())
             .then(|| Self { after: format!("{}{suffix}", queue_prefix(pool, &shard)), shard })
     }
 
@@ -982,7 +984,7 @@ impl DueRegisters<'_> {
                 // An attempt relies on the timer that it meets, so the timer keeps the later expiry, also under a claim.
                 let kept = if unbound { later_expiry(entry.body.name.clone(), body.name.as_deref()) } else { entry.body.name.clone() };
                 let extends = kept != entry.body.name;
-                let marks = entry.body.claim.as_ref().is_some_and(|claim| !claim.rearmed);
+                let marks = due_queue_w34_step::marks_claim(entry.body.claim.as_ref().map(|claim| claim.rearmed));
                 let met = meeting(forward, unbound, entry.body.claim.is_some(), marks, extends, marker.kind == DueKind::RowDeadline);
                 entry.body.name = kept;
                 match met {
@@ -1855,19 +1857,7 @@ impl DueRegisters<'_> {
     ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
         use unindex_run::{Act, Told};
         Ok(match act {
-            Act::Read => {
-                let Some(mut index) = read_env::<MarkerIndex>(self.store, key, DUE_FORMAT).await? else { return Ok(Told::Gone) };
-                if let Wanted::Listed(tag) = wanted && index.tag != *tag { return Ok(Told::Rearmed); }
-                let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(Told::Gone) };
-                if let Wanted::Generation(generation, clearing) = wanted {
-                    if entry.generation != generation { return Ok(Told::Gone); }
-                    if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed) {
-                        return Ok(Told::Rearmed);
-                    }
-                }
-                let work = entry.work(marker.clone());
-                Told::Entry((index, work))
-            }
+            Act::Read => self.unindex_read(marker, wanted, key).await?,
             // Disposal has its own durable work item. The index stays until it can no longer strand this invitation.
             Act::Uninvite((index, work)) => self.unindex_uninvite(marker, index, work).await?,
             Act::Store((index, work)) => self.unindex_store(index, work).await?,
@@ -1876,6 +1866,31 @@ impl DueRegisters<'_> {
                 Told::Cleaned(work)
             }
         })
+    }
+
+    async fn unindex_read(
+        &self, marker: &DueMarker, wanted: Wanted<'_>, key: &str,
+    ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
+        use unindex_run::Told;
+        let Some(mut index) = read_env::<MarkerIndex>(self.store, key, DUE_FORMAT).await? else { return Ok(Told::Gone) };
+        if let Wanted::Listed(tag) = wanted && index.tag != *tag { return Ok(Told::Rearmed); }
+        let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(Told::Gone) };
+        Self::unindex_entry(marker, wanted, index, entry)
+    }
+
+    /// What `wanted` says of `entry`, which was taken out of `index`.
+    fn unindex_entry(
+        marker: &DueMarker, wanted: Wanted<'_>, index: Tagged<MarkerIndex>, entry: IndexedMarker,
+    ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
+        use unindex_run::Told;
+        if let Wanted::Generation(generation, clearing) = wanted {
+            if entry.generation != generation { return Ok(Told::Gone); }
+            if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed) {
+                return Ok(Told::Rearmed);
+            }
+        }
+        let work = entry.work(marker.clone());
+        Ok(Told::Entry((index, work)))
     }
 
     async fn unindex_uninvite(

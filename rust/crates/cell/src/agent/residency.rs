@@ -1,3 +1,7 @@
+#[path = "residency_w34_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod residency_w34_step;
+
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, SegmentId};
@@ -12,8 +16,9 @@ use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
 use crate::residency::visit_step::{Owed, Pauses, SeatUse, crowded_pause, next_visit, park_at};
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentGeneration};
-use rtdb_maintenance::jobs::JobDispatcher;
+use rtdb_maintenance::jobs::{JobDispatcher, ReceiptWork};
 use tokio::{sync::watch::Receiver, time::Instant};
+use tokio_util::sync::CancellationToken;
 
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -892,11 +897,26 @@ impl NodeServing {
         let owed = !matches!(passed, Ok(false));
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
-        let work = match seat.writer().job_root().await? {
+        let work = self.home_receipt_work(db, seat).await?;
+        self.finish_held_pass(db, hold, seat, &cancellation, (passed, owed), work).await
+    }
+
+    /// The receipt work of the newest root of `db`, or `None` where its catalog cannot be read now.
+    async fn home_receipt_work(&self, db: Db, seat: &Seat) -> Result<Option<ReceiptWork>> {
+        Ok(match seat.writer().job_root().await? {
             Some(root) => self.jobs.domain_jobs().receipt_work(db.0, root).await?,
             // No published Home catalog yet. Its first publication arms its own work.
-            None => Some(rtdb_maintenance::jobs::ReceiptWork::default()),
-        };
+            None => Some(ReceiptWork::default()),
+        })
+    }
+
+    /// Advances the receipt witness that `work` names, and answers what the pass leaves for its due. `owed` says that a job is
+    /// still owed after the jobs `passed`.
+    async fn finish_held_pass(
+        &self, db: Db, hold: InUse, seat: &Seat, cancellation: &CancellationToken, (passed, owed): (Result<bool>, bool),
+        work: Option<ReceiptWork>,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
         let progress = match work {
             None => MaintenanceProgress::RetrySoon,
             Some(work) => {
@@ -1446,17 +1466,14 @@ fn nanos(duration: Duration) -> i64 { residency_step::clamp_nonnegative_i64(dura
 
 /// `at` in nanoseconds from `now`, negative where it passed.
 fn nanos_from(now: Instant, at: Instant) -> i64 {
-    match at.checked_duration_since(now) {
-        Some(ahead) => nanos(ahead),
-        None => -nanos(now.saturating_duration_since(at)),
-    }
+    residency_w34_step::signed_nanos(at.checked_duration_since(now).map(nanos), nanos(now.saturating_duration_since(at)))
 }
 
 /// How long an idle seat stays on a node where `open` of `max_open` places are taken ([`crowded_pause`]).
 pub(crate) fn adaptive_idle_park(base: Duration, open: usize, max_open: usize) -> Duration {
-    let count = |places: usize| u32::try_from(places).unwrap_or(u32::MAX);
-    let nanos = |pause: Duration| u64::try_from(pause.as_nanos()).unwrap_or(u64::MAX);
-    crowded_pause(nanos(base), nanos(MIN_TICK), count(open), count(max_open)).map_or(base, Duration::from_nanos)
+    let nanos = |pause: Duration| residency_w34_step::pause_nanos(pause.as_nanos());
+    let (open, max_open) = (residency_w34_step::place_count(open), residency_w34_step::place_count(max_open));
+    crowded_pause(nanos(base), nanos(MIN_TICK), open, max_open).map_or(base, Duration::from_nanos)
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`

@@ -37,6 +37,8 @@ mod filter_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_access_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_access_w34_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_step;
 mod row_deadlines;
 mod fired_databases;
@@ -421,8 +423,19 @@ impl HeadAccess {
             None => None,
         };
         let (Some(named), Some(through)) = (named, through) else {
-            let Some(birth_key) = named_key else { return Ok(None) };
-            let Some(ended) = records.ended(&self.cell, db).await? else { return Ok(None) };
+            return self.disposed_end(&records, db, member, covers, named_key).await;
+        };
+        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
+        self.headed_end(&records, db, birth_key, through, covers).await
+    }
+
+    /// [`Self::told_end`] from what the disposal kept, where no birth record stands or no pool is known.
+    async fn disposed_end(
+        &self, records: &rtdb_cell_records::records::ControlRecords, db: Db, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        covers: impl Fn(&Pool, &[u8]) -> Result<bool>, named_key: Option<&[u8]>,
+    ) -> Result<Option<NameGone>> {
+        let Some(birth_key) = named_key else { return Ok(None) };
+        if let Some(ended) = records.ended(&self.cell, db).await? {
             let realm = rtdb_domain::names::CellName::try_from(self.cell.to_string())?;
             let covered = match &ended.access {
                 Some(access) => covers(&access.pool, birth_key)?,
@@ -430,17 +443,23 @@ impl HeadAccess {
             };
             let heard = hears_end(ended.was_born_with(db, birth_key), ended.audience(db, &realm, member), covered);
             return Ok(heard.then(|| NameGone::of_end(db, &ended.end)));
-        };
-        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
+        }
+        Ok(None)
+    }
+
+    /// [`Self::told_end`] from the head that `through` leads to, for a caller whom the birth admits.
+    async fn headed_end(
+        &self, records: &rtdb_cell_records::records::ControlRecords, db: Db, birth_key: Vec<u8>, through: ReadThrough,
+        covers: impl Fn(&Pool, &[u8]) -> Result<bool>,
+    ) -> Result<Option<NameGone>> {
         if matches!(&through, ReadThrough::Route(pool) if !covers(pool, &birth_key)?) { return Ok(None); }
         let settled = match self.own_head(db, through.pool()).await {
             Ok(OwnHead::Settled(settled)) => settled,
             Ok(OwnHead::Absent | OwnHead::Unborn) => return Ok(None),
-            // Only a caller whose grant covers the database hears that its head could not be read.
-            Err(error) => return if covers(through.pool(), &birth_key)? { Err(error) } else { Ok(None) },
+            Err(error) => return head_access_w34_step::tell_failure(covers(through.pool(), &birth_key)?, error),
         };
         if matches!(through, ReadThrough::Domain(_)) && !covers(&settled.pool, &birth_key)? { return Ok(None); }
-        let end = head_evidence::database_end(&records, &self.cell, db, &settled.head.value).await?;
+        let end = head_evidence::database_end(records, &self.cell, db, &settled.head.value).await?;
         Ok(end.map(|end| NameGone::of_end(db, &end)))
     }
 
@@ -543,6 +562,15 @@ impl HeadAccess {
             return Err(SealedChangesError::Disposed);
         }
         let log = self.logs.of(reader.views.pool()).await?.database(database);
+        let head = self.head_in_pool(reader.views.pool(), &log, db).await?;
+        self.require_sealed_end(db, &head).await?;
+        self.standing_hold(reader, log, db, head).await
+    }
+
+    /// The checked head of `db`, which `pool` still holds.
+    async fn head_in_pool(
+        &self, pool: &Pool, log: &DatabaseLog, db: Db,
+    ) -> std::result::Result<Versioned<Head>, SealedChangesError> {
         let head = match log.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => {
@@ -553,7 +581,7 @@ impl HeadAccess {
         log.check_head(&head.value).map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
                 return Err(SealedChangesError::Gone(
-                    match self.registers.control_records().departure(&self.cell, reader.views.pool(), db, &head).await? {
+                    match self.registers.control_records().departure(&self.cell, pool, db, &head).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
@@ -563,6 +591,11 @@ impl HeadAccess {
                     },
                 ));
         }
+        Ok(head)
+    }
+
+    /// Refuses a head that is no terminal End with its closing root.
+    async fn require_sealed_end(&self, db: Db, head: &Versioned<Head>) -> std::result::Result<(), SealedChangesError> {
         match &head.value {
             Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
             Head::End { cause: EndCause::Lost { .. }, .. } => {
@@ -575,6 +608,14 @@ impl HeadAccess {
             Head::End { root: None, .. } => return Err(SealedChangesError::Disposed),
             Head::End { root: Some(_), .. } => {}
         }
+        Ok(())
+    }
+
+    /// The hold of a sealed `head`, while its terminal evidence retains it by keeper time. A disposal can begin meanwhile.
+    async fn standing_hold(
+        &self, reader: &SealedChangesReader, log: DatabaseLog, db: Db, head: Versioned<Head>,
+    ) -> std::result::Result<SealedHold, SealedChangesError> {
+        let database = db.0;
         let Some(evidence) = crate::lifecycle::pool_heads::open_sealed_terminal(&log, db, &head).await? else {
             return Err(SealedChangesError::NotSealed);
         };

@@ -12,6 +12,9 @@ mod witness_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_w33_step;
 use witness_w33_step::{ClockRows, changed_at, clock_rows};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_w34_step;
+use witness_w34_step::{asks_every_place, guard_ends, live_generation};
 
 /// What the head observed of a witness since its cut: the complete signed commits that touched its places, with whether each
 /// wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
@@ -186,12 +189,23 @@ fn indexed_guard_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
     scope: &rtdb_value::labels::ReaderScope,
 ) -> Result<std::result::Result<IndexedGuardBasis, IndexedGuardError>> {
-    use rtdb_typed::read::{membership_dependency, unknown_table};
+    let histories = registry_histories(view, predicate, cut)?;
+    match captured_basis(view, basis_definitions, predicate, cut, scope, &histories) {
+        Ok(basis) => Ok(Ok(basis)),
+        Err(error) if error.code.is_one_of(&[rtdb_typed::errors::INVALID_PREDICATE, rtdb_typed::errors::UNKNOWN_TABLE]) =>
+            Ok(Err(IndexedGuardError::InvalidPredicate)),
+        Err(error) => Err(error),
+    }
+}
 
+/// The rows of each registry place that a guard asks, with their events up to its basis.
+type RegistryHistories<'v> = BTreeMap<(TableName, Vec<u8>), Vec<(Vec<u8>, &'v [StoredEvent])>>;
+
+fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -> Result<RegistryHistories<'v>> {
     let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
         (&operand.registry.table, &operand.registry.place)
     }).collect();
-    let histories = all_read(registry_places.into_iter().map(|(name, place)| {
+    Ok(all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
         let range = index::place_rows(place);
         let rows = if cut == view.cut {
@@ -200,10 +214,18 @@ fn indexed_guard_basis(
             rows_since(view, &table, &range, cut.basis.version())?
         };
         Ok(((name.clone(), place.clone()), rows))
-    }))?.into_iter().collect::<BTreeMap<_, _>>();
+    }))?.into_iter().collect())
+}
+
+fn captured_basis(
+    view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
+    scope: &rtdb_value::labels::ReaderScope, histories: &RegistryHistories<'_>,
+) -> Result<IndexedGuardBasis> {
+    use rtdb_typed::read::{membership_dependency, unknown_table};
+
     let mut registry_rows = BTreeMap::new();
     let mut replay = rtdb_typed::read::RegistryReplay::for_predicate(predicate);
-    let captured = IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
+    IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
         let registry = operand.registry;
         let table = registry.table.table_ref();
         let defined = basis_definitions.get(&registry.table).ok_or_else(|| unknown_table(&registry.table))?;
@@ -227,13 +249,7 @@ fn indexed_guard_basis(
         };
         let members = replay.take_members(&defined.def, generation, &dependency, rows.iter(), access, label)?;
         Ok((members, dependency))
-    });
-    match captured {
-        Ok(basis) => Ok(Ok(basis)),
-        Err(error) if error.code.is_one_of(&[rtdb_typed::errors::INVALID_PREDICATE, rtdb_typed::errors::UNKNOWN_TABLE]) =>
-            Ok(Err(IndexedGuardError::InvalidPredicate)),
-        Err(error) => Err(error),
-    }
+    })
 }
 
 pub(super) fn answer_changed(
@@ -422,8 +438,8 @@ fn witness_part_at(
         let predecessor = place_census::Predecessor {
             version: Version(latest),
             retained_generation: meta.definition_at_version(&table, at.basis.version())
-                .filter(|definition| !definition.dropped).map(|definition| definition.generation),
-            generation: meta.table(&table).filter(|definition| !definition.dropped).map(|definition| definition.generation),
+                .and_then(|definition| live_generation(definition.dropped, definition.generation)),
+            generation: meta.table(&table).and_then(|definition| live_generation(definition.dropped, definition.generation)),
             erasure: view.head.erasure_fingerprint(),
             access: scope.for_table(meta.visibility(&table).is_some()),
         };
@@ -451,7 +467,7 @@ fn witness_part_at(
     // Only the authenticated, writer-bound series answer is reselected
     // over the whole manifest. A raw witness or live match
     // cannot use that admission.
-    if predicate.every_place() && !answer.is_some_and(|answer| answer.query().is_all_place_series()) {
+    if asks_every_place(predicate.every_place(), answer.map(|answer| answer.query().is_all_place_series())) {
         return Ok(None);
     }
     let table = predicate.table.table_ref();
@@ -508,7 +524,7 @@ fn witness_part_at(
     };
     let histories = changed_points(view, &table, keys, at.basis.version())?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
-    if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
+    if guard_ends(guard, !causes.is_empty()) { return stale(conflict); }
     let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
     let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();

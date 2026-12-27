@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 mod suspension_step;
 use suspension_step as step;
 pub use suspension_step::Refused;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod suspension_w34_step;
 
 /// One directory has one writer discipline for its entire life.
 #[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
@@ -35,7 +37,8 @@ pub enum WriterImage {
 
 impl WriterImage {
     pub fn first_epoch() -> Self {
-        Self::Registered(RegisterStamp { epoch: 1, suspended: false, receipt: [0; 32] })
+        let (epoch, suspended) = suspension_w34_step::opening();
+        Self::Registered(RegisterStamp { epoch, suspended, receipt: suspension_w34_step::no_receipt() })
     }
 
     pub fn mode(self) -> WriterMode {
@@ -84,7 +87,7 @@ impl<W: Writer, S: Receipt, R: Receipt> Standing<W, S, R> {
             epoch: self.writer.epoch(),
             suspended: self.held().is_some(),
             receipt: match &self.state {
-                State::Serving => [0; 32],
+                State::Serving => suspension_w34_step::no_receipt(),
                 _ => Sha256::digest(bincode::serialize(&self.state)?).into(),
             },
         })

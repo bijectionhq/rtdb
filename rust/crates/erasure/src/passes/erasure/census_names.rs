@@ -9,6 +9,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod census_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_names_w34_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +19,7 @@ use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
 use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, census::{CensusFold, predates_generation, table_id}, expiry_entries::{expiry_keys, shown_ends}, history::DbHead, live::LiveIndex};
 use rtdb_value::census::CensusRegister;
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
+use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys};
 use rtdb_typed::{erase::row_ends::ShownEnd, model::TableName, seek};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
@@ -121,6 +123,11 @@ impl LiveRows<'_> {
         let Some((bucket, group)) = groups.iter().enumerate().find(|(_, group)| census_step::counts_place(group.table == *table, group.selector.admits(place)))
             else { return false };
         let Selector::Places(places) = &group.selector else { return false };
+        self.shows_at(table, place, bucket, places)
+    }
+
+    /// Whether a live row that the census counts in `bucket` is known to be at `place`, one of the `places` of that group.
+    fn shows_at(&self, table: &TableRef, place: &[u8], bucket: usize, places: &[Vec<u8>]) -> bool {
         let prefix = |place: &[u8]| self.keys.place("", &EntityId::Binary(place.to_vec()));
         let own = prefix(place);
         let alone = census_step::is_one_place(places.len());
@@ -234,7 +241,14 @@ impl Collector {
         let current = self.current_root(member, cut.published.last(), &crate::storage::page_cache(self.storage.options())).await?;
         let Some(current) = current else { return Ok(census_step::holds_without_root(live.len())) };
         let (head, buffers) = (&current.head, self.storage.unshared_buffers(self.storage.options().buffer_bytes));
+        if self.live_index_names(member, head, Arc::clone(&buffers), erased, live).await? { return Ok(true); }
+        self.expiry_tables_name(member, head, buffers, erased).await
+    }
 
+    /// Whether an entry of the live expiry index names an ended row, by the rows of `head`.
+    async fn live_index_names(
+        &self, member: Uuid, head: &HeadState, buffers: Arc<BufferPool>, erased: Option<&ErasedRows>, live: &BTreeSet<(RowAddress, i64)>,
+    ) -> Result<bool> {
         let mut named = BTreeMap::<&TableRef, Vec<(Vec<u8>, i64)>>::new();
         for (row, at) in live { named.entry(&row.table).or_default().push((row.row_key.clone(), *at)); }
         for (table, ends) in named {
@@ -247,26 +261,39 @@ impl Collector {
                 if self.has_ended_row(member, head, &buffers, table, ends, took).await? { return Ok(true); }
             }
         }
+        Ok(false)
+    }
 
+    /// Whether an `expires` table of `head` that the erase may have reached names an ended row.
+    async fn expiry_tables_name(
+        &self, member: Uuid, head: &HeadState, buffers: Arc<BufferPool>, erased: Option<&ErasedRows>,
+    ) -> Result<bool> {
         let indexes = head.meta.tables(head.cut().basis).filter_map(|(index, _)| Some((index, seek::expiry_table(index)?.table_ref())));
         for (index, table) in indexes.filter(|(_, table)| census_step::may_reach(erased.map(|erased| erased.tables().any(|reached| reached == table)))) {
-            let resident = head.make_resident(std::slice::from_ref(index)).await?;
-            let mut from = Vec::new();
-            loop {
-                let memory = &self.storage.options().memory;
-                let keys = expiry_keys(&resident, &buffers, memory, index, head.cut(), &from, &[], ENTRY_PAGE).await?;
-                let Some((last, _)) = keys.last() else { break };
-                from = census_step::key_after(last.clone());
-                let mut ends = Vec::new();
-                for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
-                    let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
-                    let row = rtdb_value::place::row_key(&place, id);
-                    if census_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
-                }
-                if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| Some(true)).await? { return Ok(true); }
-            }
+            if self.expiry_table_names(member, head, Arc::clone(&buffers), index, table, erased).await? { return Ok(true); }
         }
         Ok(false)
+    }
+
+    /// Whether the entries of `index`, the `expires` table of `table`, name an ended row.
+    async fn expiry_table_names(
+        &self, member: Uuid, head: &HeadState, buffers: Arc<BufferPool>, index: &TableRef, table: TableRef, erased: Option<&ErasedRows>,
+    ) -> Result<bool> {
+        let resident = head.make_resident(std::slice::from_ref(index)).await?;
+        let mut from = Vec::new();
+        loop {
+            let memory = &self.storage.options().memory;
+            let keys = expiry_keys(&resident, &buffers, memory, index, head.cut(), &from, &[], ENTRY_PAGE).await?;
+            let Some((last, _)) = keys.last() else { return Ok(false) };
+            from = census_step::key_after(last.clone());
+            let mut ends = Vec::new();
+            for (key, _) in keys.into_iter().filter(|(_, shown)| *shown) {
+                let (place, at, id) = seek::split_expires_key(&key).ok_or_else(|| corrupt(format!("{index} holds a malformed key")))?;
+                let row = rtdb_value::place::row_key(&place, id);
+                if census_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
+            }
+            if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| Some(true)).await? { return Ok(true); }
+        }
     }
 
     /// Whether `head` shows, for one of `ends` that `taken` does not exclude, no version of the row of `table` with that end. A cell that
@@ -276,6 +303,13 @@ impl Collector {
         taken: impl Fn(&[u8], i64) -> Option<bool>,
     ) -> Result<bool> {
         if ends.is_empty() { return Ok(false); }
+        self.shows_none_of(member, head, buffers, table, ends, taken).await
+    }
+
+    async fn shows_none_of(
+        &self, member: Uuid, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
+        taken: impl Fn(&[u8], i64) -> Option<bool>,
+    ) -> Result<bool> {
         // A table that is dropped or that the root does not know shows no row.
         let shown = if head.meta.tables(head.cut().basis).any(|(known, _)| known == table) {
             let resident = head.make_resident(std::slice::from_ref(table)).await?;
@@ -330,7 +364,7 @@ impl Collector {
             let incident = ErasureIncident::CensusKeyErased { issuer, position, database: member, entry: entry.clone() };
             incident.raise(self.storage.incidents());
         }
-        Ok((!named.is_empty()).then_some(images::ImagesHeld::CensusKey { entries: named }))
+        Ok(census_names_w34_step::holds_names(named.len()).then_some(images::ImagesHeld::CensusKey { entries: named }))
     }
 }
 

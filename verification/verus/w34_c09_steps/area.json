@@ -1,0 +1,296 @@
+{
+  "summary": "Pure decisions for fired-database pages, move refusals, seat timing, witness reads, owed erases and census names.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/pool_heads.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+    "rust/crates/cell/src/agent/residency.rs",
+    "rust/crates/cell/src/head_access/fired_databases.rs",
+    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/erasure/src/passes/owed_erase.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::fired_databases_w34_step::passed_names": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+    "proof::fired_databases_w34_step::resume_after": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+    "proof::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+    "proof::pool_heads_w34_step::fork_keeps_move": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+    "proof::residency_w34_step::place_count": "rust/crates/cell/src/agent/residency_w34_step.rs",
+    "proof::residency_w34_step::pause_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
+    "proof::residency_w34_step::signed_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
+    "proof::witness_w34_step::asks_every_place": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+    "proof::witness_w34_step::guard_ends": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+    "proof::witness_w34_step::live_generation": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+    "proof::owed_erase_w34_step::masked_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::unnamed_above": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::releases": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+    "proof::owed_erase_w34_step::told_wait": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+    "proof::census_names_w34_step::holds_names": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
+    "proof::laws::a_page_that_goes_on_names_no_position": "verification/verus/w34_c09_steps/laws.rs",
+    "proof::laws::an_unnamed_erase_is_above_mark_and_root": "verification/verus/w34_c09_steps/laws.rs",
+    "proof::laws::a_held_erase_tells_a_name": "verification/verus/w34_c09_steps/laws.rs",
+    "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w34_c09_fired_databases_passed_names": {
+      "defect": "A listing replaces the names counted before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+          "find": "{ before + more }",
+          "replace": "{ more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+          "function": "passed_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_fired_databases_resume_after": {
+      "defect": "A page that ends says that the walk is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+          "find": "if ends { Some(past) }",
+          "replace": "if !ends { Some(past) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
+          "function": "resume_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_pool_heads_takes_no_mark": {
+      "defect": "A quarantined head with versions left takes a mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+          "find": "quarantined || only_ends\n",
+          "replace": "quarantined && only_ends\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+          "function": "takes_no_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_pool_heads_fork_keeps_move": {
+      "defect": "A prepared fork loses its selected move to a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+          "find": "selected && prepared\n",
+          "replace": "selected && !prepared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
+          "function": "fork_keeps_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_residency_place_count": {
+      "defect": "More places than can be counted count as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "find": "{ places as u32 } else { u32::MAX }",
+          "replace": "{ places as u32 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "function": "place_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_residency_pause_nanos": {
+      "defect": "A pause too long to tell counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "find": "{ nanos as u64 } else { u64::MAX }",
+          "replace": "{ nanos as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "function": "pause_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_residency_signed_nanos": {
+      "defect": "A time that passed counts as still ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "find": "{ -behind }",
+          "replace": "{ behind }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_w34_step.rs",
+          "function": "signed_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_witness_asks_every_place": {
+      "defect": "A witness over every place is judged without an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "find": "Some(true) => false,\n        Some(false) | None => every_place,",
+          "replace": "Some(true) | None => false,\n        Some(false) => every_place,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "function": "asks_every_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_witness_guard_ends": {
+      "defect": "A feed ends at the judged head as a guard does.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "find": "guard && caused\n",
+          "replace": "caused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "function": "guard_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_witness_live_generation": {
+      "defect": "A dropped table keeps its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "find": "if dropped { None } else { Some(generation) }",
+          "replace": "if !dropped { None } else { Some(generation) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w34_step.rs",
+          "function": "live_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_owed_erase_masked_above": {
+      "defect": "An erase at the newest root counts as unpublished.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "find": "last_masking > rooted\n",
+          "replace": "last_masking >= rooted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "function": "masked_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_owed_erase_unnamed_above": {
+      "defect": "The names start at the lower of the mark and the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "find": "if at > rooted { at } else { rooted }",
+          "replace": "if at > rooted { rooted } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "function": "unnamed_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_owed_erase_releases": {
+      "defect": "An undecided hold is released.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "find": "Some(decided) => decided,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_owed_erase_told_wait": {
+      "defect": "A family that settles nothing is told as the wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "find": "if impossible { wait } else { owed }",
+          "replace": "if impossible { owed } else { wait }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/owed_erase_w34_step.rs",
+          "function": "told_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c09_census_names_holds_names": {
+      "defect": "One named entry holds no erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
+          "find": "named > 0\n",
+          "replace": "named > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/census_names/census_names_w34_step.rs",
+          "function": "holds_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

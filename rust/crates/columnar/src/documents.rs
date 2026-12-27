@@ -4,7 +4,7 @@ use arrow_array::{
     Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray, StructArray, cast::AsArray,
     types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
-use arrow_schema::{DataType, Fields};
+use arrow_schema::{DataType, FieldRef, Fields};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
@@ -16,10 +16,14 @@ mod batch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod batch_step;
 pub mod canonical;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod documents_w34_step;
 mod floats;
 mod shape;
 mod stored;
 mod union;
+
+use documents_w34_step::Children;
 
 pub use batch::{ArrowDocuments, DocumentBuilder, Documents, plain_scalar_field};
 pub use stored::stored_page;
@@ -67,71 +71,102 @@ fn document_needs_normalization(data_type: &DataType) -> bool {
 
 pub fn normalized_document_array(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
     if !document_needs_normalization(array.data_type()) { return Ok(Some(Arc::clone(array))); }
-    Ok(Some(match array.data_type() {
+    match array.data_type() {
+        DataType::Struct(fields) => normalized_struct(array, fields, memory),
+        DataType::List(field) => normalized_list(array, field, memory),
+        DataType::FixedSizeList(field, width) => normalized_fixed_list(array, field, *width, memory),
+        DataType::Map(field, sorted) => normalized_map(array, field, *sorted, memory),
+        DataType::RunEndEncoded(ends, values) => normalized_runs(array, ends, values, memory),
+        DataType::Union(_, arrow_schema::UnionMode::Dense) => union::normalize(array, memory),
+        _ => Ok(Some(signed_array(array))),
+    }
+}
+
+/// An unsigned column as the signed one of its width. Any other column stays.
+fn signed_array(array: &ArrayRef) -> ArrayRef {
+    match array.data_type() {
         DataType::UInt8 => signed_column::<UInt8Type, Int8Type>(array.as_ref()),
         DataType::UInt16 => signed_column::<UInt16Type, Int16Type>(array.as_ref()),
         DataType::UInt32 => signed_column::<UInt32Type, Int32Type>(array.as_ref()),
         DataType::UInt64 => signed_column::<UInt64Type, Int64Type>(array.as_ref()),
-        DataType::Struct(fields) => {
-            let source = array.as_struct();
-            let children = source.columns().iter().map(|child| normalized_document_array(child, memory)).collect::<Result<Vec<_>>>()?;
-            let Some(children) = children.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None); };
-            if source.columns().iter().zip(&children).all(|(source, child)| Arc::ptr_eq(source, child)) { return Ok(Some(Arc::clone(array))); }
-            let fields = fields.iter().zip(&children).map(|(field, child)| normalized_field(field, child)).collect::<Fields>();
-            match StructArray::try_new_with_length(fields, children, source.nulls().cloned(), source.len()) {
-                Ok(array) => Arc::new(array),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::List(field) => {
-            let source = array.as_list::<i32>();
-            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
-            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
-            let field = normalized_field(field, &values);
-            match ListArray::try_new(Arc::new(field), source.offsets().clone(), values, source.nulls().cloned()) {
-                Ok(array) => Arc::new(array),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::FixedSizeList(field, width) => {
-            let source = array.as_fixed_size_list();
-            let Some(values) = normalized_document_array(source.values(), memory)? else { return Ok(None); };
-            if Arc::ptr_eq(source.values(), &values) { return Ok(Some(Arc::clone(array))); }
-            let field = Arc::new(normalized_field(field, &values));
-            let result = source.to_data().into_builder().data_type(DataType::FixedSizeList(field, *width))
-                .child_data(vec![values.to_data()]).build();
-            match result {
-                Ok(data) => arrow_array::make_array(data),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::Map(field, sorted) => {
-            let source = array.as_map();
-            let entries = Arc::new(source.entries().clone()) as ArrayRef;
-            let Some(values) = normalized_document_array(&entries, memory)? else { return Ok(None); };
-            if Arc::ptr_eq(&values, &entries) { return Ok(Some(Arc::clone(array))); }
-            let field = Arc::new(normalized_field(field, &values));
-            let result = source.to_data().into_builder().data_type(DataType::Map(field, *sorted))
-                .child_data(vec![values.to_data()]).build();
-            match result {
-                Ok(data) => arrow_array::make_array(data),
-                Err(_) => return Ok(None),
-            }
-        }
-        DataType::RunEndEncoded(ends, values) => {
-            let source = arrow_schema::Field::new("", DataType::RunEndEncoded(Arc::clone(ends), Arc::clone(values)), false);
-            let mut target = values.as_ref().clone();
-            if array.logical_null_count() != 0 { target = target.with_nullable(true); }
-            let bytes = arrow_relayout_bound(array.as_ref(), &source, &target)?;
-            let _scratch = memory.reserve(bytes)?;
-            let (_, expanded) = relayout_arrow_column(Arc::clone(array), &source, &target)?;
-            let owned = memory.reserve(expanded.get_array_memory_size())?;
-            let expanded = Arc::clone(FundedColumn::admit_transport(expanded, owned, None)?.array());
-            return normalized_document_array(&expanded, memory);
-        }
-        DataType::Union(_, arrow_schema::UnionMode::Dense) => return union::normalize(array, memory),
         _ => Arc::clone(array),
+    }
+}
+
+/// The normalized form of `child`, the only one of its column.
+fn normalized_child(child: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<Children<ArrayRef>> {
+    let values = normalized_document_array(child, memory)?;
+    let same = values.as_ref().is_some_and(|values| Arc::ptr_eq(child, values));
+    Ok(documents_w34_step::children(values, same))
+}
+
+/// `array` with `children` in place of its own.
+fn with_children<T>(array: &ArrayRef, children: Children<T>, build: impl FnOnce(T) -> Option<ArrayRef>) -> Option<ArrayRef> {
+    match children {
+        Children::Unreadable => None,
+        Children::Kept => Some(Arc::clone(array)),
+        Children::Replaced(children) => build(children),
+    }
+}
+
+fn normalized_struct(array: &ArrayRef, fields: &Fields, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    let source = array.as_struct();
+    let children = source.columns().iter().map(|child| normalized_document_array(child, memory)).collect::<Result<Vec<_>>>()?;
+    let children = children.into_iter().collect::<Option<Vec<_>>>();
+    let same = children.as_ref()
+        .is_some_and(|children| source.columns().iter().zip(children).all(|(source, child)| Arc::ptr_eq(source, child)));
+    Ok(with_children(array, documents_w34_step::children(children, same), |children| {
+        let fields = fields.iter().zip(&children).map(|(field, child)| normalized_field(field, child)).collect::<Fields>();
+        let built = StructArray::try_new_with_length(fields, children, source.nulls().cloned(), source.len());
+        documents_w34_step::readable(built).map(|array| Arc::new(array) as ArrayRef)
     }))
+}
+
+fn normalized_list(array: &ArrayRef, field: &FieldRef, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    let source = array.as_list::<i32>();
+    Ok(with_children(array, normalized_child(source.values(), memory)?, |values| {
+        let field = Arc::new(normalized_field(field, &values));
+        let built = ListArray::try_new(field, source.offsets().clone(), values, source.nulls().cloned());
+        documents_w34_step::readable(built).map(|array| Arc::new(array) as ArrayRef)
+    }))
+}
+
+fn normalized_fixed_list(
+    array: &ArrayRef, field: &FieldRef, width: i32, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ArrayRef>> {
+    let source = array.as_fixed_size_list();
+    Ok(with_children(array, normalized_child(source.values(), memory)?, |values| {
+        let field = Arc::new(normalized_field(field, &values));
+        let built = source.to_data().into_builder().data_type(DataType::FixedSizeList(field, width))
+            .child_data(vec![values.to_data()]).build();
+        documents_w34_step::readable(built).map(arrow_array::make_array)
+    }))
+}
+
+fn normalized_map(array: &ArrayRef, field: &FieldRef, sorted: bool, memory: &Arc<MemoryBudget>) -> Result<Option<ArrayRef>> {
+    let source = array.as_map();
+    let entries = Arc::new(source.entries().clone()) as ArrayRef;
+    Ok(with_children(array, normalized_child(&entries, memory)?, |values| {
+        let field = Arc::new(normalized_field(field, &values));
+        let built = source.to_data().into_builder().data_type(DataType::Map(field, sorted))
+            .child_data(vec![values.to_data()]).build();
+        documents_w34_step::readable(built).map(arrow_array::make_array)
+    }))
+}
+
+/// Writes each run out, under `memory`, and normalizes what that gives.
+fn normalized_runs(
+    array: &ArrayRef, ends: &FieldRef, values: &FieldRef, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ArrayRef>> {
+    let source = arrow_schema::Field::new("", DataType::RunEndEncoded(Arc::clone(ends), Arc::clone(values)), false);
+    let nullable = documents_w34_step::expands_nullable(values.is_nullable(), array.logical_null_count());
+    let target = values.as_ref().clone().with_nullable(nullable);
+    let bytes = arrow_relayout_bound(array.as_ref(), &source, &target)?;
+    let _scratch = memory.reserve(bytes)?;
+    let (_, expanded) = relayout_arrow_column(Arc::clone(array), &source, &target)?;
+    let owned = memory.reserve(expanded.get_array_memory_size())?;
+    let expanded = Arc::clone(FundedColumn::admit_transport(expanded, owned, None)?.array());
+    normalized_document_array(&expanded, memory)
 }
 
 pub fn normalized_field(field: &arrow_schema::Field, array: &ArrayRef) -> arrow_schema::Field {

@@ -1,0 +1,182 @@
+{
+  "summary": "Pure decisions for armed deadlines, the leaves of a catalog, journal replays and the charge of a fused page.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/catalog/src/publish.rs",
+    "rust/crates/embedded/src/journal.rs",
+    "rust/crates/typed/src/query/fuse.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::due_queue_w34_step::names_position": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+    "proof::due_queue_w34_step::marks_claim": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+    "proof::publish_w34_step::course": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+    "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+    "proof::publish_w34_step::after_edit": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+    "proof::journal_w34_step::replays_whole": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+    "proof::fuse_w34_step::ranks_rows": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+    "proof::fuse_w34_step::summed": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+    "proof::fuse_w34_step::charged": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs"
+  },
+  "controls": {
+    "w34_c07_due_names_position": {
+      "defect": "Takes a cursor without a place for one that resumes a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+          "find": "    suffix != 0 && pool\n",
+          "replace": "    pool\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+          "function": "names_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_due_marks_claim": {
+      "defect": "Loses an arm that meets a claim while its act runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+          "find": "        Some(marked) => !marked,\n",
+          "replace": "        Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/due_queue_w34_step.rs",
+          "function": "marks_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_publish_course": {
+      "defect": "Takes live files out for the successor of a cold manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "find": "    } else if successor {\n        Course::Unchanged\n",
+          "replace": "    } else if successor {\n        Course::Files\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "function": "course",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_publish_changes_partition": {
+      "defect": "Leaves a file in the partition that it was admitted out of.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "find": "        Some(stays) => !stays,\n",
+          "replace": "        Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "function": "changes_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_publish_after_edit": {
+      "defect": "Keeps an empty leaf in the catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "find": "fn after_edit(named: bool, empty: bool) -> Edited {\n    if named {\n        Edited::Named\n    } else if empty {\n        Edited::Emptied\n",
+          "replace": "fn after_edit(named: bool, empty: bool) -> Edited {\n    if named {\n        Edited::Named\n    } else if empty {\n        Edited::Forgotten\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/publish/publish_w34_step.rs",
+          "function": "after_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_journal_replays_whole": {
+      "defect": "Takes a replay that stops before the end for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+          "find": "    previous == end\n",
+          "replace": "    previous <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_w34_step.rs",
+          "function": "replays_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_fuse_ranks_rows": {
+      "defect": "Ranks the rows of a disabled component.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "find": "    bits != 0 && bits <= 0x7ff0_0000_0000_0000\n",
+          "replace": "    bits <= 0x7ff0_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "function": "ranks_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_fuse_summed": {
+      "defect": "Leaves a report out of what a page is charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "find": "{ Some(held + bytes) } else",
+          "replace": "{ Some(held) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c07_fuse_charged": {
+      "defect": "Charges nothing for reports whose size cannot be told.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "find": "fn charged(total: Option<u64>) -> u64 {\n    match total {\n        Some(bytes) => bytes,\n        None => u64::MAX,\n",
+          "replace": "fn charged(total: Option<u64>) -> u64 {\n    match total {\n        Some(bytes) => bytes,\n        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

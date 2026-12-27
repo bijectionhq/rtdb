@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
-use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, TimerId};
+use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -26,6 +26,9 @@ use super::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadlines_step;
 use row_deadlines_step::{CursorRoot, DeadlineHead};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_w34_step;
+use row_deadlines_w34_step as page_step;
 
 /// Where a pending-dues page left off: the fired root, cut and writer epoch it was read at, and the fired key
 /// (row, then firing) of its last due.
@@ -54,6 +57,24 @@ pub struct PendingWatermark {
 pub enum PendingResume {
     Cursor(PendingRowPosition),
     Watermark(PendingWatermark),
+}
+
+impl PendingResume {
+    /// The cut that the resumed page was read at.
+    fn cut(&self) -> u64 {
+        match self {
+            Self::Cursor(position) => position.cut,
+            Self::Watermark(watermark) => watermark.cut,
+        }
+    }
+
+    /// The last due that the resumed page listed.
+    fn into_after(self) -> FiredKey {
+        match self {
+            Self::Cursor(position) => position.after,
+            Self::Watermark(watermark) => watermark.after,
+        }
+    }
 }
 
 impl From<PendingRowPosition> for PendingResume {
@@ -481,6 +502,23 @@ impl HeadAccess {
 
 }
 
+/// What every step of one page reads of its capture.
+#[derive(Clone, Copy)]
+struct PageBasis {
+    writer_epoch: WriterEpoch,
+    lineage: [u8; 16],
+    cut: u64,
+    /// How far the page has read. A restore goes on past `cut` before the next batch of rows does.
+    progress: u64,
+    /// Whether the reader may see positions, epochs and restores.
+    raw_progress: bool,
+    last_restore: Option<RestoreMark>,
+    /// The roots of the home owner, for a scope that admits it.
+    home_roots: Option<RowDeadlineRoots>,
+    /// What a continuation of this page is bound to.
+    cursor_root: Option<[u8; 32]>,
+}
+
 /// A passive capture of the live or sealed image and the selected owners, used on the caller's task.
 pub struct PendingDuesRead<'a> {
     access: &'a HeadAccess,
@@ -536,13 +574,17 @@ impl PendingDuesRead<'_> {
         if !row_deadlines_step::page_size(limit) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
-        let Self { access, reader, database, scope, read, head, suspended, .. } = self;
-        let (database, suspended) = (database.uuid(), *suspended);
-        let selection = scope.rows;
-        let raw_progress = *scope.reader == ReaderScope::Unrestricted;
+        let basis = self.page_basis();
+        let start_after = self.resumed_after(&basis, resume)?;
+        let rows = self.home_dues(&basis, start_after, limit).await?;
+        self.told(basis, rows, limit).await
+    }
+
+    fn page_basis(&self) -> PageBasis {
+        let Self { scope, read, head, suspended, .. } = self;
+        let suspended = *suspended;
         let cut = head.cut().basis.position();
         let lineage = head.state().meta.lineage_id().0;
-        let writer_epoch = read.observed.writer_epoch;
         let last_restore = match head.restore_coverage(head.state().ordering_position()) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: rtdb_value::coord::Version(mark.position),
@@ -557,11 +599,19 @@ impl PendingDuesRead<'_> {
         // A continuation is bound to the roots of the owners in its scope alone (SHARD-v2 R78): another owner's commit
         // leaves it valid.
         let cursor_root = home_roots.and_then(|roots| home_cursor_root(roots, suspended));
-        let resumed_cut = match &resume {
-            Some(PendingResume::Cursor(position)) => Some(position.cut),
-            Some(PendingResume::Watermark(watermark)) => Some(watermark.cut),
-            None => None,
-        };
+        PageBasis {
+            writer_epoch: read.observed.writer_epoch, lineage, cut, progress,
+            raw_progress: *scope.reader == ReaderScope::Unrestricted, last_restore, home_roots, cursor_root,
+        }
+    }
+
+    /// The due that the page starts after, once its resume is known to stand.
+    fn resumed_after(
+        &self, basis: &PageBasis, resume: Option<PendingResume>,
+    ) -> std::result::Result<Option<FiredKey>, PendingRowDuesError> {
+        let Self { read, head, .. } = self;
+        let PageBasis { writer_epoch, progress, raw_progress, last_restore, cursor_root, .. } = *basis;
+        let resumed_cut = resume.as_ref().map(PendingResume::cut);
         // A resume read inside a restore's undone interval is refused, for every scope, before any expiry: never a
         // silent restart over rows the consumer may already have settled (pc-d1's bounded undone interval).
         if let Some(resumed_cut) = resumed_cut && let Some(undone) = head.state().meta.undone_restore(resumed_cut) {
@@ -579,11 +629,16 @@ impl PendingDuesRead<'_> {
         {
             return Err(PendingRowDuesError::CursorExpired { last_restore });
         }
+        Ok(resume.map(PendingResume::into_after))
+    }
+
+    /// The dues of the home owner after `start_after`, in the order of their keys: those of a page, and one more where another
+    /// page follows.
+    async fn home_dues(&self, basis: &PageBasis, start_after: Option<FiredKey>, limit: usize) -> Result<Vec<FiredRowDue>> {
+        let Self { access, reader, database, suspended, .. } = self;
+        let PageBasis { writer_epoch, home_roots, .. } = *basis;
+        let database = database.uuid();
         let memory = &reader.views.opener().settings().memory;
-        let start_after = resume.map(|resume| match resume {
-            PendingResume::Cursor(position) => position.after,
-            PendingResume::Watermark(watermark) => watermark.after,
-        });
         let mut rows = Vec::new();
         // A database that never set a deadline has no index, and so no names.
         if let Some(roots) = home_roots.filter(|roots| roots.fired.is_some() || roots.slots.is_some()) {
@@ -592,14 +647,33 @@ impl PendingDuesRead<'_> {
             let list = |row: FiredRow| FiredRowDue {
                 db: Db(database), id: names.id(&row.row, &row.role, row.slot.armed.event_id), writer_epoch, owner: HOME_OWNER, row,
             };
-            let mut fired_after = start_after.clone();
-            while rows.len() <= limit {
+            rows = self.fired_dues(&index, roots, start_after.clone(), limit, &list).await?;
+            if *suspended {
+                rows.extend(self.armed_dues(&index, roots, start_after.as_ref(), limit, &list).await?);
+                rows.sort_by_key(|due| due.row.key());
+                rows.truncate(page_step::with_next(limit));
+            }
+        }
+        Ok(rows)
+    }
+
+    /// The fired dues after `fired_after`, read in batches until a page and the row after it are found.
+    async fn fired_dues(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, mut fired_after: Option<FiredKey>, limit: usize,
+        list: &(impl Fn(FiredRow) -> FiredRowDue + Sync),
+    ) -> Result<Vec<FiredRowDue>> {
+        let Self { scope, head, .. } = self;
+        let selection = scope.rows;
+        let mut rows = Vec::new();
+        if roots.fired.is_some() {
+            let mut last = page_step::batch_size();
+            while page_step::scans_on(rows.len(), limit, last) {
                 let mut scanned = Vec::new();
                 index.visit_fired(roots.fired, selection, fired_after.as_ref(), |row| {
                     scanned.push(row);
-                    Ok(scanned.len() < 64)
+                    Ok(page_step::takes_more(scanned.len()))
                 }).await?;
-                let complete = scanned.len() < 64;
+                last = scanned.len();
                 for row in scanned {
                     fired_after = Some(row.key());
                     if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(&row).await? {
@@ -607,32 +681,21 @@ impl PendingDuesRead<'_> {
                         if rows.len() > limit { break; }
                     }
                 }
-                if complete { break; }
             }
+        }
+        Ok(rows)
+    }
 
-            if suspended && roots.slots.is_some() {
-                let now_micros = KeeperTime::new(&read.log).witness().await?.lower().0;
-                let mut deferred = Vec::new();
-                index.visit_armed(roots, |timer| {
-                    if timer.at_micros <= now_micros {
-                        let row = FiredRow {
-                            row: RowAddress { table: timer.table, row_key: timer.row_key },
-                            role: timer.role,
-                            slot: FiredPending {
-                                armed: Armed { at_micros: timer.at_micros, event_id: timer.event_id },
-                                fired_at_micros: timer.at_micros,
-                            },
-                        };
-                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
-                            match due_coordinate(head, &row.row) {
-                                Ok(coordinate) if scope.admits_coordinate(coordinate) => deferred.push(row),
-                                Ok(_) => {}
-                                Err(error) => return std::future::ready(Err(error)),
-                            }
-                        }
-                    }
-                    std::future::ready(Ok(()))
-                }).await?;
+    /// The deadlines of a suspended database that would have fired by now. No writer fires them, so each is due as it stands.
+    async fn armed_dues(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, start_after: Option<&FiredKey>, limit: usize,
+        list: &(impl Fn(FiredRow) -> FiredRowDue + Sync),
+    ) -> Result<Vec<FiredRowDue>> {
+        match roots.slots {
+            None => Ok(Vec::new()),
+            Some(_) => {
+                let now_micros = KeeperTime::new(&self.read.log).witness().await?.lower().0;
+                let mut deferred = self.lapsed(index, roots, start_after, now_micros).await?;
                 deferred.sort_by_key(FiredRow::key);
                 let mut visible_deferred = Vec::new();
                 for row in deferred {
@@ -641,18 +704,45 @@ impl PendingDuesRead<'_> {
                         if visible_deferred.len() > limit { break; }
                     }
                 }
-                rows.extend(visible_deferred);
-                rows.sort_by_key(|due| due.row.key());
-                rows.truncate(limit + 1);
+                Ok(visible_deferred)
             }
         }
+    }
+
+    /// The armed deadlines in this scope after `start_after` whose time is at or before `now_micros`.
+    async fn lapsed(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, start_after: Option<&FiredKey>, now_micros: i64,
+    ) -> Result<Vec<FiredRow>> {
+        let Self { scope, head, .. } = self;
+        let selection = scope.rows;
+        let mut deferred = Vec::new();
+        index.visit_armed(roots, |timer| {
+            if timer.at_micros <= now_micros {
+                let row = fired_as_armed(timer);
+                if start_after.is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
+                    match due_coordinate(head, &row.row) {
+                        Ok(coordinate) if scope.admits_coordinate(coordinate) => deferred.push(row),
+                        Ok(_) => {}
+                        Err(error) => return std::future::ready(Err(error)),
+                    }
+                }
+            }
+            std::future::ready(Ok(()))
+        }).await?;
+        Ok(deferred)
+    }
+
+    /// The page over `rows`, told as far as its reader may know, once the capture is rechecked.
+    async fn told(
+        &self, basis: PageBasis, mut rows: Vec<FiredRowDue>, limit: usize,
+    ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
+        let Self { read, head, .. } = self;
+        let PageBasis { writer_epoch, lineage, cut, progress, raw_progress, last_restore, cursor_root, .. } = basis;
         // A restricted page advances only over disclosed entries. Its next page reopens the same projection
         // after that visible key, independent of raw roots and cuts.
-        let (root, epoch, terminal) = if raw_progress {
-            (cursor_root, writer_epoch, read.terminal)
-        } else {
-            (Some([0; 32]), WriterEpoch(0), false)
-        };
+        let root = page_step::told_root(raw_progress, cursor_root, [0; 32]);
+        let epoch = WriterEpoch(page_step::told_epoch(raw_progress, writer_epoch.0));
+        let terminal = page_step::told_end(raw_progress, read.terminal);
         // Every continuation and watermark carries the real read position inside its sealed token, which a restricted
         // page never discloses otherwise, so a later resume is judged against the restore lineage as a raw one is.
         let resume = if row_deadlines_step::goes_on(rows.len(), limit) {
@@ -673,6 +763,18 @@ impl PendingDuesRead<'_> {
             terminal, opening, last_restore: last_restore.filter(|_| raw_progress),
             inherited_restore: head.state().meta.inherited_restore().filter(|_| raw_progress), rows, resume, watermark,
         })
+    }
+}
+
+/// An armed deadline whose time has come, as the due it would be had a writer fired it then.
+fn fired_as_armed(timer: RowDeadlineTimer) -> FiredRow {
+    FiredRow {
+        row: RowAddress { table: timer.table, row_key: timer.row_key },
+        role: timer.role,
+        slot: FiredPending {
+            armed: Armed { at_micros: timer.at_micros, event_id: timer.event_id },
+            fired_at_micros: timer.at_micros,
+        },
     }
 }
 

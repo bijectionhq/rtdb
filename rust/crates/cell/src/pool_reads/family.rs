@@ -11,12 +11,16 @@ use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{error::{Code, Kind, UnsupportedKind}, labels::ProtectedRowUnreadable};
 use serde::{Deserialize, Serialize};
 
-use rtdb_cell_records::standing::Standing;
+use rtdb_cell_records::{records::DatabaseBinding, standing::Standing};
 use super::*;
 use super::family_step::{
     Climb, Evidence, Met, Passes, Prefix, ReadBy, Rest, Rise, Rung, Takes, member_gate, passes, read_by, resumes_roster, takes,
 };
 use crate::cut_views::{CutView, HeadSelector};
+use family_w34_step::{Asked, asks_for, climb_breaks, is_overfull};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_w34_step;
 
 const CROSS_POOL: Code = Code::new(
     "typed.family-subject-scan.cross-pool",
@@ -62,6 +66,12 @@ impl FamilyRoster {
     }
 }
 
+/// What a request that gives `root_name` says of a root that was born under `name`.
+fn asked_as(root_name: Option<&str>, name: Option<&str>) -> Asked {
+    let Some(wanted) = root_name else { return Asked::Unnamed };
+    super::named_id(wanted).map_or_else(|| Asked::Name(name == Some(wanted)), |id| Asked::Id(id.uuid().as_u128()))
+}
+
 fn incomplete() -> Anomaly {
     Anomaly::from_code(
         rtdb_writer::errors::INCOMPLETE,
@@ -104,12 +114,32 @@ impl PoolReads {
     pub async fn family_members(
         &self, roster: &mut FamilyRoster, visits: &mut u32, max_members: usize,
     ) -> Result<Option<BTreeSet<DatabaseId>>> {
+        self.climb_ancestors(roster, visits, max_members).await?;
+        while *visits > 0 {
+            if let Some((parent, after)) = roster.active.take() {
+                self.list_children(roster, (parent, after), visits, max_members).await?;
+                continue;
+            }
+            let Some(member) = roster.pending.pop_first() else {
+                return Ok(Some(std::mem::take(&mut roster.members)));
+            };
+            *visits -= 1;
+            match takes(self.met(roster.root, member).await?) {
+                Takes::Nothing => continue,
+                Takes::Children => {}
+                Takes::Both => { roster.members.insert(member); }
+            }
+            roster.active = Some((member, lineage::FamilyEdges::Start));
+        }
+        Ok(None)
+    }
+
+    /// Goes up from the root until the records are sure that nothing bore the last one. A living ancestor refuses.
+    async fn climb_ancestors(&self, roster: &mut FamilyRoster, visits: &mut u32, max_members: usize) -> Result<()> {
         let store = self.opener.store().as_ref();
         while *visits > 0 && let Some(parent) = roster.ancestor {
             *visits -= 1;
-            if !roster.ancestors.insert(parent) || roster.ancestors.len() > max_members {
-                return Err(incomplete());
-            }
+            if climb_breaks(roster.ancestors.insert(parent), roster.ancestors.len(), max_members) { return Err(incomplete()); }
             let ended = if parent == roster.root { None } else {
                 Some(matches!(self.family_head(parent).await?.1.value, Head::End { .. }))
             };
@@ -123,40 +153,36 @@ impl PoolReads {
         if roster.ancestor.is_none() {
             roster.ancestors.clear();
         }
-        let receipts = CollectionRecords::new(store);
-        while *visits > 0 {
-            if let Some((parent, after)) = roster.active.take() {
-                let page = lineage::family_edges(store, parent.uuid(), after, *visits).await?;
-                *visits -= page.visits;
-                roster.pending.extend(page.members.into_iter().map(DatabaseId::from)
-                    .filter(|member| !roster.members.contains(member)));
-                if roster.pending.len() + roster.members.len() > max_members {
-                    return Err(incomplete());
-                }
-                roster.active = page.next.map(|next| (parent, next));
-                continue;
-            }
-            let Some(member) = roster.pending.pop_first() else {
-                return Ok(Some(std::mem::take(&mut roster.members)));
-            };
-            *visits -= 1;
-            let met = if member == roster.root {
-                Met::Root
-            } else if receipts.disposal_settled(member.uuid()).await?.is_some() {
-                Met::Disposed
-            } else if receipts.disposal_admitted(member.uuid()).await? {
-                Met::Disposing
-            } else {
-                Met::Live
-            };
-            match takes(met) {
-                Takes::Nothing => continue,
-                Takes::Children => {}
-                Takes::Both => { roster.members.insert(member); }
-            }
-            roster.active = Some((member, lineage::FamilyEdges::Start));
+        Ok(())
+    }
+
+    /// Reads one page of the children of `parent`, and has the new ones wait.
+    async fn list_children(
+        &self, roster: &mut FamilyRoster, (parent, after): (DatabaseId, lineage::FamilyEdges), visits: &mut u32, max_members: usize,
+    ) -> Result<()> {
+        let page = lineage::family_edges(self.opener.store().as_ref(), parent.uuid(), after, *visits).await?;
+        *visits -= page.visits;
+        roster.pending.extend(page.members.into_iter().map(DatabaseId::from)
+            .filter(|member| !roster.members.contains(member)));
+        if is_overfull(roster.pending.len(), roster.members.len(), max_members) {
+            return Err(incomplete());
         }
-        Ok(None)
+        roster.active = page.next.map(|next| (parent, next));
+        Ok(())
+    }
+
+    /// What the records of its disposal say of `member`. The root is read whatever they say.
+    async fn met(&self, root: DatabaseId, member: DatabaseId) -> Result<Met> {
+        let receipts = CollectionRecords::new(self.opener.store().as_ref());
+        Ok(if member == root {
+            Met::Root
+        } else if receipts.disposal_settled(member.uuid()).await?.is_some() {
+            Met::Disposed
+        } else if receipts.disposal_admitted(member.uuid()).await? {
+            Met::Disposing
+        } else {
+            Met::Live
+        })
     }
 
     /// The current route of a fixed logical member, independent of its intake ceiling.
@@ -180,21 +206,33 @@ impl PoolReads {
         {
             return Err(ProtectedRowUnreadable.into());
         }
+        self.require_named_root(root, root_name, home, &binding).await?;
+        if CollectionRecords::new(self.opener.store().as_ref()).disposal_admitted(member.uuid()).await? {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        self.climb_to_root(member, root).await
+    }
+
+    /// Refuses a root that its name no longer serves in `home`, and one that the request did not mean.
+    async fn require_named_root(&self, root: DatabaseId, root_name: Option<&str>, home: &Pool, binding: &DatabaseBinding) -> Result<()> {
+        let records = self.registers.control_records();
+        let db = Db(root.uuid());
         // The route above already places a root without a name in its home.
         let served = match &binding.birth.name {
             Some(name) => records.name(home, name).await?.and_then(|name| name.value.serving()) == Some(db),
             None => true,
         };
-        let asked = root_name.is_none_or(|wanted| super::named_id(wanted)
-            .map_or_else(|| binding.birth.name.as_deref() == Some(wanted), |id| id == root));
+        let asked = asks_for(asked_as(root_name, binding.birth.name.as_deref()), root.uuid().as_u128());
         if !served || !asked {
             return Err(ProtectedRowUnreadable.into());
         }
+        Ok(())
+    }
+
+    /// Follows the recorded births from `member` up to `root`.
+    async fn climb_to_root(&self, member: DatabaseId, root: DatabaseId) -> Result<()> {
         let store = self.opener.store().as_ref();
         let receipts = CollectionRecords::new(store);
-        if receipts.disposal_admitted(member.uuid()).await? {
-            return Err(ProtectedRowUnreadable.into());
-        }
         let mut climb = Climb::from(member.uuid().as_u128(), lineage::MAX_CLOSURE_MEMBERS);
         loop {
             let current = uuid::Uuid::from_u128(climb.at());

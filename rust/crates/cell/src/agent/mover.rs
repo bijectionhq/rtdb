@@ -50,6 +50,21 @@ pub enum AdapterOrigin {
     Relay,
 }
 
+/// The connection of a client that another node's writer is opened for.
+struct ClientStream {
+    proof: rtdb_crypto::ConnectionProof,
+    remote: Option<SocketAddr>,
+}
+
+impl AdapterOrigin {
+    fn client(self) -> Option<ClientStream> {
+        match self {
+            Self::Client { proof, remote } => Some(ClientStream { proof, remote }),
+            Self::Relay => None,
+        }
+    }
+}
+
 pub enum AdapterWriter {
     Local { catalog: String, hold: InUse },
     Peer(rtdb_identity::network_caps::CellChannel),
@@ -62,6 +77,24 @@ enum HandedOver {
     Taken,
     /// This node held no writer of it. Nothing moved.
     NotHeld,
+}
+
+fn local_writer(db_id: DatabaseId, hold: InUse) -> AdapterWriter {
+    AdapterWriter::Local { catalog: catalog_name(db_id), hold }
+}
+
+/// The time that one candidate gets: a part of it while another can still be asked, and all that is left for the last one.
+fn turn_of(budget: &DispatchBudget, last: bool) -> DispatchBudget {
+    if last { budget.clone() } else { budget.capped(TARGET_WITHIN) }
+}
+
+/// Why `candidate` did not take `db_id`, from an answer that accepts nothing.
+fn not_taken(db_id: DatabaseId, candidate: &WriterPeer, answer: Result<Answer>) -> Anomaly {
+    match answer {
+        Ok(Answer::Refused(refusal)) => refusal,
+        Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
+        Err(error) => error,
+    }
 }
 
 pub struct Mover {
@@ -99,18 +132,12 @@ impl Mover {
             Some(_) => not_held(),
             None => rtdb_writer::adapter_submit::not_seat(),
         };
-        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake.unwrap_or(WakeKind::Demand))?.map(|hold| AdapterWriter::Local {
-            catalog: catalog_name(db_id),
-            hold,
-        }));
+        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake.unwrap_or(WakeKind::Demand))?.map(|hold| local_writer(db_id, hold)));
         if let Some(target) = local()? { return Ok(target); }
-        let AdapterOrigin::Client { proof, remote } = origin else { return Err(unavailable()); };
+        let client = origin.client().ok_or_else(unavailable)?;
         let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let db = Db(db_id.uuid());
-        if let Some(candidate) = self.remote_peer(db, budget).await? {
-            let stream = self.dialer.open_writer_adapter(&candidate, proof, remote, budget).await?;
-            return Ok(AdapterWriter::Peer(stream));
-        }
+        if let Some(candidate) = self.remote_peer(db, budget).await? { return self.open_peer(&candidate, client, budget).await; }
         let Some(wake) = wake else { return Err(unavailable()); };
         let (verdict, hold) = self.residency.wake_until(db_id, wake, budget).await?;
         match verdict {
@@ -118,15 +145,26 @@ impl Mover {
                 catalog: catalog_name(db_id),
                 hold: hold.ok_or_else(unavailable)?,
             }),
+            elsewhere => self.lead_on(db, elsewhere, client, budget).await,
+        }
+    }
+
+    async fn open_peer(&self, candidate: &WriterPeer, client: ClientStream, budget: &DispatchBudget) -> Result<AdapterWriter> {
+        let stream = self.dialer.open_writer_adapter(candidate, client.proof, client.remote, budget).await?;
+        Ok(AdapterWriter::Peer(stream))
+    }
+
+    /// Where a wake that did not seat the writer here leads `client`: to the writer that it names, or to a refusal.
+    async fn lead_on(&self, db: Db, verdict: Verdict, client: ClientStream, budget: &DispatchBudget) -> Result<AdapterWriter> {
+        match verdict {
             Verdict::Redirect { to: Some(NodeRef { node, .. }) } => {
                 let candidate = self.remote_peer(db, budget).await?
-                    .filter(|candidate| candidate.node().as_str() == node.as_str()).ok_or_else(unavailable)?;
-                let stream = self.dialer.open_writer_adapter(&candidate, proof, remote, budget).await?;
-                Ok(AdapterWriter::Peer(stream))
+                    .filter(|candidate| candidate.node().as_str() == node.as_str()).ok_or_else(not_held)?;
+                self.open_peer(&candidate, client, budget).await
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
             Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
-            _ => Err(unavailable()),
+            Verdict::Accept { .. } | Verdict::Redirect { to: None } | Verdict::Overloaded { .. } => Err(not_held()),
         }
     }
 
@@ -432,6 +470,28 @@ impl Mover {
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<HandedOver> {
         if budget.expired() { return Err(dispatch_unavailable()); }
+        self.plan_owed_jobs(db_id, budget, target).await?;
+        let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(HandedOver::NotHeld) };
+        let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
+        let mut refused = None;
+        for (at, candidate) in candidates.iter().enumerate() {
+            if budget.expired() { break; }
+            let turn = turn_of(budget, step::last_candidate(at, candidates.len()));
+            let error = match self.dialer.request_writer_peer(candidate, &request, &turn).await {
+                Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(HandedOver::Taken),
+                answer => not_taken(db_id, candidate, answer),
+            };
+            tracing::warn!(%db_id, node = candidate.addr(), code = %error.code.name, "A node did not take a database that was handed to it");
+            refused = Some(error);
+        }
+        // The writer is fenced here, and a node that did not answer can have taken the database.
+        Err(MayStand::behind(refused.unwrap_or_else(dispatch_unavailable)).into_anomaly())
+    }
+
+    /// Plans what the database still owes before its writer is fenced, as far as this node can read its records.
+    async fn plan_owed_jobs(
+        &self, db_id: DatabaseId, budget: &DispatchBudget, target: crate::lifecycle::acts::MoveFenceTarget,
+    ) -> Result<()> {
         let expected_epoch = target.expected().map(|(writer_epoch, _)| writer_epoch);
         let planned = budget.run(self.residency.plan_jobs_for_epoch(db_id, expected_epoch)).await.ok_or_else(dispatch_unavailable)?;
         match target.basis() {
@@ -441,24 +501,7 @@ impl Mover {
                 tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot read its key left its jobs to the successor");
             },
         }
-        let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(HandedOver::NotHeld) };
-        let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
-        let mut refused = None;
-        for (at, candidate) in candidates.iter().enumerate() {
-            if budget.expired() { break; }
-            let last = step::last_candidate(at, candidates.len());
-            let turn = if last { budget.clone() } else { budget.capped(TARGET_WITHIN) };
-            let error = match self.dialer.request_writer_peer(candidate, &request, &turn).await {
-                Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(HandedOver::Taken),
-                Ok(Answer::Refused(refusal)) => refusal,
-                Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
-                Err(error) => error,
-            };
-            tracing::warn!(%db_id, node = candidate.addr(), code = %error.code.name, "A node did not take a database that was handed to it");
-            refused = Some(error);
-        }
-        // The writer is fenced here, and a node that did not answer can have taken the database.
-        Err(MayStand::behind(refused.unwrap_or_else(dispatch_unavailable)).into_anomaly())
+        Ok(())
     }
 
     /// Drain: member `draining`. From then on the node claims no due and starts no act. Each database moves to its `rank`

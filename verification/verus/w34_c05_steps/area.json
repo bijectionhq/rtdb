@@ -1,0 +1,351 @@
+{
+  "summary": "Pure decisions for maintained populations, for the births that genesis declares, and for normalized document columns.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/genesis.rs",
+    "rust/crates/columnar/src/documents.rs",
+    "rust/crates/typed-memory/src/durable/population.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::population_step::opening": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::summed": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::is_over": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::turn_limit": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::stands_at": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::carries_on": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::shortened": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::is_partial": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::population_step::is_no_earlier": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+    "proof::genesis_w34_step::is_distinct": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::is_granted": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::progress": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::home": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::need": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::genesis_w34_step::is_declared_birth": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+    "proof::documents_w34_step::children": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+    "proof::documents_w34_step::readable": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+    "proof::documents_w34_step::expands_nullable": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+    "proof::laws::a_withdrawn_key_is_gone": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::the_order_of_changes_leaves_no_trace": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::a_shorter_page_still_leads_on": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::shortening_ends": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::a_whole_replacement_fits_in_a_turn": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::a_name_of_another_database_is_never_made": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::an_ended_name_is_never_made_again": "verification/verus/w34_c05_steps/laws.rs",
+    "proof::laws::a_routed_birth_is_not_made_twice": "verification/verus/w34_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w34_c05_population_opening": {
+      "defect": "Resumes a population that is not the expected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "if expected && same { Opening::Resume(found)",
+          "replace": "if expected { Opening::Resume(found)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_summed": {
+      "defect": "Keeps a key whose weight is nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    if sum == 0 { Sum::Emptied } else { Sum::Weighs(sum) }\n",
+          "replace": "    Sum::Weighs(sum)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_is_over": {
+      "defect": "Refuses a population that fills its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    keys > limit\n",
+          "replace": "    keys >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_turn_limit": {
+      "defect": "Leaves no room for the keys that a replacement inserts.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "{ usize::MAX } else { limit + limit }",
+          "replace": "{ usize::MAX } else { limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "turn_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_stands_at": {
+      "defect": "Takes an observation at any position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    same && position == head\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_carries_on": {
+      "defect": "Takes a page of another source.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    position == through && position > prior && continues\n",
+          "replace": "    position == through && position > prior\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "carries_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_shortened": {
+      "defect": "Asks for the same page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "if next <= prior || next >= through {",
+          "replace": "if next <= prior || next > through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "shortened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_is_partial": {
+      "defect": "Goes on after the head is reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    through < head\n",
+          "replace": "    through <= head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "is_partial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_population_is_no_earlier": {
+      "defect": "Refuses two turns of one time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "find": "    prior <= next\n",
+          "replace": "    prior < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/population/population_step.rs",
+          "function": "is_no_earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_is_distinct": {
+      "defect": "Takes one database id for two declarations.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "    !nil && new_name && new_id\n",
+          "replace": "    !nil && new_name\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "is_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_is_granted": {
+      "defect": "Takes a ceiling for a key without a grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "        None => unextended,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "is_granted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_progress": {
+      "defect": "Calls a birth finished though its route leads to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "        Some(database) => database != declared,\n",
+          "replace": "        Some(database) => database != declared && !created,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_home": {
+      "defect": "Looks a moved name up in the declared pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "        Some(pool) => pool,\n",
+          "replace": "        Some(_) => declared,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_need": {
+      "defect": "Makes a database again whose name was dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "if routed { Need::Compare } else { Need::Ended }",
+          "replace": "if routed { Need::Compare } else { Need::Create }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_genesis_is_declared_birth": {
+      "defect": "Takes a birth in another pool for the declared one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "in_pool && database == declared",
+          "replace": "database == declared"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "function": "is_declared_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_documents_children": {
+      "defect": "Drops the normalized children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "find": "if same { Children::Kept } else { Children::Replaced(children) }",
+          "replace": "if same { Children::Replaced(children) } else { Children::Kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "function": "children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_documents_readable": {
+      "defect": "Leaves out a column that was built.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "find": "        Ok(column) => Some(column),\n",
+          "replace": "        Ok(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c05_documents_expands_nullable": {
+      "defect": "Forgets the nulls that the runs hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "find": "    declared || nulls != 0\n",
+          "replace": "    declared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/documents/documents_w34_step.rs",
+          "function": "expands_nullable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

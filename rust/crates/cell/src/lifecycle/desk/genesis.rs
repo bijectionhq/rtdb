@@ -1,12 +1,15 @@
 #[path = "genesis_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod genesis_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod genesis_w34_step;
+use genesis_w34_step::{Name, Need, Progress};
 
 use std::collections::BTreeSet;
 
 use rtdb_database::attached::TenantAccess;
 use rtdb_value::census::CensusRegister;
-use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, Tagged};
+use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;
 use rtdb_domain::tenant::{AccountIncarnation, TenantSelectors};
@@ -57,22 +60,27 @@ impl GenesisDatabase {
         for database in databases {
             PoolName::try_from(database.pool.to_string())?;
             rtdb_cell_records::pool_name::data_pool(database.pool.as_str())?;
-            if database.database_id.0.is_nil() || !names.insert(&database.name) || !ids.insert(database.database_id) {
+            let (new_name, new_id) = (names.insert(&database.name), ids.insert(database.database_id));
+            if !genesis_w34_step::is_distinct(database.database_id.0.is_nil(), new_name, new_id) {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
-            let GenesisCreator::Granted { subject, .. } = &database.access;
-            if subject.trim().is_empty() || subject.contains('\0') {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
-                    "A genesis database requires a named creating account"));
-            }
-            // The creator is a local account, so every capability key an extension names is one of the tenant grants.
-            let granted = database.explicit_ceilings.is_empty() || database.tenant_grants.as_ref()
-                .is_some_and(|grants| database.explicit_ceilings.require_within(grants).is_ok());
-            if !granted {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
-                    "A genesis explicit ceiling names a distinct capability key of the database's tenant grants"));
-            }
+            Self::validate_access(database)?;
+        }
+        Ok(())
+    }
+
+    fn validate_access(database: &Self) -> Result<()> {
+        let GenesisCreator::Granted { subject, .. } = &database.access;
+        if subject.trim().is_empty() || subject.contains('\0') {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
+                "A genesis database requires a named creating account"));
+        }
+        // The creator is a local account, so every capability key an extension names is one of the tenant grants.
+        let within = database.tenant_grants.as_ref().map(|grants| database.explicit_ceilings.require_within(grants).is_ok());
+        if !genesis_w34_step::is_granted(database.explicit_ceilings.is_empty(), within) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
+                "A genesis explicit ceiling names a distinct capability key of the database's tenant grants"));
         }
         Ok(())
     }
@@ -162,76 +170,96 @@ struct GenesisRecord {
     created: bool,
 }
 
+/// What genesis reads in the record of its name.
+fn name_of(record: &NameRecord) -> Name {
+    match record {
+        NameRecord::Bound { .. } => Name::Bound,
+        NameRecord::Moved { .. } => Name::Moved,
+        NameRecord::Dropped { .. } | NameRecord::Retiring { .. } => Name::Ended,
+    }
+}
+
+fn is_moving(name: &DatabaseName) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("Genesis database {name} is moving"))
+}
+
 impl LifecycleDesk {
+    /// The declaration that stands under the name of `database`: the first one, whoever made it.
+    async fn genesis_declaration(&self, database: &GenesisDatabase, key: &RegisterKey) -> Result<Tagged<GenesisRecord>> {
+        let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
+        if let Some(current) = register.read(key).await? { return Ok(current); }
+        let pending = GenesisRecord { database: database.clone(), created: false };
+        match register.create(key, &pending).await? {
+            CasOutcome::Applied(tag) => Ok(Tagged { value: pending, tag }),
+            CasOutcome::Conflict => register.read(key).await?.ok_or_else(|| Anomaly::from_code(
+                rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis declaration for {} is unavailable", database.name))),
+        }
+    }
+
+    /// Leaves the declared birth made, by this call or by an earlier one. `routed` is the pool that the route leads to.
+    async fn finish_genesis(
+        &self, database: &GenesisDatabase, access: TenantAccess, routed: Option<&Pool>, budget: &DispatchBudget,
+    ) -> Result<()> {
+        let GenesisDatabase { name, database_id, pool, statement, .. } = database;
+        let home = genesis_w34_step::home(routed, pool);
+        let bound = self.records.name(home, name.as_str()).await?;
+        let found = bound.map(|bound| (bound.value.database() == *database_id, name_of(&bound.value)));
+        match genesis_w34_step::need(found, routed.is_some(), home == pool) {
+            Need::Conflict => Err(database.conflict()),
+            Need::Moving => Err(is_moving(name)),
+            Need::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("Genesis database {name} already ended"))),
+            Need::Compare => self.records.named(&self.cell, *database_id).await?
+                .is_some_and(|birth| GenesisDatabase::matches_birth(name, &access, *statement, &birth.value))
+                .then_some(()).ok_or_else(|| database.conflict()),
+            Need::Create => self.create_genesis(database, &access, budget).await,
+        }
+    }
+
     pub(crate) async fn genesis_database(&self, database: &GenesisDatabase) -> Result<()> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        let GenesisDatabase { name, database_id, pool, statement, .. } = database;
         let access = database.birth_access(&self.cell)?;
-        let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[name.as_str()])?;
-        let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
-        let current = match register.read(&key).await? {
-            Some(current) => current,
-            None => {
-                let pending = GenesisRecord { database: database.clone(), created: false };
-                match register.create(&key, &pending).await? {
-                    CasOutcome::Applied(tag) => Tagged { value: pending, tag },
-                    CasOutcome::Conflict => register.read(&key).await?.ok_or_else(||
-                        Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis declaration for {name} is unavailable")))?,
-                }
-            }
-        };
+        let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[database.name.as_str()])?;
+        let current = self.genesis_declaration(database, &key).await?;
         if current.value.database != *database {
             return Err(database.conflict());
         }
 
-        let route = self.records.read_named_route(&self.cell, name.as_str()).await?;
-        if route.as_ref().is_some_and(|route| route.value.database != *database_id) {
-            return Err(database.conflict());
+        let route = self.records.read_named_route(&self.cell, database.name.as_str()).await?;
+        let routed = route.as_ref().map(|route| route.value.database.0.as_u128());
+        match genesis_w34_step::progress(routed, database.database_id.0.as_u128(), current.value.created) {
+            Progress::Conflict => return Err(database.conflict()),
+            Progress::Finished => return Ok(()),
+            Progress::Owed => {}
         }
-        if current.value.created {
-            return Ok(());
-        }
-        let routed_pool = route.as_ref().map_or(pool, |route| &route.value.pool);
-        let bound = self.records.name(routed_pool, name.as_str()).await?;
-        match bound.as_ref().map(|bound| &bound.value) {
-            Some(bound) if bound.database() != *database_id => return Err(database.conflict()),
-            Some(NameRecord::Moved { .. }) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT,
-                format!("Genesis database {name} is moving"))),
-            Some(_) if route.is_some() => {
-                if !self.records.named(&self.cell, *database_id).await?
-                    .is_some_and(|birth| GenesisDatabase::matches_birth(name, &access, *statement, &birth.value))
-                {
-                    return Err(database.conflict());
-                }
-            }
-            Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) =>
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("Genesis database {name} already ended"))),
-            Some(NameRecord::Bound { .. }) | None => {
-                if routed_pool != pool {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("Genesis database {name} is moving")));
-                }
-                self.records.require_open_route_pool(&self.cell, pool).await?;
-                let outcome = self.dispatch(pool, LifecycleAct::Create {
-                    custody_edep: None,
-                    name: name.clone(),
-                    db: *database_id,
-                    window: self.policy.resolve(None)?,
-                    custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
-                    census: CensusRegister::ungrouped(),
-                    access: access.clone(),
-                    statement: *statement,
-                    claim: IdClaim::Genesis,
-                }, budget).await?;
-                if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }
-                    if database == *database_id && born_pool == pool)
-                {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("Unexpected genesis outcome for {name}")));
-                }
-            }
-        }
+        self.finish_genesis(database, access, route.as_ref().map(|route| &route.value.pool), budget).await?;
         let completed = GenesisRecord { database: database.clone(), created: true };
+        let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
         // A CAS loss can only be another replica's completion of the same declaration.
         let _ = register.cas(Expected::held(&current.tag), &completed).await?;
+        Ok(())
+    }
+
+    async fn create_genesis(&self, database: &GenesisDatabase, access: &TenantAccess, budget: &DispatchBudget) -> Result<()> {
+        let GenesisDatabase { name, database_id, pool, statement, .. } = database;
+        self.records.require_open_route_pool(&self.cell, pool).await?;
+        let outcome = self.dispatch(pool, LifecycleAct::Create {
+            custody_edep: None,
+            name: name.clone(),
+            db: *database_id,
+            window: self.policy.resolve(None)?,
+            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            access: access.clone(),
+            statement: *statement,
+            claim: IdClaim::Genesis,
+        }, budget).await?;
+        let born = match &outcome {
+            LifecycleOutcome::Created { database, pool: born_pool, .. } => Some((database.0.as_u128(), born_pool == pool)),
+            _ => None,
+        };
+        if !genesis_w34_step::is_declared_birth(born, database_id.0.as_u128()) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("Unexpected genesis outcome for {name}")));
+        }
         Ok(())
     }
 }

@@ -5,6 +5,8 @@
 mod publish_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publish_w34_step;
 
 use std::sync::Arc;
 
@@ -167,7 +169,7 @@ impl TableLeaves {
     fn admit(&mut self, file: LiveFile, life: Life) -> &mut Leaf {
         let name = file.meta().object.name;
         let prefix = file.meta().part.clone();
-        if self.by_name.get(&name).is_some_and(|previous| *previous != prefix) {
+        if publish_w34_step::changes_partition(self.by_name.get(&name).map(|previous| *previous == prefix)) {
             self.edit(&name, |leaf| {
                 leaf.life.remove(&name);
                 leaf.live.remove(&name);
@@ -185,9 +187,13 @@ impl TableLeaves {
         let Some(prefix) = self.by_name.get(name) else { return; };
         let leaf = Arc::make_mut(self.by_prefix.get_mut(prefix).expect("indexed leaf"));
         edit(leaf);
-        if !leaf.life.contains_key(name) {
-            if leaf.is_empty() { self.by_prefix.remove(prefix); }
-            self.by_name.remove(name);
+        match publish_w34_step::after_edit(leaf.life.contains_key(name), leaf.is_empty()) {
+            publish_w34_step::Edited::Named => {}
+            publish_w34_step::Edited::Forgotten => { self.by_name.remove(name); }
+            publish_w34_step::Edited::Emptied => {
+                self.by_prefix.remove(prefix);
+                self.by_name.remove(name);
+            }
         }
     }
 }
@@ -414,13 +420,20 @@ impl TableCat {
 
     /// Applies `record` at `at` in the catalog of `own`, whose files' bytes use the version line of `source_catalog`.
     pub fn publish(&self, at: Version, own: SpaceId, source_catalog: SpaceId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
-        let p = record.publication();
         match self.decide(at, own, record) {
             Decision::Applied => {}
             other => return Err(CatalogRefusal(other)),
         }
-        if record.is_derived() { return Ok(self.derive(record)); }
-        if record.cold_successor().is_some() { return Ok(self.clone()); }
+        Ok(match publish_w34_step::course(record.is_derived(), record.cold_successor().is_some()) {
+            publish_w34_step::Course::Derived => self.derive(record),
+            publish_w34_step::Course::Unchanged => self.clone(),
+            publish_w34_step::Course::Files => self.publish_files(at, own, source_catalog, record),
+        })
+    }
+
+    /// Takes the inputs of an applied `record` out and admits its files.
+    fn publish_files(&self, at: Version, own: SpaceId, source_catalog: SpaceId, record: &PublishRecord) -> Self {
+        let p = record.publication();
         let firsts: Vec<Version> = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first).collect();
         let first = rule::first_version(&firsts, p.tail.map(|(lower, _)| lower), at, record.dropped_below().map(|below| below.0));
         let mut next = self.clone();
@@ -434,7 +447,7 @@ impl TableCat {
             next.leaves.admit(file.clone(), Life { admitted: at, removed: None, first, producer: own, source_catalog });
         }
         next.flushed = Version(publish_w29_step::flushed_through(p.tail.map(|(_, end)| end.0), next.flushed.0));
-        Ok(next)
+        next
     }
 
     /// Drops every derived file each retirement names from every live trie, rewriting only the leaves that held one, then

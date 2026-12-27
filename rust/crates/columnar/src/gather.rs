@@ -1,54 +1,23 @@
 use std::{borrow::Borrow, mem::size_of, ops::Range, sync::Arc};
 
-use arrow_schema::DataType;
+use arrow_array::ArrayRef;
+use arrow_schema::{DataType, Field as ArrowField};
 use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{batch_step, gather_step, memory::sole_charge};
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod gather_w34_step;
+
 pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
     if !batch_step::selected_rows_contiguous_precheck(rows.start, rows.end, batch.len) { return Ok(None); }
-    let mut metadata = batch_step::column_batch_capacity_bytes(
-        positions.len(), size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
-    ).ok_or_else(size_error)?;
-    for &position in positions {
-        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
-        let storage = array.data_type();
-        if !gather_step::lends_column(rows.end, array.len(), storage == field.data_type(), scalar_layout(storage), storage == &DataType::Null) {
-            return Ok(None);
-        }
-        let variable = matches!(storage, DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary);
-        if gather_step::reads_nulls(array.null_count(), variable) {
-            for row in rows.clone() {
-                let payload = if array.is_null(row) { Some(flat_copy_bytes(field, array.as_ref(), row)?) } else { None };
-                if gather_step::hides_bytes(payload) { return Ok(None); }
-            }
-        }
-        let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
-        let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-        metadata = gather_step::metadata_after(metadata, descriptor, logical).ok_or_else(size_error)?;
-    }
+    let Some(metadata) = lent_metadata(batch, &rows, positions)? else { return Ok(None); };
     let reservation = memory.reserve(metadata)?;
-    let scratch = gather_step::charge(positions.len()).ok_or_else(size_error)?;
-    let _scratch = memory.reserve(scratch)?;
+    let _scratch = memory.reserve(gather_step::charge(positions.len()).ok_or_else(size_error)?)?;
     let mut columns = Vec::with_capacity(positions.len());
-    let mut appended = Vec::with_capacity(positions.len());
-    let mut views = Vec::with_capacity(positions.len());
-    for &position in positions {
-        let Some(Column::Arrow { array, .. }) = batch.columns.get(position) else { return Ok(None); };
-        let view = if gather_step::is_whole_column(rows.len(), array.len()) { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
-        views.push(view);
-        appended.push(Arc::clone(batch.column_reservation(position)));
-    }
-    let visible = views
-        .iter()
-        .try_fold(0usize, |acc, array| acc.checked_add(array.to_data().get_slice_memory_size().ok()?))
-        .unwrap_or(0);
-    // A row can be small even when its view pins a large variable-width or shared page allocation.
-    let backing = gather_step::larger_backing(
-        distinct_charges(&appended, memory)?, views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0),
-    );
-    let compact = crate::charge_step::compact_backing(visible, backing);
+    let Some((views, mut appended)) = lent_views(batch, &rows, positions) else { return Ok(None); };
+    let compact = pins_excess(&views, &appended, memory)?;
     for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
         let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
         let array = if compact {
@@ -61,6 +30,60 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
         columns.push(Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() });
     }
     Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
+}
+
+/// The bytes that describe a lent span of the columns at `positions`. `None` if one of them cannot be lent.
+fn lent_metadata(batch: &ColumnBatch, rows: &Range<usize>, positions: &[usize]) -> Result<Option<usize>> {
+    let mut metadata = batch_step::column_batch_capacity_bytes(
+        positions.len(), size_of::<Column>() + size_of::<Arc<MemoryReservation>>(),
+    ).ok_or_else(size_error)?;
+    for &position in positions {
+        let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
+        if !lends(array, field, rows)? { return Ok(None); }
+        let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
+        let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+        metadata = gather_step::metadata_after(metadata, descriptor, logical).ok_or_else(size_error)?;
+    }
+    Ok(Some(metadata))
+}
+
+/// Whether the rows of a column can be lent: a scalar layout, and no bytes behind a null.
+fn lends(array: &ArrayRef, field: &ArrowField, rows: &Range<usize>) -> Result<bool> {
+    let storage = array.data_type();
+    if !gather_step::lends_column(rows.end, array.len(), storage == field.data_type(), scalar_layout(storage), storage == &DataType::Null) {
+        return Ok(false);
+    }
+    let variable = matches!(storage, DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary);
+    if gather_step::reads_nulls(array.null_count(), variable) {
+        for row in rows.clone() {
+            let payload = if array.is_null(row) { Some(flat_copy_bytes(field, array.as_ref(), row)?) } else { None };
+            if gather_step::hides_bytes(payload) { return Ok(false); }
+        }
+    }
+    Ok(true)
+}
+
+/// The rows of each column as a view, beside the charge that holds the column. `None` if one is no Arrow column.
+fn lent_views(batch: &ColumnBatch, rows: &Range<usize>, positions: &[usize]) -> Option<(Vec<ArrayRef>, Vec<Arc<MemoryReservation>>)> {
+    let mut appended = Vec::with_capacity(positions.len());
+    let mut views = Vec::with_capacity(positions.len());
+    for &position in positions {
+        let Some(Column::Arrow { array, .. }) = batch.columns.get(position) else { return None; };
+        let view = if gather_step::is_whole_column(rows.len(), array.len()) { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
+        views.push(view);
+        appended.push(Arc::clone(batch.column_reservation(position)));
+    }
+    Some((views, appended))
+}
+
+/// Whether the views pin so much more than they show that their rows are copied.
+/// A row can be small even when its view pins a large variable-width or shared page allocation.
+fn pins_excess(views: &[ArrayRef], charges: &[Arc<MemoryReservation>], memory: &Arc<MemoryBudget>) -> Result<bool> {
+    let visible = views.iter()
+        .try_fold(0usize, |sum, view| gather_w34_step::visible_after(sum, view.to_data().get_slice_memory_size().ok()));
+    let buffer = views.iter().map(|view| view.get_buffer_memory_size()).fold(0, gather_step::larger_backing);
+    let backing = gather_step::larger_backing(distinct_charges(charges, memory)?, buffer);
+    Ok(crate::charge_step::compact_backing(gather_w34_step::known_visible(visible), backing))
 }
 
 pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usize>], rows: usize, memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
@@ -90,30 +113,7 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
         let column = batch.column_at(position)?;
         let lease = sole_charge(&mut reservation)?;
         if custody == SelectionCustody::Detach && let Column::Selected(selection) = column {
-            let layout = |source: usize| selection.vector(source).map(|(_, field, logical, _)| (field, logical));
-            let first = selection.cells.get(0).and_then(|(source, _)| layout(source));
-            if selection.cells.iter().all(|(source, _)| layout(source) == first) {
-                let ((array, field, logical), _scratch) = selection.fragment_vector(0..batch.len, memory)?;
-                let detached = Column::Arrow { array, field, logical };
-                lease.extend(detached.retained_bytes()?)?;
-                columns.push(detached);
-                continue;
-            }
-            let _boundaries = memory.reserve(batch.len)?;
-            let mut boundaries = vec![false; batch.len];
-            selection.fragment_boundaries(&mut boundaries);
-            let ends = boundaries.into_iter().enumerate().filter_map(|(index, boundary)| boundary.then_some(index))
-                .chain(std::iter::once(batch.len));
-            let mut sources = Vec::new();
-            let mut cells = Vec::with_capacity(batch.len);
-            let mut start = 0;
-            for end in ends {
-                let ((array, field, logical), charge) = selection.fragment_vector(start..end, memory)?;
-                cells.extend((0..gather_step::fragment_rows(start, end)).map(|row| (sources.len(), row)));
-                sources.push(Some((array, field, logical, Some(charge))));
-                start = end;
-            }
-            let detached = Column::Selected(SelectedColumn::new(sources, Arc::new(cells)));
+            let (detached, _scratch) = detached(selection, batch.len, memory)?;
             lease.extend(detached.retained_bytes()?)?;
             columns.push(detached);
         } else {
@@ -122,6 +122,36 @@ pub fn project_columns(batch: &ColumnBatch, positions: &[usize], custody: Select
         }
     }
     ColumnBatch::settled(columns, batch.len, reservation)
+}
+
+/// The rows of a selection in arrays of their own, beside the scratch charge, which the caller holds until it has charged them.
+fn detached(selection: &SelectedColumn, rows: usize, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
+    if is_uniform(selection) {
+        let ((array, field, logical), scratch) = selection.fragment_vector(0..rows, memory)?;
+        return Ok((Column::Arrow { array, field, logical }, scratch));
+    }
+    let scratch = memory.reserve(rows)?;
+    let mut boundaries = vec![false; rows];
+    selection.fragment_boundaries(&mut boundaries);
+    let ends = boundaries.into_iter().enumerate().filter_map(|(index, boundary)| boundary.then_some(index))
+        .chain(std::iter::once(rows));
+    let mut sources = Vec::new();
+    let mut cells = Vec::with_capacity(rows);
+    let mut start = 0;
+    for end in ends {
+        let ((array, field, logical), charge) = selection.fragment_vector(start..end, memory)?;
+        cells.extend((0..gather_step::fragment_rows(start, end)).map(|row| (sources.len(), row)));
+        sources.push(Some((array, field, logical, Some(charge))));
+        start = end;
+    }
+    Ok((Column::Selected(SelectedColumn::new(sources, Arc::new(cells))), scratch))
+}
+
+/// Whether every row of a selection comes from a source of the same layout.
+fn is_uniform(selection: &SelectedColumn) -> bool {
+    let layout = |source: usize| selection.vector(source).map(|(_, field, logical, _)| (field, logical));
+    let first = selection.cells.get(0).and_then(|(source, _)| layout(source));
+    selection.cells.iter().all(|(source, _)| layout(source) == first)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

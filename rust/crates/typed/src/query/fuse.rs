@@ -7,6 +7,8 @@
 #[path = "fuse_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fuse_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fuse_w34_step;
 use fuse_step as step;
 
 use std::collections::BTreeMap;
@@ -114,6 +116,118 @@ pub struct FusedHit<R> {
     pub ranks: ComponentRanks,
 }
 
+/// The table, place, id and start of validity of a ranked row.
+type FuseKey<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
+/// The component owners keep the complete images for observation recording.
+/// Borrow both the key and the image, comparing values even for disabled legs.
+type FuseCandidates<'a, R> = BTreeMap<FuseKey<'a>, (&'a (Row, R), ComponentRanks)>;
+type ScoredCandidate<'a, R> = (FuseKey<'a>, &'a (Row, R), F64, ComponentRanks);
+
+/// What the ranked windows of all components hold, with one report slot per component.
+struct FuseLegs<'a, R> {
+    candidates: FuseCandidates<'a, R>,
+    footprints: Vec<ReadFootprint>,
+    served: Vec<Option<super::VectorServed>>,
+    truncated: Vec<bool>,
+}
+
+fn invalid_fuse_legs() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_PREDICATE,
+        "Fusion needs exactly one ranked window of the requested kind and scope per component")
+}
+
+fn collect_fuse_legs<'k, 'a: 'k, R: Clone + Eq + 'a>(
+    components: &'k [FuseComponent], mut answers: impl Iterator<Item = &'a Answer<(Row, R)>>, budget: &mut impl Admission,
+) -> Result<FuseLegs<'k, R>> {
+    let invalid = invalid_fuse_legs;
+    let (mut candidates, mut footprints) = (BTreeMap::new(), Vec::with_capacity(components.len()));
+    let (mut served, mut truncated) = (Vec::with_capacity(components.len()), Vec::with_capacity(components.len()));
+    for (index, component) in components.iter().enumerate() {
+        let (page, vector) = match (&component.rank, answers.next()) {
+            (FuseRank::Text { .. }, Some(Answer::Ranked(page))) => (page, None),
+            (FuseRank::Vector { .. }, Some(Answer::Nearest { page, served })) => (page, Some(*served)),
+            _ => return Err(invalid()),
+        };
+        if page.footprint.scope_agreement(&component.predicate) != (true, true, true) { return Err(invalid()); }
+        served.push(vector);
+        truncated.push(page.resume.is_some());
+        let footprint_bytes = super::checked_footprint_bytes(&page.footprint).unwrap_or(u64::MAX);
+        budget.charge(footprint_bytes.saturating_sub(size_of::<ReadFootprint>() as u64))?;
+        footprints.push(page.footprint.clone());
+        rank_leg_rows(&mut candidates, components.len(), index, component, page, budget)?;
+    }
+    if answers.next().is_some() { return Err(invalid()); }
+    Ok(FuseLegs { candidates, footprints, served, truncated })
+}
+
+/// Enters the rows of the component at `index` of `width` into `candidates`, each at its rank.
+fn rank_leg_rows<'k, R: Clone + Eq>(
+    candidates: &mut FuseCandidates<'k, R>, width: usize, index: usize, component: &'k FuseComponent,
+    page: &'k RankedPage<(Row, R)>, budget: &mut impl Admission,
+) -> Result<()> {
+    let table = &component.predicate.table;
+    for (position, (image, _)) in page.rows.iter().enumerate() {
+        let row = &image.0;
+        let key: FuseKey<'k> = (table, &row.place, &row.id, row.valid.from);
+        let (_, ranks) = match candidates.entry(key) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let bytes = workspace::entry_bytes::<FuseKey<'_>, (&(Row, R), ComponentRanks)>() + width * size_of::<Option<u32>>();
+                budget.charge(bytes as u64)?;
+                entry.insert((image, vec![None; width]))
+            }
+            std::collections::btree_map::Entry::Occupied(entry) => {
+                if entry.get().0 != image {
+                    return Err(Anomaly::from_code(
+                        Kind::Conflict(ConflictKind::FusionImageConflict).code(),
+                        "Fusion components disagree on the image of one row",
+                    ));
+                }
+                entry.into_mut()
+            }
+        };
+        if fuse_w34_step::ranks_rows(component.weight.0.to_bits()) {
+            let rank = step::rank_of(position).ok_or_else(invalid_fuse_legs)?;
+            *ranks.get_mut(index).ok_or_else(invalid_fuse_legs)? = Some(rank);
+        }
+    }
+    Ok(())
+}
+
+fn within_fuse_ceilings(ceilings: &[(&TableName, String, &[F32], F64)], table: &TableName, row: &Row) -> Result<bool> {
+    for (_, column, probe, within) in ceilings.iter().filter(|(bounded, ..)| *bounded == table) {
+        if !meets_ceiling(row, column, probe.iter().map(|value| value.0), *within)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+/// The candidates that every ceiling of their table admits and some component scores.
+fn scored_candidates<'k, R>(
+    components: &[FuseComponent], ceilings: &[(&TableName, String, &[F32], F64)], candidates: FuseCandidates<'k, R>,
+) -> Result<Vec<ScoredCandidate<'k, R>>> {
+    candidates.into_iter().filter_map(|(key, (image, ranks))| {
+        match within_fuse_ceilings(ceilings, key.0, &image.0) {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(error) => return Some(Err(error)),
+        }
+        let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
+        Some(Ok((key, image, score, ranks)))
+    }).collect()
+}
+
+/// The bytes of the longest position that a page of these candidates may resume at.
+fn largest_fuse_key<R>(candidates: &[ScoredCandidate<'_, R>]) -> usize {
+    candidates.iter().map(|((table, place, id, _), ..)| {
+        table.schema.len() + table.name.len() + place.len() + id.len()
+    }).max().unwrap_or(0)
+}
+
+fn fused_side_bytes(footprints: &[ReadFootprint], served: &[Option<super::VectorServed>], truncated: &[bool]) -> u64 {
+    let held = footprints.iter()
+        .try_fold(0u64, |held, footprint| fuse_w34_step::summed(held, super::checked_footprint_bytes(footprint)));
+    fuse_w34_step::charged(held.and_then(|held| fuse_w34_step::summed(held, checked_fused_report_bytes(served, truncated))))
+}
+
 impl Query {
     /// Each ranked query owns its selection and overlay. The outer predicate
     /// provides the representative table to callers of the single-table API.
@@ -196,6 +310,18 @@ impl Query {
         self.fuse_rank_bounded(cut, generation, column, &answers, None, |_, _| true, &mut workspace::Workspace::unlimited())
     }
 
+    /// The footprint of the fused page: the outer selection, with what the reads of all components depended on.
+    fn fused_footprint(&self, footprints: &[ReadFootprint]) -> ReadFootprint {
+        let mut final_footprint: ReadFootprint = (&self.predicate).into();
+        if self.shares_fuse_selection() {
+            final_footprint.derived = footprints.iter().map(|footprint| footprint.derived.clone())
+                .reduce(|left, right| left.zip(right).map(|(left, right)| left.combine(right))).flatten();
+        }
+        final_footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
+        final_footprint.text_scores_may_be_sampled = footprints.iter().any(|footprint| footprint.text_scores_may_be_sampled);
+        final_footprint
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fuse_rank_bounded<'a, R: Clone + Eq + 'a>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>, column: impl Fn(&TableName, &str) -> Option<String>,
@@ -204,82 +330,12 @@ impl Query {
     ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { components, limit, after } = &self.shape else { return Err(super::other_shape()) };
         let ceilings = Self::fuse_ceilings(components, column)?;
-        let within_ceilings = |table: &TableName, row: &Row| -> Result<bool> {
-            for (_, column, probe, within) in ceilings.iter().filter(|(bounded, ..)| *bounded == table) {
-                if !meets_ceiling(row, column, probe.iter().map(|value| value.0), *within)? { return Ok(false); }
-            }
-            Ok(true)
-        };
-        // The component owners keep the complete images for observation recording.
-        // Borrow both the key and the image, comparing values even for disabled legs.
-        type Key<'a> = (&'a TableName, &'a [u8], &'a [u8], i64);
-        let mut candidates = BTreeMap::new();
         let report_slot = size_of::<Option<super::VectorServed>>() + size_of::<bool>() + size_of::<ReadFootprint>();
         budget.charge((components.len() * report_slot) as u64)?;
-        let mut footprints = Vec::with_capacity(components.len());
-        let mut served = Vec::with_capacity(components.len());
-        let mut truncated = Vec::with_capacity(components.len());
-        let invalid = || Anomaly::from_code(crate::errors::INVALID_PREDICATE,
-            "Fusion needs exactly one ranked window of the requested kind and scope per component");
-        let mut answers = answers.into_iter();
-        for (index, component) in components.iter().enumerate() {
-            let (page, vector) = match (&component.rank, answers.next()) {
-                (FuseRank::Text { .. }, Some(Answer::Ranked(page))) => (page, None),
-                (FuseRank::Vector { .. }, Some(Answer::Nearest { page, served })) => (page, Some(*served)),
-                _ => return Err(invalid()),
-            };
-            if page.footprint.scope_agreement(&component.predicate) != (true, true, true) {
-                return Err(invalid());
-            }
-            served.push(vector);
-            truncated.push(page.resume.is_some());
-            let footprint_bytes = super::checked_footprint_bytes(&page.footprint).unwrap_or(u64::MAX);
-            budget.charge(footprint_bytes.saturating_sub(size_of::<ReadFootprint>() as u64))?;
-            footprints.push(page.footprint.clone());
-            let table = &component.predicate.table;
-            for (position, (image, _)) in page.rows.iter().enumerate() {
-                let row = &image.0;
-                let key: Key<'_> = (table, &row.place, &row.id, row.valid.from);
-                let (_, ranks) = match candidates.entry(key) {
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let bytes = workspace::entry_bytes::<Key<'_>, (&(Row, R), ComponentRanks)>()
-                            + components.len() * size_of::<Option<u32>>();
-                        budget.charge(bytes as u64)?;
-                        entry.insert((image, vec![None; components.len()]))
-                    }
-                    std::collections::btree_map::Entry::Occupied(entry) => {
-                        if entry.get().0 != image {
-                            return Err(Anomaly::from_code(
-                                Kind::Conflict(ConflictKind::FusionImageConflict).code(),
-                                "Fusion components disagree on the image of one row",
-                            ));
-                        }
-                        entry.into_mut()
-                    }
-                };
-                if component.weight.0 > 0.0 {
-                    let rank = step::rank_of(position).ok_or_else(invalid)?;
-                    *ranks.get_mut(index).ok_or_else(invalid)? = Some(rank);
-                }
-            }
-        }
-        if answers.next().is_some() { return Err(invalid()); }
-        let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
-            match within_ceilings(key.0, &image.0) {
-                Ok(true) => {}
-                Ok(false) => return None,
-                Err(error) => return Some(Err(error)),
-            }
-            let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
-            Some(Ok((key, image, score, ranks)))
-        }).collect::<Result<_>>()?;
+        let FuseLegs { candidates, footprints, served, truncated } = collect_fuse_legs(components, answers.into_iter(), budget)?;
+        let candidates = scored_candidates(components, &ceilings, candidates)?;
         // A byte cutoff retains a position even if the heap copies no row.
-        if max_page_bytes.is_some() {
-            let largest = candidates.iter().map(|((table, place, id, _), ..)| {
-                table.schema.len() + table.name.len() + place.len() + id.len()
-            }).max().unwrap_or(0);
-            budget.charge(largest as u64)?;
-        }
+        if max_page_bytes.is_some() { budget.charge(largest_fuse_key(&candidates) as u64)?; }
         // Keep the original ranking digest. Each hit uses its table's projection
         // for heap admission, independently of the digest's outer projection.
         let projects = Projection::fused_by_table(components.iter().map(|leg| (&leg.predicate.table, &leg.project)));
@@ -293,20 +349,11 @@ impl Query {
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         }.with_max_page_bytes(max_page_bytes);
         for ((table, ..), (row, extra), score, ranks) in candidates {
-            window.add_fused(table, row, (table, extra, ranks), score, projects.get(table).ok_or_else(invalid)?,
+            window.add_fused(table, row, (table, extra, ranks), score, projects.get(table).ok_or_else(invalid_fuse_legs)?,
                 |name| nullable(table, name), budget)?;
         }
-        let mut final_footprint: ReadFootprint = (&self.predicate).into();
-        if self.shares_fuse_selection() {
-            final_footprint.derived = footprints.iter().map(|footprint| footprint.derived.clone())
-                .reduce(|left, right| left.zip(right).map(|(left, right)| left.combine(right))).flatten();
-        }
-        final_footprint.text_statistics_partition_limit = footprints.iter().any(|footprint| footprint.text_statistics_partition_limit);
-        final_footprint.text_scores_may_be_sampled = footprints.iter().any(|footprint| footprint.text_scores_may_be_sampled);
-        let side_bytes = footprints.iter()
-            .try_fold(0u64, |acc, fp| acc.checked_add(super::checked_footprint_bytes(fp)?))
-            .and_then(|bytes| bytes.checked_add(checked_fused_report_bytes(&served, &truncated)?))
-            .unwrap_or(u64::MAX);
+        let final_footprint = self.fused_footprint(&footprints);
+        let side_bytes = fused_side_bytes(&footprints, &served, &truncated);
         let RankedPage { rows, resume, footprint, .. } = window.finish_bounded(None, Some(final_footprint), None, side_bytes)?;
         let rows = rows.into_iter().map(|((row, (table, extra, ranks)), score)| {
             budget.charge((table.schema.len() + table.name.len()) as u64)?;
