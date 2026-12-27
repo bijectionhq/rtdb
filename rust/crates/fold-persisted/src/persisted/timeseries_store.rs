@@ -1475,7 +1475,7 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
         )?;
         let bytes = encode_block_entry(&replacement)?;
         let mut wire = encode_manifest_proto(&manifest)?;
-        wire.retained_floor = 2;
+        wire.retained_floor = Some(2);
         wire.series[0].blocks[1] = bytes;
         assert!(decode_manifest_proto(wire).is_err());
     }
