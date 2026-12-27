@@ -100,7 +100,12 @@ impl MemoryDatabase {
     /// authorize an ungoverned table or one governed by a data field.
     /// The caller still selects the columns, indexes and allowed places.
     pub fn place_relation(&self, name: &TableName) -> Result<&TableDef> {
-        let table = self.state.tables.get(name).ok_or_else(|| invalid("Missing mounted relation"))?;
+        self.place_relation_at(name, self.cut().basis.position())
+    }
+
+    pub(crate) fn place_relation_at(&self, name: &TableName, position: u64) -> Result<&TableDef> {
+        let state = self.history.get(&position).ok_or_else(|| invalid("Missing retained relation cut"))?;
+        let table = state.state.tables.get(name).ok_or_else(|| invalid("Missing mounted relation"))?;
         if table.visibility.as_ref().map(|v| v.column.as_str()) != Some(PLACE) {
             return Err(invalid("Mounted relation must be governed by place"));
         }

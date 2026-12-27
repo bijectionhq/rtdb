@@ -1981,3 +1981,8 @@ invariant AlignedBirth {
 -- Reopening requires the owner's exact selected cursor.
 -- A signed-weight correction advances one release or fails without changing the prior population.
 -- An overflow, underflow, regression or scope change cannot install a partial correction.
+
+-- A retained-place export admits every page at one exact basis under one place grant.
+-- The preceding database, table, place, position, system time and complete image must agree.
+-- A lost predecessor refuses continuation. A step with no released edit still occupies its position.
+-- The local writer generation covers handoff. Signing, custody and publication remain with the host.

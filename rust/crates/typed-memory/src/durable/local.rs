@@ -611,6 +611,58 @@ mod tests {
     }
 
     #[test]
+    fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
+        use crate::durable::archive::source::{self, Edit};
+        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use rtdb_value::labels::Visibility;
+        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+        fn complete<F: Future>(future: F) -> F::Output {
+            let Poll::Ready(result) = pin!(future).poll(&mut Context::from_waker(Waker::noop())) else {
+                panic!("memory archive reads must complete inline");
+            };
+            result
+        }
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let mut schema = request();
+        let Some(Mutation::Define(def)) = schema.ops.pop() else { unreachable!() };
+        let name = def.table.clone();
+        schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
+        let scope = DecisionVisibility::unrestricted();
+        assert!(matches!(db.submit(&schema, [4; 32], &scope, Timestamp(1))?, Ok(Evidence::Applied { .. })));
+        let tip = complete(source::baseline(&db, &name, b"one")).unwrap().publish(|tip, rows| {
+            assert!(rows.is_empty());
+            tip
+        });
+        for (tag, place) in [(2, b"two"), (3, b"one")] {
+            let put = Mutation::Put {
+                table: name.clone(),
+                row: PutRow {
+                    bound_debits: Default::default(), id: vec![tag], place: place.to_vec(),
+                    units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    columns: Default::default(),
+                },
+            };
+            let body = Submit { retry_key: retry_key(tag), ops: vec![put], ..request() };
+            assert!(matches!(db.submit(&body, [4; 32], &scope, Timestamp(tag.into()))?, Ok(Evidence::Applied { .. })));
+        }
+        drop(db);
+        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(4))?;
+        let mut wrong = tip.clone();
+        wrong.digest = [0; 32];
+        assert!(complete(source::suffix(&db, &wrong, 3)).is_err());
+        complete(source::suffix(&db, &tip, 3)).unwrap().publish(|last, turns| {
+            assert_eq!(last.position, 3);
+            let [silent, changed] = turns.as_slice() else { panic!("missing step") };
+            assert!(silent.edits.is_empty());
+            let [Edit::Put(record)] = changed.edits.as_slice() else { panic!("missing put") };
+            assert_eq!(source::decode(&record.bytes).unwrap().place, b"one");
+        });
+        drop(db);
+        std::fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn one_expiry_turn_survives_wal_and_checkpoint_and_skips_a_renewal() -> io::Result<()> {
         use rtdb_typed::{model::Value, submit::{Instant, PutRow, Term, SWEEP_PAGE_SIZE}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

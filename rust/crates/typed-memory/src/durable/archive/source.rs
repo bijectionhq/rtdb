@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_typed::{
-    filter::{Predicate, ValidSelect},
+    filter::{Keyset, Predicate, ValidSelect},
     query::{Answer, Projection, Query, Shape},
 };
-use rtdb_value::labels::ReaderScope;
+use rtdb_value::labels::{LabelScope, ReaderScope};
 use sha2::{Digest as _, Sha256};
 
 pub use rtdb_history::archive::SourceTip;
@@ -39,13 +39,14 @@ pub struct Turn {
 
 /// Consume the selected history while the writer generation is held.
 /// The callback decides custody and publishes all records as one update.
-pub struct Export<T> {
+pub struct Export<'a, T> {
+    _owner: &'a LocalDatabase,
     tip: SourceTip,
     records: T,
     _held: Option<AnswerGuard>,
 }
 
-impl<T> Export<T> {
+impl<T> Export<'_, T> {
     pub fn publish<U>(self, release: impl FnOnce(SourceTip, T) -> U) -> U {
         let output = release(self.tip, self.records);
         drop(self._held);
@@ -65,6 +66,10 @@ async fn selected(
 ) -> Result<(SourceTip, Rows), Refusal> {
     if place.is_empty() || table.schema != "app" { return Err(Refusal::InvalidHistory); }
     let at = db.retained_stamp(position).ok_or(Refusal::OutsideArchive)?;
+    let def = db.place_relation_at(table, position).map_err(|_| Refusal::InvalidHistory)?;
+    if def.valid_mode != rtdb_typed::model::ValidMode::None || def.expires {
+        return Err(Refusal::InvalidHistory);
+    }
     let timestamp_us = u64::try_from(at.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
     let database = at.basis.database_id();
     let predicate = Predicate {
@@ -72,11 +77,12 @@ async fn selected(
         valid: ValidSelect::All, filter: None,
     };
     let mut rows = Rows::new();
-    let mut after = None;
+    let scope = ReaderScope::scoped(LabelScope { read: predicate.places.clone(), write: BTreeSet::new() });
+    let mut after: Option<Keyset> = None;
     loop {
         let shape = Shape::Rows { project: Projection::All, order: vec![], limit: 256, after: after.clone() };
         let request = Query { predicate: predicate.clone(), shape, staged: Default::default(), section_after: None };
-        let read = db.read(&[request], Some(position), &ReaderScope::Unrestricted, 64 << 20, at.system_time, None)
+        let read = db.read(&[request], Some(position), &scope, 64 << 20, at.system_time, None)
             .await.map_err(|_| Refusal::InvalidHistory)?;
         if db.admit_read(&read).map_err(|_| Refusal::InvalidHistory)?.cut() != at { return Err(Refusal::InvalidHistory); }
         let answer = read.result.answers.into_iter().next().ok_or(Refusal::InvalidHistory)?;
@@ -116,14 +122,14 @@ fn hold(owner: &LocalDatabase, db: &MemoryDatabase) -> Result<Option<AnswerGuard
     Ok(guard)
 }
 
-pub async fn baseline(
-    owner: &LocalDatabase, table: &TableName, place: &[u8],
-) -> Result<Export<Vec<Record>>, Refusal> {
+pub async fn baseline<'a>(
+    owner: &'a LocalDatabase, table: &TableName, place: &[u8],
+) -> Result<Export<'a, Vec<Record>>, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let mut remaining = MAX_BYTES;
     let (tip, rows) = selected(&db, table, place, db.cut().basis.position(), &mut remaining).await?;
     let records = rows.into_iter().map(|(key, bytes)| Record { key, bytes }).collect();
-    Ok(Export { tip, records, _held: hold(owner, &db)? })
+    Ok(Export { _owner: owner, tip, records, _held: hold(owner, &db)? })
 }
 
 fn difference(before: &Rows, after: &Rows) -> Vec<Edit> {
@@ -133,7 +139,7 @@ fn difference(before: &Rows, after: &Rows) -> Vec<Edit> {
     removed.chain(puts).collect()
 }
 
-pub async fn suffix(owner: &LocalDatabase, prior: &SourceTip, through: u64) -> Result<Export<Vec<Turn>>, Refusal> {
+pub async fn suffix<'a>(owner: &'a LocalDatabase, prior: &SourceTip, through: u64) -> Result<Export<'a, Vec<Turn>>, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let table = TableName::try_from(prior.table.clone()).map_err(|_| Refusal::InvalidHistory)?;
     if through <= prior.position || through > db.cut().basis.position() || prior.database != db.cut().basis.database_id() {
@@ -151,7 +157,7 @@ pub async fn suffix(owner: &LocalDatabase, prior: &SourceTip, through: u64) -> R
         tip = next;
         rows = current;
     }
-    Ok(Export { tip, records, _held: hold(owner, &db)? })
+    Ok(Export { _owner: owner, tip, records, _held: hold(owner, &db)? })
 }
 
 #[cfg(test)]

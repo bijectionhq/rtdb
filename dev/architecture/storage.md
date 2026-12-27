@@ -1119,10 +1119,24 @@ The host interprets the labels, projects authorized fields at the same cut,
 and maps erasure subjects to native units. The typed writer owns recovery,
 publication and unit closure for this schema like any other.
 
+## Exporting a retained place
+
+The [archive source](../../rust/crates/typed-memory/src/durable/archive/source.rs)
+opens one application table governed by place. It reads a complete population
+at each retained cut with a single-place grant and admits each page against the
+same snapshot. Every database step survives, even if its edit set is empty.
+Resuming requires the same database, coordinates and sorted population at
+the preceding cut. The owner borrow and guarded generation cover publication.
+The host owns the signed manifest, the place authorization and custody.
+This reference fold excludes valid-time and expiry tables, refuses gaps,
+and bounds each call to 4096 steps and 256 MiB of cumulative encoded rows
+and key charges. A fresh archive is required after predecessor collection.
+The result describes a table projection. It grants no writer or quorum rights.
+
 ## Opaque committed images
 
 [Decision segments](../../rust/crates/typed-memory/src/durable/decisions.rs) use the native WAL frame, replay scanner, file barrier and stopped-writer state for hosts that already own a checkpoint envelope.
-The passive journal receives an exclusively locked file and a byte offset after the checkpoint.
+Immutable segments use the passive frame scanner. Mutable attachments publish only through the keeper journal.
 The caller supplies the checkpoint digest and installs scratch state only after the entire scan succeeds.
 Its callback can bind host authentication to the exact preceding commitment.
 The relative position advances on every body, even when the image stays the same.
