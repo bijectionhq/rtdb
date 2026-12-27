@@ -35,7 +35,7 @@ use crate::{
     grpc::cursor_expired,
     grpc::{
         replica::ExactReplicaAttachment,
-        session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, query_ipc},
+        session_service::{NativeCall, NativeService, Output, placement_changed, query_ipc},
     },
     transact::{lost, require_main_source},
 };
@@ -650,7 +650,7 @@ fn require_rank_proof(refused: Option<RankRefusal>) -> Result<(), Status> {
 
 /// The most rows of a page of the answer, and the token that the page goes on from. A query without a page gets every row.
 fn page_window(page: Option<&proto::Page>) -> Result<(u64, &[u8]), Status> {
-    let limit = match query_step::page_rows(page.map(|page| page.limit), MAX_PAGE_ROWS) {
+    let limit = match query_step::page_rows(page.map(|page| page.limit), rtdb_value::MAX_ANSWER_ROWS) {
         PageRows::Whole => u64::MAX,
         PageRows::Rows(rows) => rows,
         PageRows::Outside => return Err(status::incorrect("Query page limit is outside Capabilities limits")),

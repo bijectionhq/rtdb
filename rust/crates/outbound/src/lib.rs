@@ -3,6 +3,7 @@
 //! [`External`] checks the configured [`EgressPolicy`] for third-party destinations.
 //! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
 //! Connections use the injected network port and a [`NonZeroTimeout`].
+//! With the feature `grpc`, `grpc::GrpcOrigin` opens the channels of gRPC over the same port and the same TLS.
 //!
 //! The crate knows no engine, Cell, control or server type, so a client in another repository can depend on it alone.
 //! `README.adoc` says what such a client supplies.
@@ -16,6 +17,8 @@ mod aws;
 pub mod binding;
 pub mod connector;
 pub mod egress;
+#[cfg(feature = "grpc")]
+pub mod grpc;
 pub mod http_client;
 mod http_stream;
 pub mod infrastructure;

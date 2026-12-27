@@ -153,8 +153,9 @@ macro_rules! client {
             T::ResponseBody: Body<Data = Bytes> + Send + 'static,
             <T::ResponseBody as Body>::Error: Into<StdError> + Send,
         {
+            /// Reads replies up to [`rtdb_wire::limits::MAX_MESSAGE_BYTES`], the largest that a service sends.
             pub fn new(inner: T) -> Self {
-                Self { inner: Grpc::new(WholeAnswers::of(inner)) }
+                Self { inner: Grpc::new(WholeAnswers::of(inner)).max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES) }
             }
 
             fn reply_codec<W, R>(&self) -> $codec<W, R> {

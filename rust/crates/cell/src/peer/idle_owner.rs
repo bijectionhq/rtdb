@@ -7,7 +7,7 @@ use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel}
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
-use rtdb_wire::{error_codec::encode_anomaly, idle_owner::{SERVICE, IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}};
+use rtdb_wire::{error_codec::encode_anomaly, idle_owner::{SERVICE, IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}, limits::MAX_MESSAGE_BYTES};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, UnaryService}, transport::server::Connected};
@@ -23,7 +23,6 @@ mod idle_owner_step;
 
 // The transport negotiates idle-owner sessions before dispatching PeerPort.Mark.
 pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
-pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

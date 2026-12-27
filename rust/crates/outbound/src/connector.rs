@@ -73,7 +73,7 @@ impl External {
         security: &TransportSecurity,
         handshake_timeout: NonZeroTimeout,
     ) -> Result<NetStream> {
-        secure(stream, destination, security, handshake_timeout).await
+        secure(stream, destination, security, &[], handshake_timeout).await
     }
 }
 
@@ -129,13 +129,16 @@ pub(crate) async fn dial_resolved(
     dial_addresses(network, addresses, deadline, &authority).await
 }
 
+/// Runs the TLS handshake of `stream`. The peer selects one of `protocols`, or none where the list is empty.
 pub(crate) async fn secure(
     stream: NetStream,
     destination: &Destination,
     security: &TransportSecurity,
+    protocols: &[&[u8]],
     timeout: NonZeroTimeout,
 ) -> Result<NetStream> {
-    let (config, server_name) = security.build_rustls_config(destination.host())?;
+    let (mut config, server_name) = security.build_rustls_config(destination.host())?;
+    Arc::make_mut(&mut config).alpn_protocols = protocols.iter().map(|protocol| protocol.to_vec()).collect();
     stream.secure_client(server_name, config, timeout.as_duration()).await
         .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
 }

@@ -26,6 +26,9 @@ No `EgressPolicy` admits a link-local or metadata address.
 * `TrustAnchors` for each HTTPS peer.
 * A `NonZeroTimeout` and a response limit for each request.
 
+With the feature `grpc`, `grpc::GrpcOrigin` opens channels of gRPC to one origin: over HTTPS with pinned anchors, or without TLS to a loopback address.
+It needs no memory budget, because the caller bounds each message.
+
 `AwsHttpClient` gives the AWS SDK the same transport over an `Infrastructure` grant.
 Errors are `rtdb_value::error::Anomaly` with the codes in `errors`.
 
@@ -35,5 +38,5 @@ Cargo applies no patch of a dependency, so another workspace gets the `rustls` t
 == Limits
 
 * `HttpClient<External>` sends `GET` and `POST` and collects the body. `HttpClient<Infrastructure>` takes any method and streams both bodies.
-* The client speaks HTTP/1.1 only.
+* `HttpClient` speaks HTTP/1.1 only.
 * It makes no `reqwest::Client`, so it does not replace a wrapper around `reqwest` for a library that takes one.

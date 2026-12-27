@@ -67,6 +67,7 @@ pub mod admin {
 
 pub mod error_codec;
 pub mod fields;
+pub mod limits;
 pub mod requirement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fields_rule;

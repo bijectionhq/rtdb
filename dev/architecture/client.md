@@ -172,7 +172,7 @@ It names the cursor that it follows, `after`, and the cut that it reaches, `thro
 It holds no clock and no randomness of its own.
 `Effects` brings both, as ports of `bijection-effects`.
 No object of it spawns a task. The work of a call is done while its caller waits, and stops when the caller does.
-The connections are the exception, which tonic drives on the runtime.
+The connections are the exception, which tonic drives on the runtime over the network of the `Origin`.
 
 ### Connections
 
@@ -180,6 +180,8 @@ The connections are the exception, which tonic drives on the runtime.
 Calls take turns over eight HTTP/2 connections.
 Feeds have four of their own, because a feed holds a stream for as long as it is followed.
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.
+An `Origin` names the network that carries it: `TcpNetwork` in a process, and `MemoryNetwork` or a faulty one in a test.
+`rtdb_outbound::grpc` opens the connections and owns their bounds.
 
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
 The client reads no pool envelope, and asks for the route only to learn which pool seals the evidence of a database.

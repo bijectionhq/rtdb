@@ -64,15 +64,11 @@ use crate::{
 mod session_service_step;
 use session_service_step::{Asked, Method as Called};
 
-pub(crate) const MAX_PAGE_ROWS: u32 = 4096;
 pub(crate) const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 
 /// How many prepared statements the service keeps.
 const PLANS_KEPT: usize = 32;
-
-/// The largest request or reply message the service decodes or encodes.
-pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 pub type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
 
@@ -527,8 +523,8 @@ macro_rules! unary {
         let request = $request;
         Box::pin(async move {
             let mut grpc = Grpc::new(codec)
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                .max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES);
             Ok(grpc.unary(Method(service), request).await)
         })
     }};
@@ -551,8 +547,8 @@ macro_rules! server_streaming {
         let request = $request;
         Box::pin(async move {
             let mut grpc = Grpc::new(codec)
-                .max_decoding_message_size(MAX_MESSAGE_BYTES)
-                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                .max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES);
             Ok(grpc.server_streaming(Method(service), request).await)
         })
     }};
@@ -610,7 +606,7 @@ mod tests {
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {
         let limits = native_capabilities(Default::default()).limits.expect("limits");
-        assert_eq!(limits.max_page_rows, MAX_PAGE_ROWS);
+        assert_eq!(limits.max_page_rows, rtdb_value::MAX_ANSWER_ROWS);
         assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
         assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);
     }

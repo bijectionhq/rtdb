@@ -4033,6 +4033,8 @@ dependencies = [
  "rtdb-domain",
  "rtdb-history",
  "rtdb-identity",
+ "rtdb-net",
+ "rtdb-outbound",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-value",
@@ -5295,6 +5297,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tonic",
+ "tower",
  "url",
  "zeroize",
 ]

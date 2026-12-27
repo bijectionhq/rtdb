@@ -5,7 +5,7 @@
         "rust/crates/adapter-api/src/client.rs"
       ],
       "require": {
-        "every client of the services reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\) \\}"
+        "every client of the services reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\)\\.max_decoding_message_size\\(rtdb_wire::limits::MAX_MESSAGE_BYTES\\) \\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/native-api/src/grpc/client.rs"
       ],
       "require": {
-        "the native client reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\) \\}"
+        "the native client reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\)\\.max_decoding_message_size\\(rtdb_wire::limits::MAX_MESSAGE_BYTES\\) \\}"
       }
     },
     {

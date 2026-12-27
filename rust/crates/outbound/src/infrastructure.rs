@@ -109,7 +109,7 @@ impl Infrastructure {
         let stream = dial_resolved(self.network.as_ref(), destination, timeout, |address| check_ip(address.ip())).await?;
         match security {
             TransportSecurity::Plaintext => Ok(stream),
-            TransportSecurity::VerifiedTls { .. } => secure(stream, destination, security, timeout).await,
+            TransportSecurity::VerifiedTls { .. } => secure(stream, destination, security, &[], timeout).await,
         }
     }
 
@@ -136,7 +136,7 @@ impl Infrastructure {
     }
 }
 
-fn check_host(destination: &Destination) -> Result<()> {
+pub(crate) fn check_host(destination: &Destination) -> Result<()> {
     if is_metadata_host(destination.host()) {
         return Err(egress_denied("Instance metadata requires a typed infrastructure grant"));
     }
@@ -146,7 +146,7 @@ fn check_host(destination: &Destination) -> Result<()> {
     Ok(())
 }
 
-fn check_ip(ip: IpAddr) -> Result<()> {
+pub(crate) fn check_ip(ip: IpAddr) -> Result<()> {
     if is_reserved_ip(ip) {
         return Err(egress_denied("The configured origin resolved to a blocked address"));
     }

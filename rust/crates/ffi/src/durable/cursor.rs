@@ -16,8 +16,6 @@ use super::{Durable, malformed, ready, storage};
 
 /// The most that one page decodes to, where the allocation limit does not say less.
 const PAGE_BYTES: usize = 16 << 20;
-/// The position that a batch was read at, in the metadata of its schema.
-const POSITION: &str = "rtdb.position";
 
 struct Pages {
     ready: VecDeque<RecordBatch>,
@@ -120,7 +118,7 @@ fn page(durable: &Durable, query: Query, at: Option<u64>) -> Answer<(u64, Schema
         _ => return Err(Fault::failed(errors::STORAGE, "The engine answered another question")),
     };
     let mut metadata = schema.metadata().clone();
-    metadata.insert(POSITION.to_owned(), position.to_string());
+    metadata.insert(rtdb_wire::limits::POSITION_METADATA_KEY.to_owned(), position.to_string());
     let schema: SchemaRef = Arc::new(schema.as_ref().clone().with_metadata(metadata));
     let ready = ready.into_iter().filter(|batch| batch.num_rows() > 0)
         .map(|batch| batch.with_schema(Arc::clone(&schema))).collect::<Result<_, _>>().map_err(arrow_error)?;

@@ -18,12 +18,12 @@ pub mod session_service;
 
 pub use client::NativeClient;
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
-pub use session_service::{MAX_MESSAGE_BYTES, NativeCall, NativeService, Output};
+pub use session_service::{NativeCall, NativeService, Output};
 
 use rtdb_value::error::Anomaly;
 use rtdb_wire::session::v1::{Capabilities, EffectiveCapabilities, Feature, ServiceLimits};
 
-use session_service::{MAX_CHANGE_GROUPS, MAX_PAGE_ROWS, MAX_WAIT};
+use session_service::{MAX_CHANGE_GROUPS, MAX_WAIT};
 
 /// gRPC paths of `rtdb.v1.Rtdb`.
 pub mod native_paths {
@@ -41,7 +41,7 @@ pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
     let changes = capabilities_step::change_features(
         Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
     );
-    let (max_page_rows, max_change_groups) = capabilities_step::page_limits(MAX_PAGE_ROWS, MAX_CHANGE_GROUPS);
+    let (max_page_rows, max_change_groups) = capabilities_step::page_limits(rtdb_value::MAX_ANSWER_ROWS, MAX_CHANGE_GROUPS);
     let (min_key_bytes, max_key_bytes) = capabilities_step::key_bounds(
         crate::transact::MIN_KEY_BYTES, crate::transact::MAX_KEY_BYTES,
     );

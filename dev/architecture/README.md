@@ -470,7 +470,7 @@ The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb
 `rtdb-flight-sql` is a protocol service (its `FlightService`, sessions and tickets) that registers itself on that router and owns no listener.
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.
-`rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
+`rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata, and in `limits` the bounds and names that servers and clients share, such as the largest message.
 `rtdb-wire::status` is what a codec answers for a message that it refuses: the status of gRPC with the feature `grpc`, and a plain value of the same parts without it.
 Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.

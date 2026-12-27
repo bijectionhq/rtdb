@@ -7,13 +7,13 @@ use rtdb_value::{
     error::{Anomaly, Code, ForbiddenKind, Kind, Result, UnavailableKind, UnsupportedKind},
     timestamp::Timestamp,
 };
-use rtdb_wire::{error_codec::decode_anomaly, idle_owner::{IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}, told::field::present};
+use rtdb_wire::{error_codec::decode_anomaly, idle_owner::{IDLE_OWNER_TIME_PATH, v1::{MarkReply, MarkRequest}}, limits::MAX_MESSAGE_BYTES, told::field::present};
 use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use rtdb_writer::writer::IdleMark;
 
 use super::{IdleBeacon, head_access_step::{self, IdleReply}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
-use crate::{peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES, mark_codec::MarkCodec}, pool_reads::HomeRoute};
+use crate::{peer::{Dialer, mark_codec::MarkCodec}, pool_reads::HomeRoute};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;

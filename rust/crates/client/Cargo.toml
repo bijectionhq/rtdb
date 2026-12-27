@@ -15,6 +15,8 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-history/verus",
     "rtdb-identity/verus",
+    "rtdb-net/verus",
+    "rtdb-outbound/verus",
     "rtdb-trust/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
@@ -37,12 +39,15 @@ rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
+# The network port, and the channels of gRPC over it.
+rtdb-net.workspace = true
+rtdb-outbound = { workspace = true, features = ["grpc"] }
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tokio.workspace = true
-tonic = { version = "=0.14.5", default-features = false, features = ["transport", "tls-aws-lc"] }
+tonic = { version = "=0.14.5", default-features = false, features = ["channel"] }
 
 [dev-dependencies]
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }

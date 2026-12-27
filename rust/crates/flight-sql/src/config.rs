@@ -123,7 +123,7 @@ impl Default for FlightTransport {
             session_unclaimed_timeout: Duration::from_secs(60),
             page_token_ttl: Duration::from_secs(900),
             sweep_interval: Duration::from_secs(10),
-            maximum_message_bytes: 64 * 1024 * 1024,
+            maximum_message_bytes: rtdb_wire::limits::MAX_MESSAGE_BYTES,
             maximum_concurrent_calls: 256,
             maximum_leases: 8192,
             analytical_mode: AnalyticalMode::ReadWrite,

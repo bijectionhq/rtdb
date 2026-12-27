@@ -207,9 +207,6 @@ struct Inner {
 #[derive(Clone)]
 pub struct AdmissionLayer(Arc<Inner>);
 
-/// The largest message a public call or a family exchange is expected to bring.
-const UNADMITTED_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
-
 /// The bounded memory scope every watch session of one listener shares.
 pub const WATCH_MEMORY_BYTES: usize = 256 * 1024 * 1024;
 
@@ -234,7 +231,7 @@ impl AdmissionLayer {
             nameless: Arc::new(Semaphore::new(admission_step::nameless_places(maximum_concurrent_calls))),
             logins: LoginPlaces::new(maximum_concurrent_calls),
             shares,
-            unadmitted: RequestMemory::unadmitted(memory, UNADMITTED_MESSAGE_BYTES),
+            unadmitted: RequestMemory::unadmitted(memory, rtdb_wire::limits::MAX_MESSAGE_BYTES),
             clock,
             wall,
             cancellation,

@@ -19,13 +19,13 @@ use rtdb_client_api::{CommitReceipt, CutRecord, VerifiedCut};
 use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_identity::cell_authority::CellAuthority;
+use rtdb_outbound::{ClientIdentity, TransportSecurity, TrustAnchors};
 use rtdb_trust::{capability::PoolSignerSlot, receipt_namespace::OwnerId};
 use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut},
     error::Anomaly,
     timestamp::Timestamp,
 };
-use tonic::transport::{Certificate, ClientTlsConfig};
 
 use crate::answers::invalid;
 pub use verifier::EvidenceVerifier;
@@ -37,7 +37,7 @@ pub use verifier::EvidenceVerifier;
 pub struct CellTrustAnchors {
     cell: CellName,
     writers: Arc<CellAuthority>,
-    connection_ca_pem: Arc<[u8]>,
+    connection_cas: TrustAnchors,
     pool_keys: Vec<PoolKey>,
     control_keys: Vec<PublicKey>,
 }
@@ -47,7 +47,7 @@ impl CellTrustAnchors {
     /// cell or the caller still keeps, those of today included.
     pub fn from_pem(cell: CellName, connection_ca_pem: &[u8], evidence_cas_pem: &[u8]) -> Result<Self, Anomaly> {
         let writers = Arc::new(CellAuthority::from_pem(connection_ca_pem, evidence_cas_pem)?);
-        Ok(Self { cell, writers, connection_ca_pem: connection_ca_pem.into(), pool_keys: Vec::new(), control_keys: Vec::new() })
+        Ok(Self { cell, writers, connection_cas: TrustAnchors::from_pem(connection_ca_pem)?, pool_keys: Vec::new(), control_keys: Vec::new() })
     }
 
     /// Also believes this key about its pool. Add each key under which evidence was kept: a pool changes its key, and the cell
@@ -70,9 +70,11 @@ impl CellTrustAnchors {
 
     pub fn cell(&self) -> &CellName { &self.cell }
 
-    /// The TLS of a connection to the cell, which its CAs have to certify. The caller adds its own certificate and gives it to
-    /// [`crate::Origin::tls`].
-    pub fn tls(&self) -> ClientTlsConfig { ClientTlsConfig::new().ca_certificate(Certificate::from_pem(&self.connection_ca_pem)) }
+    /// The TLS of a connection to the cell for [`crate::Origin::tls`]: the CAs of the cell have to certify the server, and
+    /// `caller` is the certificate that the caller proves itself with.
+    pub fn tls(&self, caller: Option<ClientIdentity>) -> TransportSecurity {
+        TransportSecurity::VerifiedTls { anchors: self.connection_cas.clone(), server_name: None, client_identity: caller }
+    }
 
     fn replies(&self, id: DatabaseId) -> ReplyVerifier<'_> { ReplyVerifier::new(self.cell.as_str(), id.0, &*self.writers) }
 }

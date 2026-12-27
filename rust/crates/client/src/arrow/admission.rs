@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn both_reply_budgets_are_inclusive_and_repetition_is_independent() {
-        let frame = 64 << 20;
+        let frame = rtdb_wire::limits::MAX_MESSAGE_BYTES;
         let memory = 128 << 20;
         assert!(within_budget(false, frame, memory));
         assert!(!within_budget(false, frame + 1, 0));

@@ -33,7 +33,9 @@ pub fn require_every_row(scope: &rtdb_value::scope::ScopeFilter) -> Outcome<()> 
 /// The memory one change feed's interests may hold, charged to its call's memory.
 pub const CHANGE_FEED_BYTES: usize = change_feed_step::interest_budget();
 /// The maximum encoded gRPC message on the public Data and Cell services.
-pub const MAX_GRPC_MESSAGE_BYTES: usize = change_feed_step::message_limit();
+pub const MAX_GRPC_MESSAGE_BYTES: usize = rtdb_wire::limits::MAX_MESSAGE_BYTES;
+// The proofs of the feed read the bound as a number of their own.
+const _: () = assert!(change_feed_step::message_limit() == MAX_GRPC_MESSAGE_BYTES);
 
 pub fn feed_item_bytes_refusal(
     position: proto::refusal::feed_item_position::Position, limit: usize,

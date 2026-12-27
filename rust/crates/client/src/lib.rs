@@ -46,6 +46,9 @@ pub use caller::{DatabaseGrant, EffectiveCapabilities, Reach};
 pub use capabilities::Capabilities;
 pub use connections::{Channels, Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials, narrow_read_token};
+/// The network and the TLS that an [`Origin`] is made of.
+pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
+pub use rtdb_outbound::{ClientIdentity, TransportSecurity};
 pub use rtdb_trust::{access::AccessVerb, capability::ReadGrant, receipt_namespace::OwnerId, rights::{Right, RightSet}};
 pub use admin::AdminClient;
 pub use database::{Binding, EraseProgress, HostedConfig, HostedDatabase, SpeculativeCut};

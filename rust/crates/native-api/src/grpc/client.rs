@@ -32,7 +32,7 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     pub fn new(inner: T) -> Self {
-        Self { inner: Grpc::new(WholeAnswers::of(inner)) }
+        Self { inner: Grpc::new(WholeAnswers::of(inner)).max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES) }
     }
 
     /// Limits the size of a decoded reply message.
