@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/conformance/src/lib.rs",
     "rust/crates/conformance/src/refusal.rs",
-    "rust/crates/conformance/src/adapter/submit.rs"
+    "rust/crates/conformance/src/adapter/submit.rs",
+    "rust/crates/conformance/src/adapter.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,7 +22,16 @@
     "proof::checks::EventKind::of": "rust/crates/conformance/src/checks.rs",
     "proof::kind::RefusalKind::classify": "rust/crates/conformance/src/kind.rs",
     "proof::rules::receipt": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::capacity_payload": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::capacity_payload": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::follow": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::range_progress": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::reached": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::in_window": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::commissioned": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::single_page": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::same_table": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::coverage": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::delay": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -241,6 +251,159 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "capacity_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_follow": {
+      "defect": "Ends a feed on an unsolicited acknowledgement.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "Notice::Unregistered(1) if retiring",
+          "replace": "Notice::Unregistered(1) if !retiring"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_range_progress": {
+      "defect": "Lets a range run beyond the requested window.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "old.max(complete.min(through))",
+          "replace": "old.max(complete)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "range_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_reached": {
+      "defect": "Unregisters in the middle of an event page.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "!partial && through <= end",
+          "replace": "through <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_in_window": {
+      "defect": "Omits the last requested commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "through >= at",
+          "replace": "through > at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_commissioned": {
+      "defect": "Accepts a foreign serving reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "reply && reference && pool.unwrap_or(true)",
+          "replace": "reply && pool.unwrap_or(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "commissioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_single_page": {
+      "defect": "Allows a second answer page.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "!extra && complete",
+          "replace": "complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "single_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_same_table": {
+      "defect": "Uses a definition from the wrong schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "    schema && name",
+          "replace": "    schema || name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "same_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_coverage": {
+      "defect": "Waits again at the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "else if now >= until",
+          "replace": "else if now > until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_delay": {
+      "defect": "Skips the zero-duration yield at the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if remaining < 0",
+          "replace": "if remaining <= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "delay",
           "category": "postcondition not satisfied"
         }
       ]

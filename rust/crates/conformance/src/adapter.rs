@@ -19,7 +19,7 @@ use rtdb_adapter_api::{
     v1::tables::{self as wire, Reason},
     typed,
 };
-use rtdb_typed_model::{interest::Selection, model::{Defined, TableName}, query::{Answer, Query}};
+use rtdb_typed_model::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
 use rtdb_value::{
     coord::DatabaseId,
     timestamp::Timestamp,
@@ -56,8 +56,9 @@ pub struct Adapter {
     receipts: BTreeMap<u64, (wire::Cut, wire::SealEvidence)>,
 }
 
-impl Adapter {
+type WireAnswer = Answer<rtdb_typed_model::read::AdapterRow, typed::SealedSectionCursor, Bytes>;
 
+impl Adapter {
     pub fn new(
         channel: Channel,
         target: Target,
@@ -106,10 +107,8 @@ impl Adapter {
         let reference = scope
             .r#ref
             .ok_or("adapter omitted the fixture's serving reference")?;
-        if reply.database_id.as_ref() != self.target.id
-            || reference.database_id.as_ref() != self.target.id
-            || expected.is_some_and(|pool| scope.pool != pool)
-        {
+        if !rules::commissioned(reply.database_id.as_ref() == self.target.id,
+            reference.database_id.as_ref() == self.target.id, expected.map(|pool| scope.pool == pool)) {
             return Err(
                 "adapter serves a different database or pool than Atlas commissioned".into(),
             );
@@ -117,8 +116,6 @@ impl Adapter {
         Ok(reference.writer_epoch)
     }
 
-    /// Follow one interest from `after` until its feed is complete through `through`, then unregister it.
-    /// Unregistering fences the stream, so an invalidation due at the bound is delivered before the acknowledgement.
     fn open(&self, after: u64, positioned: bool) -> wire::ChangesOpen {
         wire::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.target.id),
@@ -132,23 +129,39 @@ impl Adapter {
         }
     }
 
-    async fn feed(
-        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool,
-    ) -> Result<InterestEvents> {
-        use wire::{changes_command::Command, changes_reply::Outcome};
-        use rtdb_typed_model::interest::ChangeProjection;
-        let registration = match &target {
-            wire::interest::Target::Selection(selection) => match typed::change_selection(selection)? {
-                typed::ChangeSelection::Rows(rows) => Some(rows),
-                typed::ChangeSelection::Indexed(_) => None,
-            },
-            _ => None,
-        };
-        let projection = match &target {
-            wire::interest::Target::Selection(selection) => typed::change_projection(selection)?,
-            wire::interest::Target::KeyedRows(rows) if rows.ids_only => ChangeProjection::Ids,
-            _ => ChangeProjection::Full,
-        };
+    fn registration(target: &wire::interest::Target) -> Result<(Option<Selection>, ChangeProjection)> {
+        use wire::interest::Target;
+        Ok(match target {
+            Target::Selection(selection) => {
+                let rows = match typed::change_selection(selection)? {
+                    typed::ChangeSelection::Rows(rows) => Some(rows),
+                    typed::ChangeSelection::Indexed(_) => None,
+                };
+                (rows, typed::change_projection(selection)?)
+            }
+            Target::KeyedRows(rows) if rows.ids_only => (None, ChangeProjection::Ids),
+            _ => (None, ChangeProjection::Full),
+        })
+    }
+
+    fn notice(outcome: wire::changes_reply::Outcome) -> rules::Notice<wire::RowChangePage, Option<wire::Cut>> {
+        use rules::Notice;
+        use wire::changes_reply::Outcome;
+        match outcome {
+            Outcome::AuthorityRegistered(entry) => Notice::Authority(entry.handle),
+            Outcome::Registered(entry) => Notice::Registered(entry.id, entry.after),
+            Outcome::Ended(entry) => Notice::Ended(entry.id),
+            Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => Notice::Floors,
+            Outcome::WitnessInvalidated(entry) => Notice::Invalidated(entry.id, entry.observed),
+            Outcome::Unregistered(id) => Notice::Unregistered(id),
+            Outcome::Page(page) => Notice::Page(page),
+            _ => Notice::Unexpected,
+        }
+    }
+
+    async fn subscribe(&mut self, after: u64, target: wire::interest::Target, positioned: bool)
+        -> Result<(tokio::sync::mpsc::Sender<wire::ChangesCommand>, tonic::Streaming<wire::ChangesReply>)> {
+        use wire::changes_command::Command;
         let (send, receive) = tokio::sync::mpsc::channel(3);
         send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
@@ -161,65 +174,188 @@ impl Adapter {
             })),
         }).await?;
         let request = self.request(ReceiverStream::new(receive));
-        let mut feed = self.data.changes(request).await?.into_inner();
+        let feed = self.data.changes(request).await?.into_inner();
+        Ok((send, feed))
+    }
+
+    /// Follow one interest from `after` until its feed is complete through `through`, then unregister it.
+    /// Unregistering fences the stream, so an invalidation due at the bound is delivered before the acknowledgement.
+    async fn feed(
+        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool,
+    ) -> Result<InterestEvents> {
+        use rules::Action;
+        let (registration, projection) = Self::registration(&target)?;
+        let (send, mut feed) = self.subscribe(after, target, positioned).await?;
         let mut observed = InterestEvents::default();
-        let mut unregistered = false;
+        let mut retiring = false;
         loop {
             let reply = feed.message().await?.ok_or("adapter changes ended before its bound")?;
-            match reply.outcome.ok_or("missing changes outcome")? {
-                Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
-                Outcome::Registered(registered) if registered.id == 1 && registered.after == after => {}
-                Outcome::Ended(ended) if ended.id == 1 => {}
-                Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => {}
-                Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
-                    let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?.told().map_err(|refused| refused.to_string())?;
+            let notice = Self::notice(reply.outcome.ok_or("missing changes outcome")?);
+            match rules::follow(notice, after, retiring, observed.invalidated.is_some()) {
+                Action::Ignore => {}
+                Action::Record(cut) => {
+                    let cut = cut.ok_or("an invalidation lacks its observed cut")?.told().map_err(|refused| refused.to_string())?;
                     observed.invalidated = Some(cut.position);
                 }
-                Outcome::Unregistered(1) if unregistered => return Ok(observed),
-                Outcome::Page(page) if !unregistered => {
-                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.told().map_err(|refused| refused.to_string())?.position;
-                    for range in &page.range_completeness {
-                        if range.interest != 1 {
-                            return Err("range completeness names another interest".into());
-                        }
-                        let start = range.range.as_ref().ok_or("range completeness lacks its range")?.start.to_vec();
-                        let delivered = observed.ranges.entry(start).or_default();
-                        *delivered = (*delivered).max(range.complete_through.min(through));
-                    }
-                    for group in typed::changes::from_wire(&page, &self.definitions, |id| (id == 1).then_some(&projection))?.into_iter().filter(|group| group.at.0 <= through) {
-                        for event in group.events {
-                            if event.interest != 1 {
-                                return Err("unexpected changes interest".into());
-                            }
-                            let matched = match &registration {
-                                Some(selection) => event.check_transition(
-                                    selection, rtdb_value::coord::Cut::new(self.target.id, group.at.0),
-                                )?.map(|value| value.matched),
-                                None if event.transition.is_none() => None,
-                                None => return Err("unexpected change transition".into()),
-                            };
-                            let change = match event.change {
-                                typed::changes::HostedChange::Row(change) => Change {
-                                    matched, place: change.place, id: change.id, before: change.before, action: change.action,
-                                },
-                                typed::changes::HostedChange::ErasedAddress { .. } => Change {
-                                    matched, place: Vec::new(), id: Vec::new(), before: Vec::new(),
-                                    action: rtdb_typed_model::changes::ChangeAction::ErasedAddress,
-                                },
-                                other => return Err(format!("unexpected change {other:?}").into()),
-                            };
-                            observed.events.push((group.at.0, change));
-                        }
-                    }
-                    if end >= through && page.through_event.is_none() {
-                        unregistered = true;
-                        send.send(wire::ChangesCommand { command: Some(Command::Unregister(1)) }).await?;
+                Action::Finish => return Ok(observed),
+                Action::Deliver(page) => {
+                    retiring = self.deliver(&page, through, registration.as_ref(), &projection, &mut observed)?;
+                    if retiring {
+                        send.send(wire::ChangesCommand { command: Some(wire::changes_command::Command::Unregister(1)) }).await?;
                     }
                 }
-                Outcome::Page(_) => {}
-                other => return Err(format!("unexpected changes outcome {other:?}").into()),
+                Action::Reject => return Err("unexpected changes outcome".into()),
             }
         }
+    }
+
+    fn deliver(&self, page: &wire::RowChangePage, through: u64, registration: Option<&Selection>,
+        projection: &ChangeProjection, observed: &mut InterestEvents) -> Result<bool> {
+        let end = page.through.as_ref().ok_or("changes page lacks its bound")?.told().map_err(|refused| refused.to_string())?.position;
+        for range in &page.range_completeness {
+            if range.interest != 1 {
+                return Err("range completeness names another interest".into());
+            }
+            let start = range.range.as_ref().ok_or("range completeness lacks its range")?.start.to_vec();
+            let delivered = observed.ranges.entry(start).or_default();
+            *delivered = rules::range_progress(*delivered, range.complete_through, through);
+        }
+        let groups = typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(projection))?;
+        for group in groups.into_iter().filter(|group| rules::in_window(group.at.0, through)) {
+            for event in group.events {
+                let change = self.change(event, group.at.0, registration)?;
+                observed.events.push((group.at.0, change));
+            }
+        }
+        Ok(rules::reached(end, through, page.through_event.is_some()))
+    }
+
+    fn change(&self, event: typed::changes::InterestChange, at: u64, registration: Option<&Selection>) -> Result<Change> {
+        if event.interest != 1 { return Err("unexpected changes interest".into()); }
+        let matched = match registration {
+            Some(selection) => event.check_transition(selection, rtdb_value::coord::Cut::new(self.target.id, at))?
+                .map(|value| value.matched),
+            None if event.transition.is_none() => None,
+            None => return Err("unexpected change transition".into()),
+        };
+        match event.change {
+            typed::changes::HostedChange::Row(change) => Ok(Change {
+                matched, place: change.place, id: change.id, before: change.before, action: change.action,
+            }),
+            typed::changes::HostedChange::ErasedAddress { .. } => Ok(Change {
+                matched, place: Vec::new(), id: Vec::new(), before: Vec::new(),
+                action: rtdb_typed_model::changes::ChangeAction::ErasedAddress,
+            }),
+            other => Err(format!("unexpected change {other:?}").into()),
+        }
+    }
+
+    fn sealed_keys(&self, page: Option<&wire::RowChangePage>, selection: &Selection) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        let page = page.ok_or("a sealed window lacks its page")?;
+        let mut keys = Vec::new();
+        for group in typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(&selection.projection))? {
+            for event in group.events {
+                let typed::changes::HostedChange::Row(change) = event.change else { return Err("unexpected non-row sealed change".into()) };
+                keys.push((change.place, change.id));
+            }
+        }
+        Ok(keys)
+    }
+
+    async fn receive_read(&mut self, request: Request<wire::ReadRequest>, database: [u8; 16],
+        query: &Query, at: Option<u64>) -> Result<Read> {
+        let mut stream = match self.data.read(request).await {
+            Ok(reply) => reply.into_inner(),
+            Err(status) => return refused_read(status_reason(&status)?, query, at),
+        };
+        let reply = match stream.message().await {
+            Ok(reply) => reply.ok_or("empty adapter read stream")?,
+            Err(status) => return refused_read(status_reason(&status)?, query, at),
+        };
+        if reply.database_id.as_ref() != database {
+            return Err("adapter read names another database".into());
+        }
+        Self::read_outcome(reply, stream, query, at).await
+    }
+
+    async fn read_outcome(reply: wire::ReadReply, mut stream: tonic::Streaming<wire::ReadReply>,
+        query: &Query, at: Option<u64>) -> Result<Read> {
+        let page = match reply.outcome.ok_or("missing adapter read outcome")? {
+            wire::read_reply::Outcome::Lookup(_) => return Err("unexpected lookup result".into()),
+            wire::read_reply::Outcome::Page(page) => page,
+            wire::read_reply::Outcome::Refusal(refusal) => {
+                return refused_read(
+                    refusal.reason().ok_or("read refusal lacks its reason")?,
+                    query,
+                    at,
+                );
+            }
+        };
+        let extra = page.complete && stream.message().await?.is_some();
+        if !rules::single_page(page.complete, extra) {
+            return Err("expected one complete adapter read page".into());
+        }
+        Self::decode_page(page, query)
+    }
+
+    fn decode_page(page: wire::ReadPage, query: &Query) -> Result<Read> {
+        let cut = page.cut.ok_or("read page lacks its cut")?.told().map_err(|refused| refused.to_string())?;
+        let [answer]: [_; 1] = page
+            .answers
+            .try_into()
+            .map_err(|_| "expected one read answer")?;
+        let def = match answer.answer.as_ref() {
+            Some(wire::answer::Answer::Described(described)) => typed::described(described)?.def,
+            _ => {
+                let wire_def = page
+                    .definitions
+                    .iter()
+                    .find(|def| {
+                        def.table.as_ref().is_some_and(|table| {
+                            rules::same_table(table.schema == query.predicate.table.schema,
+                                table.name == query.predicate.table.name)
+                        })
+                    })
+                    .ok_or("missing read table definition")?;
+                typed::definition(wire_def)?.def
+            }
+        };
+        let decoded = typed::answer(&def, &answer)?;
+        let answer = Self::project_answer(decoded.answer)?;
+        Ok(Read {
+            position: cut.position,
+            answer,
+            witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
+            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed_model::recorded_answer::AnswerObservation {
+                sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
+            }),
+            count_contributors: decoded.count_contributors,
+        })
+    }
+
+    fn project_answer(answer: WireAnswer) -> Result<ReadAnswer> {
+        Ok(match answer {
+            Answer::Count(value) => ReadAnswer::Count(value),
+            Answer::Groups(groups) => ReadAnswer::Groups(groups),
+            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
+            Answer::Described(description) => ReadAnswer::Described(description),
+            other => Self::project_rows(other)?,
+        })
+    }
+
+    fn project_rows(answer: WireAnswer) -> Result<ReadAnswer> {
+        use rtdb_typed_model::query::RankedPage;
+        Ok(match answer {
+            Answer::Rows { rows, resume: None } =>
+                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect()),
+            Answer::Ranked(RankedPage { rows, resume: None, .. }) =>
+                ReadAnswer::Ranked(rows.into_iter().map(|((row, _), _)| row).collect()),
+            Answer::Nearest { page: RankedPage { rows, resume: None, .. }, .. } =>
+                ReadAnswer::Nearest(rows.into_iter().map(|((row, _), _)| row).collect()),
+            Answer::Fused { page: RankedPage { rows, resume: None, .. }, .. } =>
+                ReadAnswer::Fused(rows.into_iter().map(|(hit, _)| hit.row.0).collect()),
+            other => return Err(format!("unexpected adapter read answer {other:?}").into()),
+        })
     }
 
     fn request<T>(&self, body: T) -> Request<T> {
@@ -276,23 +412,12 @@ impl Runner for Adapter {
             command: Some(wire::changes_command::Command::Open(open)),
         }]));
         let reply = self.data.changes(request).await?.into_inner().message().await?.ok_or("a sealed range gave no page")?;
-        let keys = |page: Option<&wire::RowChangePage>| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-            let page = page.ok_or("a sealed window lacks its page")?;
-            let mut keys = Vec::new();
-            for group in typed::changes::from_wire(page, &self.definitions, |id| (id == 1).then_some(&selection.projection))? {
-                for event in group.events {
-                    let typed::changes::HostedChange::Row(change) = event.change else { return Err("unexpected non-row sealed change".into()) };
-                    keys.push((change.place, change.id));
-                }
-            }
-            Ok(keys)
-        };
         match reply.outcome.ok_or("missing sealed changes outcome")? {
-            Outcome::IndexedPage(page) => Ok(SealedWindow { keys: keys(page.page.as_ref())?, registry_changed_at: None }),
+            Outcome::IndexedPage(page) => Ok(SealedWindow { keys: self.sealed_keys(page.page.as_ref(), selection)?, registry_changed_at: None }),
             Outcome::RegistryChanged(changed) => {
                 let pin = changed.registry_pin.and_then(|pin| pin.cut).ok_or("a registry change lacks its pin")?.told().map_err(|refused| refused.to_string())?;
                 Ok(SealedWindow {
-                    keys: keys(changed.prefix.as_ref().and_then(|prefix| prefix.page.as_ref()))?,
+                    keys: self.sealed_keys(changed.prefix.as_ref().and_then(|prefix| prefix.page.as_ref()), selection)?,
                     registry_changed_at: Some(pin.position),
                 })
             }
@@ -325,81 +450,8 @@ impl Runner for Adapter {
             unwitnessed: false,
             join: None,
         });
-        let mut stream = match self.data.read(request).await {
-            Ok(reply) => reply.into_inner(),
-            Err(status) => return refused_read(status_reason(&status)?, query, at),
-        };
-        let reply = match stream.message().await {
-            Ok(reply) => reply.ok_or("empty adapter read stream")?,
-            Err(status) => return refused_read(status_reason(&status)?, query, at),
-        };
-        if reply.database_id.as_ref() != target.id {
-            return Err("adapter read names another database".into());
-        }
-        let page = match reply.outcome.ok_or("missing adapter read outcome")? {
-            wire::read_reply::Outcome::Lookup(_) => return Err("unexpected lookup result".into()),
-            wire::read_reply::Outcome::Page(page) => page,
-            wire::read_reply::Outcome::Refusal(refusal) => {
-                return refused_read(
-                    refusal.reason().ok_or("read refusal lacks its reason")?,
-                    query,
-                    at,
-                );
-            }
-        };
-        if !page.complete || stream.message().await?.is_some() {
-            return Err("expected one complete adapter read page".into());
-        }
-        let cut = page.cut.ok_or("read page lacks its cut")?.told().map_err(|refused| refused.to_string())?;
-        let [answer]: [_; 1] = page
-            .answers
-            .try_into()
-            .map_err(|_| "expected one read answer")?;
-        let def = match answer.answer.as_ref() {
-            Some(wire::answer::Answer::Described(described)) => typed::described(described)?.def,
-            _ => {
-                let wire_def = page
-                    .definitions
-                    .iter()
-                    .find(|def| {
-                        def.table.as_ref().is_some_and(|table| {
-                            table.schema == query.predicate.table.schema
-                                && table.name == query.predicate.table.name
-                        })
-                    })
-                    .ok_or("missing read table definition")?;
-                typed::definition(wire_def)?.def
-            }
-        };
-        let decoded = typed::answer(&def, &answer)?;
-        let answer = match decoded.answer {
-            Answer::Rows { rows, resume: None } => {
-                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
-            }
-            Answer::Ranked(page) if page.resume.is_none() => {
-                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Nearest { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Fused { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
-            }
-            Answer::Count(value) => ReadAnswer::Count(value),
-            Answer::Groups(groups) => ReadAnswer::Groups(groups),
-            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
-            Answer::Described(description) => ReadAnswer::Described(description),
-            other => return Err(format!("unexpected adapter read answer {other:?}").into()),
-        };
-        Ok(Read {
-            position: cut.position,
-            answer,
-            witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
-            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed_model::recorded_answer::AnswerObservation {
-                sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
-            }),
-            count_contributors: decoded.count_contributors,
-        })
+        let database = target.id;
+        self.receive_read(request, database, query, at).await
     }
 
     async fn changes(
@@ -430,15 +482,16 @@ impl Runner for Adapter {
             let ReadAnswer::Described(description) = read.answer else {
                 return Err("expected Describe".into());
             };
-            if description.staged.is_empty() { return Ok(()); }
-            if now() >= until { return Err("index did not activate before the deadline".into()); }
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            match rules::coverage(description.staged.len(), now().0, until.0) {
+                rules::Coverage::Ready => return Ok(()),
+                rules::Coverage::Expired => return Err("index did not activate before the deadline".into()),
+                rules::Coverage::Wait => tokio::time::sleep(Duration::from_millis(250)).await,
+            }
         }
     }
 
     async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
-        let remaining = time.0.saturating_sub(now().0);
-        if let Ok(remaining) = u64::try_from(remaining) {
+        if let Some(remaining) = rules::delay(time.0, now().0) {
             tokio::time::sleep(Duration::from_micros(remaining)).await;
         }
         Ok(())
