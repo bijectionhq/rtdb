@@ -107,7 +107,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         rtdb_store::register::RegisterStore::in_memory(), domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
     );
     let storage = DatabaseOpener::new(OpenerParts {
-        replication: logkeeper_contract::Replication::Standard,
+        replication: rtdb_log::physical::Replication::Standard,
         interpreters: rtdb_writer::OpenerInterpreters::aligned(),
         domain: domain.clone(),
         units: units.clone(),

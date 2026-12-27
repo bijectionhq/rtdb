@@ -53,7 +53,7 @@ pub(super) async fn leave_settled_rows(
 /// writer epoch `epoch`.
 pub(super) struct HotTenure<'a> {
     pub(super) log: &'a rtdb_log::DatabaseLog,
-    pub(super) segment: logkeeper_proto::SegmentRef,
+    pub(super) segment: rtdb_log::physical::SegmentRef,
     pub(super) epoch: AppendAuthority,
 }
 
@@ -114,7 +114,7 @@ fn lost_mark_outcome(
     proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) })
 }
 
-fn floor_history_flags(head: &logkeeper_proto::Versioned<logkeeper_proto::Head>, raised: rtdb_fold_persisted::history::RaisedFloor) -> (bool, bool, bool) {
+fn floor_history_flags(head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>, raised: rtdb_fold_persisted::history::RaisedFloor) -> (bool, bool, bool) {
     let history = rtdb_log::restorable_floor::RetainedHistory::from_head(head);
     let time_behind = history.as_ref().is_ok_and(|h| h.in_force.time_micros.is_none_or(|t| t < raised.time.0));
     let collected_below = history.as_ref().is_ok_and(|h| h.collected_before < raised.position.min(h.in_force.position));
@@ -735,7 +735,7 @@ impl ErasureView<'_> {
     }
 
     async fn all_ancestors_ended(&self, ancestors: &[rtdb_fold_core::ancestry::Ancestor]) -> Result<bool> {
-        use logkeeper_proto::Head;
+        use rtdb_log::physical::Head;
         use rtdb_reclaim_ledger::collection::CollectionRecords;
         let log = self.database.db_log.seat().map(|seat| &seat.log)
             .or_else(|| self.database.seat.fresh.as_ref().map(|fresh| fresh.log())).ok_or_else(rtdb_log::no_writer)?;

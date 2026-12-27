@@ -9,7 +9,7 @@ use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{StoredTokenKeyR
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::{Limits, UnpublishedBudget};
-use {logkeeper_contract::Lsn, logkeeper_proto::Cause};
+use rtdb_log::physical::{Lsn, Cause};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
@@ -906,7 +906,7 @@ impl WriterCore {
     }
 
     /// Records the floor `head` carries after this writer raised it.
-    pub(crate) fn raised_restorable_floor(&self, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) {
+    pub(crate) fn raised_restorable_floor(&self, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>) {
         self.kept_evidence.floor_raised(head);
         if let Ok(floor) = rtdb_log::restorable_floor::RestorableFloor::from_head(head) {
             self.restorable_floor.send_if_modified(|seen| {

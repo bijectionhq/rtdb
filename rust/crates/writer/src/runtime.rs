@@ -8,7 +8,7 @@ mod runtime_step;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use {logkeeper_proto::Head, logkeeper_contract::Lsn};
+use rtdb_log::physical::{Head, Lsn};
 use rtdb_fold_persisted::{
     durable_roots::{ColdImage, ColdRoot, StoredRoots, birth_object},
     history::{DbHead, evidence::live_frame},

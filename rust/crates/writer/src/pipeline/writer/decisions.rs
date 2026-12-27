@@ -1860,7 +1860,7 @@ pub(super) mod tests {
     struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
 
     impl rtdb_log::database_scope::CellWriteFence for Shipped {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<()>> {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<()>> {
             Box::pin(async { Ok(()) })
         }
 
@@ -1968,7 +1968,7 @@ pub(super) mod tests {
         assert!(next.0.upper() > first.0.upper());
         assert!(next.0.lower() > first.0.lower());
         let seat = writer.db_log.seat().unwrap();
-        let wider = logkeeper_law::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
+        let wider = rtdb_log::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
         seat.log.widen_policy_floor(wider);
         let fresh = GroupTime::acquire(&mut group, &writer, &put(5, 5, "wider"), epoch, None).await.unwrap();
         assert!(fresh.0.policy_floor().covers(wider));
@@ -2198,7 +2198,7 @@ pub(super) mod tests {
     async fn a_writer_that_owes_a_stored_row_replays_nothing_until_it_applies_it() {
         use std::{collections::VecDeque, sync::Mutex};
 
-        use logkeeper_proto::{Next, SealEnvelope, Sealed};
+        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         #[derive(Clone, Copy, PartialEq)]

@@ -73,7 +73,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, rtdb_lineage::Birth::Fork { at, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
-    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1, [0; 32], b"fixture").unwrap();
+    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, rtdb_log::physical::Lsn(at), 1, [0; 32], b"fixture").unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -323,7 +323,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), rtdb_log::physical::Lsn(1), 1, [0; 32], b"fixture").unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
@@ -1997,8 +1997,8 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, logkeeper_proto::Versioned<logkeeper_proto::Head>) {
-    use logkeeper_proto::{Ending, Next};
+) -> (rtdb_log::PoolLog, rtdb_store::register::RegisterStore, rtdb_store::register::Cell, rtdb_log::physical::Versioned<rtdb_log::physical::Head>) {
+    use rtdb_log::physical::{Ending, Next};
     use rtdb_value::coord::TerminalCut;
     use rtdb_log::{ended::LogEnded, terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions}};
     use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
@@ -2013,7 +2013,7 @@ async fn retained_end(
         ..TerminalDecision::successor(Db(OTHER), TerminalCut { position: through.0, time_micros: None }, [7; 32])
     };
     let end = Next::End(Ending::Closed { expected_end: through, memo: decision.memo().unwrap().encode().into_bytes() });
-    let ended = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
+    let ended = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), parked.version, end)).await.unwrap().into_head();
     let registers = rtdb_store::register::RegisterStore::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
     let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
@@ -3181,7 +3181,7 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
     let clock = KeeperTime::new(&log);
     cell.at(10_000);
     let first = clock.witness().await.unwrap();
-    cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 9_000);
+    cell.logs.replace_keeper(rtdb_log::physical::KeeperId(1), 9_000);
     let second = clock.clone().witness().await;
     assert!(second.is_err() || second.unwrap().lower() >= first.lower());
 }
@@ -3987,7 +3987,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
     let private_top = rtdb_catalog::page_names::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
-    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
+    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, rtdb_log::physical::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -4091,7 +4091,7 @@ struct OpenerPublisher<'a>(&'a rtdb_writer::DatabaseOpener);
 
 impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let head = log.head().await.map_err(rtdb_log::log_error)?;
@@ -4113,7 +4113,7 @@ async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::Datab
 async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool)
     -> (Cell, rtdb_log::DatabaseLog, rtdb_log::ended::LogEnded, (u64, [u8; 32]))
 {
-    use logkeeper_proto::{Ending, Next, SealEnvelope};
+    use rtdb_log::physical::{Ending, Next, SealEnvelope};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -4161,7 +4161,7 @@ struct BirthDuringPublication<'a> {
 
 impl rtdb_erasure::OwedErases for BirthDuringPublication<'_> {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async {
             self.cell.child(DATABASE, self.at, self.root).await;
@@ -4266,7 +4266,7 @@ struct RefusingPublisher;
 
 impl rtdb_erasure::OwedErases for RefusingPublisher {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async { Err(Anomaly::gone("This member cannot open the database")) })
     }
@@ -4389,7 +4389,7 @@ struct RacedPublisher<'a> {
 
 impl rtdb_erasure::OwedErases for RacedPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: rtdb_log::ended::LogEnded)
-        -> logkeeper_proto::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let order = rtdb_erasure::DropOrder { owed: &self.winner, ..rtdb_erasure::DropOrder::unknown() };
@@ -5574,8 +5574,8 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 /// The head of `lost` as a declared loss above its root at `at` leaves it, continued by `successor`. Nothing seals it.
 async fn lost_after(
     cell: &Cell, lost: Uuid, at: u64, successor: Uuid,
-) -> logkeeper_proto::Versioned<logkeeper_proto::Head> {
-    use {logkeeper_proto::{DurablePoint, EndCause, Head, LossCertificate, LossEvidence}, logkeeper_contract::{FenceCertificate, Lsn}};
+) -> rtdb_log::physical::Versioned<rtdb_log::physical::Head> {
+    use rtdb_log::physical::{DurablePoint, EndCause, Head, LossCertificate, LossEvidence, FenceCertificate, Lsn};
     use rtdb_log::{head_annex::HeadAnnex, succession::{Succession, Successor}};
 
     let image = rtdb_fold_persisted::durable_roots::newest_object_through(cell.store.as_ref(), lost, Some(Lsn(at))).await.unwrap().unwrap();
@@ -5702,7 +5702,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
-    records.claim_log_tail(DATABASE, logkeeper_contract::Lsn(at + 1), std::slice::from_ref(&payload_key)).await.unwrap();
+    records.claim_log_tail(DATABASE, rtdb_log::physical::Lsn(at + 1), std::slice::from_ref(&payload_key)).await.unwrap();
     let standing = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE))
         .review_images(&cell.logs.observer(DATABASE), CHILD, position).await.unwrap();
     assert!(matches!(standing, ImageStanding::Owed { .. }), "{standing:?}");
@@ -6045,7 +6045,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
 async fn unanswered_root(cell: &Cell, database: Uuid, epoch: u64, cause: Unanswered) -> rtdb_blob::key::ObjectKey {
     use rtdb_unit_store::publication::claims::Claimant;
 
-    let lost = rtdb_fold_persisted::durable_roots::root_key(database, logkeeper_contract::Lsn(1), epoch, [7; 32], b"lost").unwrap();
+    let lost = rtdb_fold_persisted::durable_roots::root_key(database, rtdb_log::physical::Lsn(1), epoch, [7; 32], b"lost").unwrap();
     let claimant = Claimant::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(0), expires: 50_000 };
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
         .claim(database, claimant, None, lost.clone()).await.unwrap();
@@ -6203,7 +6203,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     ).await.unwrap();
     let census_ring = census_keys.ring().unwrap();
     census_keys.publish().await.unwrap();
-    records.claim_projected_log_tail(DATABASE, logkeeper_contract::Lsn(through), rtdb_value::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
+    records.claim_projected_log_tail(DATABASE, rtdb_log::physical::Lsn(through), rtdb_value::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
     census_tag.release_all().await.unwrap();
 
     // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.

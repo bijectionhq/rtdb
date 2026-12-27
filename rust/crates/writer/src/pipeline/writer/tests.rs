@@ -67,7 +67,7 @@ async fn a_batch_that_waits_for_room_behind_its_first_group_hears_that_the_write
     let leave = writer.write_state.leave.clone();
     let mut busy = gate.busy.subscribe();
     gate.fill_after_next();
-    let beacons = vec![rtdb_format::log_record::ContinuingRecord::Beacon; logkeeper_contract::MAX_APPEND_RECORDS + 1];
+    let beacons = vec![rtdb_format::log_record::ContinuingRecord::Beacon; rtdb_log::physical::MAX_APPEND_RECORDS + 1];
     let mut writes = writer.writes();
     let append = writes.append_group(epoch, beacons);
     let asks = async {

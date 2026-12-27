@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quarantine_step;
 
-use logkeeper_contract::BatchSeal;
+use rtdb_log::physical::BatchSeal;
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
@@ -81,8 +81,8 @@ impl WriterCore {
 pub(crate) struct WriterEquivocation {
     pub(crate) database: uuid::Uuid,
     /// The keeper's seal, where it verified under the segment's key.
-    pub(crate) held: Option<logkeeper_contract::BatchSeal>,
-    pub(crate) sent: logkeeper_contract::BatchSeal,
+    pub(crate) held: Option<rtdb_log::physical::BatchSeal>,
+    pub(crate) sent: rtdb_log::physical::BatchSeal,
 }
 
 impl WriterEquivocation {
@@ -93,7 +93,7 @@ impl WriterEquivocation {
             rtdb_log::errors::WRITER_EQUIVOCATED.name,
             format!("A keeper answered the append as equivocation: {self:?}"),
         ).with_database(self.database.to_string()));
-        let seal = |seal: &logkeeper_contract::BatchSeal| {
+        let seal = |seal: &rtdb_log::physical::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);
             bytes.into_iter().flat_map(|byte| {

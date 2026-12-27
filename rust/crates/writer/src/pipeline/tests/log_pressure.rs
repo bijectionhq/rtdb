@@ -33,7 +33,7 @@ pub(super) async fn accepted(pipeline: &crate::WriterHandle, row: u8, bytes: usi
     }
 }
 
-async fn active(cell: &Cell) -> logkeeper_contract::SegmentId {
+async fn active(cell: &Cell) -> rtdb_log::physical::SegmentId {
     cell.logs.observer(DATABASE).head().await.unwrap().value.segment().expect("the database is awake").id
 }
 

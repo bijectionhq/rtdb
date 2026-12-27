@@ -4,7 +4,7 @@ use rtdb_value::error::public;
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use {logkeeper_proto::{Head, Cause}, logkeeper_contract::Lsn};
+use rtdb_log::physical::{Head, Cause, Lsn};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};

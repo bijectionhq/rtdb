@@ -7,7 +7,9 @@ use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use crate::recovery::{Withdrawn, Won, walk_for_read, walk_recorded, walk_through_for_read};
 use std::sync::Arc;
 
-use {logkeeper_contract::{Generation, HeadVersion, Lsn}, logkeeper_proto::{Head, Predecessor, Cause, Unknown, UnknownCause, Versioned, WriteFailure}};
+use rtdb_log::physical::{
+    Generation, HeadVersion, Lsn, Head, Predecessor, Cause, Unknown, UnknownCause, Versioned, WriteFailure,
+};
 use rtdb_log::{DatabaseLog, RootBasis, checked_head, log_anomaly, write_anomaly, seat::{RecoveryError, Seat}, segment_log::SeatedLog};
 use rtdb_value::{error::{Anomaly, Result}, coord::{Version, WriterEpoch}};
 use rtdb_value::timestamp::Timestamp;
@@ -486,7 +488,7 @@ impl WriterCore {
             },
         };
         let birth = ForkedBirth::imported(
-            self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
+            self.options.database.into(), predecessor.into(), point, rtdb_log::physical::root_digest(&cold.encode()?),
             imported.terms,
         )?;
         self.db_log.set_fork_birth(birth);
@@ -644,7 +646,7 @@ impl SeatLifecycle<'_> {
             Head::Sealed { cut, .. } => (parked.ok_or_else(rtdb_log::no_writer)?, cut.through),
             Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
-                let segment = logkeeper_proto::SegmentRef { id, genesis };
+                let segment = rtdb_log::physical::SegmentRef { id, genesis };
                 let (root, tail) = match read_head {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
                     ReadHead::Latest => walk_for_read(&log, store, &segment).await?,
@@ -691,7 +693,7 @@ impl SeatLifecycle<'_> {
             Head::Open { segment: id, writer, genesis } => {
                 if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
                 let below = genesis.predecessor_end();
-                let segment = logkeeper_proto::SegmentRef { id, genesis };
+                let segment = rtdb_log::physical::SegmentRef { id, genesis };
                 let looked = crate::recovery::look(&log, database.store.as_ref(), version, &segment).await?;
                 let monotonic = Arc::clone(&database.options.monotonic);
                 database.db_log = database.db_log.seated(SeatedLog {
@@ -1118,7 +1120,7 @@ impl SeatLifecycle<'_> {
     async fn load_fork_parent_image(
         &self,
         fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
-        parent: &logkeeper_contract::Checkpoint,
+        parent: &rtdb_log::physical::Checkpoint,
     ) -> Result<ColdImage> {
         rtdb_fold_persisted::durable_roots::object_at(
                 self.database.store.as_ref(),
@@ -1144,7 +1146,7 @@ impl SeatLifecycle<'_> {
                     ),
                     _ => false,
                 };
-                if parent.opaque_root_digest != logkeeper_contract::root_digest(&image.root) || !inherited {
+                if parent.opaque_root_digest != rtdb_log::physical::root_digest(&image.root) || !inherited {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 Ok(())
@@ -1184,7 +1186,7 @@ impl SeatLifecycle<'_> {
     pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
 
     async fn settle_roll_onward_error(
-        seat: &SeatedLog, segment_id: logkeeper_contract::SegmentId, error: RecoveryError,
+        seat: &SeatedLog, segment_id: rtdb_log::physical::SegmentId, error: RecoveryError,
     ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
         match error {
             error @ RecoveryError::Write(WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
@@ -1200,7 +1202,7 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_proto::SegmentRef,
+        segment: &rtdb_log::physical::SegmentRef,
     ) -> Result<Roll> {
         let rolled = if seat.stand().unknown_seen() {
             seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
@@ -1224,7 +1226,7 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_proto::SegmentRef,
+        segment: &rtdb_log::physical::SegmentRef,
         rolled: std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError>,
     ) -> Result<Roll> {
         match rolled {
@@ -1246,7 +1248,7 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &logkeeper_proto::SegmentRef,
+        segment: &rtdb_log::physical::SegmentRef,
         end: Lsn,
     ) -> Result<Roll> {
         let opened = async {
@@ -1564,7 +1566,7 @@ async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() 
 #[cfg(test)]
 #[tokio::test]
 async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
-    use logkeeper_proto::{Next, SealEnvelope, Sealed};
+    use rtdb_log::physical::{Next, SealEnvelope, Sealed};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
     use rtdb_value::{id::{EntityId, TableRef}, value::Value};
     use super::test_support::{Cell, DATABASE};
@@ -1658,7 +1660,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
 #[cfg(test)]
 #[tokio::test]
 async fn a_superseded_writer_names_no_hold_and_refuses_restore() {
-    use logkeeper_proto::Next;
+    use rtdb_log::physical::Next;
     use rtdb_value::error::{ConflictKind, Kind};
     use super::test_support::{Cell, DATABASE};
 
@@ -1735,12 +1737,12 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     let mut target_b = branch_2.reader(DATABASE).await;
     let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
-    let logkeeper_proto::Sealed::Hot { head, writer } = log_b
+    let rtdb_log::physical::Sealed::Hot { head, writer } = log_b
         .heads()
-        .seal(logkeeper_proto::SealEnvelope::new(
+        .seal(rtdb_log::physical::SealEnvelope::new(
             &log_b.log_ref(),
             fenced_2.version(),
-            logkeeper_proto::Next::Open { checkpoint: None, last_allowed: None },
+            rtdb_log::physical::Next::Open { checkpoint: None, last_allowed: None },
         ))
         .await
         .unwrap()
@@ -1765,7 +1767,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
 #[tokio::test]
 async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_retirement() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_proto::Next;
+    use rtdb_log::physical::Next;
     use super::test_support::{Cell, DATABASE};
 
     #[derive(Default)]

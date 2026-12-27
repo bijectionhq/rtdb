@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

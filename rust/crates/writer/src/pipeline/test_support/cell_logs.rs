@@ -6,7 +6,10 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
-use {logkeeper_proto::{Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned}, logkeeper_contract::{HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Record}};
+use rtdb_log::physical::{
+    Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned, HeadVersion,
+    EvidenceVerifier, KeyDigest, Lsn, Record,
+};
 use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, RootedCheckpoint, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -28,12 +31,12 @@ const QUIET: Duration = Duration::from_millis(100);
 
 /// Seals `log`'s head as `next`, as production does over a writer that stopped: a keeper that heard that writer too recently
 /// names the rest of its quiet interval, and the seal is sent again after it.
-pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> logkeeper_proto::WriteResult<Sealed> {
+pub(crate) async fn seal_after_quiet(log: &DatabaseLog, version: HeadVersion, next: Next) -> rtdb_log::physical::WriteResult<Sealed> {
     let mut waits = 8;
     loop {
-        let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), version, next.clone())).await;
+        let sealed = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), version, next.clone())).await;
         match sealed {
-            Err(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::NotSilent { remaining_ms })) if waits > 0 => {
+            Err(rtdb_log::physical::WriteFailure::Definite(rtdb_log::physical::Cause::NotSilent { remaining_ms })) if waits > 0 => {
                 waits -= 1;
                 tokio::time::sleep(Duration::from_millis(remaining_ms + 1)).await;
             }
@@ -84,7 +87,7 @@ impl CellLogs {
     }
 
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
-    pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
+    pub fn replace_keeper(&self, keeper: rtdb_log::physical::KeeperId, micros: i64) {
         self.keepers.replace_keeper(keeper, micros);
     }
 
@@ -104,7 +107,7 @@ impl CellLogs {
     }
 
     #[cfg(test)]
-    pub(crate) fn segment_keys(&self) -> Arc<dyn logkeeper_proto::SegmentKeys> {
+    pub(crate) fn segment_keys(&self) -> Arc<dyn rtdb_log::physical::SegmentKeys> {
         self.keepers.segment_keys()
     }
 
@@ -135,7 +138,7 @@ impl CellLogs {
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.pool_log(log).database(db_id)
     }
@@ -143,7 +146,7 @@ impl CellLogs {
     /// The pool's log, as a node calls the register through `log`.
     pub fn pool_log<L>(&self, log: Arc<L>) -> rtdb_log::PoolLog
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let claims = self.keepers.claims(log.log_node());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
@@ -228,14 +231,14 @@ impl CellLogs {
         if let Head::Sealed { cut, .. } = &current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Closed { expected_end: cut.through, memo: bytes::Bytes::new() });
-            current = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current))
     }
 
     /// Seals a declared loss from an open head using the checkpoint its successor inherited, or none at its empty birth basis.
     pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
-        use logkeeper_proto::LossEvidence;
+        use rtdb_log::physical::LossEvidence;
 
         let image = rtdb_fold_persisted::durable_roots::newest_object_through(self.store.as_ref(), lost, Some(Lsn(at))).await?
             .filter(|image| image.through == Lsn(at)).expect("a durable loss point has a root object");
@@ -274,7 +277,7 @@ impl CellLogs {
     }
 
     /// `checkpoint` with the proof that its root object is stored.
-    async fn rooted(&self, checkpoint: logkeeper_contract::Checkpoint) -> Result<RootedCheckpoint> {
+    async fn rooted(&self, checkpoint: rtdb_log::physical::Checkpoint) -> Result<RootedCheckpoint> {
         let root = rtdb_log::ProvenRoot::of_checkpoint(self.storage.parent_roots().as_ref(), &checkpoint).await.map_err(log_anomaly)?;
         Ok(root.rooted(checkpoint).expect("a proof is of the checkpoint it was read for"))
     }
@@ -324,7 +327,7 @@ impl CellLogs {
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
     pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterCore>
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.writer_on_with_grant(db_id, node, log, None).await
     }
@@ -333,7 +336,7 @@ impl CellLogs {
         &self, db_id: Uuid, node: u8, log: Arc<L>, grant: Option<crate::SeatGrant>,
     ) -> Result<WriterCore>
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.open_writer_on(db_id, node, self.database_log(log, db_id), grant, None).await
     }

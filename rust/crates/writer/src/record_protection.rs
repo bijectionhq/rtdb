@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_format::log_record::RecordFacts;
-use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::SegmentRef};
+use rtdb_log::physical::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::birth_records;
@@ -97,7 +97,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// One of the two votes of a split history, as it is kept.
-fn kept_vote(vote: &logkeeper_contract::SignedPosition) -> rtdb_unit_store::lineage::split_history::KeeperVote {
+fn kept_vote(vote: &rtdb_log::physical::SignedPosition) -> rtdb_unit_store::lineage::split_history::KeeperVote {
     let mut signed = Vec::new();
     vote.put(&mut signed);
     rtdb_unit_store::lineage::split_history::KeeperVote {
@@ -217,7 +217,7 @@ mod tests {
         let address = FrameCoordinates::default().address(at).unwrap();
         let encode = |digest, restore| Ok(rtdb_frame_evidence::frame_header::FrameHeader::Continuing(
             rtdb_frame_evidence::frame_header::ContinuingHeader {
-                segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(),
+                segment: rtdb_log::physical::SegmentId(1), idle_rounds: Vec::new(),
                 time: rtdb_frame_evidence::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
                 digest, commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restore)),
             },
@@ -240,7 +240,7 @@ mod tests {
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
             store: Arc::new(rtdb_unit_store::memory::units()),
         });
-        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(db, rtdb_log::physical::Replication::Standard).with_record_protection(protection.clone());
         let sections = rtdb_history::Entry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
@@ -282,9 +282,9 @@ mod tests {
 
     #[tokio::test]
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
-        use {logkeeper_proto::{
+        use {rtdb_log::physical::{
     AcceptedPage, CommitBound, Predecessor, SealedRun, SegState, SegmentGenesis, SegmentRef, StateRound, seal_record_payload,
-}, logkeeper_contract::{
+}, rtdb_log::physical::{
     BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, PositionState, Record as KeeperRecord, Replication, Signer, Zone,
     chain_base, chain_step, plain_root,
 }, logkeeper_primitives::Key32};
@@ -301,7 +301,7 @@ mod tests {
             incidents: incidents.clone(),
             store: Arc::new(rtdb_unit_store::memory::units()),
         });
-        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(db, rtdb_log::physical::Replication::Standard).with_record_protection(protection.clone());
 
         let encoded_record = rtdb_tx::log_entry::encode_continuing(&Record::Beacon, &Default::default()).unwrap();
 
@@ -336,10 +336,10 @@ mod tests {
             members: (1..=3).map(|id| Member {
                 keeper: KeeperId(id),
                 zone: Zone::new(format!("euw1-az{id}")).unwrap(),
-                store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)),
+                store: rtdb_log::physical::StoreIncarnation::volatile(KeeperId(id)),
             }).collect(),
             nonce: 1,
-            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+            last_allowed: Lsn(rtdb_log::physical::MAX_SEGMENT_RECORDS),
         });
         let rtdb_frame_evidence::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
         next.segment = genesis.id();
@@ -395,7 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn both_votes_of_a_split_history_are_kept_and_counted() {
-        use {logkeeper_law::ClockBounds, logkeeper_contract::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
+        use {rtdb_log::ClockBounds, rtdb_log::physical::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
 
         let primary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn bijection_object_store::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
@@ -413,7 +413,7 @@ mod tests {
         let vote = |keeper: u128, chain: u8| SignedPosition {
             keeper: KeeperId(keeper), store: StoreIncarnation(keeper + 10), state: PositionState::Open, accepted: Lsn(5),
             chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
-            signature: IdentitySignature::new(logkeeper_contract::SignerCredential::CertChain(vec![vec![1]]), 0x0403, vec![1]).unwrap(),
+            signature: IdentitySignature::new(rtdb_log::physical::SignerCredential::CertChain(vec![vec![1]]), 0x0403, vec![1]).unwrap(),
         };
         let found = rtdb_frame_evidence::frame_header::SplitHistory { segment: SegmentId(7), one: vote(1, 0xa), other: vote(2, 0xb) };
         protection.split_history(Lsn(9), &found).await;

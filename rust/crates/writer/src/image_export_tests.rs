@@ -178,7 +178,7 @@ async fn a_census_cut_is_the_committed_cut_an_export_reaches_exactly() {
 struct ParkExport {
     cell: DatabaseOpener,
     log: DatabaseLog,
-    captured: std::sync::Mutex<Vec<(WriterEpoch, logkeeper_contract::SegmentId, Lsn, Timestamp, [u8; 32])>>,
+    captured: std::sync::Mutex<Vec<(WriterEpoch, rtdb_log::physical::SegmentId, Lsn, Timestamp, [u8; 32])>>,
 }
 
 #[async_trait::async_trait]
@@ -193,7 +193,7 @@ impl crate::CertifyPark for ParkExport {
         assert!(exported.suffix.is_empty());
         assert!(!exported.base.units.is_empty());
         assert_eq!(exported.base.position, image.root.through.0);
-        let root = logkeeper_contract::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
+        let root = rtdb_log::physical::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
         self.captured.lock().unwrap().push((
             image.epoch, image.segment, image.root.through, exported.base.cut.system_time, root,
         ));

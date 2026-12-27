@@ -3170,7 +3170,7 @@ mod tests {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use logkeeper_proto::{Next, SealEnvelope, Sealed};
+        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
@@ -3347,7 +3347,7 @@ mod tests {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use logkeeper_proto::{Next, SealEnvelope, Sealed};
+        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
         use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 

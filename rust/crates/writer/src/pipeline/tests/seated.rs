@@ -4,13 +4,11 @@ use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;
 
-use {logkeeper_contract::{
-    BatchSeal, Checkpoint, CheckpointEvidence, HeadVersion, EvidenceVerifier, KeyDigest, LogRef, NodeId, Record as KeeperRecord,
-    SegmentId, root_digest,
-}, logkeeper_proto::{
-    BoxFuture, DurablePoint, Feed, Fresh, Head, HeadReads, Next, Predecessor, ReadResult, Cause, Sealed, SegmentRef, UnknownCause,
-    Versioned, WriteFailure, Writer,
-}};
+use rtdb_log::physical::{
+    BatchSeal, Checkpoint, CheckpointEvidence, HeadVersion, EvidenceVerifier, KeyDigest, LogRef, NodeId,
+    Record as KeeperRecord, SegmentId, root_digest, BoxFuture, DurablePoint, Feed, Fresh, Head, HeadReads, Next,
+    Predecessor, ReadResult, Cause, Sealed, SegmentRef, UnknownCause, Versioned, WriteFailure, Writer,
+};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
 use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_log::{DatabaseLog, RootBasis, log_address};
@@ -43,7 +41,7 @@ fn dropped<T>(read: std::result::Result<T, Cause>) -> bool {
 /// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
 async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
     let units = cell.units();
-    rtdb_fold_persisted::history::evidence::archived_frame(units.as_ref(), "test", DATABASE, at, logkeeper_contract::Replication::Standard).await
+    rtdb_fold_persisted::history::evidence::archived_frame(units.as_ref(), "test", DATABASE, at, rtdb_log::physical::Replication::Standard).await
 }
 
 /// Asserts that `archived` and `earlier` seal the same batch in the same segment: both verify under the segment's
@@ -89,7 +87,7 @@ impl Mem {
 
     /// Node `key`'s log of `db`.
     fn log(&self, cell: &Cell, key: KeyDigest, db: Uuid) -> DatabaseLog {
-        self.log_with_bounds(cell, key, db, logkeeper_law::ClockBounds::DEFAULT)
+        self.log_with_bounds(cell, key, db, rtdb_log::ClockBounds::DEFAULT)
     }
 
     fn log_with_bounds(
@@ -97,7 +95,7 @@ impl Mem {
         cell: &Cell,
         key: KeyDigest,
         db: Uuid,
-        clock_bounds: logkeeper_law::ClockBounds,
+        clock_bounds: rtdb_log::ClockBounds,
     ) -> DatabaseLog {
         let (keys, verifier) = self.roles();
         let monotonic = rtdb_effects::system::monotonic();
@@ -133,11 +131,11 @@ impl Mem {
     fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
     fn lose_member(&self, segment: SegmentId) { self.world().lose_member(segment) }
     fn set_time(&self, micros: i64) { self.world().set_time(micros) }
-    fn set_clock_bounds(&self, bounds: logkeeper_law::ClockBounds) { self.world().set_clock_bounds(bounds) }
-    fn set_keeper_clock_bounds(&self, keeper: logkeeper_contract::KeeperId, bounds: logkeeper_law::ClockBounds) {
+    fn set_clock_bounds(&self, bounds: rtdb_log::ClockBounds) { self.world().set_clock_bounds(bounds) }
+    fn set_keeper_clock_bounds(&self, keeper: rtdb_log::physical::KeeperId, bounds: rtdb_log::ClockBounds) {
         self.world().set_keeper_clock_bounds(keeper, bounds)
     }
-    fn skew(&self, keeper: logkeeper_contract::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
+    fn skew(&self, keeper: rtdb_log::physical::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
     fn limit_appends(&self, writer: KeyDigest, appends: usize) { self.world().limit_appends(writer, appends) }
     fn accept_on_minority(&self, segment: SegmentId, record: KeeperRecord) { self.world().accept_on_minority(segment, record) }
     fn short_fence(&self, segment: SegmentId, replies: usize) { self.world().short_fence(segment, replies) }
@@ -184,7 +182,7 @@ async fn proven(cell: &Cell, checkpoint: &Checkpoint) -> rtdb_log::ProvenRoot {
 
 /// What a drop seals over a log that ends at `end`.
 fn drop_seal(end: Lsn) -> Next {
-    Next::End(logkeeper_proto::Ending::Closed { expected_end: end, memo: bytes::Bytes::new() })
+    Next::End(rtdb_log::physical::Ending::Closed { expected_end: end, memo: bytes::Bytes::new() })
 }
 
 /// Opens `log`'s head from `version`, returning the head it installed and the capability to write its segment.
@@ -478,7 +476,7 @@ async fn park_after_a_roll(after: bool) {
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
 
     handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
-        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }, logkeeper_contract::Lsn(next_base)).await.unwrap();
+        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }, rtdb_log::physical::Lsn(next_base)).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&handle).await.unwrap();
     assert!(read_kept_cut(&cell, Lsn(first_cut)).await.unwrap().is_none());
 }
@@ -543,7 +541,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
     world.set_time(3_000_000);
     writer.apply_transaction(&put(3, 3, "rewound")).await.unwrap();
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, rtdb_log::physical::Lsn(floor.position)).await.unwrap();
     drop(writer);
 
     assert!(matches!(raised.value, Head::Open { .. }));
@@ -573,7 +571,7 @@ async fn every_published_root_records_the_restorable_floor_in_force_at_its_publi
     let kept = writer.apply_transaction(&put(1, 1, "below the floor")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, rtdb_log::physical::Lsn(floor.position)).await.unwrap();
     let in_force = RestorableFloor::from_head(&log.observe_head().await.unwrap().head).unwrap().position;
     assert!(in_force >= floor.position);
 
@@ -614,7 +612,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, rtdb_log::physical::Lsn(floor.position)).await.unwrap();
     drop(writer);
     let observed = log.head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
@@ -650,7 +648,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let last = first + PACK_RECORDS - 1;
     let prefix = SegmentRange { first: Lsn(first), last: Lsn(last), segment: segment.id.0 };
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
 
     let writer_epoch = writer.authority().unwrap();
     for _ in 0..=PACK_RECORDS {
@@ -899,7 +897,7 @@ struct UnreachableRoots;
 
 impl rtdb_log::proven_root::RootReadBack for UnreachableRoots {
     fn read_back<'a>(
-        &'a self, _: &'a DbRef, _: &'a logkeeper_proto::SealedCut,
+        &'a self, _: &'a DbRef, _: &'a rtdb_log::physical::SealedCut,
     ) -> BoxFuture<'a, ReadResult<Option<rtdb_log::proven_root::StoredRoot>>> {
         Box::pin(async { Err(Cause::Unreachable) })
     }
@@ -1729,7 +1727,7 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
 
 /// Answers that the head still needs every segment, until the hold ends.
 struct HeldTrim {
-    maintenance: Arc<dyn logkeeper_proto::Maintenance>,
+    maintenance: Arc<dyn rtdb_log::physical::Maintenance>,
     held: std::sync::atomic::AtomicBool,
 }
 
@@ -1738,19 +1736,19 @@ impl HeldTrim {
 
     fn end(&self) { self.held.store(false, std::sync::atomic::Ordering::SeqCst); }
 
-    fn refusal<T>(&self, through: Lsn) -> Option<logkeeper_proto::WriteResult<T>> {
+    fn refusal<T>(&self, through: Lsn) -> Option<rtdb_log::physical::WriteResult<T>> {
         self.held.load(std::sync::atomic::Ordering::SeqCst).then(|| Err(WriteFailure::Definite(Cause::Needed { through })))
     }
 }
 
-impl logkeeper_proto::Maintenance for HeldTrim {
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_contract::FenceCertificate>> {
+impl rtdb_log::physical::Maintenance for HeldTrim {
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, rtdb_log::physical::WriteResult<rtdb_log::physical::FenceCertificate>> {
         self.maintenance.fence(segment)
     }
 
     fn trim_through<'a>(
-        &'a self, log_ref: &'a LogRef, through: Lsn, coverage: &'a logkeeper_proto::NamedCheckpoint,
-    ) -> BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Trimmed>> {
+        &'a self, log_ref: &'a LogRef, through: Lsn, coverage: &'a rtdb_log::physical::NamedCheckpoint,
+    ) -> BoxFuture<'a, rtdb_log::physical::WriteResult<rtdb_log::physical::Trimmed>> {
         match self.refusal(through) {
             Some(refused) => Box::pin(async move { refused }),
             None => self.maintenance.trim_through(log_ref, through, coverage),
@@ -1759,28 +1757,28 @@ impl logkeeper_proto::Maintenance for HeldTrim {
 
     fn shred_through<'a>(
         &'a self, log_ref: &'a LogRef, through: Lsn,
-    ) -> BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::ShredAttestation>> {
+    ) -> BoxFuture<'a, rtdb_log::physical::WriteResult<rtdb_log::physical::ShredAttestation>> {
         match self.refusal(through) {
             Some(refused) => Box::pin(async move { refused }),
             None => self.maintenance.shred_through(log_ref, through),
         }
     }
 
-    fn dispose_log<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Disposed>> {
+    fn dispose_log<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, rtdb_log::physical::WriteResult<rtdb_log::physical::Disposed>> {
         self.maintenance.dispose_log(log_ref)
     }
 
-    fn shred_ended<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::ShredAttestation>> {
+    fn shred_ended<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, rtdb_log::physical::WriteResult<rtdb_log::physical::ShredAttestation>> {
         self.maintenance.shred_ended(log_ref)
     }
 
-    fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_proto::StoreDestroyed) -> BoxFuture<'a, logkeeper_proto::WriteResult<()>> {
+    fn attest_store_destroyed<'a>(&'a self, word: &'a rtdb_log::physical::StoreDestroyed) -> BoxFuture<'a, rtdb_log::physical::WriteResult<()>> {
         self.maintenance.attest_store_destroyed(word)
     }
 
     fn certify_unreadable<'a>(
-        &'a self, log_ref: &'a LogRef, range: std::ops::RangeInclusive<Lsn>, words: &'a [logkeeper_proto::StoreDestroyed],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_proto::UnreadableProof>> {
+        &'a self, log_ref: &'a LogRef, range: std::ops::RangeInclusive<Lsn>, words: &'a [rtdb_log::physical::StoreDestroyed],
+    ) -> BoxFuture<'a, ReadResult<rtdb_log::physical::UnreadableProof>> {
         self.maintenance.certify_unreadable(log_ref, range, words)
     }
 }
@@ -1923,7 +1921,7 @@ async fn no_child(log: &DatabaseLog) -> rtdb_log::settled_children::SettledChild
 /// completion of the drop waits for that.
 #[tokio::test]
 async fn a_dropped_log_closes_only_once_every_key_of_it_is_gone() {
-    use logkeeper_proto::SealEnvelope;
+    use rtdb_log::physical::SealEnvelope;
     use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
 
     let cell = Cell::new();
@@ -2039,10 +2037,10 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 
     let store = cell.store.as_ref();
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", CHILD, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", CHILD, rtdb_log::physical::Replication::Standard);
     let reclaim = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     let floor = RestorableFloor { position: through, time_micros: None };
-    let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    let cold = child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, rtdb_log::physical::Lsn(floor.position)).await.unwrap();
     reclaim.collect_db(&child).await.unwrap();
     assert_eq!(archive.birth().await.unwrap(), Some((frame.clone(), original.clone())));
 
@@ -2053,7 +2051,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(later > through);
     let floor = RestorableFloor { position: later, time_micros: None };
-    child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    child.raise_restorable_floor(child.observe_head().await.unwrap(), floor, rtdb_log::physical::Lsn(floor.position)).await.unwrap();
     assert!(reclaim.collect_db(&child).await.unwrap().revisit.is_some());
     assert_eq!(archive.birth().await.unwrap(), Some((frame, original)), "its commits still answer retries");
     let retention = rtdb_domain::retry_identity::RECEIPT_RETENTION.as_micros() as i64;
@@ -2065,8 +2063,8 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
 
     lineage::record_child(store, CHILD, Uuid::from_u128(71), rtdb_lineage::Birth::Fork { at: later, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
     let current = child.head().await.unwrap();
-    let end = Next::End(logkeeper_proto::Ending::Closed { expected_end: Lsn(later), memo: bytes::Bytes::new() });
-    let ended = child.heads().seal(logkeeper_proto::SealEnvelope::new(&child.log_ref(), current.version, end)).await.unwrap().into_head();
+    let end = Next::End(rtdb_log::physical::Ending::Closed { expected_end: Lsn(later), memo: bytes::Bytes::new() });
+    let ended = child.heads().seal(rtdb_log::physical::SealEnvelope::new(&child.log_ref(), current.version, end)).await.unwrap().into_head();
     let ended = rtdb_log::ended::LogEnded::checked(
         CHILD, rtdb_log::ended::EndWitness::Drop(&ended),
     ).unwrap();
@@ -2115,7 +2113,7 @@ async fn a_created_database_seals_and_archives_its_singleton_birth_with_epoch_an
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
     let (frame, witness) = archive.birth().await.unwrap().expect("archived created birth");
     let archived = SealedBirth { witness, frame };
     archived.verify().unwrap();
@@ -2383,7 +2381,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     assert!(!log.holds_key(s1.id), "the genesis segment prefix was disposed");
     assert!(dropped(successor_log.segments().read(&s1, s1.genesis.base, 1).await));
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", successor, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", successor, rtdb_log::physical::Replication::Standard);
     assert!(archive.birth().await.unwrap().is_some(), "the loss birth was archived before prefix disposal");
 
     let observed = successor_log.observe_head().await.unwrap();
@@ -2516,7 +2514,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
 
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
-    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
     let witness = archive.cut(degraded.genesis.base).await.unwrap().unwrap().witness;
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
@@ -4902,7 +4900,7 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
 #[tokio::test(start_paused = true)]
 async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and_failover() {
     use crate::pipeline::writer::ReceiptWitness;
-    use logkeeper_law::ClockBounds;
+    use rtdb_log::ClockBounds;
 
     let configured_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
     let configured_500ms = ClockBounds { max_behind_us: 500_000, max_ahead_us: 500_000, max_rate_ppm: 500 };
@@ -4974,7 +4972,7 @@ async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and
 #[tokio::test(start_paused = true)]
 async fn receipt_witness_closes_c05_9_mixed_fleet_exact_horizon_and_unpublished_root() {
     use crate::pipeline::writer::ReceiptWitness;
-    use logkeeper_law::ClockBounds;
+    use rtdb_log::ClockBounds;
 
     let tight = ClockBounds::DEFAULT; // behind 500ms, ahead 1.5s, 500ppm
     let wide_10s = ClockBounds::new(500_000, 10_000_000, 500).unwrap();
@@ -5359,7 +5357,7 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     assert!(crate::recovery::check_boundary_image(&handle, &unsigned, &valid).is_err());
     let mut changed = hot.genesis.clone();
     let Predecessor::Segment { members, .. } = &mut changed.predecessor else { unreachable!() };
-    members[0].zone = logkeeper_contract::Zone::new("another-zone").unwrap();
+    members[0].zone = rtdb_log::physical::Zone::new("another-zone").unwrap();
     assert!(crate::recovery::check_boundary_image(&handle, &changed, &valid).is_err());
     let after = handle.observe_head().await.unwrap();
     assert_eq!(after.head, observed.head, "recovery moves no head and appends to no segment");
@@ -6189,8 +6187,8 @@ async fn an_ended_log_publishes_the_erase_it_still_owes() {
         let handle = sealed_over_an_unmarked_erase(&cell, &log, entry_written).await;
         let end = segment(&handle).await.genesis.predecessor_end();
         let version = handle.observe_head().await.unwrap().head.version;
-        let next = Next::End(logkeeper_proto::Ending::Closed { expected_end: end, memo: bytes::Bytes::new() });
-        let ended = handle.heads().seal(logkeeper_proto::SealEnvelope::new(&handle.log_ref(), version, next)).await.unwrap().into_head();
+        let next = Next::End(rtdb_log::physical::Ending::Closed { expected_end: end, memo: bytes::Bytes::new() });
+        let ended = handle.heads().seal(rtdb_log::physical::SealEnvelope::new(&handle.log_ref(), version, next)).await.unwrap().into_head();
 
         cell.storage.finish_ended_erasure(handle.clone(), ended.clone()).await.unwrap();
         let mark = marked(&cell).await.expect("the replay raised the owed mark");
@@ -6567,7 +6565,7 @@ async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment(
     assert_eq!(first.authority().unwrap().epoch, writer_epoch.epoch);
     let rolled = segment(&handle).await;
     assert_eq!(rolled.genesis.predecessor_end(), head);
-    let logkeeper_proto::Predecessor::Segment { checkpoint: handover, .. } = &rolled.genesis.predecessor else {
+    let rtdb_log::physical::Predecessor::Segment { checkpoint: handover, .. } = &rolled.genesis.predecessor else {
         panic!("a roll continues the sealed segment")
     };
     assert_eq!(handover.as_ref().map(|checkpoint| checkpoint.through.0), Some(published.0),
@@ -6578,7 +6576,7 @@ async fn a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment(
     assert_eq!(images[0].1.root, images[1].1.root);
     assert_ne!(images[0].1.basis, images[1].1.basis);
     let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    assert!(matches!(checkpoint.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. }));
+    assert!(matches!(checkpoint.evidence, rtdb_log::physical::CheckpointEvidence::Sealed { .. }));
     let named = rtdb_fold_persisted::durable_roots::RootNamed::Object(checkpoint.opaque_root_digest);
     let selected = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, head, named).await.unwrap();
     assert_eq!(selected.basis.own_checkpoint(), Some(&checkpoint));
@@ -6914,7 +6912,7 @@ async fn a_replaced_writer_refuses_to_judge_its_restores_by_a_successors_head() 
 
 /// The evidence of one restore record under two seals of its batch, the second signed at a later commit.
 fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
-    use {logkeeper_contract::{KeeperId, LOG_FORMAT, Member, Signer, Zone, chain_base, plain_root}, logkeeper_proto::SegmentGenesis};
+    use rtdb_log::physical::{KeeperId, LOG_FORMAT, Member, Signer, Zone, chain_base, plain_root, SegmentGenesis};
     use rtdb_frame_evidence::frame_header::{
         ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
         RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt,
@@ -6927,12 +6925,12 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
         writer_binding: logkeeper_testkit::unbound_writer(),
         format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32],
-        writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::NO_ROOT },
+        writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: rtdb_log::physical::NO_ROOT },
         members: (1..=3).map(|id| Member {
             keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(),
-            store: logkeeper_contract::StoreIncarnation::volatile(KeeperId(id)),
+            store: rtdb_log::physical::StoreIncarnation::volatile(KeeperId(id)),
         }).collect(),
-        nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
+        nonce: 1, last_allowed: Lsn(rtdb_log::physical::MAX_SEGMENT_RECORDS),
     });
     let record_salt = [0xaa; 32];
     let opening = RestoredRecordOpening {
@@ -6954,7 +6952,7 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     [at, Lsn(2)].map(|commit| {
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, commit);
         let sealed = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
-        let frame = SealedFrames::open(sealed.clone(), vec![frame.clone()], logkeeper_contract::Replication::Standard)
+        let frame = SealedFrames::open(sealed.clone(), vec![frame.clone()], rtdb_log::physical::Replication::Standard)
             .unwrap().take(at).unwrap().frame;
         SealedRestore { sealed, frame, opening }
     })
@@ -6969,7 +6967,7 @@ async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_ke
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let writer = wake(&cell, &handle, cold).await;
-    let replication = logkeeper_contract::Replication::Standard;
+    let replication = rtdb_log::physical::Replication::Standard;
     let [first, rival] = rival_restore_evidence();
     let db = rtdb_log::log_address::database(&first.sealed.genesis.log_ref).unwrap();
     let database = db.db;
@@ -7249,7 +7247,7 @@ async fn a_birth_on_the_segment_after_an_empty_first_one_is_kept_before_its_reco
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
     let (frame, witness) = archive.birth().await.unwrap().expect("the pack that starts at the birth is marked");
     assert!(frame.opening.header.is_genesis());
     assert_eq!(witness.genesis, born_on.genesis);
@@ -7765,7 +7763,7 @@ async fn evidence_of_a_batch_signed_again_resolves_to_the_evidence_kept_first() 
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let writer = wake(&cell, &handle, cold).await;
-    let replication = logkeeper_contract::Replication::Standard;
+    let replication = rtdb_log::physical::Replication::Standard;
     let [first, rival] = rival_restore_evidence();
     let database = rtdb_log::log_address::database_id(first.sealed.genesis.log_ref.log);
     let units = cell.units();

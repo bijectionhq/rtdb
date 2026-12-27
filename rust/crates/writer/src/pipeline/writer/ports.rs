@@ -2,7 +2,7 @@ use rtdb_value::error::public;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
-use {logkeeper_contract::{Checkpoint, Generation, HeadVersion, Lsn}, logkeeper_proto::{Head, Versioned}};
+use rtdb_log::physical::{Checkpoint, Generation, HeadVersion, Lsn, Head, Versioned};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
@@ -127,7 +127,7 @@ pub(super) enum WriterControl {
         reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
     },
     SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
-    GiveUpLostRestore { log: DatabaseLog, evidence: logkeeper_proto::LossEvidence, reply: Reply<bool> },
+    GiveUpLostRestore { log: DatabaseLog, evidence: rtdb_log::physical::LossEvidence, reply: Reply<bool> },
     GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     TableTotalsAt { time: Option<Timestamp>, reply: Reply<(TableTotals, Timestamp)> },
@@ -1480,7 +1480,7 @@ impl WriterHandle {
     }
 
     /// Gives up the pending restore whose own segment lost its keepers under `evidence` ([`Forks::give_up_lost_restore`]).
-    pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: logkeeper_proto::LossEvidence) -> Result<bool> {
+    pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: rtdb_log::physical::LossEvidence) -> Result<bool> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::GiveUpLostRestore { log, evidence, reply }).await
     }

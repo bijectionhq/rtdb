@@ -126,7 +126,7 @@ impl WriterCore {
         }
         for (_, pinned) in head.meta.fork_pins() {
             let registered = RegisteredRetainedRoot::require(
-                self.store.as_ref(), self.options.database, logkeeper_contract::Lsn(pinned.at.0), pinned.root,
+                self.store.as_ref(), self.options.database, rtdb_log::physical::Lsn(pinned.at.0), pinned.root,
             ).await?;
             let (_, root) = registered.image(self.store.as_ref()).await?;
             hold(FloorHolder::ForkBirth, root.root_publish.frontier.0);

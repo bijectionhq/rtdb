@@ -21,7 +21,7 @@ use rtdb_unit_store::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::BirthTerms;
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
-use logkeeper_contract::{Checkpoint, root_digest};
+use rtdb_log::physical::{Checkpoint, root_digest};
 use rtdb_log::RootBasis;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_catalog::publish::RootPublish};
 use uuid::Uuid;

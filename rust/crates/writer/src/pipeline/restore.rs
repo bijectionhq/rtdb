@@ -33,7 +33,9 @@ use uuid::Uuid;
 /// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
 const ANSWER_LIFETIME: std::time::Duration = rtdb_domain::retry_identity::RECEIPT_RETENTION;
 
-use {logkeeper_contract::{Checkpoint, HeadVersion, Lsn, NO_ROOT}, logkeeper_proto::{DurablePoint, Head, Next, Cause, Sealed, SegmentRef, Versioned}};
+use rtdb_log::physical::{
+    Checkpoint, HeadVersion, Lsn, NO_ROOT, DurablePoint, Head, Next, Cause, Sealed, SegmentRef, Versioned,
+};
 use rtdb_log::DatabaseLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::{TerminalCut, Version};
@@ -118,7 +120,7 @@ mod attempt {
     pub(in crate::pipeline) struct ClosedSegment {
         pub(in crate::pipeline) segment: SegmentRef,
         pub(in crate::pipeline) chain: [u8; 32],
-        pub(in crate::pipeline) certificate: logkeeper_contract::FenceCertificate,
+        pub(in crate::pipeline) certificate: rtdb_log::physical::FenceCertificate,
     }
 
     /// What the work before an append asks for.
@@ -147,13 +149,13 @@ mod attempt {
         Resumed(SegmentRef),
         /// A seal was sent. Until its reply, only the working head tells whether it reserved a segment.
         Reserving,
-        Reserved { head: Versioned<Head>, writer: Box<dyn logkeeper_proto::Writer> },
+        Reserved { head: Versioned<Head>, writer: Box<dyn rtdb_log::physical::Writer> },
     }
 
     /// An append the writer accepted, with the gate ticket that covers it.
     struct Started {
-        pending: logkeeper_proto::Pending,
-        expected: logkeeper_proto::AppendExpectation,
+        pending: rtdb_log::physical::Pending,
+        expected: rtdb_log::physical::AppendExpectation,
         ticket: Option<GateTicket>,
     }
 
@@ -166,8 +168,8 @@ mod attempt {
     }
 
     impl NotLanded {
-        fn of(error: logkeeper_proto::VerifiedAppendError) -> Self {
-            use logkeeper_proto::{VerifiedAppendError, WriteFailure};
+        fn of(error: rtdb_log::physical::VerifiedAppendError) -> Self {
+            use rtdb_log::physical::{VerifiedAppendError, WriteFailure};
             match error {
                 VerifiedAppendError::Write(error @ WriteFailure::Definite(Cause::Equivocated { .. })) => Self::unknown(write_anomaly(error)),
                 VerifiedAppendError::Write(error @ WriteFailure::Definite(_)) => Self::Refused(write_anomaly(error)),
@@ -194,7 +196,7 @@ mod attempt {
     /// The one record of a restore's private segment, once a fence found it there.
     pub(in crate::pipeline) async fn committed_record(
         log: &DatabaseLog, segment: &SegmentRef, at: Lsn,
-    ) -> Result<logkeeper_proto::AcceptedPage> {
+    ) -> Result<rtdb_log::physical::AcceptedPage> {
         let page = log.segments().read(segment, at, 1).await.map_err(log_anomaly)?;
         if !plan_step::committed_page_valid(page.segment == segment.id, page.from == at, page.records.len()) { return Err(invalid_restore()); }
         Ok(page)
@@ -218,7 +220,7 @@ mod attempt {
         /// (§2.10-H.19 G11 step 4), and a refusal there ends the attempt as any other does.
         pub(in crate::pipeline) async fn recover(
             &self, at: Lsn, gate: Option<&FenceGate>,
-        ) -> Result<Option<(ClosedSegment, logkeeper_proto::AcceptedPage)>> {
+        ) -> Result<Option<(ClosedSegment, rtdb_log::physical::AcceptedPage)>> {
             let Stage::Resumed(segment) = &self.stage else { return Ok(None) };
             if segment.genesis.base != at { return Err(invalid_restore()); }
             let fence = self.log.fence_restore(segment).await?;
@@ -313,7 +315,7 @@ mod attempt {
             };
             let started: Result<_> = async {
                 let records = vec![record.into_record()];
-                let expected = logkeeper_proto::AppendExpectation::for_records(writer.segment().id, at, &records)
+                let expected = rtdb_log::physical::AppendExpectation::for_records(writer.segment().id, at, &records)
                     .ok_or_else(invalid_restore)?;
                 // The append worker and fence both check the current head of the private restore. Nothing is awaited between
                 // this answer and the send, so no other work of this process can use up what is left of its term.
@@ -413,7 +415,9 @@ mod attempt {
 
     #[cfg(test)]
     mod tests {
-        use {logkeeper_proto::{AppendExpectation, LeaseStart, Pending, UnknownCause, WriteFailure}, logkeeper_contract::Record as KeeperRecord};
+        use rtdb_log::physical::{
+            AppendExpectation, LeaseStart, Pending, UnknownCause, WriteFailure, Record as KeeperRecord,
+        };
 
         use super::*;
         use crate::{pipeline::tests::seated::restorable, test_support::Cell};
@@ -468,7 +472,7 @@ mod attempt {
         struct Admitting(std::sync::atomic::AtomicBool);
 
         impl rtdb_log::database_scope::CellWriteFence for Admitting {
-            fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<()>> {
+            fn check(&self, _: &rtdb_domain::names::CellName) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<()>> {
                 let admits = self.0.load(std::sync::atomic::Ordering::SeqCst);
                 Box::pin(std::future::ready(if admits { Ok(()) } else { Err(Cause::Fenced) }))
             }
@@ -981,7 +985,7 @@ impl Forks<'_> {
     /// there. The retry then answers [`crate::errors::RESTORE_GIVEN_UP`].
     ///
     /// No erase is settled here. One that waited for the hidden head stays owed and reads the parked base when it asks again.
-    pub async fn give_up_lost_restore(&mut self, log: &DatabaseLog, evidence: &logkeeper_proto::LossEvidence) -> Result<bool> {
+    pub async fn give_up_lost_restore(&mut self, log: &DatabaseLog, evidence: &rtdb_log::physical::LossEvidence) -> Result<bool> {
         GiveUpPort::run(GiveUpPort { forks: self, log, by: GivenUpBy::Loss(evidence), base: None, lost: None }).await
     }
 
@@ -2019,9 +2023,9 @@ struct StampPort<'r, 'a> {
     root: &'r super::flush::CutRoot,
     segment: &'r SegmentRef,
     end: rtdb_log::ComparedEnd,
-    seal: logkeeper_contract::BatchSeal,
+    seal: rtdb_log::physical::BatchSeal,
     /// What the fence of the segment answered. The park takes it for the checkpoint of its root.
-    certificate: Option<logkeeper_contract::FenceCertificate>,
+    certificate: Option<rtdb_log::physical::FenceCertificate>,
     opening: &'r rtdb_frame_evidence::frame_header::FrameOpening,
     recorded: &'r RecordedHeadRestore,
     admission: Option<ParkAdmission>,
@@ -2178,7 +2182,7 @@ impl StoredReceipt {
 
     fn decode(
         bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-        replication: logkeeper_contract::Replication,
+        replication: rtdb_log::physical::Replication,
     ) -> Result<Self> {
         if GivenUpRestore::names(bytes, database, retry)? { return Ok(Self::GivenUp); }
         Ok(Self::Saved(match RecordedHeadRestore::decode(bytes, database, retry)? {
@@ -2350,7 +2354,7 @@ impl RecordedRestore {
     }
 
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-        replication: logkeeper_contract::Replication,
+        replication: rtdb_log::physical::Replication,
     ) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
         let recorded: Self = rtdb_value::cbor_record::decode(bytes).map_err(|_| invalid_restore())?;
@@ -2405,7 +2409,7 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
 
 /// The step of a restore that is prepared at `at`: an earlier writer's record is taken, else the pending one is sent.
 fn handed<T>(
-    recovered: Option<(attempt::ClosedSegment, logkeeper_proto::AcceptedPage)>, pending: Option<rtdb_log::segment_log::SealedRecord>,
+    recovered: Option<(attempt::ClosedSegment, rtdb_log::physical::AcceptedPage)>, pending: Option<rtdb_log::segment_log::SealedRecord>,
     at: Lsn, gate: Option<Arc<rtdb_unit_store::lineage::fork_fence::FenceGate>>, prepared: T,
 ) -> Result<RestoreStep<T>> {
     match (restore_step::hand(recovered.is_some(), pending.is_some()), recovered, pending) {
@@ -2591,14 +2595,14 @@ impl ForkHistory<'_> {
         let genesis = &birth.witness.genesis;
         Ok(LossRoot::Imported {
             signed: cut.agrees(
-                logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
+                rtdb_log::physical::root_digest(&cold.root), log.database().into_bytes(),
                 imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
             ),
             placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
             owned: super::pipeline_step::loss_image_owned(
                 imported.lost.is_some(), imported.owner == log.database(),
                 matches!(cold.basis, rtdb_log::RootBasis::Empty),
-                matches!(genesis.predecessor, logkeeper_proto::Predecessor::Empty { .. }),
+                matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty { .. }),
             ),
         })
     }
@@ -2822,7 +2826,7 @@ fn unrooted_restore() -> Anomaly {
 /// Why a restore is given up.
 enum GivenUpBy<'r> {
     /// Its own segment lost its keepers, under the operator's evidence.
-    Loss(&'r logkeeper_proto::LossEvidence),
+    Loss(&'r rtdb_log::physical::LossEvidence),
     /// The order under this key was refused for good.
     Cause([u8; 32]),
 }
@@ -3156,7 +3160,7 @@ mod tests {
     fn restore_receipt_refuses_format_v2_without_predecessor_marker() {
         let legacy = b"RTDB-RESTORED\x02\xa0";
         assert_eq!(RecordedRestore::decode(
-            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
+            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, rtdb_log::physical::Replication::Standard,
         ).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 
@@ -3164,7 +3168,7 @@ mod tests {
     fn restore_receipt_refuses_format_v3_without_sealed_restore_opening() {
         let legacy = b"RTDB-RESTORED\x03\xa0";
         assert_eq!(RecordedRestore::decode(
-            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
+            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, rtdb_log::physical::Replication::Standard,
         ).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 }

@@ -117,7 +117,7 @@ impl super::WriterCore {
         Ok(())
     }
 
-    pub(super) async fn drain_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<logkeeper_contract::Lsn> {
+    pub(super) async fn drain_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<rtdb_log::physical::Lsn> {
         self.authority()?;
         let drain = self.seat.fence_drains.entry(namespace).or_default();
         match drain.begun(rebuild.as_u128()) {

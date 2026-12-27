@@ -12,7 +12,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, seat::{HeadOwnedNow, NoneOwedNow}};
 use rtdb_value::coord::DatabaseId;
 

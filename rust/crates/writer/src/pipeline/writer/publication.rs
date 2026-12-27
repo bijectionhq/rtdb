@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, convert::Infallible, sync::Arc};
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_writer_index::pages::PublicationPages;
 use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRelease, StagingRoot, StagingRootEdit};
 use rtdb_unit_store::unit_store::UnitStore;

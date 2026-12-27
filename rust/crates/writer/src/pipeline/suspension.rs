@@ -8,7 +8,7 @@ mod suspension_step;
 use rtdb_value::error::public;
 use suspension_step as step;
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use super::grant::{WriterAdmission, scope_step};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};

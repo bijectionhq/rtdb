@@ -1349,7 +1349,7 @@ mod tests {
             &self, _: rtdb_log::ReleasedRecord, _: &FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<()> { unreachable!() }
 
-        async fn fault(&self, _: &logkeeper_proto::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
+        async fn fault(&self, _: &rtdb_log::physical::SegmentRef, _: Lsn, _: rtdb_log::physical::BatchSeal) { unreachable!() }
 
         async fn split_history(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::SplitHistory) { unreachable!() }
     }
@@ -1576,7 +1576,7 @@ mod tests {
 
     #[tokio::test]
     async fn busy_and_definite_retries_send_the_same_sealed_group() {
-        use logkeeper_proto::{Cause, WriteFailure};
+        use rtdb_log::physical::{Cause, WriteFailure};
         use logkeeper_testkit::{FaultLog, LogCall};
 
         let cell = TestCell::new();
@@ -1713,7 +1713,7 @@ mod tests {
                 deferred = work;
             }
         }
-        let archive = Archive::new(writer.store.as_ref(), &writer.options.domain, DATABASE, logkeeper_contract::Replication::Standard);
+        let archive = Archive::new(writer.store.as_ref(), &writer.options.domain, DATABASE, rtdb_log::physical::Replication::Standard);
         let work = deferred.expect("crossing PACK_RECORDS boundary must produce deferred archive work");
         assert!(!archive.contains(prefix).await.unwrap());
         work.run().await.unwrap();
@@ -2081,7 +2081,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
-        use logkeeper_proto::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteFailure};
+        use rtdb_log::physical::{Heads, Next, SealEnvelope, Sealed, UnknownCause, WriteFailure};
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -2171,7 +2171,7 @@ mod tests {
             Some(9_300_000),
         );
 
-        let stricter = logkeeper_law::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
+        let stricter = rtdb_log::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
         seat.log.widen_policy_floor(stricter);
         let predicted = seat
             .witnessed

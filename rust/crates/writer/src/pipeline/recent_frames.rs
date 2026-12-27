@@ -5,7 +5,7 @@
 
 use std::{collections::VecDeque, sync::{Arc, Mutex}};
 
-use {logkeeper_contract::{BatchSeal, Digest32, Lsn, PlainBatch, Record, Replication}, logkeeper_proto::SegmentGenesis};
+use rtdb_log::physical::{BatchSeal, Digest32, Lsn, PlainBatch, Record, Replication, SegmentGenesis};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_frame_evidence::frame_header::FrameOpening;
 use rtdb_log::{sealed_frame::{FrameProof, SealedFrame}, segment_log::commitment::StoredFrame, writer_seal::WriterSeal};
@@ -111,7 +111,7 @@ impl RecentFrames {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::SegmentId;
+    use rtdb_log::physical::SegmentId;
     use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
     use rtdb_value::timestamp::Timestamp;
 

@@ -8,7 +8,7 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
-use logkeeper_proto::{Head, Versioned};
+use rtdb_log::physical::{Head, Versioned};
 use rtdb_log::{ProvenRoot, no_writer, restorable_floor::RestorableFloor};
 use rtdb_store::register::Db;
 use rtdb_writer_retention::retention::{RetentionSnapshot, floor_step::held_time};
@@ -44,7 +44,7 @@ use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedOb
 use rtdb_unit_store::publication::{UploadTag, ending::{self, EndMark}};
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version},
     rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
@@ -406,7 +406,7 @@ pub(super) struct PreparedCut {
 struct PreparedPolicy {
     snapshot: RetentionSnapshot,
     pin: Option<Timestamp>,
-    segment: logkeeper_contract::SegmentId,
+    segment: rtdb_log::physical::SegmentId,
     in_force: RestorableFloor,
     floor: RestorableFloor,
 }
@@ -494,14 +494,14 @@ pub(super) enum CutWork {
 pub(super) struct SegmentScan {
     log: rtdb_log::DatabaseLog,
     store: Arc<UnitStore>,
-    segment: logkeeper_contract::SegmentId,
+    segment: rtdb_log::physical::SegmentId,
     published: Option<(Lsn, ObjectRef)>,
     /// The newest root's `RootPublish`: the only root a drop rests on, once the register records it as published.
     covering: Option<RootPublish>,
 }
 
 pub(super) struct SegmentEvidence {
-    segment: logkeeper_contract::SegmentId,
+    segment: rtdb_log::physical::SegmentId,
     published: Option<(Lsn, ObjectRef)>,
     coverage: Option<PublishedCheckpoint>,
 }
@@ -883,7 +883,7 @@ impl WriterCore {
     }
 }
 
-const _: () = assert!(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES == logkeeper_contract::BATCH_SEAL_BYTES);
+const _: () = assert!(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES == rtdb_log::physical::BATCH_SEAL_BYTES);
 
 /// A short-lived, immutable view of the committed prefix. No mutable writer state
 /// is borrowed while the caller reads pages, verifies sections or encodes the entry.
@@ -2181,7 +2181,7 @@ impl FlushWriter<'_> {
     /// writer's own pass takes up ([`Self::cover_rolled`]).
     pub(super) async fn give_up_parked(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
-        if !matches!(stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor, logkeeper_proto::Predecessor::Checkpoint(_)) {
+        if !matches!(stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor, rtdb_log::physical::Predecessor::Checkpoint(_)) {
             return Ok(());
         }
         // A park that stopped between its seal and its register write left this root pending.
@@ -2200,7 +2200,7 @@ impl FlushWriter<'_> {
         let (stand, log) = (seat.stand(), &seat.log);
         // The checkpoint of the park that this writer woke from stays usable before the writer publishes its first root.
         let parked = match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-            logkeeper_proto::Predecessor::Checkpoint(seal) if rtdb_log::log_address::names(&seal.log_ref, &log.db) => Some(seal.as_ref()),
+            rtdb_log::physical::Predecessor::Checkpoint(seal) if rtdb_log::log_address::names(&seal.log_ref, &log.db) => Some(seal.as_ref()),
             _ => None,
         };
         let options = &self.database.options;
@@ -2258,13 +2258,13 @@ impl FlushWriter<'_> {
 }
 
 /// The rolled segments of a writer, the oldest first, and where each ends.
-fn tail_ends(stand: &rtdb_log::seat::Stand) -> impl Iterator<Item = (logkeeper_contract::SegmentId, Lsn)> + '_ {
+fn tail_ends(stand: &rtdb_log::seat::Stand) -> impl Iterator<Item = (rtdb_log::physical::SegmentId, Lsn)> + '_ {
     let nexts = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment));
     stand.tail.iter().zip(nexts).map(|(segment, next)| (segment.id, next.genesis.predecessor_end()))
 }
 
 /// The rolled segments that the row says are given up.
-fn given_up(stand: &rtdb_log::seat::Stand, through: Lsn) -> Vec<logkeeper_contract::SegmentId> {
+fn given_up(stand: &rtdb_log::seat::Stand, through: Lsn) -> Vec<rtdb_log::physical::SegmentId> {
     tail_ends(stand).take_while(|(_, end)| *end <= through).map(|(segment, _)| segment).collect()
 }
 
@@ -2486,7 +2486,7 @@ impl DerivedPort<'_, '_> {
 
 /// Where the log below the writer's tail ends, if a segment of this database is there.
 pub(super) fn covered_predecessor_end(stand: &rtdb_log::seat::Stand, db: &rtdb_domain::placement::DbRef) -> Option<Lsn> {
-    use logkeeper_proto::Predecessor;
+    use rtdb_log::physical::Predecessor;
     let oldest = &stand.tail.first().unwrap_or(&stand.segment).genesis;
     match &oldest.predecessor {
         Predecessor::Segment { end, .. } => Some(*end),
@@ -2511,14 +2511,14 @@ async fn certify_root(
     root: RootRef,
 ) -> Result<CertifiedRoot> {
     let through = root.through;
-    let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
+    let digest = rtdb_log::physical::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
     let refused = |error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error));
     let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
         Certificate::Sealed => boundary_checkpoint(seat, through, digest).await?,
         Certificate::Elsewhere => return Err(Anomaly::from_code(crate::errors::FLUSH, "A boundary root covers another position than its boundary")),
         Certificate::Open => match (seat.writer.checkpoint(through, digest).await, tip) {
             (Ok(checkpoint), _) => checkpoint,
-            (Err(logkeeper_proto::Cause::NotFound), Some(CutTip::Own(seal))) =>
+            (Err(rtdb_log::physical::Cause::NotFound), Some(CutTip::Own(seal))) =>
                 overtaken_checkpoint(&cut_segment(seat, through)?, seat.log.verifier.as_ref(), seal, through, digest)?,
             (Err(error), _) => return Err(refused(error)),
         },
@@ -2538,14 +2538,14 @@ async fn certify_root(
 /// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. A claim that opened from a root
 /// at the boundary has no tail there, so the log is asked for the sealed segment, and the fence decides over the answer.
 async fn boundary_checkpoint(
-    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: logkeeper_contract::Digest32,
-) -> Result<logkeeper_contract::Checkpoint> {
+    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: rtdb_log::physical::Digest32,
+) -> Result<rtdb_log::physical::Checkpoint> {
     let stand = seat.stand();
     let first = next(end)?;
     let missing = || Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there");
     let (continuing, _) = stand.segment_holding(first).ok_or_else(missing)?;
     let id = match &continuing.genesis.predecessor {
-        logkeeper_proto::Predecessor::Segment { id, end: sealed, .. }
+        rtdb_log::physical::Predecessor::Segment { id, end: sealed, .. }
             if publication_step::boundary_matches(continuing.genesis.base.0, first.0, sealed.0, end.0) => *id,
         _ => return Err(missing()),
     };
@@ -2558,7 +2558,7 @@ async fn boundary_checkpoint(
 }
 
 /// The segment of the seat, open or sealed, that holds `through`.
-fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<logkeeper_proto::SegmentRef> {
+fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<rtdb_log::physical::SegmentRef> {
     let stand = seat.stand();
     stand.segment_holding(through).map(|(segment, _)| segment.clone())
         .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "No segment of the seat holds the cut of this root"))
@@ -2567,10 +2567,10 @@ fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<
 /// The checkpoint of an own cut that a roll or a takeover overtook. A writer signs nothing below the base of its segment,
 /// so this rests on `seal`, which the cut's record has held since the writer of that segment signed it.
 pub(super) fn overtaken_checkpoint(
-    segment: &logkeeper_proto::SegmentRef, verifier: &dyn logkeeper_contract::EvidenceVerifier,
-    seal: logkeeper_contract::BatchSeal, through: Lsn, root: logkeeper_contract::Digest32,
-) -> Result<logkeeper_contract::Checkpoint> {
-    let checkpoint = logkeeper_contract::Checkpoint::committed(
+    segment: &rtdb_log::physical::SegmentRef, verifier: &dyn rtdb_log::physical::EvidenceVerifier,
+    seal: rtdb_log::physical::BatchSeal, through: Lsn, root: rtdb_log::physical::Digest32,
+) -> Result<rtdb_log::physical::Checkpoint> {
+    let checkpoint = rtdb_log::physical::Checkpoint::committed(
         segment.genesis.header(), through, seal.chain, root, seal,
     );
     checkpoint.verify_evidence(verifier)
@@ -2612,7 +2612,7 @@ impl FlushRead<'_> {
         let at = self.database.require_prefix()?.floor_lsn(Version(prepared.floor.position))?;
         let head = match log.compare_hot_retention(observed, prepared.floor, at).await {
             Ok(head) => head,
-            Err(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::HeadMoved { .. })) => return Ok(false),
+            Err(rtdb_log::physical::WriteFailure::Definite(rtdb_log::physical::Cause::HeadMoved { .. })) => return Ok(false),
             Err(error) => return Err(rtdb_log::write_error(error)),
         };
         self.database.raised_restorable_floor(&head);

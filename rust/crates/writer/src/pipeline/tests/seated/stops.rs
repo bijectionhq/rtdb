@@ -55,26 +55,26 @@ impl RecordProtection for StoppedKeys {
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { self.keys.coordinates(header) }
 
     fn validate_retained_operation(
-        &self, record: &rtdb_format::log_record::Record, header: &FrameHeader, at: logkeeper_contract::Lsn,
+        &self, record: &rtdb_format::log_record::Record, header: &FrameHeader, at: rtdb_log::physical::Lsn,
     ) -> Result<()> {
         self.keys.validate_retained_operation(record, header, at)
     }
 
     async fn seal(
-        &self, at: logkeeper_contract::Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
+        &self, at: rtdb_log::physical::Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, bytes::Bytes, Option<RestoredRecordOpening>)> {
         self.keys.seal(at, address, header, plain).await
     }
 
     async fn open(
-        &self, at: logkeeper_contract::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
         facts: &dyn rtdb_format::log_record::RecordFacts, purpose: OpeningPurpose,
     ) -> Result<Option<bytes::Bytes>> {
         self.keys.open(at, opening, commit, sealed, facts, purpose).await
     }
 
     async fn open_restore_opening(
-        &self, at: logkeeper_contract::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
         facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>> {
         self.keys.open_restore_opening(at, opening, commit, sealed, facts).await
@@ -91,11 +91,11 @@ impl RecordProtection for StoppedKeys {
         self.keys.puncture(released, opening, sealed, facts).await
     }
 
-    async fn fault(&self, segment: &SegmentRef, at: logkeeper_contract::Lsn, seal: BatchSeal) {
+    async fn fault(&self, segment: &SegmentRef, at: rtdb_log::physical::Lsn, seal: BatchSeal) {
         self.keys.fault(segment, at, seal).await;
     }
 
-    async fn split_history(&self, at: logkeeper_contract::Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
+    async fn split_history(&self, at: rtdb_log::physical::Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
         self.keys.split_history(at, found).await;
     }
 }
@@ -238,7 +238,7 @@ impl World {
         let parked = self.handle.head().await.unwrap();
         let root = self.cell.storage.parent_roots().image_of_head(&self.handle.db, &parked).await.map_err(told)?.expect("a parked root");
         let next = Next::Open { checkpoint: None, last_allowed: None };
-        let envelope = logkeeper_proto::SealEnvelope::new(&self.handle.log_ref(), parked.version, next);
+        let envelope = rtdb_log::physical::SealEnvelope::new(&self.handle.log_ref(), parked.version, next);
         let Sealed::Hot { head, writer } = self.handle.heads().seal(envelope).await.map_err(told)? else {
             panic!("an opening seal installs a writer")
         };
@@ -278,7 +278,7 @@ impl World {
             position: kept.basis.position(), time_micros: Some(kept.system_time.0),
         };
         let observed = self.handle.observe_head().await.unwrap();
-        self.handle.raise_restorable_floor(observed, floor, logkeeper_contract::Lsn(floor.position)).await.map(drop).map_err(told)
+        self.handle.raise_restorable_floor(observed, floor, rtdb_log::physical::Lsn(floor.position)).await.map(drop).map_err(told)
     }
 
     /// Ends the node that ran the act, brings its services back, and opens the database on another node. Then compares the

@@ -20,6 +20,22 @@ pub use logkeeper_proto::{AcceptedPage, BoxFuture, CommitPage, CommittedSeal, He
 pub use logkeeper_contract::{KeeperId, LogId, StoreIncarnation};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
 pub use logkeeper_proto::{Cause, WriteFailure};
-/// What a test support module needs to seat a writer.
+/// Writer installation, append and recovery evidence.
+pub use logkeeper_contract::{FenceCertificate, Generation, Member, PlainBatch, Record, SignedPosition};
+pub use logkeeper_proto::{
+    AppendExpectation, HeldVotes, LossEvidence, NamedCheckpoint, Next, Pending, Sealed, Unknown, UnknownCause,
+    VerifiedAppendError, Writer,
+};
+/// Test fixtures construct keeper evidence and drive the underlying ports.
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use logkeeper_proto::{Next, SealEnvelope, Sealed};
+pub use logkeeper_contract::{
+    GroupRef, IdentitySignature, LOG_FORMAT, LogNode, LogRef, MAX_SEGMENT_RECORDS, NodeId, PositionState, Signer,
+    SignerCredential, ZERO_NONCE, Zone, chain_step, plain_root,
+};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use logkeeper_proto::{
+    AppendSettlement, Clock, CommitBound, Disposed, Ending, Feed, Fresh, Heads, LeaseStart, LiveSettlement,
+    LossCertificate, Maintenance, ResealFailed, SealEnvelope, SealedRun, SegState, SegmentKeyError, SegmentKeys,
+    SegmentReads, ShredAttestation, Stamps, StateRound, StoreDestroyed, Trimmed, UnreadableProof, Witnessed,
+    WriteResult, seal_record_payload,
+};

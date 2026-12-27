@@ -151,7 +151,7 @@ impl OpenerInterpreters {
 
 pub struct OpenerParts {
     /// The pool verifier's profile, including before a reader has a seat.
-    pub replication: logkeeper_contract::Replication,
+    pub replication: rtdb_log::physical::Replication,
     pub interpreters: OpenerInterpreters,
     pub domain: StorageDomain,
     /// The domain's units as stored, read through the node's disk cache when it has one.
@@ -188,7 +188,7 @@ pub struct DatabaseOpener {
     root_sizes: Arc<crate::root_sizes::RootSizes>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
-    replication: logkeeper_contract::Replication,
+    replication: rtdb_log::physical::Replication,
 }
 
 impl DatabaseOpener {
@@ -473,7 +473,7 @@ impl DatabaseOpener {
     /// The receipts of a database whose log has ended, up to its last record, or `None` while its log can still grow.
     /// A database that is admitted for disposal, or whose last records cannot be read, is refused.
     pub async fn ended_receipt_directory(&self, log: rtdb_log::DatabaseLog) -> Result<Option<ReceiptDirectory>> {
-        use logkeeper_proto::{EndCause, Head};
+        use rtdb_log::physical::{EndCause, Head};
         use opener_step::{Ended, Standing};
 
         let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
@@ -494,14 +494,14 @@ impl DatabaseOpener {
 
     /// Opens a database for reads from the supplied head and its selected replay base.
     pub async fn reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         root_store: &UnitStore,
     ) -> Result<WriterHandle> {
         self.reader_state_at_head(log, head, root_store).await.map(WriterHandle::new)
     }
 
     pub(crate) async fn reader_state_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         root_store: &UnitStore,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
@@ -512,13 +512,13 @@ impl DatabaseOpener {
 
     /// Opens a read-only database at a head register's cut, including the fenced prefix of an awake head.
     pub async fn recorded_reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<WriterHandle> {
         self.recorded_reader_state_at_head(log, head).await.map(WriterHandle::new)
     }
 
     pub(crate) async fn recorded_reader_state_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
@@ -538,7 +538,7 @@ impl DatabaseOpener {
     /// retryable published point. Only a verified winner is returned.
     pub async fn writerless_boundary(
         &self, log: rtdb_log::DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
-    ) -> Result<logkeeper_contract::Checkpoint> {
+    ) -> Result<rtdb_log::physical::Checkpoint> {
         let mut reader = self.recorded_reader_state_at_head(log.clone(), observed.head.clone()).await?;
         reader.writerless_boundary(&log, observed).await
     }
@@ -563,7 +563,7 @@ impl DatabaseOpener {
     /// Opens a read-only database at a checked `Head::Ended` with a retained root, refreshing all lineage
     /// erase and custody revocation masks before returning. Refuses databases already admitted for disposal (F13-9).
     pub async fn sealed_reader_at_head(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<WriterHandle> {
         self.terminal_reader(log, head, TerminalRead::RetainedOnly).await
     }
@@ -571,7 +571,7 @@ impl DatabaseOpener {
     /// Replays an ended member's checked final prefix into a read-only attachment. Refuses databases already
     /// admitted for disposal (F13-9).
     pub async fn ended_member_reader(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<WriterHandle> {
         self.terminal_reader(log, head, TerminalRead::EndedMember).await
     }
@@ -579,7 +579,7 @@ impl DatabaseOpener {
     /// Replays an ended log to its checked End and publishes the erase it still owes its fork family. It publishes nothing
     /// once the database's masking mark is closed.
     pub async fn finish_ended_erasure(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> {
         let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::no_writer)?;
         let mut database = self.terminal_core(log.clone(), head, TerminalRead::EndedMember).await?;
@@ -587,14 +587,14 @@ impl DatabaseOpener {
     }
 
     async fn terminal_reader(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         read: TerminalRead,
     ) -> Result<WriterHandle> {
         self.terminal_core(log, head, read).await.map(WriterHandle::new)
     }
 
     async fn terminal_core(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         read: TerminalRead,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
@@ -673,7 +673,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     }
 
     async fn collect(
-        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> {
         self.reclaim.collect(&self.domain_floor(), log, head).await
     }
@@ -780,7 +780,7 @@ mod tests {
 
         async fn collect(
             &self, _: &Arc<dyn DomainFloor>, _: &rtdb_log::DatabaseLog,
-            _: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+            _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         ) -> Result<()> {
             unreachable!()
         }
@@ -827,7 +827,7 @@ mod tests {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let base = cell.storage;
-        let profile = logkeeper_contract::Replication::LocalSingleKeeper;
+        let profile = rtdb_log::physical::Replication::LocalSingleKeeper;
         let opener = DatabaseOpener::new(OpenerParts {
             replication: profile,
             interpreters: base.interpreters,
@@ -854,7 +854,7 @@ mod tests {
         assert_eq!(writer.options().staging_stock_bytes, 12345);
         assert_eq!(writer.options().flush_max_age, Duration::from_secs(7));
         assert_eq!(base.reader_state(DATABASE).await.unwrap().segment_log().replication(),
-            logkeeper_contract::Replication::Standard);
+            rtdb_log::physical::Replication::Standard);
     }
 
     #[tokio::test]
@@ -911,7 +911,7 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
     }
 
     async fn open_reader(
-        &self, log: rtdb_log::DatabaseLog, head: logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<ReplayReader> {
         self.reader_state_at_head(log, head, self.store()).await.map(ReplayReader)
     }

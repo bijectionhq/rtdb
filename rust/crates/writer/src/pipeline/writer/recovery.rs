@@ -18,7 +18,7 @@ mod recovery_w36_step;
 pub(in crate::pipeline) use cursor::{Claim as HeadClaim, Opening as LogOpening, Serving};
 
 use rtdb_value::error::public;
-use {logkeeper_contract::BatchSeal, logkeeper_proto::{Cause, Unknown, UnknownCause, WriteFailure}};
+use rtdb_log::physical::{BatchSeal, Cause, Unknown, UnknownCause, WriteFailure};
 use rtdb_log::{ends::SettledEnd, seat::RecoveryError, segment_log::SeatedLog};
 
 use super::*;
@@ -67,11 +67,11 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
 /// sealed segment and says nothing below a wake. The loss that bore a database is checked against its predecessor's end
 /// before the seal (`rtdb_log::seat::Seat::seal_hot`).
 pub(in crate::pipeline) fn opened_from(
-    log: &rtdb_log::DatabaseLog, oldest: &logkeeper_proto::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
+    log: &rtdb_log::DatabaseLog, oldest: &rtdb_log::physical::SegmentRef, image: &rtdb_fold_persisted::durable_roots::ColdImage,
 ) -> Result<cursor::Opening> {
     let predecessor = &oldest.genesis.predecessor;
     let woken = match predecessor {
-        logkeeper_proto::Predecessor::Segment { .. } => None,
+        rtdb_log::physical::Predecessor::Segment { .. } => None,
         _ => Some(crate::recovery::names(predecessor, image) == Some(true)),
     };
     let database = DatabaseId::from_uuid(log.database());
@@ -660,7 +660,7 @@ impl Writes<'_> {
                 self.withdraw_writer();
                 no_writer()
             }
-            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_proto::Cause::Unreachable),
+            SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(rtdb_log::physical::Cause::Unreachable),
             SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, rtdb_log::write_error),
             SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
                 | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead | SeatRecoveryStep::Proceed(_) => {
@@ -1107,7 +1107,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::{Arc, Mutex};
 
-        use logkeeper_proto::{Next, SealEnvelope, Sealed};
+        use rtdb_log::physical::{Next, SealEnvelope, Sealed};
         use rtdb_log::{PoolLog, seat::test_support::{AckRewrite, InterceptAck}};
 
         use crate::pipeline::tests::put;
@@ -1175,7 +1175,7 @@ mod tests {
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
         let denied = db.writes().settlement_refused(Cause::StorageDenied {
-            access: logkeeper_proto::StorageAccess::Read, object: "packet".into(),
+            access: rtdb_log::physical::StorageAccess::Read, object: "packet".into(),
         }).await;
         assert_eq!(denied.code, rtdb_blob::error::PERMISSION_DENIED);
         assert_eq!(denied.context["object"], "packet");
@@ -1316,7 +1316,7 @@ mod tests {
         use std::collections::VecDeque;
         use std::sync::Mutex;
 
-        use logkeeper_proto::{Heads, Next, SealEnvelope, Sealed};
+        use rtdb_log::physical::{Heads, Next, SealEnvelope, Sealed};
         use rtdb_log::{
             PoolLog,
             seat::test_support::{AckRewrite, InterceptAck},
@@ -1324,7 +1324,7 @@ mod tests {
         use crate::pipeline::tests::put;
         use crate::test_support::{Cell, DATABASE};
 
-        use logkeeper_contract::KeeperId;
+        use rtdb_log::physical::KeeperId;
 
         async fn decide(db: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<Append> {
             let mut writes = Vec::new();
@@ -1394,7 +1394,7 @@ mod tests {
             let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
             let five_digest = prepared.frame_digest(1);
             let five_at = Lsn(start.0 + 1);
-            let expectation = logkeeper_proto::AppendExpectation::for_records(origin.id, start, &packet).unwrap();
+            let expectation = rtdb_log::physical::AppendExpectation::for_records(origin.id, start, &packet).unwrap();
             if holders.len() == 2 {
                 script.lock().unwrap().push_back(AckRewrite::TruncateQuorum);
             }
@@ -1412,7 +1412,7 @@ mod tests {
             let observer = cell.logs.handle(0);
             let recovered = expectation.settle(&observer, &observer, &origin, cell.logs.verifier().as_ref()).await.unwrap();
             match recovered {
-                logkeeper_proto::AppendSettlement::Admitted(batch) => {
+                rtdb_log::physical::AppendSettlement::Admitted(batch) => {
                     assert!(installed);
                     let verifier = cell.logs.verifier();
                     assert_eq!(expectation.authenticated_position(&origin, &batch, five_at, verifier.as_ref()).unwrap(),
@@ -1420,12 +1420,12 @@ mod tests {
                     assert!(expectation.authenticated_position(&origin, &batch, Lsn(start.0 - 1), verifier.as_ref()).is_err());
                     assert_eq!(db_b.state().frame_digests(five_at, five_at).as_deref(), Some(five_digest.as_slice()));
                 }
-                logkeeper_proto::AppendSettlement::Excluded { through } => {
+                rtdb_log::physical::AppendSettlement::Excluded { through } => {
                     assert!(!installed);
                     assert_eq!(through.0 + 1, start.0);
                 }
-                logkeeper_proto::AppendSettlement::Lost(_) => panic!("no loss declared"),
-                logkeeper_proto::AppendSettlement::Undecided => panic!("a successor is installed"),
+                rtdb_log::physical::AppendSettlement::Lost(_) => panic!("no loss declared"),
+                rtdb_log::physical::AppendSettlement::Undecided => panic!("a successor is installed"),
             }
             assert!(db_a.writes().recover_writer().await.is_err());
             assert_eq!(db_b.writes().tx_status(&first[1].key).await.unwrap().basis.position(), two);

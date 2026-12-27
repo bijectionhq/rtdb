@@ -3,7 +3,7 @@
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use bijection_effects::{Monotonic, Pause, Tick};
-use logkeeper_contract::{Lsn};
+use rtdb_log::physical::{Lsn};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;
@@ -26,7 +26,7 @@ impl rtdb_erasure::ParkedFloorReader for TestParkedFloor {
     async fn retention_floor(
         &self,
         log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
         self.0.retention_floor(log, head, witnessed).await
@@ -98,7 +98,7 @@ impl DomainReclaim for TestCollection {
 
     async fn collect(
         &self, floor: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> {
         self.domain.collect(floor, log, head).await
     }
@@ -518,7 +518,7 @@ impl Cell {
             objects,
         }));
         let storage = DatabaseOpener::new(OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            replication: rtdb_log::physical::Replication::Standard,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain,
             units: units.clone(),

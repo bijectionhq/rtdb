@@ -1,4 +1,4 @@
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{FreshCut, FreshProbe};

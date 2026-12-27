@@ -3,7 +3,7 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
-use {logkeeper_contract::HeadVersion, logkeeper_proto::{Heads, Next, SegmentReads, Sealed}};
+use rtdb_log::physical::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_typed_model::model::COUNT;
@@ -2122,7 +2122,7 @@ async fn an_atomic_add_changes_its_counter_column_and_dates_the_census_by_its_co
     let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         cell.logs.set_time(keeper_ts);
-        let upper = keeper_ts + i64::try_from(logkeeper_law::ClockBounds::DEFAULT.max_behind_us).unwrap();
+        let upper = keeper_ts + i64::try_from(rtdb_log::ClockBounds::DEFAULT.max_behind_us).unwrap();
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
         assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
         let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10)]);
@@ -2296,7 +2296,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // A keeper that lost its media witnesses 20_000 while the first batch is still in flight; the second staged batch
     // must clamp to 50_000.
-    cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
+    cell.logs.replace_keeper(rtdb_log::physical::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
     let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("expected append plan") };
@@ -3704,7 +3704,7 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 
 #[tokio::test]
 async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
-    use logkeeper_proto::Cause;
+    use rtdb_log::physical::Cause;
     use logkeeper_testkit::FaultLog;
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -3756,7 +3756,7 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
 
 #[tokio::test]
 async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
-    use {logkeeper_contract::Lsn, logkeeper_proto::Cause};
+    use rtdb_log::physical::{Lsn, Cause};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
     use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -3780,7 +3780,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
     assert!(seal.last < voted && voted < head);
 
     let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE, logkeeper_contract::Replication::Standard);
+    let archive = Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
     let successor = archive.retired(Lsn(u64::MAX)).await.unwrap().pop().unwrap();
     cell.plant(&successor, Bytes::from_static(b"damaged")).await;
     assert!(archive.seals_after(seal.last, head, MAX_LINKS).await.is_err());
@@ -3823,7 +3823,7 @@ async fn a_short_page_does_not_restart_the_quorum_link_budget() {
 
 #[tokio::test]
 async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
@@ -3868,7 +3868,7 @@ async fn unavailable_links_allow_only_independently_verified_votes_at_the_origin
 
 #[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
-    use logkeeper_proto::WriteFailure;
+    use rtdb_log::physical::WriteFailure;
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3881,7 +3881,7 @@ async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
-    faults.inject(LogCall::Read, WriteFailure::Definite(logkeeper_proto::Cause::NotFound));
+    faults.inject(LogCall::Read, WriteFailure::Definite(rtdb_log::physical::Cause::NotFound));
     let (receipt, recent) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
     let recent = recent.unwrap();
     assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
@@ -4284,7 +4284,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let (typed, seal) = typed.await.unwrap().unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
     let seal = frame_sealed_exactly(seal, typed.basis.position());
-    assert!(seal.holds(logkeeper_contract::Lsn(plain.basis.position())), "one batch holds both frames");
+    assert!(seal.holds(rtdb_log::physical::Lsn(plain.basis.position())), "one batch holds both frames");
 }
 
 #[tokio::test]
@@ -4660,7 +4660,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat never says that the epoch was not handed off");
 
     let claimed = cell.logs.handle(2)
-        .seal(logkeeper_proto::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
+        .seal(rtdb_log::physical::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
     assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's seal elsewhere leaves this database handed off");
@@ -4668,7 +4668,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
 
 #[tokio::test]
 async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -4697,7 +4697,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
+    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
     writer.seat_lifecycle().open_writer(won).await.unwrap();
@@ -4707,7 +4707,7 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
 
 #[tokio::test]
 async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
-    use logkeeper_proto::{UnknownCause, WriteFailure};
+    use rtdb_log::physical::{UnknownCause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
@@ -4805,18 +4805,18 @@ async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_com
 }
 
 /// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
-fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
+fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64) -> rtdb_log::physical::BatchSeal {
     let exact = exact.expect("the seal of the batch holding the cut");
     let seal = exact.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
     assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
-    assert!(seal.holds(logkeeper_contract::Lsn(position)), "the batch holds the cut");
+    assert!(seal.holds(rtdb_log::physical::Lsn(position)), "the batch holds the cut");
     seal
 }
 
 /// The seal of a submit's Exact evidence, after checking that its frame proof opens the submit's own frame, at
 /// `position`, under that seal.
-fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> logkeeper_contract::BatchSeal {
+fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> rtdb_log::physical::BatchSeal {
     let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
     exact.verify().expect("the frame opens under its batch's seal");
     let at = exact.position().unwrap();
@@ -4855,7 +4855,7 @@ async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
         let request = submission(&cell, &leader, retry, vec![], ops);
         let receipt = submit(&mut leader, epoch, request).await;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        follower.catch_up_to(logkeeper_contract::Lsn(receipt.basis.position())).await.unwrap();
+        follower.catch_up_to(rtdb_log::physical::Lsn(receipt.basis.position())).await.unwrap();
     }
 
     let head = leader.head();
@@ -6093,7 +6093,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
 /// both resolutions empty, and a follower that resumes past one would keep the row.
 #[tokio::test(start_paused = true)]
 async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_must_name() {
-    use logkeeper_proto::SealEnvelope;
+    use rtdb_log::physical::SealEnvelope;
     use rtdb_fold_persisted::{durable_roots::ColdRoot, persisted::history::ForkFrom};
 
     for declared in [false, true] {

@@ -43,7 +43,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, Result};
@@ -330,7 +330,7 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoopCollection {
 
     async fn collect(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::DatabaseLog,
-        _: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        _: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> { Ok(()) }
     async fn run_erasures(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &rtdb_log::KeeperTime, _: Uuid) -> Result<()> { Ok(()) }
     async fn owe_root(&self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> { Ok(()) }
@@ -413,7 +413,7 @@ impl DifferentialCell {
             },
         )));
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            replication: rtdb_log::physical::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),

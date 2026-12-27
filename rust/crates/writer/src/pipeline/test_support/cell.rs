@@ -7,7 +7,7 @@ use rtdb_fold_persisted::domain_reclaim::{DisposalProgress, DomainFloor, DomainR
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use logkeeper_contract::Lsn;
+use rtdb_log::physical::Lsn;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;
@@ -334,7 +334,7 @@ impl Cell {
         );
         let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            replication: rtdb_log::physical::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: domain_units.clone(),
@@ -356,7 +356,7 @@ impl Cell {
         }).expect("fresh root cache");
         let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
-            replication: logkeeper_contract::Replication::Standard,
+            replication: rtdb_log::physical::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: faulty_units,
@@ -490,7 +490,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     async fn retention_floor(
         &self,
         log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
         witnessed: rtdb_domain::lapse::WitnessedLower,
     ) -> Result<rtdb_log::restorable_floor::RestorableFloor> {
         self.0.retention_floor(log, head, witnessed).await
@@ -549,7 +549,7 @@ impl DomainReclaim for FixtureCollection {
 
     async fn collect(
         &self, _: &Arc<dyn DomainFloor>, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
+        head: &rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> {
         self.reach.collect(&self.passes, log, head).await
     }

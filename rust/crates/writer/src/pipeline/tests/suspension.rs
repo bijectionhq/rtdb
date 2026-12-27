@@ -151,7 +151,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
 
 #[tokio::test]
 async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_incident() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();

@@ -8,7 +8,9 @@ use rtdb_history::attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef};
 use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
-use {logkeeper_contract::{Checkpoint, Generation, HeadVersion, KeyDigest, Lsn, NO_ROOT, root_digest}, logkeeper_proto::{Head, Cause, Versioned, WriteFailure}};
+use rtdb_log::physical::{
+    Checkpoint, Generation, HeadVersion, KeyDigest, Lsn, NO_ROOT, root_digest, Head, Cause, Versioned, WriteFailure,
+};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -49,7 +51,7 @@ pub struct ParkImage<'a> {
     pub database: uuid::Uuid,
     pub epoch: rtdb_value::coord::WriterEpoch,
     pub root: &'a RootRef,
-    pub segment: logkeeper_contract::SegmentId,
+    pub segment: rtdb_log::physical::SegmentId,
     /// The hold that the parking writer has on the log.
     pub generation: Generation,
     /// The committed cut of `root`, in the segment of `generation`. It names `root` by its digest.
@@ -111,8 +113,8 @@ impl MoveCut {
 
 /// The control data selected by an exact writer Park.
 pub enum ParkControl {
-    Suspension { expected: logkeeper_contract::HeadVersion, standing: bytes::Bytes },
-    Move { expected: logkeeper_contract::HeadVersion, id: uuid::Uuid, envelope: bytes::Bytes },
+    Suspension { expected: rtdb_log::physical::HeadVersion, standing: bytes::Bytes },
+    Move { expected: rtdb_log::physical::HeadVersion, id: uuid::Uuid, envelope: bytes::Bytes },
 }
 
 impl ColdParked {

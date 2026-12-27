@@ -1722,7 +1722,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
 
 #[tokio::test]
 async fn a_flush_links_the_applied_frame_digests_while_keeper_reads_lag() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -2178,7 +2178,7 @@ async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
 
 #[tokio::test]
 async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3428,7 +3428,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 
 #[tokio::test]
 async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -3451,7 +3451,7 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
 
 #[tokio::test]
 async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();
@@ -4805,7 +4805,7 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     assert!(matches!(reclamation.collect_disposed(&log).await.unwrap(), DisposalProgress::Remaining { .. }));
     let receipt = settled_disposal(&cell, DATABASE).await;
     assert_eq!(receipt.end, ended.end().0);
-    assert!(matches!(keys.get(&last.genesis.log_ref, last.id).await, Err(logkeeper_proto::SegmentKeyError::Punctured)));
+    assert!(matches!(keys.get(&last.genesis.log_ref, last.id).await, Err(rtdb_log::physical::SegmentKeyError::Punctured)));
     assert!(records.log_retirement(DATABASE).await.unwrap().is_gone());
 }
 
@@ -6401,7 +6401,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
 #[tokio::test]
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use logkeeper_proto::{Head, Heads as _, Next, Sealed};
+    use rtdb_log::physical::{Head, Heads as _, Next, Sealed};
     use crate::recovery::Won;
 
     let cell = Cell::new();
@@ -6419,7 +6419,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let current = log.head().await.unwrap();
     let Head::Sealed { .. } = current.value else { panic!("expected cold head"); };
-    let Sealed::Hot { head, writer } = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
+    let Sealed::Hot { head, writer } = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() else {
         panic!("expected hot seal");
     };
     let root = cell.logs.image_of(DATABASE, &current).await;
@@ -6671,7 +6671,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let time = grant.time.assigned().unwrap();
     assert_eq!(position, spec.next);
     assert_eq!(time, witnessed.upper());
-    assert!(time.0 >= seed.not_durable_before(position, logkeeper_contract::Replication::Standard, 0).unwrap());
+    assert!(time.0 >= seed.not_durable_before(position, rtdb_log::physical::Replication::Standard, 0).unwrap());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 //! The field of [`CutRoot`] is private to this module, so nothing outside it parks the head on a root that
 //! [`FlushWriter::cut_root`] did not cut.
 
-use logkeeper_contract::root_digest;
+use rtdb_log::physical::root_digest;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, StoredRoots, publication::put_cold};
 
 use super::*;
@@ -28,9 +28,9 @@ impl std::ops::Deref for CutRoot {
 impl CutRoot {
     /// This root on `fence`, a checkpoint of the fenced end that names no root yet. The evidence of a checkpoint proves the
     /// end and its chain, and says nothing of the root that it names.
-    pub(in crate::pipeline) fn on(&self, fence: logkeeper_contract::Checkpoint) -> Result<ColdImage> {
+    pub(in crate::pipeline) fn on(&self, fence: rtdb_log::physical::Checkpoint) -> Result<ColdImage> {
         let root = ColdRoot::Root(self.0.clone());
-        let checkpoint = logkeeper_contract::Checkpoint { opaque_root_digest: root_digest(&root.encode()?), ..fence };
+        let checkpoint = rtdb_log::physical::Checkpoint { opaque_root_digest: root_digest(&root.encode()?), ..fence };
         ColdImage::of(&root, rtdb_log::RootBasis::Checkpoint(Box::new(checkpoint)))
     }
 

@@ -274,7 +274,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 
 #[tokio::test]
 async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
-    use logkeeper_proto::{Cause, WriteFailure};
+    use rtdb_log::physical::{Cause, WriteFailure};
     use logkeeper_testkit::{FaultLog, LogCall};
 
     let cell = Cell::new();

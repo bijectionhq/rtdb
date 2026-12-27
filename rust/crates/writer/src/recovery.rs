@@ -2,7 +2,10 @@
 
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
-use {logkeeper_contract::{BatchSeal, Checkpoint, HeadVersion, Lsn, Member, SegmentId, root_digest}, logkeeper_proto::{Head, Predecessor, Cause, SegmentRef, Versioned, Writer}};
+use rtdb_log::physical::{
+    BatchSeal, Checkpoint, HeadVersion, Lsn, Member, SegmentId, root_digest, Head, Predecessor, Cause, SegmentRef,
+    Versioned, Writer,
+};
 use rtdb_log::{
     DatabaseLog, ProvenRoot, RootBasis, RootReadBack, RootedCheckpoint, log_anomaly, write_anomaly,
     segment_continuity::SegmentContinuation,
@@ -117,7 +120,7 @@ impl Way {
         Ok(Self { version: head.version, segments: vec![segment] })
     }
 
-    fn segment(&self, id: logkeeper_contract::SegmentId) -> Option<&SegmentRef> {
+    fn segment(&self, id: rtdb_log::physical::SegmentId) -> Option<&SegmentRef> {
         self.segments.iter().find(|segment| segment.id == id)
     }
 }
@@ -214,7 +217,7 @@ pub async fn newest_rooted(store: &UnitStore, database: Uuid, segment: SegmentId
 }
 
 /// The proof of the root of `checkpoint`. `None`: its object is gone, because a newer root replaced it.
-pub(crate) async fn proven_unless_replaced(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> logkeeper_proto::ReadResult<Option<ProvenRoot>> {
+pub(crate) async fn proven_unless_replaced(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> rtdb_log::physical::ReadResult<Option<ProvenRoot>> {
     let read = ProvenRoot::of_checkpoint(roots, checkpoint).await;
     let gone = matches!(read, Err(Cause::NotFound));
     recovery_w41_step::proven_root(read, gone)
@@ -279,7 +282,7 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 /// Establish the anchor without relying on any older genesis still being
 /// readable. In particular this must precede every subtraction from base. Only here can this log
 /// show another replication policy: one log has one policy, so further down another one is damage.
-fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_proto::SegmentGenesis) -> Result<()> {
+fn check_anchor(log: &DatabaseLog, genesis: &rtdb_log::physical::SegmentGenesis) -> Result<()> {
     let verifier = log.verifier.as_ref();
     rtdb_log::same_policy(verifier, &genesis.members)?;
     if !rtdb_log::log_address::names(&genesis.log_ref, &log.db) || !genesis.well_formed_with_replication(verifier.now().replication())
@@ -311,7 +314,7 @@ fn extend_tail(tail: &mut FencedTail<SegmentRef>, older: &SegmentRef, end: Lsn) 
 
 /// Check a boundary supplied independently of the replay walk.
 pub(crate) fn check_boundary_image(
-    log: &DatabaseLog, genesis: &logkeeper_proto::SegmentGenesis, image: &ColdImage,
+    log: &DatabaseLog, genesis: &rtdb_log::physical::SegmentGenesis, image: &ColdImage,
 ) -> Result<()> {
     check_anchor(log, genesis)?;
     check_fenced_image(log, genesis, image)
@@ -323,7 +326,7 @@ pub(crate) fn check_boundary_image(
 /// belonging only to the empty segment. A retained earlier checkpoint or
 /// birth image keeps its own chain in that case.
 fn check_fenced_image(
-    log: &DatabaseLog, genesis: &logkeeper_proto::SegmentGenesis, image: &ColdImage,
+    log: &DatabaseLog, genesis: &rtdb_log::physical::SegmentGenesis, image: &ColdImage,
 ) -> Result<()> {
     if genesis.verify_kept(log.verifier.as_ref()).is_err() {
         return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The covered predecessor failed verification")));
@@ -349,7 +352,7 @@ fn invalid() -> Anomaly {
 /// At a nonempty end the checkpoint supplies an independent segment
 /// header even after the original genesis has been reclaimed.
 fn check_covering_header(
-    genesis: &logkeeper_proto::SegmentGenesis, root: Option<(BatchEnd, &Checkpoint)>,
+    genesis: &rtdb_log::physical::SegmentGenesis, root: Option<(BatchEnd, &Checkpoint)>,
     (id, base, end): (&SegmentId, &Lsn, &Lsn), members: &[Member], seal: Option<&BatchSeal>,
 ) -> Result<()> {
     if let Some((cut, cp)) = root && cut.segment == *id {
@@ -454,8 +457,8 @@ fn require_walk_root(log: &DatabaseLog, segment: &SegmentRef, image: &ColdImage,
     let predecessor = &segment.genesis.predecessor;
     if let Predecessor::Checkpoint(cp) = predecessor {
         let evidence = match cp.evidence {
-            logkeeper_contract::CheckpointEvidence::Sealed { .. } => Some(cp.verify_evidence(log.verifier.as_ref()).is_ok()),
-            logkeeper_contract::CheckpointEvidence::Committed { .. } => None,
+            rtdb_log::physical::CheckpointEvidence::Sealed { .. } => Some(cp.verify_evidence(log.verifier.as_ref()).is_ok()),
+            rtdb_log::physical::CheckpointEvidence::Committed { .. } => None,
         };
         if !recovery_step::wake_evidence(evidence) {
             return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, rtdb_log::unverified("The wake checkpoint failed verification")));
@@ -606,7 +609,7 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use {logkeeper_proto::{Head, Next, Sealed, Versioned, Writer as LogWriter}, logkeeper_contract::{HeadVersion, Lsn, NodeId, Record}};
+    use rtdb_log::physical::{Head, Next, Sealed, Versioned, Writer as LogWriter, HeadVersion, Lsn, NodeId, Record};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
     use uuid::Uuid;
@@ -614,7 +617,7 @@ mod tests {
     use super::*;
 
     async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-        match log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
+        match log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), expected, Next::Open { checkpoint: None, last_allowed: None })).await.unwrap() {
             Sealed::Hot { head, writer } => (head, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -701,17 +704,17 @@ mod tests {
         let successor = next.value.segment().unwrap();
 
         // Missing required predecessor genesis -> GENESIS_MISSING (never UNKNOWN_DATABASE).
-        faults.inject(LogCall::Predecessor, logkeeper_proto::WriteFailure::Definite(Cause::NotFound));
+        faults.inject(LogCall::Predecessor, rtdb_log::physical::WriteFailure::Definite(Cause::NotFound));
         let missing = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(missing.code, crate::errors::GENESIS_MISSING);
 
         // Punctured required predecessor genesis -> GENESIS_MISSING.
-        faults.inject(LogCall::Predecessor, logkeeper_proto::WriteFailure::Definite(Cause::Punctured));
+        faults.inject(LogCall::Predecessor, rtdb_log::physical::WriteFailure::Definite(Cause::Punctured));
         let punctured = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(punctured.code, crate::errors::GENESIS_MISSING);
 
         // Unreachable required predecessor -> LOG_UNAVAILABLE (retryable).
-        faults.inject(LogCall::Predecessor, logkeeper_proto::WriteFailure::Definite(Cause::Unreachable));
+        faults.inject(LogCall::Predecessor, rtdb_log::physical::WriteFailure::Definite(Cause::Unreachable));
         let unreachable = walk(&log, store.as_ref(), &successor).await.unwrap_err();
         assert_eq!(unreachable.code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
@@ -741,7 +744,7 @@ mod tests {
         let anchor = second.value.segment().unwrap();
 
         for refused in [Cause::NotFound, Cause::Punctured, Cause::Unreachable] {
-            faults.inject(LogCall::Predecessor, logkeeper_proto::WriteFailure::Definite(refused));
+            faults.inject(LogCall::Predecessor, rtdb_log::physical::WriteFailure::Definite(refused));
             let (root, tail) = walk(&log, store.as_ref(), &anchor).await.unwrap();
             assert_eq!(root, birth);
             assert!(tail.is_empty());

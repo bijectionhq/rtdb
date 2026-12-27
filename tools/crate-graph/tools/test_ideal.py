@@ -587,7 +587,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
     def test_crates_above_the_log_take_no_production_edge_to_logkeeper(self):
-        for src in ('rtdb-pool-feed', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server'):
+        for src in ('rtdb-writer', 'rtdb-pool-feed', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server'):
             for dst in ('logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'keyhome'):
                 for kind in (None, 'build', 'dev'):
                     with self.subTest(src=src, dst=dst, kind=kind):
@@ -606,7 +606,7 @@ class Architecture(unittest.TestCase):
 
     def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
         packages = {name: package() for name in ideal.MAP}
-        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
+        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-reclaim-ledger', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
             packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
         self.assertEqual(ideal.quarantined_edges(packages), set())
 

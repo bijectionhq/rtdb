@@ -1,6 +1,6 @@
 use rtdb_value::error::public;
 use rtdb_unit_store::unit_store::UnitStore;
-use {logkeeper_contract::{BatchSeal, Checkpoint, Lsn}, logkeeper_proto::{HeldVotes, Cause, SegmentGenesis, SegmentRef}};
+use rtdb_log::physical::{BatchSeal, Checkpoint, Lsn, HeldVotes, Cause, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
@@ -511,7 +511,7 @@ impl WriteView<'_> {
         recent: &super::recent_frames::RecentFrames,
         seat: &rtdb_log::segment_log::SeatedLog,
         at: Lsn,
-    ) -> Option<logkeeper_contract::BatchSeal> {
+    ) -> Option<rtdb_log::physical::BatchSeal> {
         match recent.proved(at) {
             Some(seal) => Some(seal),
             None => match seat.writer.committed_seal_holding(at).await {
@@ -824,9 +824,9 @@ struct PuncturePort<'r> {
     /// The archive's account of the segment.
     kept: Option<KeptRecords>,
     /// The seal of a parked segment under its own basis, which its keepers ask for.
-    sealed: Option<logkeeper_proto::NamedCheckpoint>,
+    sealed: Option<rtdb_log::physical::NamedCheckpoint>,
     /// The page whose records lose their keys now.
-    page: Option<logkeeper_proto::AcceptedPage>,
+    page: Option<rtdb_log::physical::AcceptedPage>,
 }
 
 impl PuncturePort<'_> {
@@ -917,7 +917,7 @@ struct EvidencePort<'a> {
     store: &'a UnitStore,
     domain: &'a str,
     database: Uuid,
-    replication: logkeeper_contract::Replication,
+    replication: rtdb_log::physical::Replication,
     seat: Option<&'a rtdb_log::segment_log::SeatedLog>,
     /// The writer whose recent frames are read.
     recent: Option<&'a WriteView<'a>>,

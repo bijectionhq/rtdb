@@ -86,7 +86,7 @@ use std::{
 };
 
 use sha2::{Digest, Sha256};
-use {logkeeper_contract::{Lsn, SegmentId}, logkeeper_proto::Predecessor};
+use rtdb_log::physical::{Lsn, SegmentId, Predecessor};
 use bijection_effects::Tick;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_log::SegmentLogError;
@@ -105,7 +105,7 @@ use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, U
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
-use logkeeper_contract::Lsn as LogPosition;
+use rtdb_log::physical::Lsn as LogPosition;
 use {
     rtdb_domain::scope::{DecisionScope, ScopeGrant}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::{Version, Cut as Basis}},
     rtdb_budget::memory::MemoryReservation,
@@ -181,7 +181,7 @@ pub struct PairArrival {
 pub struct PreparedMember {
     pub key: rtdb_domain::retry_identity::RetryIdentity,
     pub position: Lsn,
-    pub commitment: logkeeper_contract::Digest32,
+    pub commitment: rtdb_log::physical::Digest32,
     pub retained_charge: u64,
 }
 
@@ -708,17 +708,17 @@ impl WriterStatus {
     pub fn space_refused(&self) -> Option<Anomaly> { self.space.told() }
 
     /// The segment that the writer holds.
-    pub fn segment(&self) -> Option<logkeeper_contract::SegmentId> { Some(self.seat.as_ref()?.stand().segment.id) }
+    pub fn segment(&self) -> Option<rtdb_log::physical::SegmentId> { Some(self.seat.as_ref()?.stand().segment.id) }
 
     /// The segment for which the node should test its keys: a send was refused for want of it, or the writer owes a roll,
     /// which creates a key.
-    pub fn key_in_doubt(&self) -> Option<logkeeper_contract::SegmentId> {
+    pub fn key_in_doubt(&self) -> Option<rtdb_log::physical::SegmentId> {
         let stand = self.seat.as_ref()?.stand();
         plan_step::key_in_doubt(self.needs_reseal, stand.key_refused()).then_some(stand.segment.id)
     }
 
     /// The node used its keys for `segment`: a refusal before that says nothing any more.
-    pub fn keys_work(&self, segment: logkeeper_contract::SegmentId) {
+    pub fn keys_work(&self, segment: rtdb_log::physical::SegmentId) {
         if let Some(stand) = self.seat.as_ref().map(|seat| seat.stand()).filter(|stand| stand.segment.id == segment) {
             stand.clear_key_refused();
         }
@@ -1728,10 +1728,10 @@ enum RecoveryShipment {
 struct OwedShipment {
     due: Tick,
     shipper: rtdb_log::recovery_history::SegmentShipper,
-    segment: logkeeper_proto::SegmentRef,
-    successor: logkeeper_proto::SegmentRef,
+    segment: rtdb_log::physical::SegmentRef,
+    successor: rtdb_log::physical::SegmentRef,
     end: Lsn,
-    verifier: Arc<dyn logkeeper_contract::EvidenceVerifier>,
+    verifier: Arc<dyn rtdb_log::physical::EvidenceVerifier>,
 }
 
 /// Pure sans-IO schedule tracking predecessor segments owed to recovery history and their retry deadlines.
@@ -3653,7 +3653,7 @@ impl WriteView<'_> {
         let default = rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY.get();
         let configured = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(default, |capacity| capacity.burst_capacity().get());
-        let cap = desk_step::append_records(logkeeper_contract::MAX_APPEND_RECORDS, rtdb_log::seal_pack::MAX_RECORDS as usize);
+        let cap = desk_step::append_records(rtdb_log::physical::MAX_APPEND_RECORDS, rtdb_log::seal_pack::MAX_RECORDS as usize);
         plan_step::adaptive_burst_capacity(configured, default, MAX_ADAPTIVE_GROUP_SIZE, cap)
     }
 

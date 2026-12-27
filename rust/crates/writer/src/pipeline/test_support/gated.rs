@@ -3,7 +3,10 @@
 use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 
 use futures::future::BoxFuture;
-use {logkeeper_contract::{BatchSeal, Checkpoint, Digest32, Lsn, Record}, logkeeper_proto::{LeaseStart, Pending, ReadResult, Cause, ResealFailed, SegmentRef, Stamps, WriteFailure, WriteResult, Writer}};
+use rtdb_log::physical::{
+    BatchSeal, Checkpoint, Digest32, Lsn, Record, LeaseStart, Pending, ReadResult, Cause, ResealFailed, SegmentRef,
+    Stamps, WriteFailure, WriteResult, Writer,
+};
 use tokio::sync::{oneshot, watch};
 
 /// Holds the outcome of each append group that a [`GatedWriter`] sent, so a test decides when the group lands.
@@ -56,7 +59,7 @@ pub(crate) struct GatedWriter {
 
 impl Writer for GatedWriter {
     fn segment(&self) -> &SegmentRef { self.inner.segment() }
-    fn installed_head(&self) -> &logkeeper_proto::Versioned<logkeeper_proto::Head> { self.inner.installed_head() }
+    fn installed_head(&self) -> &rtdb_log::physical::Versioned<rtdb_log::physical::Head> { self.inner.installed_head() }
     fn ready(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let _ = self.gate.full.subscribe().wait_for(|full| !full).await;
@@ -91,7 +94,7 @@ impl Writer for GatedWriter {
         self.inner.checkpoint(through, root)
     }
     fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
-    fn settle_live(&self) -> BoxFuture<'_, logkeeper_proto::WriteResult<logkeeper_proto::LiveSettlement>> {
+    fn settle_live(&self) -> BoxFuture<'_, rtdb_log::physical::WriteResult<rtdb_log::physical::LiveSettlement>> {
         self.inner.settle_live()
     }
     fn drained(&self) -> BoxFuture<'_, ()> { self.inner.drained() }

@@ -6,7 +6,10 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
-use {logkeeper_proto::{Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned}, logkeeper_contract::{EvidenceVerifier, KeyDigest, Lsn, Record}};
+use rtdb_log::physical::{
+    Clock, Ending, Feed, Head, Heads, Maintenance, Next, HeadReads, Sealed, SegmentReads, Versioned, EvidenceVerifier,
+    KeyDigest, Lsn, Record,
+};
 use rtdb_domain::placement::{DbRef, Scope};
 use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -26,14 +29,14 @@ pub(crate) struct AppendBarrier {
 }
 
 struct GatedWriter {
-    inner: Arc<Box<dyn logkeeper_proto::Writer>>,
+    inner: Arc<Box<dyn rtdb_log::physical::Writer>>,
     barrier: Arc<AppendBarrier>,
 }
 
-impl logkeeper_proto::Writer for GatedWriter {
-    fn segment(&self) -> &logkeeper_proto::SegmentRef { self.inner.segment() }
+impl rtdb_log::physical::Writer for GatedWriter {
+    fn segment(&self) -> &rtdb_log::physical::SegmentRef { self.inner.segment() }
 
-    fn installed_head(&self) -> &logkeeper_proto::Versioned<logkeeper_proto::Head> {
+    fn installed_head(&self) -> &rtdb_log::physical::Versioned<rtdb_log::physical::Head> {
         self.inner.installed_head()
     }
 
@@ -41,59 +44,59 @@ impl logkeeper_proto::Writer for GatedWriter {
         &self,
         at: Lsn,
         records: Vec<Record>,
-        start: logkeeper_proto::LeaseStart,
-    ) -> logkeeper_proto::WriteResult<logkeeper_proto::Pending> {
+        start: rtdb_log::physical::LeaseStart,
+    ) -> rtdb_log::physical::WriteResult<rtdb_log::physical::Pending> {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
             return self.inner.append(at, records, start);
         }
-        let expected = logkeeper_proto::AppendExpectation::for_records(
+        let expected = rtdb_log::physical::AppendExpectation::for_records(
             self.segment().id,
             at,
             &records,
-        ).ok_or(logkeeper_proto::WriteFailure::Definite(logkeeper_proto::Cause::Malformed))?;
+        ).ok_or(rtdb_log::physical::WriteFailure::Definite(rtdb_log::physical::Cause::Malformed))?;
         let barrier = Arc::clone(&self.barrier);
         let writer = Arc::clone(&self.inner);
         let append = tokio::spawn(async move {
             barrier.entered.notify_one();
             barrier.release.notified().await;
-            writer.append(at, records, logkeeper_proto::LeaseStart::none())?.await
+            writer.append(at, records, rtdb_log::physical::LeaseStart::none())?.await
         });
-        Ok(logkeeper_proto::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
+        Ok(rtdb_log::physical::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
     }
 
-    fn ready(&self) -> logkeeper_proto::BoxFuture<'_, ()> { self.inner.ready() }
+    fn ready(&self) -> rtdb_log::physical::BoxFuture<'_, ()> { self.inner.ready() }
 
-    fn checkpoint(&self, through: Lsn, root: logkeeper_contract::Digest32)
-        -> logkeeper_proto::ReadResult<logkeeper_contract::Checkpoint> {
+    fn checkpoint(&self, through: Lsn, root: rtdb_log::physical::Digest32)
+        -> rtdb_log::physical::ReadResult<rtdb_log::physical::Checkpoint> {
         self.inner.checkpoint(through, root)
     }
 
-    fn committed_seal(&self, through: Lsn) -> logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal> {
+    fn committed_seal(&self, through: Lsn) -> rtdb_log::physical::ReadResult<rtdb_log::physical::BatchSeal> {
         self.inner.committed_seal(through)
     }
 
-    fn committed_seal_holding(&self, at: Lsn) -> logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal> {
+    fn committed_seal_holding(&self, at: Lsn) -> rtdb_log::physical::ReadResult<rtdb_log::physical::BatchSeal> {
         self.inner.committed_seal_holding(at)
     }
 
-    fn stamps(&self) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<logkeeper_proto::Stamps>> {
+    fn stamps(&self) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<rtdb_log::physical::Stamps>> {
         self.inner.stamps()
     }
 
     fn settle_live(
         &self,
-    ) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::WriteResult<logkeeper_proto::LiveSettlement>> {
+    ) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::WriteResult<rtdb_log::physical::LiveSettlement>> {
         self.inner.settle_live()
     }
 
-    fn drained(&self) -> logkeeper_proto::BoxFuture<'_, ()> { self.inner.drained() }
+    fn drained(&self) -> rtdb_log::physical::BoxFuture<'_, ()> { self.inner.drained() }
 
     fn crowded(&self) -> bool { self.inner.crowded() }
 
     fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
 
-    fn reseal(self: Box<Self>, checkpoint: Option<logkeeper_contract::Checkpoint>)
-        -> logkeeper_proto::BoxFuture<'static, std::result::Result<Box<dyn logkeeper_proto::Writer>, logkeeper_proto::ResealFailed>> {
+    fn reseal(self: Box<Self>, checkpoint: Option<rtdb_log::physical::Checkpoint>)
+        -> rtdb_log::physical::BoxFuture<'static, std::result::Result<Box<dyn rtdb_log::physical::Writer>, rtdb_log::physical::ResealFailed>> {
         let writer = Arc::into_inner(self.inner).expect("the test reseals without an outstanding append");
         writer.reseal(checkpoint)
     }
@@ -148,7 +151,7 @@ impl CellLogs {
     }
 
     /// Replaces `keeper` with one that lost its media and whose clock reads `micros`, which may lie before the cell's.
-    pub fn replace_keeper(&self, keeper: logkeeper_contract::KeeperId, micros: i64) {
+    pub fn replace_keeper(&self, keeper: rtdb_log::physical::KeeperId, micros: i64) {
         self.keepers.replace_keeper(keeper, micros);
     }
 
@@ -191,7 +194,7 @@ impl CellLogs {
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let claims = self.keepers.claims(log.log_node());
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope())
@@ -217,8 +220,8 @@ impl CellLogs {
     pub fn unwitnessed_keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         struct UnreachableClock;
         impl Clock for UnreachableClock {
-            fn witness<'a>(&'a self, _scope: &'a logkeeper_contract::GroupRef) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
-                Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) })
+            fn witness<'a>(&'a self, _scope: &'a rtdb_log::physical::GroupRef) -> rtdb_log::physical::BoxFuture<'a, rtdb_log::physical::ReadResult<rtdb_log::physical::Witnessed>> {
+                Box::pin(async { Err(rtdb_log::physical::Cause::Unreachable) })
             }
         }
         let mut log = self.observer(db_id);
@@ -280,7 +283,7 @@ impl CellLogs {
         if let Head::Sealed { cut, .. } = &current.value {
             let log = self.observer(db_id);
             let end = Next::End(Ending::Closed { expected_end: cut.through, memo: bytes::Bytes::new() });
-            current = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
+            current = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), current.version, end)).await.map_err(write_anomaly)?.into_head();
         }
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current))
     }
@@ -335,7 +338,7 @@ impl CellLogs {
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
     pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.writer_on_with_grant(db_id, node, log, None).await
     }
@@ -344,14 +347,14 @@ impl CellLogs {
         &self, db_id: Uuid, node: u8, log: Arc<L>, grant: Option<rtdb_writer::SeatGrant>,
     ) -> Result<WriterHandle>
     where
-        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: rtdb_log::physical::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let log = self.database_log(log, db_id);
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let mut won = match current.value.clone() {
             Head::Sealed { .. } => {
-                let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 let root = self.storage.parent_roots().image_of_head(&log.db, &current).await?.ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
@@ -362,7 +365,7 @@ impl CellLogs {
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.store.as_ref(), db_id, segment).await?
                     .map(|published| published.into_checkpoint());
-                let sealed = log.heads().seal(logkeeper_proto::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
+                let sealed = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), current.version, Next::Open { checkpoint, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }

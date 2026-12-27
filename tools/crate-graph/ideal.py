@@ -335,7 +335,7 @@ LOGKEEPER_INTERFACE = {
 }
 LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
-} - {'rtdb-writer'} | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
+} | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
 def points_upward(src, dst):
