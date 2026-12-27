@@ -25464,6 +25464,7 @@ rust/crates/maintenance/src/key_tables.rs	add_sections	shell	stores the sections
 rust/crates/maintenance/src/key_tables.rs	carried	shell	constructs the runs of a file whose sections were stored before
 rust/crates/maintenance/src/key_tables.rs	carried_keys	shell	carry_step::carries decides for each key that an input advertises
 rust/crates/maintenance/src/key_tables.rs	carrier	shell	section_step::is_original, earlier and later decide; looks the events up in each output
+rust/crates/maintenance/src/key_tables.rs	carry_sections	shell	Checks carry_step::none_lacks for each carried key and attaches its runs only after read_carried returns the complete set
 rust/crates/maintenance/src/key_tables.rs	certified	shell	certifies the record of a job that says so
 rust/crates/maintenance/src/key_tables.rs	derived	shell	constructs the runs of a file without a section
 rust/crates/maintenance/src/key_tables.rs	empty	shell	constructs a run without a section and admits its memory
@@ -25481,8 +25482,10 @@ rust/crates/maintenance/src/key_tables.rs	publish_outputs	shell	key_tables_w35_s
 rust/crates/maintenance/src/key_tables.rs	put_output	shell	writes data and metadata under the pager of their format and publishes the keys of a unit last
 rust/crates/maintenance/src/key_tables.rs	put_section	shell	stores the section through put_section_object and names it by its key
 rust/crates/maintenance/src/key_tables.rs	put_section_object	shell	stores the bytes through put_unit and copies what the store answered into the record; open callees: put_unit (unit-store/src/unit_store.rs)
+rust/crates/maintenance/src/key_tables.rs	read_carried	shell	Initializes one run per output, reads advertised sections under cancellation and abandons the key on a missing object before publication
 rust/crates/maintenance/src/key_tables.rs	refused_form	shell	names a refused graduation and blames the unread inputs
 rust/crates/maintenance/src/key_tables.rs	repeated_version	shell	turns the refusal of a repeated version into one that names the inputs
+rust/crates/maintenance/src/key_tables.rs	route_section	shell	Charges each open section, applies unerased and groups entries by carrier before extending the output runs
 rust/crates/maintenance/src/key_tables.rs	store	shell	charges the copy, joins the held sections and stores them through put_section
 rust/crates/maintenance/src/key_tables.rs	store_output	shell	key_tables_w35_step::fallback_form gives the form; normalizes one output, stores it and describes the file
 rust/crates/maintenance/src/key_tables.rs	store_past	shell	carry_step::run_to_store decides which run is stored

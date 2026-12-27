@@ -2331,7 +2331,7 @@ class TransactionShellTests(ShellCase):
             ("an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)",
              "FileSection::Missing => {\n                missing += 1;", ("FileSection::Missing => {",)),
             ("compaction opens each selected run or discards the partial input before repair",
-             "else { continue 'keys };\n", ("else { continue };\n",)),
+             "input.cap(), &self.memory).await? else { return Ok(None) };", ("input.cap(), &self.memory).await? else { continue };",)),
             ("compaction opens each selected run or discards the partial input before repair",
              "if !carry_step::none_lacks(&lacks) { continue; }\n", ("",)),
             ("the runs that a file holds of its sections go to the store until the decision says that they fit",

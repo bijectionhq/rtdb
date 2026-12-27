@@ -224,45 +224,57 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, files: &mut [publication::File], routing: (&[Option<Written>], usize), names: &ObjectAllocator,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        let (written, fallback) = routing;
-        let keys = self.carried_keys(job);
-        'keys: for key in keys {
+        for key in self.carried_keys(job) {
             let lacks: Vec<_> = job.inputs.iter().map(|input| matches!(file_section(input.trie(), &key), FileSection::Missing)).collect();
             if !carry_step::none_lacks(&lacks) { continue; }
-            let mut carried = Vec::with_capacity(files.len());
-            for _ in files.iter() {
-                let mut runs = SectionRuns::carried(&self.memory);
-                runs.extend(key.clone(), Section::default())?;
-                carried.push(runs);
-            }
-            for input in &job.inputs {
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
-                match file_section(input.trie(), &key) {
-                    FileSection::Predates | FileSection::Missing => continue,
-                    FileSection::Advertised(objects) => for object in objects {
-                        let Some(section) = read_section(&self.store, object, &key, input.cap(), &self.memory).await?
-                            else { continue 'keys };
-                        let mut opened = Admission::read(&self.memory)?;
-                        opened.charge(section.read_bytes())?;
-                        let section = match job.mask.as_deref() {
-                            Some(mask) => unerased(&section, &key, mask)?,
-                            None => section,
-                        };
-                        let mut parts = vec![Vec::new(); files.len()];
-                        for entry in section.into_entries() {
-                            parts.get_mut(carrier(&entry, written, fallback))
-                                .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry);
-                        }
-                        for (runs, part) in carried.iter_mut().zip(parts) { runs.extend(key.clone(), Section::new(part))?; }
-                        drop(opened);
-                        store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
-                    },
-                }
-            }
+            let Some(carried) = self.read_carried(job, &key, files.len(), routing, cancellation).await? else { continue };
             for (file, runs) in files.iter_mut().zip(carried) {
                 file.sections.extend(runs.finish(&self.store, names).await?);
             }
         }
+        Ok(())
+    }
+
+    /// Keep a key's runs private until every advertised object has been read.
+    async fn read_carried(
+        &self, job: &CompactionJob, key: &SectionKey, outputs: usize, routing: (&[Option<Written>], usize),
+        cancellation: &CancellationToken,
+    ) -> Result<Option<Vec<SectionRuns>>> {
+        let mut carried = Vec::with_capacity(outputs);
+        for _ in 0..outputs {
+            let mut runs = SectionRuns::carried(&self.memory);
+            runs.extend(key.clone(), Section::default())?;
+            carried.push(runs);
+        }
+        for input in &job.inputs {
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            let FileSection::Advertised(objects) = file_section(input.trie(), key) else { continue };
+            for object in objects {
+                let Some(section) = read_section(&self.store, object, key, input.cap(), &self.memory).await? else { return Ok(None) };
+                self.route_section(section, key, job.mask.as_deref(), routing, &mut carried)?;
+                store_past_limit(&mut carried.iter_mut().collect::<Vec<_>>(), &self.memory, &self.store).await?;
+            }
+        }
+        Ok(Some(carried))
+    }
+
+    fn route_section(
+        &self, section: Section, key: &SectionKey, mask: Option<&LineageErasures>, routing: (&[Option<Written>], usize),
+        carried: &mut [SectionRuns],
+    ) -> Result<()> {
+        let (written, fallback) = routing;
+        let mut opened = Admission::read(&self.memory)?;
+        opened.charge(section.read_bytes())?;
+        let section = match mask {
+            Some(mask) => unerased(&section, key, mask)?,
+            None => section,
+        };
+        let mut parts = vec![Vec::new(); carried.len()];
+        for entry in section.into_entries() {
+            parts.get_mut(carrier(&entry, written, fallback))
+                .ok_or_else(|| crate::invalid("An index entry belongs to no output of its merge"))?.push(entry);
+        }
+        for (runs, part) in carried.iter_mut().zip(parts) { runs.extend(key.clone(), Section::new(part))?; }
         Ok(())
     }
 
