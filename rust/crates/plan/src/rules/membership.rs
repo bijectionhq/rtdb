@@ -30,7 +30,8 @@ pub(crate) fn failing_candidates_apart(query: &Arc<Relation>, ids: &mut Ids) -> 
     } else {
         (Arc::clone(input), None)
     };
-    finish_mark(query, input, output, marked, mark, above)
+    let Some(projected) = finish_mark(input, output, marked, mark, above)? else { return Ok(None) };
+    Ok(Some(Rewrite::to(query, Arc::new(projected))))
 }
 
 fn place_candidates(
@@ -72,13 +73,13 @@ fn retained_arguments(arguments: &[(usize, Expr)], kept: &[Expr], comparison: &E
 }
 
 fn finish_mark(
-    query: &Arc<Relation>, input: &Relation, output: &crate::Field, marked: Arc<Relation>, mark: Option<Expr>, above: Vec<Expr>,
-) -> Result<Option<Rewrite>> {
+    input: &Relation, output: &crate::Field, marked: Arc<Relation>, mark: Option<Expr>, above: Vec<Expr>,
+) -> Result<Option<Relation>> {
     let Some(listed) = Expr::any_of(mark.into_iter().chain(above).collect()) else { return Ok(None) };
     let listed = if listed.data_type() == output.data_type { listed } else { Expr::Coalesce(vec![listed, Expr::Literal(Value::Null)]) };
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: output.clone(), expr: listed }]).collect();
-    Ok(Some(Rewrite::to(query, Arc::new(marked.project(expressions)?))))
+    marked.project(expressions).map(Some)
 }
 
 fn id_domain(data_type: &LogicalType) -> Option<IdDomain> {
