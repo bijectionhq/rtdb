@@ -4,7 +4,7 @@
 The proofs read safe Rust. Unsafe code can break any of them, so each shipped
 site is trusted by name. `unsafe_sites.tsv` has one row for each shipped file
 that holds some: its sites by kind, the premise it rests on (`PREMISES`) and
-why it stands. The premises are stated in Bijection's
+why it stands. The premises are stated in RTDB's
 `verification/assumptions.md`. This check reads the sources, compiles nothing
 and refuses
 
@@ -27,8 +27,7 @@ Tests, benchmarks, examples, build scripts, `vendor/` and items that only Verus
 compiles are not read. The check reads text: an `unsafe` that a macro of another
 crate writes is not seen.
 
-The file is the same in RTDB and Logkeeper, and each has its own
-register beside it. `--list` prints the sites, `--self-test` runs the controls.
+`--list` prints the sites, `--self-test` runs the controls.
 """
 
 import argparse
@@ -195,7 +194,8 @@ def spelled(found):
 def refusals(texts, packages, rows, assumptions):
     """`texts` by path, `packages` as `(directory, roots)`, and the register's rows."""
     out = []
-    held = {path: sites(text) for path, text in texts.items() if "unsafe" in text or "no_mangle" in text}
+    held = {path: sites(text) for path, text in texts.items()
+            if any(token in text for token in ("unsafe", "no_mangle", "export_name", "link_section"))}
     held = {path: found for path, found in held.items() if found}
     for path, found in sorted(held.items()):
         for line, kind, said in found:
@@ -212,8 +212,9 @@ def refusals(texts, packages, rows, assumptions):
             out.append(f"{REGISTER.name}: {path} holds no unsafe code")
         if premise not in PREMISES:
             out.append(f"{REGISTER.name}: {path}: {premise} is not a premise")
-    if assumptions is not None:
-        out += [f"assumptions.md does not state {premise}" for premise in PREMISES if f"| `{premise}` |" not in assumptions]
+    for premise in PREMISES:
+        if not re.search(rf"^\| `{premise}` \|[ \t]*[^\s|][^\n|]*\|[ \t]*$", assumptions, re.M):
+            out.append(f"assumptions.md does not state {premise}")
     bases = sorted((directory for directory, _ in packages), key=len, reverse=True)
     members = {}
     for path in texts:
@@ -272,8 +273,10 @@ def self_test():
     body = f"{allow}fn read(p: *const u8) -> u8 {{\n{said}    unsafe {{ *p }}\n}}\n"
     row = {"a/src/os.rs": ["block=1", "unsafe-os", "a call"]}
 
+    assumptions = "\n".join(f"| `{name}` | A contract. |" for name in PREMISES)
+
     def judge(texts, rows=None):
-        return refusals(texts, [("a", ["a/src/lib.rs"])], rows or {}, None)
+        return refusals(texts, [("a", ["a/src/lib.rs"])], rows or {}, assumptions)
 
     admitted = {
         "a closed crate": ({"a/src/lib.rs": forbid}, None),
@@ -293,6 +296,8 @@ def self_test():
         "a pointer type": ({"a/src/lib.rs": forbid + "type F = unsafe extern \"C\" fn(u8);\n"}, None),
     }
     refused = {
+        "a bare export name": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[export_name = "f"] fn f() {}'}, None),
+        "a bare link section": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[link_section = ".data"] static X: u8 = 0;'}, None),
         "an open crate": ({"a/src/lib.rs": "fn f() {}\n"}, None),
         "deny where nothing is unsafe": ({"a/src/lib.rs": deny}, None),
         "a site without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, None),
@@ -315,9 +320,10 @@ def self_test():
     for name, (texts, rows) in refused.items():
         if not judge(texts, rows):
             raise SystemExit(f"unsafe sites self-test: {name} was admitted")
-    if not refusals({"a/src/lib.rs": forbid}, [("a", ["a/src/lib.rs"])], {}, "no table"):
-        raise SystemExit("unsafe sites self-test: a premise without a statement was admitted")
-    print(f"unsafe sites self-test: PASS ({len(refused) + 1} refused, {len(admitted)} admitted)")
+    for table in ("no table", assumptions.replace("A contract.", "", 1)):
+        if not refusals({"a/src/lib.rs": forbid}, [("a", ["a/src/lib.rs"])], {}, table):
+            raise SystemExit("unsafe sites self-test: a premise without a statement was admitted")
+    print(f"unsafe sites self-test: PASS ({len(refused) + 2} refused, {len(admitted)} admitted)")
 
 
 def main():
@@ -336,7 +342,9 @@ def main():
                 print(f"{path}:{line}\t{kind}\t{'stated' if said else 'NOT STATED'}")
         return None
     rows = register(REGISTER.read_text(encoding="utf-8"))
-    assumptions = ASSUMPTIONS.read_text(encoding="utf-8") if ASSUMPTIONS.is_file() else None
+    if not ASSUMPTIONS.is_file():
+        raise SystemExit(f"unsafe sites: missing {ASSUMPTIONS.name}")
+    assumptions = ASSUMPTIONS.read_text(encoding="utf-8")
     refused = refusals(texts, packages, rows, assumptions)
     if refused:
         print(f"{len(refused)} refusals", *refused, sep="\n")
