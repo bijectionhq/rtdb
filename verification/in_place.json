@@ -12972,11 +12972,13 @@
         "rtdb_cell::node_dues::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::destroy_late_result_action": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::dispose_waited_since": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+        "rtdb_cell::node_dues::node_dues_step::drained_stage": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::follow_up_uuid_matches": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::import_window_eligible": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::late_birth_checks_import": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::maintenance_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::pin_expiry_action": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+        "rtdb_cell::node_dues::node_dues_step::restore_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::restore_incident_due": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::row_expiry_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::staging_preparing_lapsed": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -13717,6 +13719,12 @@
           "find": "pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {\n    same && !survives\n}",
           "replace": "pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {\n    same\n}"
         },
+        "cell_drained_stage": {
+          "function": "rtdb_cell::node_dues::node_dues_step::drained_stage",
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "if closed { Ok((observed, failure)) } else { Err(failure) }",
+          "replace": "if closed { Ok((observed, None)) } else { Err(failure) }"
+        },
         "cell_drop_decided": {
           "function": "rtdb_cell::lifecycle::pool_heads_step::drop_decided",
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -13992,6 +14000,12 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh && !moving\n}",
           "replace": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh\n}"
+        },
+        "cell_restore_collection": {
+          "function": "rtdb_cell::node_dues::node_dues_step::restore_collection",
+          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+          "find": "    due && !elsewhere",
+          "replace": "    due || !elsewhere"
         },
         "cell_resume_open": {
           "function": "rtdb_cell::lifecycle::pool_heads_step::resume_open",

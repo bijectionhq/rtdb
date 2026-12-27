@@ -279,3 +279,22 @@ pub fn destroy_late_result_action(held_late_empty: bool, elsewhere: bool) -> Des
         DestroyLateAction::Done
     }
 }
+
+/// Only an outstanding demand without another owner may arm a local collection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!due || elsewhere),
+))]
+pub(super) fn restore_collection(due: bool, elsewhere: bool) -> bool {
+    due && !elsewhere
+}
+
+/// Durable closure allows discard to proceed even if the last drain failed.
+/// Preserve the drain error for the log on success or for the caller on refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        closed ==> out == Ok::<(T, Option<E>), Option<E>>((observed, failure)),
+        !closed ==> out == Err::<(T, Option<E>), Option<E>>(failure),
+))]
+pub(super) fn drained_stage<T, E>(observed: T, closed: bool, failure: Option<E>) -> Result<(T, Option<E>), Option<E>> {
+    if closed { Ok((observed, failure)) } else { Err(failure) }
+}

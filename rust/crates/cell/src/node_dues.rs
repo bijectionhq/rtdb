@@ -10,8 +10,8 @@ use logkeeper_contract::{Head, Refusal, Versioned};
 use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
-use rtdb_fork_staging::staging::{ForkStagingPhase, staging_pending};
-use rtdb_store::register::{Cell, Db, Millis, Pool};
+use rtdb_fork_staging::staging::{ForkStaging, ForkStagingPhase, staging_pending};
+use rtdb_store::register::{Cell, Db, Identified, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
 use uuid::Uuid;
 
@@ -261,30 +261,39 @@ pub(crate) async fn restore_segment_collections(
         Ok(page) => page,
         Err(error) => return timers.finish_collection_pass(pass, Err(error)).await,
     };
-    futures::future::join_all(databases.into_iter().map(|database| async move {
-        let db = match database {
-            Ok(database) => Db(database),
-            Err(error) => {
-                tracing::warn!(code = %error.code, "Invalid segment demand name");
-                return;
-            }
-        };
-        let restore = async {
-            if !records.segment_collection_due(db.0).await?
-                || member_pool(registers, cell, pool, db).await?.is_some()
-            {
-                return Ok(());
-            }
-            arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await
-        };
-        // Cleanup is fenced by both tags. Fire checks its own current claim.
-        match logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, restore).await.ok_or(()) {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(%db, code = %error.code, "Could not restore segment collection"),
-            Err(_) => tracing::warn!(%db, "Segment collection nomination timed out"),
-        }
+    futures::future::join_all(databases.into_iter().map(|database| {
+        restore_segment_demand(clock, records, registers, cell, pool, database)
     })).await;
     timers.finish_collection_pass(pass, Ok(next)).await
+}
+
+async fn restore_segment_demand(
+    clock: &dyn logkeeper_effects::Monotonic,
+    records: &rtdb_reclaim_ledger::collection::CollectionRecords<'_>,
+    registers: &DueStore, cell: &Cell, pool: &Pool, database: Result<Uuid>,
+) {
+    use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
+    let db = match database {
+        Ok(database) => Db(database),
+        Err(error) => {
+            tracing::warn!(code = %error.code, "Invalid segment demand name");
+            return;
+        }
+    };
+    let restore = async {
+        let due = records.segment_collection_due(db.0).await?;
+        let elsewhere = due && member_pool(registers, cell, pool, db).await?.is_some();
+        if node_dues_step::restore_collection(due, elsewhere) {
+            arm_member_drops(registers, cell, pool, db, db, &[DueKind::Collect]).await?;
+        }
+        Ok::<(), Anomaly>(())
+    };
+    // Cleanup is fenced by both tags. Fire checks its own current claim.
+    match logkeeper_effects::within(clock, BUCKET_REVIEW_EVERY, restore).await {
+        Some(Ok(())) => {}
+        Some(Err(error)) => tracing::warn!(%db, code = %error.code, "Could not restore segment collection"),
+        None => tracing::warn!(%db, "Segment collection nomination timed out"),
+    }
 }
 
 /// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`PoolLog`], and [`LifecycleActs`].
@@ -952,24 +961,39 @@ impl PoolDueWork for NodePoolDueWork {
             stages.settle_identified(&observed).await?;
             return Ok(FireOutcome::Done);
         }
-        if observed.value.deadline().is_some() {
+        if !matches!(observed.value, ForkStagingPhase::Finished) {
+            let Some(settled) = self.drain_staging(child, attempt, &stages, &observed.value).await? else {
+                return Ok(FireOutcome::Done);
+            };
+            observed = settled;
+        }
+        self.finish_staging(child, &stages, observed).await
+    }
+}
+
+impl NodePoolDueWork {
+    async fn drain_staging(
+        &self, child: Db, attempt: Uuid, stages: &ForkStaging, phase: &ForkStagingPhase,
+    ) -> Result<Option<Identified<ForkStagingPhase>>> {
+        if phase.deadline().is_some() {
             let log = self.log.database(child.0);
             let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
-        if !matches!(observed.value, ForkStagingPhase::Finished) {
-            let visit = stages.drain(attempt, self.databases.opener().store().as_ref()).await;
-            let Some(settled) = stages.observe_identified(attempt).await? else {
-                return Ok(FireOutcome::Done);
-            };
-            if !settled.value.is_logically_closed() {
-                return Err(visit.err().unwrap_or_else(staging_pending));
-            }
-            if let Err(error) = visit {
-                tracing::warn!(%child, %attempt, code = %error.code.name, "Fork settlement deferred after durable closure");
-            }
-            observed = settled;
+        let visit = stages.drain(attempt, self.databases.opener().store().as_ref()).await;
+        let Some(settled) = stages.observe_identified(attempt).await? else { return Ok(None) };
+        let closed = settled.value.is_logically_closed();
+        let (settled, deferred) = node_dues_step::drained_stage(settled, closed, visit.err())
+            .map_err(|error| error.unwrap_or_else(staging_pending))?;
+        if let Some(error) = deferred {
+            tracing::warn!(%child, %attempt, code = %error.code.name, "Fork settlement deferred after durable closure");
         }
+        Ok(Some(settled))
+    }
+
+    async fn finish_staging(
+        &self, child: Db, stages: &ForkStaging, observed: Identified<ForkStagingPhase>,
+    ) -> Result<FireOutcome> {
         // A claimed discard must finish under its own order, including birth verification.
         // Attached children and attempts without a disposition confer no head-drop authority.
         if let Some(rtdb_cell_registers::records::ForkDisposition::Discarding { order, target }) =
@@ -1320,23 +1344,27 @@ impl NodeDueExecutor {
     async fn dispose_head(&self, db: Db, head: Versioned<Head>, since: Millis) -> Result<FireOutcome> {
         match crate::head_evidence::feed_end(&head)? {
             Some(HeadEnd::Dropped | HeadEnd::Decided(_) | HeadEnd::Split { .. }) => {
-                self.end_family(db).await?;
-                match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
-                    Ok(ended) => match self.work.dispose(ended).await? {
-                        None => Ok(FireOutcome::Done),
-                        Some(at) => Ok(FireOutcome::Later { at }),
-                    },
-                    Err(error)
-                        if error.is(&Kind::Incorrect(IncorrectKind::NotEnded))
-                            && self.registers.control_records().dropped(&self.pool, db).await?.is_none() =>
-                    {
-                        Ok(FireOutcome::Superseded)
-                    }
-                    Err(error) => Err(error),
-                }
+                self.dispose_terminal(db, head).await
             }
             None => self.look_at_unended(db, since).await,
             Some(HeadEnd::Lost { .. }) => Ok(FireOutcome::Superseded),
+        }
+    }
+
+    async fn dispose_terminal(&self, db: Db, head: Versioned<Head>) -> Result<FireOutcome> {
+        self.end_family(db).await?;
+        match LogEnded::read(self.registers.directory().shared(), &self.cell, db.0, &head).await {
+            Ok(ended) => match self.work.dispose(ended).await? {
+                None => Ok(FireOutcome::Done),
+                Some(at) => Ok(FireOutcome::Later { at }),
+            },
+            Err(error)
+                if error.is(&Kind::Incorrect(IncorrectKind::NotEnded))
+                    && self.registers.control_records().dropped(&self.pool, db).await?.is_none() =>
+            {
+                Ok(FireOutcome::Superseded)
+            }
+            Err(error) => Err(error),
         }
     }
 

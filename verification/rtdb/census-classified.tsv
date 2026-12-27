@@ -7848,12 +7848,16 @@ rust/crates/cell/src/node_dues.rs	close_fork_edge	shell	passes the call to the c
 rust/crates/cell/src/node_dues.rs	close_fork_edge_attempt	shell	passes the call to the collection
 rust/crates/cell/src/node_dues.rs	collect	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	collect_follow_up	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	collect_fork_staging	shell	Checks preparing deadlines with staging_preparing_lapsed and sends nonfinished attempts through drain_staging before settlement.
 rust/crates/cell/src/node_dues.rs	confirmed_time	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	destroy_frames	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	destroy_frames_early	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	destroy_frames_late	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	dispose	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	dispose_head	shell	Routes the checked feed_end to terminal disposal, the unended lookup or the superseded loss response.
 rust/crates/cell/src/node_dues.rs	dispose_registers	shell	passes the call to the disposal
+rust/crates/cell/src/node_dues.rs	dispose_terminal	shell	Ends the family, passes the LogEnded witness to disposal and rechecks the drop register on NotEnded.
+rust/crates/cell/src/node_dues.rs	drain_staging	shell	Closes expired admission at the keeper lower bound, drains, then passes the reread and drain error to drained_stage.
 rust/crates/cell/src/node_dues.rs	drive_frame_drops	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	drive_history_writer	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	drive_local_head_drops	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
@@ -7863,6 +7867,7 @@ rust/crates/cell/src/node_dues.rs	end_restore	shell	thin node-dues wrapper deleg
 rust/crates/cell/src/node_dues.rs	erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	erase_target_position	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	erased_models	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	finish_staging	shell	Executes the recorded discard, closes the discarded edge and leaves settlement pending while physical obligations remain.
 rust/crates/cell/src/node_dues.rs	fire_after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	fire_after_erase_non_writer	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	fire_awake	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
@@ -7897,6 +7902,8 @@ rust/crates/cell/src/node_dues.rs	place_kind	shell	thin node-dues wrapper delega
 rust/crates/cell/src/node_dues.rs	raise_late_surfaces	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	require_base_erase_follow_up	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	restore_advice	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
+rust/crates/cell/src/node_dues.rs	restore_segment_collections	shell	Lists one bounded lease page, joins the demand repairs and finishes the pass with its continuation or listing error.
+rust/crates/cell/src/node_dues.rs	restore_segment_demand	shell	Reads demand and placement and arms Collect through restore_collection within the review period.
 rust/crates/cell/src/node_dues.rs	resume_archive	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	retire_routers_at_writer	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	retirement_ready	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
