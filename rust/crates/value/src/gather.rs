@@ -138,21 +138,30 @@ pub proof fn a_sum_forgets_the_order<H>(by: Hashing<H>, a: Tree<H>, b: Tree<H>)
     vstd::seq_lib::lemma_fold_left_permutation(one, other, by.add, 0u32);
 }
 
+/// Successful head reads and both combination steps agree with the same hash model.
+pub open spec fn implements_hash<T: Node, E, S: Fn(&T) -> Result<Gather, E>, F: Fn(u32, u32) -> u32, A: Fn(u32, u32) -> u32>(
+    says: S, fold: F, add: A, by: Hashing<T::Head>,
+) -> bool {
+    &&& forall|node: &T, said: Result<Gather, E>| #[trigger] call_ensures(says, (node,), said) && said is Ok
+        ==> said->Ok_0 == (by.says)(node.tree().head)
+    &&& forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(fold, (hash, member), next)
+        ==> next == (by.fold)(hash, member)
+    &&& forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(add, (hash, member), next)
+        ==> next == (by.add)(hash, member)
+}
+
 } // verus!
 
 /// The hash of a value. `says` reads a head or refuses it, and `fold` and `add` take one more member into a hash.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(by): Ghost<Hashing<T::Head>>
     requires
+        exists|by: Hashing<T::Head>| #[trigger] implements_hash::<T, E, S, F, A>(says, fold, add, by),
         forall|node: &T| #[trigger] call_requires(says, (node,)),
-        forall|node: &T, said: Result<Gather, E>| #[trigger] call_ensures(says, (node,), said) && said is Ok
-            ==> said->Ok_0 == (by.says)(node.tree().head),
         forall|hash: u32, member: u32| #[trigger] call_requires(fold, (hash, member)),
-        forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(fold, (hash, member), next) ==> next == (by.fold)(hash, member),
         forall|hash: u32, member: u32| #[trigger] call_requires(add, (hash, member)),
-        forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(add, (hash, member), next) ==> next == (by.add)(hash, member),
     ensures
-        out matches Ok(hash) ==> hash == gathered(by, value.tree()),
+        forall|by: Hashing<T::Head>| #[trigger] implements_hash::<T, E, S, F, A>(says, fold, add, by)
+            ==> (out matches Ok(hash) ==> hash == gathered(by, value.tree())),
         out matches Err(refusal) ==> exists|node: &T| #[trigger] call_ensures(says, (node,), Err(refusal)),
     decreases value.tree(),
 ))]
@@ -178,23 +187,20 @@ where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: F
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             many == value.tree().members.len(), at <= many,
-            (by.says)(value.tree().head) == if ordered { Gather::Fold } else { Gather::Sum },
-            hash == run(by, if ordered { by.fold } else { by.add }, value.tree().members, at as int),
+            exists|by: Hashing<T::Head>| #[trigger] implements_hash::<T, E, S, F, A>(says, fold, add, by),
             forall|node: &T| #[trigger] call_requires(says, (node,)),
-            forall|node: &T, said: Result<Gather, E>| #[trigger] call_ensures(says, (node,), said) && said is Ok
-                ==> said->Ok_0 == (by.says)(node.tree().head),
             forall|hash: u32, member: u32| #[trigger] call_requires(fold, (hash, member)),
-            forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(fold, (hash, member), next) ==> next == (by.fold)(hash, member),
             forall|hash: u32, member: u32| #[trigger] call_requires(add, (hash, member)),
-            forall|hash: u32, member: u32, next: u32| #[trigger] call_ensures(add, (hash, member), next) ==> next == (by.add)(hash, member),
+            forall|by: Hashing<T::Head>| #[trigger] implements_hash::<T, E, S, F, A>(says, fold, add, by) ==> {
+                &&& (by.says)(value.tree().head) == if ordered { Gather::Fold } else { Gather::Sum }
+                &&& hash == run(by, if ordered { by.fold } else { by.add }, value.tree().members, at as int)
+            },
         decreases many - at,
     ))]
     while at < many {
         let one = value.member(at);
         #[cfg(verus_keep_ghost)]
         proof! { crate::tree::member_decreases(value.tree(), at as int); }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(by) }
         let said = gather(&one, says, fold, add);
         let member = match said {
             Ok(member) => member,
