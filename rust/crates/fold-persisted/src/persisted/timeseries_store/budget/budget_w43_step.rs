@@ -42,3 +42,29 @@ pub(super) fn revised_total(held: usize, removed: usize, added: usize) -> Option
         None => None,
     }
 }
+
+/// A saturated counter cannot be debited without recounting its survivors.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if held < usize::MAX { Some(held) } else { None },
+))]
+pub(super) fn exact_charge(held: usize) -> Option<usize> {
+    if held == usize::MAX { None } else { Some(held) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if held == usize::MAX || removed > held { None }
+           else { Some(capped(held - removed + added)) },
+))]
+pub(super) fn catalog_delta(held: usize, removed: usize, added: usize) -> Option<usize> {
+    if let Some(bytes) = exact_charge(held) {
+        revised_total(bytes, removed, added)
+    } else {
+        None
+    }
+}
+
+/// An edit time is live exactly while its version still has an event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !has_event))]
+pub(super) fn orphaned_time(has_event: bool) -> bool {
+    !has_event
+}

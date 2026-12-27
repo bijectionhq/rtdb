@@ -76,6 +76,7 @@
     "proof::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::laws::root_admission": "verification/verus/w8_ffc_steps/laws.rs",
+    "proof::store_step::has_registrations": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_row_count_fits_u32": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -1163,6 +1164,23 @@
         {
           "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
           "function": "with_masks_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-store-step-has-registrations": {
+      "defect": "Treats the first registered table as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "has_registrations",
           "category": "postcondition not satisfied"
         }
       ]

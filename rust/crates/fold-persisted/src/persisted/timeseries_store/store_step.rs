@@ -318,3 +318,8 @@ pub fn settled_edit_is_sound(
         is_valid
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 0))]
+pub(super) fn has_registrations(count: usize) -> bool {
+    count != 0
+}

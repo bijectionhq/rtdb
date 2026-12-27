@@ -11,6 +11,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::budget_w43_step::orphaned_time": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::catalog_delta": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::exact_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
     "proof::budget_w43_step::revised_total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
     "proof::budget_w43_step::route_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
     "proof::laws::install_manifest": "verification/verus/w43_a15_steps/laws.rs",
@@ -18,6 +21,57 @@
     "proof::laws::reject_shortfall": "verification/verus/w43_a15_steps/laws.rs"
   },
   "controls": {
+    "fold-budget-w43-step-orphaned-time": {
+      "defect": "Prunes edit times of surviving versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "find": "    !has_event\n",
+          "replace": "    has_event\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "function": "orphaned_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-budget-w43-step-catalog-delta": {
+      "defect": "Credits removed series and debits new series.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "find": "revised_total(bytes, removed, added)",
+          "replace": "revised_total(bytes, added, removed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "function": "catalog_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-budget-w43-step-exact-charge": {
+      "defect": "Debits a saturated counter as though it were exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "find": "if held == usize::MAX { None } else { Some(held) }",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "function": "exact_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w43-a15-revised-total": {
       "defect": "Accepts a removal larger than the held charge.",
       "mutate": [

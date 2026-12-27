@@ -141,7 +141,7 @@ impl SeriesCatalog {
     pub(super) fn index(&self) -> &InstantSeriesManifest { &self.index }
     pub(super) fn stored(&mut self) { self.pending = OrdMap::new(); }
     pub(super) fn held_bytes(&self) -> usize {
-        if self.index.is_empty() { 0 } else { self.index.catalog_bytes() }
+        step::resident_bytes(self.index.is_empty(), self.index.catalog_bytes())
     }
 
     fn child(&self, prefix: Path) -> Result<Link> {

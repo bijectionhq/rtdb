@@ -30,6 +30,7 @@
     "proof::join_read_step::ends_answer": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::directed": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
     "proof::join_read_step::is_over_account": "rust/crates/typed-model/src/query/join_read/join_read_step.rs",
+    "proof::series_catalog_step::resident_bytes": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::is_filled": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::exceeds_width": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::is_full": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
@@ -38,6 +39,7 @@
     "proof::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+    "proof::values_step::directory_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::values_step::is_committed": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::values_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::values_step::read_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
@@ -269,6 +271,23 @@
         }
       ]
     },
+    "fold-series-catalog-step-resident-bytes": {
+      "defect": "Charges an empty index for its manifest header.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "find": "if empty { 0 } else { charge }",
+          "replace": "charge"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
+          "function": "resident_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c01_catalog_is_filled": {
       "defect": "An empty node is opened.",
       "mutate": [
@@ -401,6 +420,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
           "function": "may_append_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-values-step-directory-cut": {
+      "defect": "Advances a floor-only header with the checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "find": "if tables { through } else { 0 }",
+          "replace": "through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "function": "directory_cut",
           "category": "postcondition not satisfied"
         }
       ]

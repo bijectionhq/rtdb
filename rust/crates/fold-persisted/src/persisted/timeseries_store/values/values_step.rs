@@ -69,3 +69,11 @@ pub(super) fn is_same_cut(empty: bool, at: u64, through: u64) -> bool {
 pub(super) fn reaches_all(named: usize, stored: usize) -> bool {
     named == stored
 }
+
+/// A floor without tables has no value origins, so its header stays at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if tables { through } else { 0u64 },
+))]
+pub(super) fn directory_cut(tables: bool, through: u64) -> u64 {
+    if tables { through } else { 0 }
+}

@@ -10,7 +10,7 @@ mod budget_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod budget_w43_step;
 use budget_step::{directory_bytes, is_projected, total};
-use budget_w43_step::{ROUTE, revised_total, route_bytes};
+use budget_w43_step::{ROUTE, catalog_delta, exact_charge, orphaned_time, route_bytes};
 
 fn named(lengths: &[usize]) -> usize {
     total(root_charge(RootPart::NamedEntry), lengths)
@@ -58,7 +58,7 @@ impl InstantSeriesManifest {
     pub(super) fn retire_before(&mut self, floor: Version) {
         // A capped sum has lost the excess. Subtract only from an exact
         // total, otherwise price the survivors once after removing the prefix.
-        let mut remaining = (self.feed_bytes != usize::MAX).then_some(self.feed_bytes);
+        let mut remaining = exact_charge(self.feed_bytes);
         for (&at, edits) in self.events.clone().range(..floor) {
             for edit in edits.values() {
                 remaining = remaining.and_then(|held| held.checked_sub(edit_bytes(edit, is_projected(at.0, self.value_through))));
@@ -90,7 +90,7 @@ impl InstantSeriesManifest {
 
     pub(super) fn prune_edit_times(&mut self) {
         for &key in self.edit_times.clone().keys() {
-            if !self.events.contains_key(&key.1) { self.edit_times.remove(&key); }
+            if orphaned_time(self.events.contains_key(&key.1)) { self.edit_times.remove(&key); }
         }
     }
 
@@ -140,7 +140,7 @@ impl InstantSeriesManifest {
             if let Some(store) = old.series.get(key) { removed = root_add(removed, series_bytes(key, store)); }
             if let Some(store) = self.series.get(key) { added = root_add(added, series_bytes(key, store)); }
         }
-        if old.catalog_bytes != usize::MAX && let Some(bytes) = revised_total(old.catalog_bytes, removed, added) {
+        if let Some(bytes) = catalog_delta(old.catalog_bytes, removed, added) {
             self.catalog_bytes = bytes;
         } else {
             self.recount_catalog();

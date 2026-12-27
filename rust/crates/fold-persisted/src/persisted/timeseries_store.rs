@@ -863,7 +863,7 @@ impl InstantSeriesManifest {
     /// The newest erase at or above the feed floor that took a sample of `table`.
     pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).map(|marks| Version(marks.newest())) }
 
-    pub fn has_tables(&self) -> bool { !self.registered_tables.is_empty() }
+    pub fn has_tables(&self) -> bool { store_step::has_registrations(self.registered_tables.len()) }
 
     pub fn erased(&self) -> &ErasedTables { &self.erased }
 

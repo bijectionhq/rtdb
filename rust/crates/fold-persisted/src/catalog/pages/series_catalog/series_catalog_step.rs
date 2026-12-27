@@ -88,3 +88,11 @@ pub(super) fn prefix_mask(depth: u16, index: u16) -> u8 {
     let end = depth as u32;
     if end <= first { 0 } else if end >= first + 8 { 255 } else { 255u8 << (first + 8 - end) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    empty ==> out == 0,
+    !empty ==> out == charge,
+))]
+pub(super) fn resident_bytes(empty: bool, charge: usize) -> usize {
+    if empty { 0 } else { charge }
+}

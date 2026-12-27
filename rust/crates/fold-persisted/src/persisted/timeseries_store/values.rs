@@ -247,7 +247,7 @@ impl InstantSeriesManifest {
 
     // A floor alone has no value origins. Give its header a stable cut.
     fn projection_cut(&self, through: Version) -> u64 {
-        if self.has_tables() { through.0 } else { 0 }
+        values_step::directory_cut(self.has_tables(), through.0)
     }
 
     pub(crate) fn check_value_cut(&self, through: Version) -> Result<()> {

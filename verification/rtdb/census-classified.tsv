@@ -13866,6 +13866,7 @@ rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	combine	shell	wri
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	covers	shell	compares the masked prefix and delegates depth containment to the radix step
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	fetch	shell	holds the scratch charge across the store read and rejects oversized metadata
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	forget	shell	removes the link from both indexes and the pending pages
+rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	held_bytes	shell	Supplies manifest emptiness and the catalog charge to resident_bytes.
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install	shell	hands records to the decoder and registers each extent name once before directory installation
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	install_parts	shell	joins an overflow leaf and registers its part names in order
 rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs	join	shell	opens consecutive parts and extends compatible chunks under extends_directory and after_chunk
@@ -16490,19 +16491,21 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_manifest_cre
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_manifest_versions	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_registered_block	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	versioned_at	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
-rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	catalog_bytes	shell	adds the prices of the tables, the series and the marks by store_step
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	catalog_bytes	shell	Uses root_add to combine the fixed and resident catalog charges.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	charge_edits	shell	budget_step::is_projected decides; adds the new edits
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	edit_bytes	shell	budget_step::total and sample_bytes price the parts; reads the length of a projected value from its reference
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	fixed_bytes	shell	Combines the manifest header, feed and route_bytes charge using root_add.
-rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	manifest_and_table_changes	shell	Accumulates the old and new header, table and erase charges over the changed keys.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	mark_bytes	shell	Looks up the table marks and charges the table and erase spans through root_charge and root_add.
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	prune_edit_times	shell	Removes the edit-time keys that orphaned_time identifies from event membership.
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	recount_catalog	shell	Folds the table, series and erase charges into the resident total with root_add.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	recount_feed	shell	budget_step::is_projected decides; adds every retained edit
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	require_room	shell	store_step::root_excess decides; words the refusal
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	retain_addresses	shell	keeps what the caller admits and counts the feed again
-rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	retire_before	shell	Removes events below the supplied floor and debits each edit at its projected or resident price.
-rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	revised_bytes	shell	Collects changed series charges and maps a shortfall from revised_total to the catalog error.
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	retire_before	shell	Debits retired events from exact_charge and recounts the surviving feed when the debit has no exact result.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	sample_bytes	shell	budget_step::directory_bytes and store_step price the parts
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	series_bytes	shell	Passes the name charge and the block routes priced by route_bytes to reserved_bytes.
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	table_changes	shell	Accumulates old and new table and erase charges over the changed keys with root_add.
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	update_catalog	shell	Collects changed charges and installs the catalog_delta result or recounts when it returns None.
 rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs	address	shell	Hashes the record kind and length-prefixed key fields in wire order.
 rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs	block_id	shell	Supplies the series key and creation version to the catalog address encoder.
 rust/crates/fold-persisted/src/persisted/timeseries_store/records.rs	changed	shell	Projects the affected key from each ordered map difference.
