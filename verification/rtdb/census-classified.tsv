@@ -23204,8 +23204,8 @@ rust/crates/log/src/database_scope.rs	control_annex	shell	thin async I/O shell d
 rust/crates/log/src/database_scope.rs	coverage	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	covers	shell	acknowledges decides over the database and the segment of the drop
 rust/crates/log/src/database_scope.rs	create	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	create_with_deadlines	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	create_with_feed_key	shell	Encodes the supplied deadline roots and standing control and submits the birth with its root digest and feed key.
+rust/crates/log/src/database_scope.rs	create_with_feed_key	shell	Encodes the standing control and submits the birth with its root digest and supplied feed key.
+rust/crates/log/src/database_scope.rs	create_with_standing	shell	Converts the birth annex, obtains the feed key and forwards both with the root to create_with_feed_key.
 rust/crates/log/src/database_scope.rs	database	shell	copies each role of the pool; the node's own keepers go along only where they serve this pool
 rust/crates/log/src/database_scope.rs	delete_pre_barrier_dead_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	drop_covered_segment	shell	key_step::done decides; thin async I/O shell over log ports
@@ -23242,7 +23242,6 @@ rust/crates/log/src/database_scope.rs	hidden_base	shell	thin async I/O shell del
 rust/crates/log/src/database_scope.rs	hidden_restore	shell	reads the standing restore, checks both of its heads and hands an open segment to judge_hidden_restore
 rust/crates/log/src/database_scope.rs	holds_pool	shell	Supplies owner scope and group equality to holds_group.
 rust/crates/log/src/database_scope.rs	hot_envelope_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
-rust/crates/log/src/database_scope.rs	inherited_reservation	shell	Applies reserved_within to the optional append to identify a predecessor reservation.
 rust/crates/log/src/database_scope.rs	initial_held_segment	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	initial_history_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	into_anomaly	shell	thin log engine shell
@@ -23264,7 +23263,6 @@ rust/crates/log/src/database_scope.rs	loss_chain	shell	thin async I/O shell dele
 rust/crates/log/src/database_scope.rs	loss_record	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	loss_survivor	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	lost_end	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	lost_roots	shell	Reads an inherited reservation from the predecessor or delegates to roots_at_durable_point for the lost segment.
 rust/crates/log/src/database_scope.rs	lost_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	map	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	mark_lineage_stamp	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
@@ -23289,7 +23287,7 @@ rust/crates/log/src/database_scope.rs	park_route	shell	Routes scoped parks carry
 rust/crates/log/src/database_scope.rs	policy_floor	shell	Projects the required floor of the pool clock envelope.
 rust/crates/log/src/database_scope.rs	pool	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	predecessor_evidence	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	prepare_park	shell	Reads the annex, applies decided deadline roots and stages the selected control and cut for scoped heads.
+rust/crates/log/src/database_scope.rs	prepare_park	shell	Reads the annex, carries forward the masking position and stages the selected control and cut for scoped heads.
 rust/crates/log/src/database_scope.rs	prepare_seal_over_annex	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	prepare_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	probe_described_key	shell	Translates key_step::described into keeper evidence before querying the exact segment key.
@@ -23325,9 +23323,8 @@ rust/crates/log/src/database_scope.rs	require_open_seal	shell	thin async I/O she
 rust/crates/log/src/database_scope.rs	require_region	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	require_same_control	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	require_same_seal	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/database_scope.rs	reseal	shell	Dispatches to writer reseal or the reserved roll and returns the old writer only on a failed lookup.
+rust/crates/log/src/database_scope.rs	reseal	shell	Passes the handover checkpoint, when present, to the writer for resealing.
 rust/crates/log/src/database_scope.rs	resend_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/database_scope.rs	reserved_at	shell	Reads the matching open segment and converts reservation_version to the head version type.
 rust/crates/log/src/database_scope.rs	resolve_history_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	restore_end	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	restore_fence_refused	shell	thin structural dispatch over log state and verified helpers
@@ -23382,12 +23379,9 @@ rust/crates/log/src/database_scope.rs	segment_key_lease_deadline	shell	thin asyn
 rust/crates/log/src/database_scope.rs	segment_key_state	shell	key_step::gone, key_step::described decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	segment_key_state_from_observation	shell	scope_step::classify_key_observation decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	set_fixture_limits	shell	Installs fixture limits and resets the associated pool clock cache.
-rust/crates/log/src/database_scope.rs	settle_at_fence	shell	Uses settles_on_open before reading a reservation and sends the checked roll and quorum fence to deadline settlement.
-rust/crates/log/src/database_scope.rs	settle_inherited_reservation	shell	Reads an open head's annex and runs settlement when the reservation belongs to its predecessor.
 rust/crates/log/src/database_scope.rs	settle_private_rewind	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	settled	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	sibling	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/database_scope.rs	standing	shell	Projects the selected control as kept, standing or moving for the seal step.
 rust/crates/log/src/database_scope.rs	standing_decision	shell	Projects working head evidence into end_step::standing.
 rust/crates/log/src/database_scope.rs	standing_retry	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	state	shell	thin structural dispatch over log state and verified helpers
@@ -23408,7 +23402,6 @@ rust/crates/log/src/database_scope.rs	wake_retirements	shell	thin structural dis
 rust/crates/log/src/database_scope.rs	walk_predecessor_place	shell	scope_step::complete_walk_entry_valid decides; thin structural adapter
 rust/crates/log/src/database_scope.rs	walked	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	widen_policy_floor	shell	Runs ClockEnvelope::widen under the pool clock lock and returns its floor.
-rust/crates/log/src/database_scope.rs	with_settled	shell	Attaches the settled annex if supplied and otherwise passes the seal envelope through.
 rust/crates/log/src/database_scope.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
 rust/crates/log/src/database_scope/dead_keys.rs	delete_segment_key	shell	one delete of the key; its error is translated
