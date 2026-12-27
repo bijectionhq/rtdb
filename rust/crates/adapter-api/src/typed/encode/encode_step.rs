@@ -28,25 +28,36 @@ pub(super) enum StagedForm {
     Mixed,
 }
 
+pub(super) type SectionCut = ([u8; 16], u64);
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The query goes on, and its position is not authenticated.
-pub open spec fn unsealed(goes_on: bool, sealed: bool, same_cut: bool) -> bool { goes_on && !(sealed && same_cut) }
+pub(super) open spec fn unsealed(requested: Option<SectionCut>, authenticated: Option<SectionCut>) -> bool {
+    requested is Some && requested != authenticated
+}
 
 }
 
-/// Judges a query that `goes_on` from an earlier page. `same_cut` counts only where there is a `sealed` position, and `paged`
-/// says that the shape of the query has sections.
+/// A continuation needs a seal for the same database and position.
+/// A mismatched seal takes precedence over an unpaged shape.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Unsealed <==> unsealed(goes_on, sealed, same_cut),
-        out is Unpaged <==> !unsealed(goes_on, sealed, same_cut) && sealed && !paged,
+        out is Unsealed <==> unsealed(requested, authenticated),
+        out is Unpaged <==> (!unsealed(requested, authenticated) && authenticated is Some && !paged),
+        out is Stands <==> (!unsealed(requested, authenticated) && (authenticated is None || paged)),
 ))]
-pub(super) fn continuation(goes_on: bool, sealed: bool, same_cut: bool, paged: bool) -> Continuation {
-    if goes_on && !(sealed && same_cut) {
-        Continuation::Unsealed
-    } else if sealed && !paged {
+pub(super) fn continuation(requested: Option<SectionCut>, authenticated: Option<SectionCut>, paged: bool) -> Continuation {
+    if let Some((database, position)) = requested {
+        let Some((sealed_database, sealed_position)) = authenticated else { return Continuation::Unsealed };
+        let same_database = database == sealed_database;
+        #[cfg(verus_keep_ghost)]
+        proof! { if same_database { assert(database =~= sealed_database); } }
+        if !same_database || position != sealed_position {
+            return Continuation::Unsealed;
+        }
+    }
+    if authenticated.is_some() && !paged {
         Continuation::Unpaged
     } else {
         Continuation::Stands

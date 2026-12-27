@@ -2697,8 +2697,16 @@
         "w19_c09_encode_continuation": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::continuation",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "find": "if goes_on && !(sealed && same_cut) {",
-          "replace": "if goes_on && !sealed {"
+          "find": "if !same_database || position != sealed_position {",
+          "replace": "if !same_database {",
+          "defect": "Accept a seal for a different position in the requested database."
+        },
+        "w19_c09_encode_continuation_database": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::continuation",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "if !same_database || position != sealed_position {",
+          "replace": "if position != sealed_position {",
+          "defect": "Accept a seal for the same position in a different database."
         },
         "w19_c09_encode_describes_alone": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::describes_alone",

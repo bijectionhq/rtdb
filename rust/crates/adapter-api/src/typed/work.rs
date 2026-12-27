@@ -311,29 +311,25 @@ fn physical_strategy_from_wire(wire: i32) -> Result<PhysicalStrategy, Status> {
     })
 }
 
+macro_rules! selection_basis_tags {
+    ($direction:ident, $value:expr) => {
+        $direction!($value, SelectionBasis, proto::plan_receipt::SelectionBasis, {
+            OnlyLegalCandidate => OnlyLegalCandidate = 1,
+            CompleteZero => CompleteZero = 2,
+            CostEstimated => CostEstimated = 3,
+            DeclarativePreference => DeclarativePreference = 4,
+            AdaptiveRuntime => AdaptiveRuntime = 5,
+            DeterministicFallback => DeterministicFallback = 6,
+        })
+    };
+}
+
 fn selection_basis_to_wire(basis: SelectionBasis) -> proto::plan_receipt::SelectionBasis {
-    use proto::plan_receipt::SelectionBasis as Wire;
-    match basis {
-        SelectionBasis::OnlyLegalCandidate => Wire::OnlyLegalCandidate,
-        SelectionBasis::CompleteZero => Wire::CompleteZero,
-        SelectionBasis::CostEstimated => Wire::CostEstimated,
-        SelectionBasis::DeclarativePreference => Wire::DeclarativePreference,
-        SelectionBasis::AdaptiveRuntime => Wire::AdaptiveRuntime,
-        SelectionBasis::DeterministicFallback => Wire::DeterministicFallback,
-    }
+    selection_basis_tags!(encode_tag, basis)
 }
 
 fn selection_basis_from_wire(wire: i32) -> Result<SelectionBasis, Status> {
-    use proto::plan_receipt::SelectionBasis as Wire;
-    let decoded = Wire::try_from(wire).map(|tag| match tag {
-        Wire::Unspecified => None,
-        Wire::OnlyLegalCandidate => Some(SelectionBasis::OnlyLegalCandidate),
-        Wire::CompleteZero => Some(SelectionBasis::CompleteZero),
-        Wire::CostEstimated => Some(SelectionBasis::CostEstimated),
-        Wire::DeclarativePreference => Some(SelectionBasis::DeclarativePreference),
-        Wire::AdaptiveRuntime => Some(SelectionBasis::AdaptiveRuntime),
-        Wire::DeterministicFallback => Some(SelectionBasis::DeterministicFallback),
-    });
+    let decoded = proto::plan_receipt::SelectionBasis::try_from(wire).map(|tag| selection_basis_tags!(decode_tag, tag));
     work_step::required(decoded).map_err(|fault| match fault {
         TagFault::Unknown => invalid("unknown plan receipt selection basis"),
         TagFault::Unspecified => invalid("unspecified plan receipt selection basis"),

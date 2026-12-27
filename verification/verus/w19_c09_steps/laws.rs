@@ -8,8 +8,12 @@ use vstd::prelude::*;
 verus! {
 
 /// The sealed position of the same cut settles every query that goes on.
-proof fn a_position_of_the_same_cut_seals(goes_on: bool)
-    ensures !encode_step::unsealed(goes_on, true, true), !encode_step::unsealed(false, false, false),
+proof fn a_position_of_the_same_cut_seals(cut: encode_step::SectionCut, other: encode_step::SectionCut)
+    ensures
+        !encode_step::unsealed(Some(cut), Some(cut)),
+        !encode_step::unsealed(None, None),
+        encode_step::unsealed(Some(cut), None),
+        encode_step::unsealed(Some(cut), Some(other)) <==> cut != other,
 {
 }
 

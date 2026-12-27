@@ -387,12 +387,29 @@
       ]
     },
     "w19_c09_encode_continuation": {
-      "defect": "Takes the sealed position of another cut.",
+      "defect": "Accept a seal for a different position in the requested database.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "find": "if goes_on && !(sealed && same_cut) {",
-          "replace": "if goes_on && !sealed {"
+          "find": "if !same_database || position != sealed_position {",
+          "replace": "if !same_database {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c09_encode_continuation_database": {
+      "defect": "Accept a seal for the same position in a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "if !same_database || position != sealed_position {",
+          "replace": "if position != sealed_position {"
         }
       ],
       "expect": [
