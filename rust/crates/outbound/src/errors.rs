@@ -1,5 +1,9 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod errors_w47_step;
+
+use errors_w47_step::{Failure, Report};
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
 
 pub const TLS_CONFIG: Code = Code::new(
@@ -27,13 +31,45 @@ pub const OUTBOUND_TRANSPORT: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 
-pub(crate) fn outbound(error: bijection_outbound::Error) -> rtdb_value::error::Anomaly {
+fn failure_kind(error: &bijection_outbound::Error) -> Failure {
     use bijection_outbound::Error;
-    let code = match error {
-        Error::Denied => OUTBOUND_EGRESS,
-        Error::Tls => OUTBOUND_TLS,
-        Error::Invalid | Error::TooLarge => OUTBOUND_HTTP,
-        Error::Grpc(_) | Error::Timeout | Error::Transport => OUTBOUND_TRANSPORT,
+    match error {
+        Error::Denied => Failure::Denied,
+        Error::Tls => Failure::Tls,
+        Error::Invalid => Failure::Invalid,
+        Error::TooLarge => Failure::TooLarge,
+        Error::Grpc(_) => Failure::Grpc,
+        Error::Timeout => Failure::Timeout,
+        Error::Transport => Failure::Transport,
+    }
+}
+
+pub(crate) fn outbound(error: bijection_outbound::Error) -> rtdb_value::error::Anomaly {
+    let code = match errors_w47_step::classify(failure_kind(&error)) {
+        Report::Egress => OUTBOUND_EGRESS,
+        Report::Tls => OUTBOUND_TLS,
+        Report::Http => OUTBOUND_HTTP,
+        Report::Unavailable => OUTBOUND_TRANSPORT,
     };
     rtdb_value::error::Anomaly::from_code(code, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OUTBOUND_EGRESS, OUTBOUND_HTTP, OUTBOUND_TLS, OUTBOUND_TRANSPORT, outbound};
+    use bijection_outbound::Error;
+
+    #[test]
+    fn provider_timeout_is_unavailable_but_request_errors_are_permanent() {
+        for (error, code) in [
+            (Error::Timeout, OUTBOUND_TRANSPORT),
+            (Error::Transport, OUTBOUND_TRANSPORT),
+            (Error::Invalid, OUTBOUND_HTTP),
+            (Error::TooLarge, OUTBOUND_HTTP),
+            (Error::Tls, OUTBOUND_TLS),
+            (Error::Denied, OUTBOUND_EGRESS),
+        ] {
+            assert_eq!(outbound(error).code, code);
+        }
+    }
 }

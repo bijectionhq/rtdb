@@ -1,4 +1,9 @@
 //! The deployment owns credentials and requires a bounded lifetime for abandoned uploads.
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod open_w47_step;
+use open_w47_step as step;
+
 use std::{sync::Arc, time::{Duration, UNIX_EPOCH}};
 
 use aws_credential_types::{
@@ -42,7 +47,7 @@ impl ProvideCredentials for PortCredentialsProvider {
                 .await
                 .map_err(CredentialsError::provider_error)?;
             let expiry = resolved.expires_at.map(|wt| {
-                UNIX_EPOCH + Duration::from_micros(wt.as_micros().max(0) as u64)
+                UNIX_EPOCH + Duration::from_micros(step::expiry_micros(wt.as_micros()))
             });
             Ok(AwsCredentials::new(
                 resolved.access_key_id.clone(),
@@ -54,6 +59,19 @@ impl ProvideCredentials for PortCredentialsProvider {
         })
     }
 }
+
+fn parse_endpoint(raw: &str) -> Result<Url> {
+    let invalid = || Error::probe_refused("s3", "Invalid HTTPS endpoint");
+    let url = Url::parse(raw).map_err(|_| invalid())?;
+    if !step::valid_endpoint(
+        url.scheme() == "https", url.host_str().is_some(), !url.username().is_empty(),
+        url.password().is_some(), url.query().is_some(), url.fragment().is_some(),
+    ) {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
 fn build_sdk_client(
     config: &S3Config,
     http: AwsHttpClient,
@@ -68,12 +86,13 @@ fn build_sdk_client(
         .credentials_provider(SharedCredentialsProvider::new(PortCredentialsProvider {
             port: credentials,
         }))
-        .force_path_style(config.path_style_access_enabled || endpoint.is_some());
+        .force_path_style(step::path_style(config.path_style_access_enabled, endpoint.is_some()));
     if let Some(url) = endpoint {
         builder = builder.endpoint_url(url.as_str());
     }
     Client::from_conf(builder.build())
 }
+
 async fn probe_object_lock(client: &Client, bucket: &str) -> Result<(bool, String)> {
     // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
     match acts::get_object_lock_configuration(client)
@@ -116,28 +135,21 @@ async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
                 ),
             )
         })?;
-    let max_abort_days = lifecycle
-        .rules()
-        .iter()
-        .filter(|rule| rule.status() == &ExpirationStatus::Enabled)
-        .filter_map(|rule| rule.abort_incomplete_multipart_upload())
-        .filter_map(|abort| abort.days_after_initiation())
-        .filter(|days| *days > 0)
-        .max()
-        .ok_or_else(|| {
-            Error::probe_refused(
-                "s3",
-                format!(
-                    "bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"
-                ),
-            )
-        })?;
+    let max_abort_days = lifecycle.rules().iter().fold(0, |held, rule| {
+        let days = rule.abort_incomplete_multipart_upload().and_then(|abort| abort.days_after_initiation());
+        step::abort_days(held, rule.status() == &ExpirationStatus::Enabled, days)
+    });
+    if max_abort_days == 0 {
+        return Err(Error::probe_refused(
+            "s3",
+            format!("bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"),
+        ));
+    }
     Ok(StageExpiry {
         observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
-        max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
+        max_age: Duration::from_secs(step::abort_seconds(max_abort_days)),
     })
 }
-
 
 fn sdk_status<E>(error: &SdkError<E>) -> Option<u16> {
     error.raw_response().map(|response| response.status().as_u16())
@@ -165,36 +177,32 @@ impl Driver for S3 {
     async fn objects(&self) -> Result<Arc<dyn ObjectStore>> { Ok(self.0.clone()) }
 }
 
+async fn probe_bucket(client: Client, objects: Arc<S3Objects>) -> Result<(String, StageExpiry)> {
+    if !matches!(objects.versioning().await, Ok(Versioning::Unversioned)) {
+        return Err(Error::probe_refused("s3", "Need evidence of a never-versioned bucket"));
+    }
+    let (locked, observed) = probe_object_lock(&client, objects.name()).await?;
+    if locked { return Err(Error::probe_refused("s3", "Bucket requires physical retention operations")); }
+    Ok((observed, probe_lifecycle(&client, objects.name()).await?))
+}
+
 pub(super) async fn probe(
     config: &S3Config, http: AwsHttpClient, credentials: Arc<dyn S3CredentialPort>, io: Arc<IoRegion>,
 ) -> Result<Arc<Provider>> {
     if config.bucket.is_empty() { return Err(Error::probe_refused("s3", "Empty bucket")); }
     let region = config.region.as_deref().filter(|r| !r.is_empty())
         .ok_or_else(|| Error::probe_refused("s3", "Explicit region required"))?;
-    let endpoint = config.endpoint.as_deref().map(|raw| {
-        Url::parse(raw).ok().filter(|url| url.scheme() == "https" && url.host_str().is_some()
-            && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none())
-            .ok_or_else(|| Error::probe_refused("s3", "Invalid HTTPS endpoint"))
-    }).transpose()?;
+    let endpoint = config.endpoint.as_deref().map(parse_endpoint).transpose()?;
     let prefix = StorageRoot::root().object_prefix(config.prefix.as_deref())?;
     let namespace = NamespaceId::from_probe(format!("s3:{}:{region}:{}", endpoint.as_ref().map_or("aws", Url::as_str), config.bucket));
     let client = build_sdk_client(config, http, region, endpoint.as_ref(), credentials);
     let objects = Arc::new(S3Objects::new(client.clone(), config.bucket.clone(), Arc::clone(io.monotonic())));
-    let probe = objects.clone();
-    let (holds, expiry) = io.run_async(&ReadContext::foreground(), async move {
-        if !matches!(probe.versioning().await, Ok(Versioning::Unversioned)) {
-            return Err(Error::probe_refused("s3", "Need evidence of a never-versioned bucket"));
-        }
-        let (locked, observed) = probe_object_lock(&client, probe.name()).await?;
-        if locked { return Err(Error::probe_refused("s3", "Bucket requires physical retention operations")); }
-        Ok((observed, probe_lifecycle(&client, probe.name()).await?))
-    }).await?;
+    let (holds, expiry) = io.run_async(&ReadContext::foreground(), probe_bucket(client, Arc::clone(&objects))).await?;
     Provider::remote(Arc::new(S3(objects)), prefix, io, namespace, "s3", holds, expiry)
 }
 
 fn conditional_etag(tag: &Tag) -> Result<()> {
-    let value = tag.0.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
-    if value.is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_graphic() && b != b',' && b != b'"')) {
+    if step::strong_etag(tag.0.as_bytes()) {
         return Ok(());
     }
     Err(Error::Unsent("S3 preconditions require one strong ETag".into()))
@@ -206,9 +214,34 @@ mod tests {
 
     #[test]
     fn invalid_preconditions_are_unsent() {
-        for raw in ["", "*", "W/\"weak\"", "w/\"weak\"", " leading", "\"a\",\"b\""] {
+        for raw in [
+            "", "*", "W/\"weak\"", "w/\"weak\"", " leading", "\"a\",\"b\"",
+            "\"\"", "\"a b\"", "\"a,b\"", "\"a\"b\"", "\"\u{7f}\"", "\"é\"",
+        ] {
             assert!(matches!(conditional_etag(&Tag(raw.into())), Err(Error::Unsent(_))));
         }
-        assert!(conditional_etag(&Tag("\"held\"".into())).is_ok());
+        for raw in ["\"!\"", "\"~\"", "\"held\""] {
+            assert!(conditional_etag(&Tag(raw.into())).is_ok());
+        }
+    }
+
+    #[test]
+    fn custom_endpoint_accepts_a_path_but_no_credentials_query_or_fragment() {
+        assert!(parse_endpoint("https://store.example:8443/prefix").is_ok());
+        for raw in [
+            "http://store.example", "https://user@store.example", "https://:pass@store.example",
+            "https://store.example/?", "https://store.example/#", "not a URL",
+        ] {
+            assert!(parse_endpoint(raw).is_err());
+        }
+    }
+
+    #[test]
+    fn lifecycle_uses_the_longest_enabled_positive_limit() {
+        let rules = [(true, None), (false, Some(99)), (true, Some(-1)), (true, Some(0))];
+        let empty = rules.into_iter().fold(0, |held, (enabled, days)| step::abort_days(held, enabled, days));
+        assert_eq!(empty, 0);
+        let days = [2, 7, 3].into_iter().fold(empty, |held, n| step::abort_days(held, true, Some(n)));
+        assert_eq!(step::abort_seconds(days), 604_800);
     }
 }

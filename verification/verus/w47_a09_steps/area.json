@@ -1,0 +1,110 @@
+{
+  "summary": "Fork positions, system and valid time cuts, and the evidence required for a birth retry.",
+  "caller_sources": [
+    "rust/crates/lineage/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lib_w47_step::Birth::fork": "rust/crates/lineage/src/lib_w47_step.rs",
+    "proof::lib_w47_step::Birth::fork_at": "rust/crates/lineage/src/lib_w47_step.rs",
+    "proof::lib_w47_step::Birth::as_of": "rust/crates/lineage/src/lib_w47_step.rs",
+    "proof::lib_w47_step::Birth::valid_time": "rust/crates/lineage/src/lib_w47_step.rs",
+    "proof::lib_w47_step::same_birth": "rust/crates/lineage/src/lib_w47_step.rs",
+    "proof::laws::fork_preserves_both_cuts": "verification/verus/w47_a09_steps/laws.rs",
+    "proof::laws::rebuild_fork": "verification/verus/w47_a09_steps/laws.rs",
+    "proof::laws::retry_preserves_fork_evidence": "verification/verus/w47_a09_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a09-lineage-fork": {
+      "defect": "Drops the valid-time cap of a bitemporal fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "Some(valid_time) => Self::BitemporalFork { at, as_of, valid_time },",
+          "replace": "Some(_) => Self::Fork { at, as_of },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a09-lineage-fork-at": {
+      "defect": "Treats declared loss as a fork at the initial position.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "Self::BitemporalFork { at, .. } => Some(at),\n            Self::DeclaredLoss => None,",
+          "replace": "Self::BitemporalFork { at, .. } => Some(at),\n            Self::DeclaredLoss => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "fork_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a09-lineage-as-of": {
+      "defect": "Discards the system cut on a bitemporal fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "Self::Fork { as_of, .. } | Self::BitemporalFork { as_of, .. } => as_of,",
+          "replace": "Self::Fork { as_of, .. } => as_of,\n            Self::BitemporalFork { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "as_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a09-lineage-valid-time": {
+      "defect": "Uses the system cut as the valid-time cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "Self::BitemporalFork { valid_time, .. } => Some(valid_time),",
+          "replace": "Self::BitemporalFork { as_of, .. } => as_of,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a09-lineage-same-birth": {
+      "defect": "Accepts a retry that changes the last inherited version.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "find": "database_matches && birth_matches && through == other_through && roots_match",
+          "replace": "database_matches && birth_matches && through <= other_through && roots_match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lib_w47_step.rs",
+          "function": "same_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

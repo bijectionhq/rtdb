@@ -79,89 +79,127 @@ pub enum UnreadWait {
     Unavailable { code: String },
 }
 
-impl std::fmt::Display for UnreadWait {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let certified = "It can finish only once every generation is certified.";
+const CERTIFICATION: &str = "It can finish only once every generation is certified.";
+
+impl UnreadWait {
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::Statement => "The drop's order carries no statement of its owner that covers this range, which counts as a hold.",
+            Self::LaterHold => "A legal hold placed after the drop was ordered may cover the database.",
+            Self::MaskingMark => "The database has no masking mark that could be closed, so an erase can still be under way.",
+            Self::StoredPastEnd => "The stored generations reach past the end of the log.",
+            Self::Birth => "The database has no birth record, so its fork family and lineage key are unknown.",
+            Self::Family => "The members of the fork family are not all known. It continues once the family's register can be read and lists the database.",
+            Self::PendingBirth => "A child birth is pending. Disposal waits for its outcome.",
+            Self::StillForkable => "The drop retains the database, and until that hold ends it can still be forked. It continues then.",
+            Self::OwedErase { .. } => "The log may hold an erase that the living relatives never got, and publishing it was refused",
+            Self::HoldInstance => "A fence instance that the database issued still stands, and the database has no masking mark that could be closed to settle it.",
+            Self::LastSegment => "The last segment opens, but this pass could not certify it.",
+            Self::Segment(..) => "Segment",
+            Self::UnconfirmedHolds { .. } => "The dropped database left",
+            Self::UnconfirmedHoldsUnread { .. } => "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed",
+            Self::HoldRelease => "The ended database left legal holds, or the record of them failed, and the statement in the order of its drop is missing or may be older than one of them.",
+            Self::LossStart { .. } => "The record of this declared loss does not say where its successor starts, because",
+            Self::Uploads { .. } => "uploads of the ended database are not settled",
+            Self::Unavailable { .. } => "The uncertified range could not be judged",
+        }
+    }
+
+    fn fmt_remedy(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
         match self {
-            Self::Statement => write!(f, "The drop's order carries no statement of its owner that covers this range, which counts as a hold. {certified}"),
-            Self::LaterHold => write!(f, "A legal hold placed after the drop was ordered may cover the database. The order of an original must \
+            Self::Statement | Self::StoredPastEnd | Self::Family => write!(f, " {CERTIFICATION}"),
+            Self::MaskingMark => write!(f, " {CERTIFICATION} {never}"),
+            Self::HoldInstance => write!(f, " {never}"),
+            Self::LaterHold => write!(f, " The order of an original must \
                         name its writer epoch, and the origin of the database must be readable. The order of a branch must name the \
                         branch's recorded end in its parent (`ended_branch`). Otherwise the wait of a branch ends once the original \
                         that it was forked from is dropped too, under the same statement and with a suspended writer. \
                         A drop that an earlier version of RTDB recorded for the original counts as well. \
-                        A repeated order does not change the first one. {certified}"),
-            Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
-            Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
-            Self::Birth => write!(f, "The database has no birth record, so its fork family and lineage key are unknown. \
-                        RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
+                        A repeated order does not change the first one. {CERTIFICATION}"),
+            Self::Birth => write!(f, " RTDB writes the record before the first root and deletes it only after an admitted disposal, so it was lost or removed. \
                         A person must look in the storage bucket for the object whose name ends in `family/` and the database id without hyphens, \
                         and find out what deleted it and what else is missing. If a bucket version or a backup still has that object, put back \
                         exactly those bytes under the same name, and the next pass goes on. No other order ends this wait: do not write the \
                         record by hand, and do not repeat the drop."),
-            Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
-                        lists the database. {certified}"),
-            Self::PendingBirth => write!(f, "A child birth is pending. Disposal waits for its outcome."),
-            Self::StillForkable => write!(f, "The drop retains the database, and until that hold ends it can still be forked. It continues then."),
-            Self::OwedErase { code } => write!(f, "The log may hold an erase that the living relatives never got, and publishing it was \
-                        refused ({code}). The next pass tries again."),
-            Self::HoldInstance => write!(f, "A fence instance that the database issued still stands, and the database has no masking mark \
-                        that could be closed to settle it. {never}"),
-            Self::LastSegment => write!(f, "The last segment opens, but this pass could not certify it. An outage explains one such pass. \
+            Self::LastSegment => write!(f, " An outage explains one such pass. \
                         If this message repeats, the cause lasts and more passes do not end the wait: the warning \"A dropped database's last \
                         segment did not open\" carries its error code, and a person must act on it."),
-            Self::Segment(UndecidedSegment { segment, from, waits: UndecidedOn::OtherPool { pool } }) =>
-                write!(f, "Segment {} from position {from} is on the keepers of pool {pool}, which this pool cannot ask. \
-                    Pool {pool} cannot retire meanwhile. {certified}", hex(segment.0)),
-            Self::Segment(UndecidedSegment { segment, from, waits: UndecidedOn::Members { silent, answering } }) => {
-                write!(f, "Segment {} from position {from} neither opens nor is proven lost.", hex(segment.0))?;
-                for member in answering {
-                    write!(f, " Keeper {} with store {} answers and may still hold it: it must serve the segment or say that it stores nothing.",
-                        hex(member.keeper.0), hex(member.store.0))?;
-                }
-                if !answering.is_empty() {
-                    write!(f, " While a keeper answers, no statement about its store ends the wait. If the segment is damaged on every keeper, \
-                        nothing in RTDB does, and a person must decide about the database.")?;
-                }
-                for member in silent {
-                    write!(f, " Keeper {} with store {} does not answer: it must come back, or, only if that exact store no longer exists, \
-                        an operator records it with `rtdb destroyed-keeper-store`.", hex(member.keeper.0), hex(member.store.0))?;
-                }
-                write!(f, " The pool of these keepers cannot retire meanwhile.")
-            }
-            Self::UnconfirmedHolds { holds, units } => write!(f, "The dropped database left {holds} retention holds on {units} units, and a caller may have been told \
+            Self::HoldRelease => write!(f, " The database and the units of its holds are kept. \
+                        A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
+            Self::PendingBirth | Self::StillForkable | Self::OwedErase { .. } | Self::Segment(..)
+            | Self::UnconfirmedHolds { .. } | Self::UnconfirmedHoldsUnread { .. } | Self::LossStart { .. }
+            | Self::Uploads { .. } | Self::Unavailable { .. } => Ok(()),
+        }
+    }
+}
+
+impl std::fmt::Display for UnreadWait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let reason = self.reason();
+        match self {
+            Self::OwedErase { code } | Self::Unavailable { code } => write!(f, "{reason} ({code}). The next pass tries again."),
+            Self::Segment(segment) => fmt_segment(f, reason, segment),
+            Self::LossStart { code } => fmt_loss_start(f, reason, code.as_deref()),
+            Self::UnconfirmedHolds { holds, units } => write!(f, "{reason} {holds} retention holds on {units} units, and a caller may have been told \
                         that they were placed. Until somebody decides, every fork of it refuses each write to one of these \
                         units (`rtdb.error/busy-erasure-fenced` or `rtdb/hold-gated`) and each restore. Every other write goes on. Only the hold \
                         decision in the order of the drop can end this. \
                         The record `lineage/<database>/unconfirmed-holds` names the units by their digests."),
-            Self::UnconfirmedHoldsUnread { code } => write!(f, "The record `lineage/<database>/unconfirmed-holds` of the retention holds that the dropped database left failed ({code}). \
+            Self::UnconfirmedHoldsUnread { code } => write!(f, "{reason} ({code}). \
                         An outage explains one such pass. While it fails, nobody knows which units the record named. So \
                         every fork of the database refuses each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
                         stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the hold \
                         decision in the order of the drop writes the record anew."),
-            Self::HoldRelease => write!(f, "The ended database left legal holds, or the record of them failed, and the statement in the \
-                        order of its drop is missing or may be older than one of them. The database and the units of its holds are kept. \
-                        A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
-            Self::LossStart { code } => {
-                write!(f, "The record of this declared loss does not say where its successor starts, because ")?;
-                match code {
-                    Some(code) => write!(f, "reading it failed ({code}). An outage explains one such pass. If this message repeats, the \
-                        cause lasts. ")?,
-                    None => write!(f, "none is kept. ")?,
-                }
-                write!(f, "Everything that is left of the lost database is kept, nothing says which pins it lost, and erases \
-                    that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
-                    can be read again: put their exact bytes back, from a version of the bucket or a copy. Without such a copy nothing \
-                    ends this wait, also no order, and the last segment of the lost log, its key and its files stay for good. The \
-                    successor serves all the same.")
-            }
-            Self::Uploads { object, claims } => write!(f, "{claims} uploads of the ended database are not settled, {object} among them. \
+            Self::Uploads { object, claims } => write!(f, "{claims} {reason}, {object} among them. \
                         An upload settles once the lease of its writer and the leases of its keys have ended, which takes up to about \
                         15 minutes after a drop, with an answer from the provider or without one. If this message repeats for longer, \
                         a person must find out why the pass keeps this upload."),
-            Self::Unavailable { code } => write!(f, "The uncertified range could not be judged ({code}). The next pass tries again."),
+            Self::Statement | Self::LaterHold | Self::MaskingMark | Self::StoredPastEnd | Self::Birth
+            | Self::Family | Self::PendingBirth | Self::StillForkable | Self::HoldInstance | Self::LastSegment
+            | Self::HoldRelease => f.write_str(reason),
+        }?;
+        self.fmt_remedy(f)
+    }
+}
+
+fn fmt_segment(f: &mut std::fmt::Formatter<'_>, reason: &str, segment: &UndecidedSegment) -> std::fmt::Result {
+    let UndecidedSegment { segment, from, waits } = segment;
+    match waits {
+        UndecidedOn::OtherPool { pool } =>
+            write!(f, "{reason} {} from position {from} is on the keepers of pool {pool}, which this pool cannot ask. \
+                Pool {pool} cannot retire meanwhile. {CERTIFICATION}", hex(segment.0)),
+        UndecidedOn::Members { silent, answering } => {
+            write!(f, "{reason} {} from position {from} neither opens nor is proven lost.", hex(segment.0))?;
+            for member in answering {
+                write!(f, " Keeper {} with store {} answers and may still hold it: it must serve the segment or say that it stores nothing.",
+                    hex(member.keeper.0), hex(member.store.0))?;
+            }
+            if !answering.is_empty() {
+                write!(f, " While a keeper answers, no statement about its store ends the wait. If the segment is damaged on every keeper, \
+                    nothing in RTDB does, and a person must decide about the database.")?;
+            }
+            for member in silent {
+                write!(f, " Keeper {} with store {} does not answer: it must come back, or, only if that exact store no longer exists, \
+                    an operator records it with `rtdb destroyed-keeper-store`.", hex(member.keeper.0), hex(member.store.0))?;
+            }
+            write!(f, " The pool of these keepers cannot retire meanwhile.")
         }
     }
+}
+
+fn fmt_loss_start(f: &mut std::fmt::Formatter<'_>, reason: &str, code: Option<&str>) -> std::fmt::Result {
+    write!(f, "{reason} ")?;
+    match code {
+        Some(code) => write!(f, "reading it failed ({code}). An outage explains one such pass. If this message repeats, the \
+            cause lasts. ")?,
+        None => write!(f, "none is kept. ")?,
+    }
+    write!(f, "Everything that is left of the lost database is kept, nothing says which pins it lost, and erases \
+        that its log may contain are not proven complete. Passes go on once the End and the control record that it names \
+        can be read again: put their exact bytes back, from a version of the bucket or a copy. Without such a copy nothing \
+        ends this wait, also no order, and the last segment of the lost log, its key and its files stay for good. The \
+        successor serves all the same.")
 }
 
 fn hex(id: u128) -> Uuid { Uuid::from_u128(id) }

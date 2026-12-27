@@ -1,4 +1,8 @@
 //! Translate the foundation's conditional register answers at the RTDB storage boundary.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod provider_w47_step;
+
+use provider_w47_step::{AbortAction, Receipt};
 use std::{collections::BTreeSet, num::NonZeroUsize, ops::Range, sync::Arc};
 
 use async_trait::async_trait;
@@ -50,9 +54,10 @@ async fn replace(store: &dyn Objects, key: &ObjectKey, tag: &Tag, bytes: Bytes) 
 pub(crate) fn page(
     keys: impl Iterator<Item = ObjectKey>, after: Option<&ListContinuation>, limit: usize,
 ) -> (Vec<ObjectKey>, Option<ListContinuation>) {
-    let mut keys = keys.filter(|key| after.is_none_or(|a| key.as_str() > a.as_str()));
-    let page: Vec<_> = keys.by_ref().take(limit.max(1)).collect();
-    let next = keys.next().and_then(|_| page.last()).map(|key| ListContinuation::new(key.as_str()));
+    let mut keys = keys.filter(|key| provider_w47_step::after_cursor(after.map(|a| key.as_str() > a.as_str())));
+    let page: Vec<_> = keys.by_ref().take(provider_w47_step::page_size(limit)).collect();
+    let next = provider_w47_step::continuation(keys.next().is_some(), page.last())
+        .map(|key| ListContinuation::new(key.as_str()));
     (page, next)
 }
 
@@ -68,13 +73,13 @@ pub(crate) fn children<'a>(
             Some((child, _)) => format!("{dir}{child}/"),
             None => key.to_string(),
         };
-        after.as_ref().is_none_or(|a| name.as_str() > a.as_str()).then_some(name)
+        provider_w47_step::after_cursor(after.as_ref().map(|a| name.as_str() > a.as_str())).then_some(name)
     }).collect::<BTreeSet<_>>();
     let mut names = names.iter();
     let page: Vec<_> = names.by_ref().take(limit.get()).collect();
-    let tail = match (names.next(), page.last()) {
-        (Some(_), Some(last)) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(last.as_str()))),
-        _ => ChildTail::End,
+    let tail = match provider_w47_step::continuation(names.next().is_some(), page.last()) {
+        Some(last) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(last.as_str()))),
+        None => ChildTail::End,
     };
     let entries = page.into_iter().map(|name| if name.ends_with('/') {
         ProviderChild::Prefix(Some(name.as_str()))
@@ -179,14 +184,59 @@ impl Provider {
 }
 
 fn ready_body(bytes: Bytes) -> Result<Bytes> {
-    let size = bytes.len().saturating_add(1);
-    if size > WHOLE_OBJECT_BYTES {
-        return Err(Error::MessageTooLarge { size, maximum: WHOLE_OBJECT_BYTES });
-    }
+    let size = provider_w47_step::ready_size(bytes.len(), WHOLE_OBJECT_BYTES)
+        .map_err(|size| Error::MessageTooLarge { size, maximum: WHOLE_OBJECT_BYTES })?;
     let mut ready = bytes::BytesMut::with_capacity(size);
     ready.extend_from_slice(b"R");
     ready.extend_from_slice(&bytes);
     Ok(ready.freeze())
+}
+
+async fn revoke(store: &dyn ObjectStore, name: &str, tag: Tag) -> Result<AbortOutcome> {
+    match store.put_if_match(name, Bytes::from_static(b"A"), tag).await {
+        Ok(_) => Ok(AbortOutcome::Revoked),
+        Err(RegisterError::Lost) => Ok(AbortOutcome::Unconfirmed),
+        Err(error) => Err(failure(name, error)),
+    }
+}
+
+async fn publish_ready(store: &dyn ObjectStore, key: &ObjectKey, bytes: Bytes) -> Result<(CreateOutcome, Bytes)> {
+    let digest = sha256(&bytes);
+    let result = if bytes.is_empty() {
+        store.put_if_none_match(key.as_str(), bytes).await
+    } else {
+        const PART: usize = 8 << 20;
+        let parts = (0..bytes.len()).step_by(PART)
+            .map(|start| bytes.slice(start..bytes.len().min(start + PART))).collect();
+        store.multipart_upload(key.as_str(), MultipartUpload { parts, condition: Some(Condition::Absent) }).await
+    };
+    match result {
+        Ok(tag) => {
+            let mut receipt = bytes::BytesMut::from(&b"C"[..]);
+            receipt.extend_from_slice(&digest);
+            receipt.extend_from_slice(tag.0.as_bytes());
+            Ok((CreateOutcome::Created(tag), receipt.freeze()))
+        }
+        Err(RegisterError::Lost) => Ok((CreateOutcome::Occupied, Bytes::from_static(b"A"))),
+        Err(error) => Err(failure(key.as_str(), error)),
+    }
+}
+
+struct PublishedReceipt<'a> {
+    digest: &'a [u8],
+    tag: &'a [u8],
+}
+
+fn published_receipt<'a>(key: &ObjectKey, receipt: &'a [u8]) -> Result<Option<PublishedReceipt<'a>>> {
+    let Some((&marker, record)) = receipt.split_first() else { return Ok(None) };
+    match provider_w47_step::receipt_action(marker, record.is_empty()) {
+        Receipt::Pending => Err(Error::Remote { key: key.to_string(), message: "Upload still pending".into() }),
+        Receipt::Absent => Ok(None),
+        Receipt::Published => {
+            let (digest, tag) = record.split_at_checked(32).ok_or_else(|| Error::InvalidInventory { key: key.to_string() })?;
+            Ok(Some(PublishedReceipt { digest, tag }))
+        }
+    }
 }
 
 #[async_trait]
@@ -257,7 +307,7 @@ impl BlobStore for Provider {
         };
         if range.is_empty() {
             let length = self.head(key, ctx).await?.size;
-            if range.start == range.end && range.end <= length { return Ok(Bytes::new()); }
+            if provider_w47_step::valid_empty_range(range.start, range.end, length) { return Ok(Bytes::new()); }
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         let physical = self.physical(key)?;
@@ -279,7 +329,7 @@ impl BlobStore for Provider {
     }
 
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, size: u64) -> Result<ForkUploadToken> {
-        if size >= WHOLE_OBJECT_BYTES as u64 {
+        if !provider_w47_step::fork_fits(size, WHOLE_OBJECT_BYTES as u64) {
             return Err(Error::MessageTooLarge { size: usize::try_from(size).unwrap_or(usize::MAX), maximum: WHOLE_OBJECT_BYTES - 1 });
         }
         let nonce = UploadOperationId::mint();
@@ -315,7 +365,10 @@ impl BlobStore for Provider {
 
     async fn completed_fork(&self, token: &ForkUploadToken, expected: ExpectedObject) -> Result<ForkReply<Option<BlobMeta>>> {
         let meta = self.completed(&self.fork_upload(token)?).await?;
-        Ok(token.reply(expected, meta.filter(|m| m.sha256 == Some(expected.sha256) && expected.length.is_none_or(|n| n == m.size))))
+        Ok(token.reply(expected, meta.filter(|m| matches!(
+            crate::read_back::by_head(&expected.sha256, expected.length, m.sha256.as_ref(), m.size),
+            crate::read_back::ByHead::Same,
+        ))))
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -342,26 +395,7 @@ impl BlobStore for Provider {
             // Only the winner of this CAS may send the publish request.
             let claimed = store.put_if_match(name, Bytes::from_static(b"P"), generation).await
                 .map_err(|e| failure(name, e))?;
-            let bytes = ready.slice(1..);
-            let digest = sha256(&bytes);
-            let result = if bytes.is_empty() {
-                store.put_if_none_match(key.as_str(), bytes).await
-            } else {
-                const PART: usize = 8 << 20;
-                let parts = (0..bytes.len()).step_by(PART)
-                    .map(|start| bytes.slice(start..bytes.len().min(start + PART))).collect();
-                store.multipart_upload(key.as_str(), MultipartUpload { parts, condition: Some(Condition::Absent) }).await
-            };
-            let (outcome, receipt) = match result {
-                Ok(tag) => {
-                    let mut receipt = bytes::BytesMut::from(&b"C"[..]);
-                    receipt.extend_from_slice(&digest);
-                    receipt.extend_from_slice(tag.0.as_bytes());
-                    (CreateOutcome::Created(tag), receipt.freeze())
-                }
-                Err(RegisterError::Lost) => (CreateOutcome::Occupied, Bytes::from_static(b"A")),
-                Err(error) => return Err(failure(key.as_str(), error)),
-            };
+            let (outcome, receipt) = publish_ready(store.as_ref(), &key, ready.slice(1..)).await?;
             store.put_if_match(name, receipt, claimed).await.map_err(|_| Error::Remote {
                 key: key.to_string(), message: "Unconfirmed upload receipt".into(),
             })?;
@@ -377,15 +411,11 @@ impl BlobStore for Provider {
             let Some((bytes, tag)) = store.get(name).await.map_err(|e| failure(name, e))? else {
                 return Ok(Some(AbortOutcome::Unconfirmed));
             };
-            match bytes.first() {
-                Some(b'R' | b'F') => match store.put_if_match(name, Bytes::from_static(b"A"), tag).await {
-                    Ok(_) => Ok(Some(AbortOutcome::Revoked)),
-                    Err(RegisterError::Lost) => Ok(Some(AbortOutcome::Unconfirmed)),
-                    Err(error) => Err(failure(name, error)),
-                },
-                Some(b'A') => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
-                Some(b'C') => Ok(None),
-                _ => Ok(Some(AbortOutcome::Unconfirmed)),
+            match provider_w47_step::abort_action(bytes.first().copied()) {
+                AbortAction::Revoke => revoke(store.as_ref(), name, tag).await.map(Some),
+                AbortAction::Ended => Ok(Some(AbortOutcome::AlreadyEnded { completed: None })),
+                AbortAction::ReadReceipt => Ok(None),
+                AbortAction::Unconfirmed => Ok(Some(AbortOutcome::Unconfirmed)),
             }
         }).await?;
         match state {
@@ -401,15 +431,13 @@ impl BlobStore for Provider {
             store.get(stage.as_str()).await.map_err(|e| failure(stage.as_str(), e))
         }).await?;
         let Some((receipt, _)) = receipt else { return Ok(None) };
-        if receipt.as_ref() == b"P" {
-            return Err(Error::Remote { key: token.key().to_string(), message: "Upload still pending".into() });
-        }
-        let Some(record) = receipt.strip_prefix(b"C") else { return Ok(None) };
-        let (digest, tag) = record.split_at_checked(32).ok_or_else(|| Error::InvalidInventory { key: token.key().to_string() })?;
+        let Some(PublishedReceipt { digest, tag }) = published_receipt(token.key(), &receipt)? else { return Ok(None) };
         let Some((bytes, current)) = self.get_tagged(token.key(), &ctx).await? else { return Ok(None) };
-        if current.0.as_bytes() != tag || digest != sha256(&bytes) { return Ok(None); }
+        if current.0.as_bytes() != tag { return Ok(None); }
+        let current_digest = sha256(&bytes);
+        if digest != current_digest { return Ok(None); }
         Ok(Some(BlobMeta { key: token.key().clone(), size: bytes.len() as u64, tag: current,
-            sha256: Some(sha256(&bytes)), version: None }))
+            sha256: Some(current_digest), version: None }))
     }
 }
 
@@ -440,6 +468,38 @@ mod tests {
     #[async_trait]
     impl Driver for TestDriver {
         async fn objects(&self) -> Result<Arc<dyn ObjectStore>> { Ok(self.0.clone()) }
+    }
+
+    #[test]
+    fn zero_limit_still_advances_past_the_cursor() {
+        let keys = ["a", "b", "c"].map(|name| ObjectKey::new(name).unwrap());
+        let (first, next) = page(keys.clone().into_iter(), Some(&ListContinuation::new("a")), 0);
+        assert_eq!(first, [keys[1].clone()]);
+        assert_eq!(next.as_ref().unwrap().as_str(), "b");
+        let (last, end) = page(keys.clone().into_iter(), next.as_ref(), 1);
+        assert_eq!(last, [keys[2].clone()]);
+        assert!(end.is_none());
+    }
+
+    #[test]
+    fn allocation_and_ready_body_reserve_the_same_marker_byte() {
+        for size in [0, WHOLE_OBJECT_BYTES - 1, WHOLE_OBJECT_BYTES, usize::MAX] {
+            let ready = provider_w47_step::ready_size(size, WHOLE_OBJECT_BYTES);
+            assert_eq!(ready.is_ok(), provider_w47_step::fork_fits(size as u64, WHOLE_OBJECT_BYTES as u64));
+            assert_eq!(ready.is_ok(), size < WHOLE_OBJECT_BYTES);
+        }
+        assert_eq!(provider_w47_step::ready_size(usize::MAX, WHOLE_OBJECT_BYTES), Err(usize::MAX));
+    }
+
+    #[test]
+    fn only_a_single_pending_marker_reports_an_unfinished_claim() {
+        let key = ObjectKey::new("one").unwrap();
+        assert!(matches!(published_receipt(&key, b"P"), Err(Error::Remote { .. })));
+        assert!(published_receipt(&key, b"Px").unwrap().is_none());
+        assert!(published_receipt(&key, b"").unwrap().is_none());
+        assert!(matches!(published_receipt(&key, b"C"), Err(Error::InvalidInventory { .. })));
+        assert!(matches!(provider_w47_step::abort_action(Some(b'P')), AbortAction::Unconfirmed));
+        assert!(matches!(provider_w47_step::abort_action(None), AbortAction::Unconfirmed));
     }
 
     #[tokio::test]

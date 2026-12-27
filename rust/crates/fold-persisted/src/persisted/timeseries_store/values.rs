@@ -12,6 +12,8 @@ mod values_step;
 mod values_w42_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_w43_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_w47_step;
 
 type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
@@ -125,42 +127,65 @@ impl InstantSeriesManifest {
     /// Start with the previous projection, whose revision identities correspond
     /// to the writer's raw head. No raw bytes survive in the projection.
     pub(crate) fn checkpoint_values(&self, through: Version, prior: &Self) -> Result<(Self, Directory)> {
-        if self.retained_floor > through.0 || self.events.iter().next_back().is_some_and(|(at, _)| *at > through) {
+        let latest = self.events.iter().next_back().map(|(at, _)| at.0);
+        if !values_w47_step::history_fits(self.retained_floor, latest, through.0) {
             return Err(invalid("Series history above checkpoint cut"));
         }
         let mut changes = Directory::new();
         let empty = Revisions::default();
         let events = self.events.projection(&prior.events, |&at, edits, old| {
             let batch = edits.unwrap_or(&empty).projection(old.unwrap_or(&empty), |&ordinal, edit, before| {
-                if let Some(Edit { op: Op::Put(row), .. }) = before {
-                    occurrence(&mut changes, reference(&row.value)?)?.removed += 1;
-                }
-                let Some(mut projected) = edit.cloned() else { return Ok(None) };
-                let registered = self.registered_tables.get(&projected.table.table_ref()).map(|v| v.0);
-                if !store_step::feed_event_position_valid(at.0, ordinal, self.retained_floor, None, registered) {
-                    return Err(invalid("Invalid checkpoint feed position"));
-                }
-                if let Op::Put(row) = &mut projected.op { self.project(at, row, &mut changes)?; }
-                Ok(Some(projected))
+                let mut projected = self.checkpoint_edit(at, ordinal, edit, before, &mut changes)?;
+                if let Some(Edit { op: Op::Put(row), .. }) = &mut projected { self.project(at, row, &mut changes)?; }
+                Ok(projected)
             })?;
             Ok(edits.map(|_| batch))
         })?;
-        let empty = PersistedTimeSeriesStore::default();
-        let series = self.series.projection(&prior.series, |_, store, old| {
-            let old = old.unwrap_or(&empty);
-            if let Some(store) = store {
-                self.checkpoint_store(store, old, through, &mut changes).map(Some)
-            } else {
-                for extent in old.inline.values() { extent.release(&mut changes)?; }
-                Ok(None)
-            }
-        })?;
+        let series = self.checkpoint_series(prior, through, &mut changes)?;
         let next = Self {
             pages: Default::default(), value_through: through.0, retained_floor: self.retained_floor,
             registered_tables: self.registered_tables.clone(), erased: self.erased.clone(),
             edit_times: self.edit_times.clone(), feed_bytes: self.feed_bytes, events, series,
         };
         Ok((next, changes))
+    }
+
+    fn checkpoint_edit(
+        &self, at: Version, ordinal: u64, edit: Option<&Edit>, before: Option<&Edit>, changes: &mut Directory,
+    ) -> Result<Option<Edit>> {
+        if let Some(Edit { op: Op::Put(row), .. }) = before {
+            occurrence(changes, reference(&row.value)?)?.removed += 1;
+        }
+        let Some(edit) = edit else { return Ok(None) };
+        let registered = self.registered_tables.get(&edit.table.table_ref()).map(|v| v.0);
+        if !store_step::feed_event_position_valid(at.0, ordinal, self.retained_floor, None, registered) {
+            return Err(invalid("Invalid checkpoint feed position"));
+        }
+        Ok(Some(edit.clone()))
+    }
+
+    fn checkpoint_series(
+        &self, prior: &Self, through: Version, changes: &mut Directory,
+    ) -> Result<Revisions<InstantSeriesKey, PersistedTimeSeriesStore>> {
+        let empty = PersistedTimeSeriesStore::default();
+        self.series.projection(&prior.series, |_, store, old| {
+            let old = old.unwrap_or(&empty);
+            if let Some(store) = store {
+                self.checkpoint_store(store, old, through, changes).map(Some)
+            } else {
+                for extent in old.inline.values() { extent.release(changes)?; }
+                Ok(None)
+            }
+        })
+    }
+
+    fn retain_slots(&self, slots: &[SlotImage], changes: &mut Directory) -> Result<()> {
+        for slot in slots {
+            let pair = slot.value.ok_or_else(|| invalid("Missing checkpoint commitment"))?;
+            if !self.pages.contains(&pair.0, pair.1) { return Err(invalid("Missing series value extent")); }
+            occurrence(changes, pair)?.added += 1;
+        }
+        Ok(())
     }
 
     fn checkpoint_store(
@@ -173,11 +198,7 @@ impl InstantSeriesManifest {
             let Some(mut extent) = extent.cloned() else { return Ok(None) };
             let block = store.blocks.entries.get(&index).ok_or_else(|| invalid("Missing inline block"))?;
             if values_step::is_projected(block.created_at.0, self.value_through) {
-                for slot in extent.slots.iter() {
-                    let pair = slot.value.ok_or_else(|| invalid("Missing checkpoint commitment"))?;
-                    if !self.pages.contains(&pair.0, pair.1) { return Err(invalid("Missing series value extent")); }
-                    occurrence(changes, pair)?.added += 1;
-                }
+                self.retain_slots(&extent.slots, changes)?;
                 projected.insert(index, block.clone());
             } else {
                 let projection = self.project_block(block, through, changes)?;
@@ -189,7 +210,7 @@ impl InstantSeriesManifest {
         })?;
         let blocks = store.blocks.entries.projection(&old.blocks.entries, |index, block, previous| {
             let Some(block) = block else { return Ok(None) };
-            if block.last_change() > through { return Err(invalid("Series block above checkpoint cut")); }
+            if !values_w47_step::block_fits(block.last_change().0, through.0) { return Err(invalid("Series block above checkpoint cut")); }
             let mut image = projected.remove(index).or_else(|| previous.cloned())
                 .ok_or_else(|| invalid("Missing projected block"))?;
             image.retractions = block.retractions.clone();

@@ -1,0 +1,184 @@
+{
+  "summary": "Provider listing boundaries, upload capacity, abort and receipt decisions, and outbound failure classification.",
+  "caller_sources": [
+    "rust/crates/blob/src/provider.rs",
+    "rust/crates/outbound/src/errors.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::provider_w47_step::abort_action": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::receipt_action": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::fork_fits": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::ready_size": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::valid_empty_range": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::page_size": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::after_cursor": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::provider_w47_step::continuation": "rust/crates/blob/src/provider/provider_w47_step.rs",
+    "proof::errors_w47_step::classify": "rust/crates/outbound/src/errors/errors_w47_step.rs",
+    "proof::laws::abort_reads_only_published_receipts": "verification/verus/w47_a01_steps/laws.rs",
+    "proof::laws::a_claim_cannot_be_cancelled_or_read_as_success": "verification/verus/w47_a01_steps/laws.rs",
+    "proof::laws::fork_reserves_the_ready_marker": "verification/verus/w47_a01_steps/laws.rs",
+    "proof::laws::unavailability_excludes_policy_and_request_failures": "verification/verus/w47_a01_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a01-abort-action": {
+      "defect": "Discards a completed upload without reading its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "Some(b'C') => AbortAction::ReadReceipt,",
+          "replace": "Some(b'C') => AbortAction::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "abort_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-receipt-action": {
+      "defect": "Reports a pending claim for a marker followed by extra bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "b'P' if single => Receipt::Pending,",
+          "replace": "b'P' => Receipt::Pending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "receipt_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-fork-fits": {
+      "defect": "Allocates a payload with no room for its ready marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "    payload < maximum\n}",
+          "replace": "    payload <= maximum\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "fork_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-ready-size": {
+      "defect": "Refuses a marked payload that fills the limit exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if size > maximum { Err(size) }",
+          "replace": "if size >= maximum { Err(size) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "ready_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-valid-empty-range": {
+      "defect": "Refuses an empty read at the end of the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "end <= length && end == start",
+          "replace": "end < length && end == start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "valid_empty_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-page-size": {
+      "defect": "A zero request can no longer advance the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "if asked == 0 { 1 } else { asked }",
+          "replace": "if asked == 0 { 0 } else { asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "page_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-after-cursor": {
+      "defect": "Drops every entry on the first page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "after_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-continuation": {
+      "defect": "Ends a listing early and supplies a cursor on its last page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "find": "    if more { last } else { None }",
+          "replace": "    if more { None } else { last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/provider/provider_w47_step.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a01-classify": {
+      "defect": "Reports a transport timeout as a permanent request failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/errors/errors_w47_step.rs",
+          "find": "Failure::Grpc | Failure::Timeout | Failure::Transport => Report::Unavailable,",
+          "replace": "Failure::Timeout => Report::Http,\n        Failure::Grpc | Failure::Transport => Report::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/errors/errors_w47_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

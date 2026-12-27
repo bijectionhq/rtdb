@@ -3,6 +3,10 @@ use std::borrow::Cow;
 use rtdb_value::{array_text::visit_array_elements, error::Result};
 use crate::{PgType, codec_step, invalid};
 
+#[path = "arrays_w47_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrays_w47_step;
+
 #[path = "float_array_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod float_array_step;
@@ -21,7 +25,7 @@ pub(crate) fn visit_array<'a>(
             visit(value)
         })?;
     }
-    if expected.is_some_and(|expected| expected != count) {
+    if !arrays_w47_step::count_matches(expected, count) {
         return Err(invalid("PostgreSQL array bounds do not match its element count"));
     }
     Ok(())
@@ -53,7 +57,9 @@ pub(crate) fn visit_binary(
     }
     for _ in 0..count {
         let value = read_element(&mut input)?;
-        if value.is_none() && !nullable { return Err(invalid("Unexpected NULL in binary array")); }
+        if !arrays_w47_step::accepts_element(nullable, value.is_none()) {
+            return Err(invalid("Unexpected NULL in binary array"));
+        }
         visit(value)?;
     }
     if float_array_step::has_trailing(input.len()) {
@@ -75,13 +81,14 @@ fn read_count(input: &mut &[u8], ty: PgType) -> Result<(usize, bool)> {
     let dimensions = integer(input)?;
     let flags = integer(input)?;
     let same_element = Some(integer(input)?) == ty.descriptor().element_oid;
-    match float_array_step::header(dimensions, flags, same_element) {
-        Header::Empty => Ok((0, flags == 1)),
-        Header::OneDimension => Ok((read_dimension(input)?, flags == 1)),
-        Header::OtherElement => Err(invalid("Unsupported binary array element OID")),
-        Header::UnknownFlags => Err(invalid("Invalid binary array flags")),
-        Header::ManyDimensions => Err(invalid("PostgreSQL array must be one-dimensional")),
-    }
+    let count = match float_array_step::header(dimensions, flags, same_element) {
+        Header::Empty => 0,
+        Header::OneDimension => read_dimension(input)?,
+        Header::OtherElement => return Err(invalid("Unsupported binary array element OID")),
+        Header::UnknownFlags => return Err(invalid("Invalid binary array flags")),
+        Header::ManyDimensions => return Err(invalid("PostgreSQL array must be one-dimensional")),
+    };
+    Ok((count, arrays_w47_step::allows_nulls(flags)))
 }
 
 fn read_dimension(input: &mut &[u8]) -> Result<usize> {

@@ -1,0 +1,73 @@
+{
+  "summary": "An explicit TLS server name must match the full admitted HTTP host under ASCII case folding.",
+  "caller_sources": [
+    "rust/crates/outbound/src/http_client.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::http_client_w47_step::admits_server_name": "rust/crates/outbound/src/http_client_w47_step.rs",
+    "proof::http_client_w47_step::equal_host_bytes": "rust/crates/outbound/src/http_client_w47_step.rs",
+    "proof::http_client_w47_step::host_byte": "rust/crates/outbound/src/http_client_w47_step.rs",
+    "proof::laws::override_preserves_nonletters": "verification/verus/w47_a13_steps/laws.rs",
+    "proof::laws::overrides_for_one_host_agree": "verification/verus/w47_a13_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a13-admits-server-name": {
+      "defect": "Bypasses the host check for an equal-length override.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "find": "Some(bytes) => bytes.len() == host.len() && equal_host_bytes(bytes, host),",
+          "replace": "Some(bytes) => bytes.len() == host.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "function": "admits_server_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a13-equal-host-bytes": {
+      "defect": "Accepts a mismatch in a byte of the TLS identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "find": "            return false;",
+          "replace": "            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "function": "equal_host_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a13-host-byte": {
+      "defect": "Leaves uppercase Z outside the ASCII fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "find": "byte <= b'Z'",
+          "replace": "byte < b'Z'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/outbound/src/http_client_w47_step.rs",
+          "function": "host_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

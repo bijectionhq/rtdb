@@ -1,0 +1,55 @@
+{
+  "summary": "Open and sealed heads read the newest root at birth, and only sealed heads probe for expiring rows.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/birth_maintenance.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::birth_maintenance_w47_step::probe_expiry": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+    "proof::birth_maintenance_w47_step::read_root": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+    "proof::laws::expiry_requires_a_root_read": "verification/verus/w47_a11_steps/laws.rs",
+    "proof::laws::only_open_heads_read_without_expiry": "verification/verus/w47_a11_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a11-probe-expiry": {
+      "defect": "An open head probes for expiring rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+          "find": "    matches!(head, BirthHead::Sealed)",
+          "replace": "    matches!(head, BirthHead::Open | BirthHead::Sealed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+          "function": "probe_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a11-read-root": {
+      "defect": "A sealed head skips the root read and loses its maintenance observations.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+          "find": "    matches!(head, BirthHead::Open | BirthHead::Sealed)",
+          "replace": "    matches!(head, BirthHead::Open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/birth_maintenance/birth_maintenance_w47_step.rs",
+          "function": "read_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

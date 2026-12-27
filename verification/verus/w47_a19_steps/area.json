@@ -1,0 +1,56 @@
+{
+  "summary": "Embedded checkpoint images respect both allocation limits and only a proven purge ends physical erase work.",
+  "caller_sources": [
+    "rust/crates/embedded/src/database.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_w47_step::image_limit": "rust/crates/embedded/src/database/database_w47_step.rs",
+    "proof::database_w47_step::erase_pending": "rust/crates/embedded/src/database/database_w47_step.rs",
+    "proof::laws::tighter_budget_wins_in_either_order": "verification/verus/w47_a19_steps/laws.rs",
+    "proof::laws::only_purge_ends_pending_work": "verification/verus/w47_a19_steps/laws.rs",
+    "proof::laws::failed_observation_preserves_the_error": "verification/verus/w47_a19_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a19-image-limit": {
+      "defect": "Allows a host allocation above the engine maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "find": "if bytes > maximum { maximum } else { bytes }",
+          "replace": "bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "function": "image_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a19-unproven-erase": {
+      "defect": "Reports an unproven erase as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "find": "Ok(Progress::Pending | Progress::Unproven) => Ok(true),",
+          "replace": "Ok(Progress::Pending) => Ok(true),\n        Ok(Progress::Unproven) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "function": "erase_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

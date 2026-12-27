@@ -1,0 +1,146 @@
+{
+  "summary": "S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags.",
+  "caller_sources": [
+    "rust/crates/s3/src/open.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::open_w47_step::abort_days": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::abort_seconds": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::expiry_micros": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::path_style": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::strong_etag": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::tag_byte": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::open_w47_step::valid_endpoint": "rust/crates/s3/src/open/open_w47_step.rs",
+    "proof::laws::rule_order_preserves_expiry": "verification/verus/w47_a04_steps/laws.rs",
+    "proof::laws::enabled_limit_survives_later_rules": "verification/verus/w47_a04_steps/laws.rs",
+    "proof::laws::single_tag_excludes_list_separators": "verification/verus/w47_a04_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a04-open-abort-days": {
+      "defect": "A disabled rule extends the upload lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "Some(n) if enabled && n > held => n,",
+          "replace": "Some(n) if n > held => n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "abort_days",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-abort-seconds": {
+      "defect": "Treats the measured days as hours.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    days as u64 * 86_400",
+          "replace": "    days as u64 * 3_600"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "abort_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-expiry-micros": {
+      "defect": "Moves a pre-epoch expiry past the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    if micros < 0 { 0 } else { micros as u64 }",
+          "replace": "    if micros < 0 { 1 } else { micros as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "expiry_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-path-style": {
+      "defect": "A custom endpoint loses path addressing unless it is explicitly configured.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    configured || custom_endpoint\n",
+          "replace": "    configured && custom_endpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "path_style",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-strong-etag": {
+      "defect": "Refuses a single graphic byte between quotes.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    if tag.len() < 3 { return false; }",
+          "replace": "    if tag.len() < 4 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "strong_etag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-tag-byte": {
+      "defect": "Accepts a comma inside the conditional tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "byte >= b'!' && byte <= b'~' && byte != b',' && byte != b'\"'",
+          "replace": "byte >= b'!' && byte <= b'~' && byte != b'\"'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "tag_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a04-open-valid-endpoint": {
+      "defect": "Allows a query string on a custom endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "find": "    https && host && !(username || password || query || fragment)",
+          "replace": "    https && host && !(username || password || fragment)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/open/open_w47_step.rs",
+          "function": "valid_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

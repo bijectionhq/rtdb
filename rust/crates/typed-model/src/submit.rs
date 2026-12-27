@@ -366,7 +366,7 @@ impl Mutation {
     /// the lower bound and would be refused without cause, and an erase is stamped at the upper bound.
     pub fn needs_round(&self) -> bool { self.answers(Ask::Round) }
 
-    /// The one place that sorts an operation. What each sort asks for is in [`sorts`].
+    /// Project the operation onto the sorts that [`sorts::answers`] judges.
     fn sort(&self) -> Sort {
         match self {
             Self::PutBound { .. } => Sort::Bound,
@@ -376,13 +376,23 @@ impl Mutation {
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
+            Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
+            | Self::RequireUnique(_) | Self::AtomicAdd(_)
+            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ExpireIndexStage(_) => self.upkeep_or_plain(),
+        }
+    }
+
+    fn upkeep_or_plain(&self) -> Sort {
+        match self {
             Self::SweepExpired(_) => Sort::Sweep,
             Self::ReclaimBounds(_) => Sort::Reclaim,
             Self::SeedBound(_) => Sort::Seed,
             Self::ExpireIndexStage(_) => Sort::ExpireStage,
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
-            | Self::RequireUnique(_) | Self::AtomicAdd(_) => Sort::Plain,
+            | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::PutBound { .. } | Self::InstantSeries(_) | Self::Erase(_)
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => Sort::Plain,
         }
     }
 
@@ -1468,6 +1478,22 @@ impl Write {
 mod tests {
     use rtdb_value::error::public;
     use super::*;
+
+    #[test]
+    fn upkeep_pages_keep_distinct_sorts_and_a_table_drop_is_plain() {
+        let table = TableName::new("app", "notes").unwrap();
+        let seed = BoundSeedPage {
+            table: table.clone(), index: "by_id".into(), generation: 1, basis: 1, after: None, through: None, keys: Vec::new(),
+        };
+        let expiry = rtdb_domain::typed_tables::IndexStageExpiry {
+            table: table.clone(), name: "by_id".into(), expires_at_micros: 1, stamp: [1; 32],
+        };
+        assert_eq!(Mutation::SweepExpired(Vec::new()).sort(), Sort::Sweep);
+        assert_eq!(Mutation::ReclaimBounds(Vec::new()).sort(), Sort::Reclaim);
+        assert_eq!(Mutation::SeedBound(seed).sort(), Sort::Seed);
+        assert_eq!(Mutation::ExpireIndexStage(expiry).sort(), Sort::ExpireStage);
+        assert_eq!(Mutation::DropTable { table, permit: [0; 32] }.sort(), Sort::Plain);
+    }
 
     #[test]
     fn a_binding_and_an_erase_need_a_round_and_a_plain_write_does_not() {

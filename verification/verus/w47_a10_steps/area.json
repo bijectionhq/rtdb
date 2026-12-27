@@ -1,0 +1,38 @@
+{
+  "summary": "An append carries exactly the adapter decision supplied for an applied write or a typed refusal.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::state_w47_step::receipt_binding": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+    "proof::laws::signed_receipt_origin": "verification/verus/w47_a10_steps/laws.rs",
+    "proof::laws::rebinding_preserves_receipt": "verification/verus/w47_a10_steps/laws.rs",
+    "proof::laws::missing_decision_clears_binding": "verification/verus/w47_a10_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a10-receipt-binding": {
+      "defect": "Discard a supplied decision from a signed receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "find": "Some(Some(decision)) => Some(decision),",
+          "replace": "Some(Some(_decision)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state/state_w47_step.rs",
+          "function": "receipt_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

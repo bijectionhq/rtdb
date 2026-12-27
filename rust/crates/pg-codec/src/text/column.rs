@@ -2,6 +2,10 @@
 #[allow(clippy::indexing_slicing, reason = "The step contracts and loop invariants bound every index.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_step;
+#[path = "column_w47_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_w47_step;
+
 use column_step as step;
 
 use std::sync::Arc;
@@ -24,7 +28,7 @@ use super::{float, float32, invalid, parse_boolean, visit_array};
 /// An absent array selects the general text decoder.
 pub fn read_text_column<'a>(oid: u32, count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a str>>) -> Result<Option<ArrayRef>> {
     let ty = i32::try_from(oid).ok().and_then(PgType::from_oid);
-    let result: ArrayRef = match layout(ty) {
+    let result: ArrayRef = match column_w47_step::layout(ty) {
         Layout::Boolean => {
             let mut builder = BooleanBuilder::with_capacity(count);
             for row in 0..count { builder.append_option(cell(row)?.map(parse_boolean).transpose()?); }
@@ -33,30 +37,11 @@ pub fn read_text_column<'a>(oid: u32, count: usize, mut cell: impl FnMut(usize) 
         Layout::Scalar(kind) => scalar_column(kind, count, cell)?,
         Layout::Array(kind) => array_column(kind, count, cell)?,
         Layout::Other => {
-            if !matches!(ty, None | Some(PgType::Text | PgType::VarChar)) { return Ok(None); }
+            if !column_w47_step::can_copy_text(ty) { return Ok(None); }
             string_column(count, cell)?
         }
     };
     Ok(Some(result))
-}
-
-fn layout(ty: Option<PgType>) -> Layout {
-    match ty {
-        Some(PgType::Bool) => Layout::Boolean,
-        Some(PgType::Int2) => Layout::Scalar(Scalar::Small),
-        Some(PgType::Int4) => Layout::Scalar(Scalar::Integer),
-        Some(PgType::Int8) => Layout::Scalar(Scalar::Big),
-        Some(PgType::Float4) => Layout::Scalar(Scalar::Real),
-        Some(PgType::Float8) => Layout::Scalar(Scalar::Double),
-        Some(PgType::Time) => Layout::Scalar(Scalar::Time),
-        Some(PgType::Duration) => Layout::Scalar(Scalar::Duration),
-        Some(PgType::Int4s) => Layout::Array(ArrayKind::Integer),
-        Some(PgType::Int8s) => Layout::Array(ArrayKind::Big),
-        Some(PgType::Texts) => Layout::Array(ArrayKind::Text),
-        Some(PgType::Float4s) => Layout::Array(ArrayKind::Real),
-        Some(PgType::Float8s) => Layout::Array(ArrayKind::Double),
-        _ => Layout::Other,
-    }
 }
 
 fn scalar_column<'a>(
@@ -164,4 +149,23 @@ pub fn tstzrange_field(name: &str, has_null: bool) -> Result<Field> {
 
 fn nullable(logical: LogicalType, has_null: bool) -> LogicalType {
     if has_null { logical.maybe() } else { logical }
+}
+
+#[test]
+fn text_columns_distinguish_strings_from_general_decoding() {
+    for oid in [1043, u32::MAX] {
+        let column = read_text_column(oid, 1, |_| Ok(Some("value"))).unwrap().unwrap();
+        assert_eq!(column.data_type(), &DataType::Utf8);
+    }
+    let numeric = read_text_column(1700, 1, |_| panic!("the general decoder owns this cell")).unwrap();
+    assert!(numeric.is_none());
+}
+
+#[test]
+fn integer_lists_preserve_the_width_of_their_elements() {
+    for (oid, expected) in [(1007, DataType::Int32), (1016, DataType::Int64)] {
+        let column = read_text_column(oid, 1, |_| Ok(Some("{1,2}"))).unwrap().unwrap();
+        let list = column.as_any().downcast_ref::<ListArray>().unwrap();
+        assert_eq!(list.values().data_type(), &expected);
+    }
 }

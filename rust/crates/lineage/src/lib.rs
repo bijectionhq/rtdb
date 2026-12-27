@@ -1,51 +1,14 @@
 //! The parent snapshot of a database, including the cut and catalog it inherited.
 #![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
 
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// How a database was born of its parent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum Birth {
-    /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
-    Fork { at: u64, as_of: Option<i64> },
-    /// A bitemporal fork of the parent's publication at position `at`, capped at `(valid_time, as_of)`.
-    BitemporalFork { at: u64, as_of: Option<i64>, valid_time: i64 },
-    /// The parent's declared-loss successor.
-    DeclaredLoss,
-}
-
-impl Birth {
-    pub const fn fork(at: u64, as_of: Option<i64>, valid_time: Option<i64>) -> Self {
-        match valid_time {
-            Some(valid_time) => Self::BitemporalFork { at, as_of, valid_time },
-            None => Self::Fork { at, as_of },
-        }
-    }
-
-    pub const fn fork_at(self) -> Option<u64> {
-        match self {
-            Self::Fork { at, .. } | Self::BitemporalFork { at, .. } => Some(at),
-            Self::DeclaredLoss => None,
-        }
-    }
-
-    pub const fn as_of(self) -> Option<i64> {
-        match self {
-            Self::Fork { as_of, .. } | Self::BitemporalFork { as_of, .. } => as_of,
-            Self::DeclaredLoss => None,
-        }
-    }
-
-    pub const fn valid_time(self) -> Option<i64> {
-        match self {
-            Self::BitemporalFork { valid_time, .. } => Some(valid_time),
-            Self::Fork { .. } | Self::DeclaredLoss => None,
-        }
-    }
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lib_w47_step;
+pub use lib_w47_step::Birth;
 
 /// A published root: the owner of its catalog, its log position and the digest of its top page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,5 +55,33 @@ pub struct Parent {
 
 impl Parent {
     /// Whether `other` is the same birth. A retry may witness another time, and it changes nothing else.
-    pub fn is_birth(self, other: Self) -> bool { Self { t_birth_hi: other.t_birth_hi, ..self } == other }
+    pub fn is_birth(self, other: Self) -> bool {
+        let Self { database, birth, source_through, t_birth_hi: _, born_on } = self;
+        lib_w47_step::same_birth(
+            database == other.database, birth == other.birth, source_through, other.source_through, born_on == other.born_on,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Birth, BornOn, Inherits, Parent, Timestamp, Uuid};
+
+    #[test]
+    fn only_the_keeper_witness_can_change_on_a_birth_retry() {
+        let parent = Parent {
+            database: Uuid::nil(),
+            birth: Birth::fork(7, Some(11), Some(13)),
+            source_through: 5,
+            t_birth_hi: None,
+            born_on: BornOn::default(),
+        };
+        let retry = Parent { t_birth_hi: Some(Timestamp(17)), ..parent };
+        assert!(parent.is_birth(retry));
+        assert!(retry.is_birth(parent));
+        assert!(!parent.is_birth(Parent { database: Uuid::from_u128(1), ..retry }));
+        assert!(!parent.is_birth(Parent { birth: Birth::fork(7, Some(11), None), ..retry }));
+        assert!(!parent.is_birth(Parent { source_through: 6, ..retry }));
+        assert!(!parent.is_birth(Parent { born_on: BornOn { source: Inherits::Nothing, borrowed: None }, ..retry }));
+    }
 }

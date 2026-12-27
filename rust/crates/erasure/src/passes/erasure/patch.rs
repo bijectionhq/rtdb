@@ -26,6 +26,9 @@ use rtdb_erase_ledger::erase_ledger;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod patch_w47_step;
+pub(super) use patch_w47_step::PatchKind;
 
 const METADATA_PATCH: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-metadata-patch/v1\0");
 
@@ -92,33 +95,16 @@ impl SectionKeys {
     }
 }
 
-/// What a patch holds: re-encoded data pages, read in place of the pages that name them, or a [`MetadataPatch`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PatchKind {
-    Pages,
-    Metadata,
-}
-
 impl PatchKind {
-    const fn extension(self) -> &'static str {
-        match self {
-            Self::Pages => "pages",
-            Self::Metadata => "meta",
-        }
-    }
-
     pub(super) fn of(patch: &str) -> Result<Self> {
-        match patch.rsplit_once('.') {
-            Some((_, "pages")) => Ok(Self::Pages),
-            Some((_, "meta")) => Ok(Self::Metadata),
-            _ => Err(corrupt(format!("{patch} is no patch an erase writes"))),
-        }
+        patch.rsplit_once('.').and_then(|(_, suffix)| patch_w47_step::parse_extension(suffix))
+            .ok_or_else(|| corrupt(format!("{patch} is no patch an erase writes")))
     }
 }
 
 /// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned what it replaces.
 fn patch_key(domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple(), kind.extension()))?)
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).simple(), patch_w47_step::extension(kind)))?)
 }
 
 pub(super) async fn read_metadata_patch(store: &UnitStore, successor: &Successor) -> Result<Replacement> {

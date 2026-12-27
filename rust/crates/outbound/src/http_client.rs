@@ -1,3 +1,7 @@
+#[path = "http_client_w47_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod http_client_w47_step;
+
 use std::{num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
@@ -166,9 +170,11 @@ pub(crate) fn pool(
     network: Arc<dyn Network>, destination: &Destination, security: &TransportSecurity, grant: crate::EgressPolicy,
 ) -> Result<bijection_outbound::HttpClient> {
     grant.check_destination(destination)?;
-    if let TransportSecurity::VerifiedTls { server_name: Some(name), .. } = security
-        && !name.eq_ignore_ascii_case(destination.host())
-    {
+    let server_name = match security {
+        TransportSecurity::VerifiedTls { server_name, .. } => server_name.as_deref().map(str::as_bytes),
+        TransportSecurity::Plaintext => None,
+    };
+    if !http_client_w47_step::admits_server_name(server_name, destination.host().as_bytes()) {
         return Err(crate::egress::egress_denied("HTTP TLS identity must match the admitted origin"));
     }
     let policy = bijection_outbound::EgressPolicy {
@@ -289,6 +295,23 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+
+    #[test]
+    fn tls_override_matches_only_the_complete_host_under_ascii_case_folding() {
+        use super::http_client_w47_step::admits_server_name;
+
+        let host = b"example.org";
+        assert!(admits_server_name(None, host));
+        assert!(admits_server_name(Some(b"EXAMPLE.Org"), host));
+        assert!(!admits_server_name(Some(b"example.or"), host));
+        assert!(!admits_server_name(Some(b"example.org."), host));
+        assert!(!admits_server_name(Some(b"example-org"), host));
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                assert_eq!(admits_server_name(Some(&[a]), &[b]), a.eq_ignore_ascii_case(&b));
+            }
+        }
+    }
 
     #[tokio::test]
     async fn streams_and_reuses_an_admitted_connection_only_after_the_body_finishes() {

@@ -24,8 +24,11 @@ use crate::replica;
 
 mod database_w33_step;
 mod database_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod database_w47_step;
 use database_w33_step::Opening;
 use database_w40_step::Failed;
+use database_w47_step::Progress;
 
 /// Separates the name that a key gives its database from every other hash of the key.
 const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
@@ -58,7 +61,7 @@ pub struct EmbeddedConfig {
 impl EmbeddedConfig {
     /// Apply a host allocation limit without exceeding the engine's maximum image size.
     pub fn with_budget(mut self, bytes: usize) -> Self {
-        self.image_limit = bytes.min(MAX_IMAGE_LIMIT);
+        self.image_limit = database_w47_step::image_limit(bytes, MAX_IMAGE_LIMIT);
         self
     }
 
@@ -503,7 +506,12 @@ impl Standalone {
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        Ok(self.running()?.local.erase_status(id)?.map(|state| !matches!(state, ErasureState::Purged { .. })))
+        let progress = self.running()?.local.erase_status(id)?.map(|state| match state {
+            ErasureState::Pending { .. } => Progress::Pending,
+            ErasureState::Purged { .. } => Progress::Purged,
+            ErasureState::Unproven { .. } => Progress::Unproven,
+        });
+        Ok(database_w47_step::erase_pending(progress))
     }
 
     /// Random bytes of the host.

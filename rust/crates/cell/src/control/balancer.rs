@@ -38,22 +38,18 @@ const BALANCE_FAILS_FOR: Duration = Duration::from_secs(60 * 60);
 /// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
 const RECOVERED_MOVES: usize = 8;
 
-/// The unfinished work of the scan before this one and of this one so far, by database. What two scans in a row find is taken
-/// up. One scan alone also finds the work that a control process is doing just now.
-#[derive(Debug)]
-struct Waiting<T> {
-    before: BTreeMap<Db, T>,
-    now: BTreeMap<Db, T>,
+/// Recovery takes up a move only when two consecutive scans find the same record.
+#[derive(Debug, Default)]
+struct Waiting {
+    before: BTreeMap<Db, UnfinishedMove>,
+    now: BTreeMap<Db, UnfinishedMove>,
 }
 
-impl<T> Default for Waiting<T> {
-    fn default() -> Self { Self { before: BTreeMap::new(), now: BTreeMap::new() } }
-}
-
-impl<T: Clone + PartialEq> Waiting<T> {
-    /// Takes one page and answers the part of it that the scan before also found. `ended` says that the page is the scan's
-    /// last.
-    fn observe(&mut self, page: impl IntoIterator<Item = (Db, T)>, ended: bool) -> Vec<(Db, T)> {
+impl Waiting {
+    /// Returns the moves also found in the previous scan and rolls the scans over after the last page.
+    fn observe(
+        &mut self, page: impl IntoIterator<Item = (Db, UnfinishedMove)>, ended: bool,
+    ) -> Vec<(Db, UnfinishedMove)> {
         let mut again = Vec::new();
         for (db, found) in page {
             if self.before.get(&db) == Some(&found) { again.push((db, found.clone())); }
@@ -116,7 +112,7 @@ struct MoveRecovery<'a> {
     plane: &'a ControlPlane,
     recovery: tokio::time::Interval,
     after: Option<String>,
-    waiting: Waiting<UnfinishedMove>,
+    waiting: Waiting,
     /// When each stopped Move first failed, or was last reported to an operator.
     failing: BTreeMap<Db, i64>,
 }
@@ -677,10 +673,15 @@ mod tests {
     #[test]
     fn only_a_move_that_two_scans_in_a_row_find_is_taken_up() {
         let mut waiting = Waiting::default();
+        let db = Db(Uuid::from_u128(1));
+        assert!(!waiting.finds(&db));
         assert!(waiting.observe(vec![found(1, "k")], false).is_empty());
+        assert!(waiting.finds(&db));
         assert!(waiting.observe(vec![found(2, "k")], true).is_empty(), "two pages are one scan");
         assert_eq!(waiting.observe(vec![found(1, "k"), found(2, "later")], true), [found(1, "k")]);
+        assert!(waiting.finds(&db));
         assert!(waiting.observe(Vec::new(), true).is_empty());
+        assert!(!waiting.finds(&db));
         assert!(waiting.observe(vec![found(1, "k")], true).is_empty(), "a scan without it starts the wait again");
     }
 }

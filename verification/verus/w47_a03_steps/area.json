@@ -1,0 +1,55 @@
+{
+  "summary": "PostgreSQL text column layouts and direct string decoding.",
+  "caller_sources": [
+    "rust/crates/pg-codec/src/text/column.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::column_w47_step::layout": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+    "proof::column_w47_step::can_copy_text": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+    "proof::laws::plain_text_needs_no_typed_builder": "verification/verus/w47_a03_steps/laws.rs",
+    "proof::laws::array_and_element_layouts_agree": "verification/verus/w47_a03_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a03-column-layout": {
+      "defect": "Decodes four-byte integer arrays with an eight-byte child builder.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "find": "Some(PgType::Int4s) => Layout::Array(ArrayKind::Integer),",
+          "replace": "Some(PgType::Int4s) => Layout::Array(ArrayKind::Big),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "function": "layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a03-column-can-copy-text": {
+      "defect": "Sends varchar through the general decoder instead of copying the text.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "find": "matches!(ty, None | Some(PgType::Text | PgType::VarChar))",
+          "replace": "matches!(ty, None | Some(PgType::Text))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/column_w47_step.rs",
+          "function": "can_copy_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

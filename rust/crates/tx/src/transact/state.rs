@@ -14,6 +14,8 @@ use crate::{record_effect::Effect, typed::derive::RowHistories};
 mod rebind_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod state_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod state_w47_step;
 use state_w41_step::{keeps_grant, stands_on};
 
 use super::checked::{Appendable, Checked, unrecordable};
@@ -2430,7 +2432,7 @@ impl Decide for WriteDecision<'_> {
 /// The signed decision covers a typed refusal as well as an applied write.
 pub(crate) fn bind_decision(decision: &mut super::decide::Decision<'_>, request: &GuardedWrite) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
-    tx.receipt.decision = request.adapter.as_ref().and_then(|adapter| adapter.decision);
+    tx.receipt.decision = state_w47_step::receipt_binding(request.adapter.as_ref().map(|adapter| adapter.decision));
     tx.check_owner_sections()
 }
 

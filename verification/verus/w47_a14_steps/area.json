@@ -1,0 +1,94 @@
+{
+  "summary": "Erase patch suffixes and the history and block cuts of a series checkpoint.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/patch.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::patch_w47_step::extension": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+    "proof::patch_w47_step::parse_extension": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+    "proof::values_w47_step::block_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+    "proof::values_w47_step::history_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+    "proof::laws::patch_kind_round_trips": "verification/verus/w47_a14_steps/laws.rs",
+    "proof::laws::accepted_suffix_is_canonical": "verification/verus/w47_a14_steps/laws.rs",
+    "proof::laws::checkpoint_cut_advances": "verification/verus/w47_a14_steps/laws.rs",
+    "proof::laws::latest_change_at_cut_is_included": "verification/verus/w47_a14_steps/laws.rs"
+  },
+  "controls": {
+    "w47-a14-extension": {
+      "defect": "Writes the page suffix for replacement metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "find": "PatchKind::Metadata => \"meta\",",
+          "replace": "PatchKind::Metadata => \"pages\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "function": "extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a14-parse-extension": {
+      "defect": "Reads a page patch as replacement metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "find": "return Some(PatchKind::Pages);",
+          "replace": "return Some(PatchKind::Metadata);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_w47_step.rs",
+          "function": "parse_extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a14-block-fits": {
+      "defect": "Refuses a block changed exactly at the checkpoint cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "find": "    through >= last_change",
+          "replace": "    through > last_change"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "function": "block_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w47-a14-history-fits": {
+      "defect": "Accepts a retained floor above the checkpoint cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "find": "if floor > through { return false; }",
+          "replace": "if floor > through { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "function": "history_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
