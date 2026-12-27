@@ -15,6 +15,38 @@ use crate::{
 
 verus! {
 
+proof fn field_keys(a: u8, b: u8, held: bool)
+    requires 0 < a <= 15, 0 < b <= 15,
+    ensures
+        crate::fields::number_key(a) == 8 * a,
+        crate::fields::bytes_key(a) == 8 * a + 2,
+        crate::fields::number_key(a) != crate::fields::bytes_key(b),
+        (crate::fields::number_key(a) == crate::fields::number_key(b)) == (a == b),
+        (crate::fields::bytes_key(a) == crate::fields::bytes_key(b)) == (a == b),
+        crate::fields::truth(held) == if held { 1int } else { 0int },
+{}
+
+/// Reading the first field leaves the following bytes untouched, even if they are malformed.
+fn field_prefix<A: Field>(value: A, number: u8, tail: Vec<u8>)
+    requires 0 < number <= 15,
+{
+    let ghost sent = value;
+    let ghost suffix = tail@;
+    let mut bytes = Vec::new();
+    value.put(&mut bytes, number);
+    let mut tail = tail;
+    bytes.append(&mut tail);
+    let read = A::take(bytes.as_slice(), number);
+    proof {
+        assert(bytes@ == sent.image(number) + suffix);
+        if read is Ok {
+            let ghost (back, rest) = read->Ok_0;
+            A::splits(number, sent, back, suffix, rest@);
+        }
+        assert(read matches Ok((back, rest)) && back == sent && rest@ == suffix);
+    }
+}
+
 fn left_out<A: Field + Copy>(held: Option<A>) {
     let bytes = write_maybe(held);
     let read = read_maybe::<A>(bytes.as_slice());

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "numbers_use_the_length_tag",
+    "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "find": "{ (number * 8) as u8 }",
+    "replace": "{ (number * 8 + 2) as u8 }",
+    "theorem": "link_number_key"
+  },
+  {
+    "name": "bytes_use_the_number_tag",
+    "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "find": "{ (number * 8 + 2) as u8 }",
+    "replace": "{ (number * 8) as u8 }",
+    "theorem": "link_bytes_key"
+  },
+  {
+    "name": "inverted_truth",
+    "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "find": "{ if held { 1 } else { 0 } }",
+    "replace": "{ if held { 0 } else { 1 } }",
+    "theorem": "link_truth"
+  }
+]

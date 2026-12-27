@@ -43,8 +43,10 @@ pub trait Image: Sized {
         ensures self.image(number).len() > 0;
 }
 
+// lean-link: section_keys = RTDB.Recovery.SectionKeys.numberKey
 pub open spec fn number_key(number: u8) -> u8 { (number * 8) as u8 }
 
+// lean-link: section_keys = RTDB.Recovery.SectionKeys.bytesKey
 pub open spec fn bytes_key(number: u8) -> u8 { (number * 8 + 2) as u8 }
 
 impl Image for u64 {
@@ -80,6 +82,7 @@ impl Image for i64 {
     proof fn stands(self, number: u8) {}
 }
 
+// lean-link: section_keys = RTDB.Recovery.SectionKeys.truth
 pub open spec fn truth(held: bool) -> u64 { if held { 1 } else { 0 } }
 
 impl Image for bool {
@@ -241,10 +244,10 @@ pub trait Field: Image + Sized {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for u64 {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), self)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self); }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Ok((value, rest)) ==> bytes@ == number_spec(number_key(number), value) + rest@,
     ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
@@ -263,10 +266,10 @@ impl Field for u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for u32 {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), self as u64)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), self as u64)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, self as u64); }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Ok((value, rest)) ==> bytes@ == number_spec(number_key(number), value as u64) + rest@,
     ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
@@ -290,10 +293,10 @@ impl Field for u32 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for i64 {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + signed_spec(number_key(number), self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + signed_spec(number_key(number), self)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_signed(out, number * 8, self); }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Ok((value, rest)) ==> bytes@ == signed_spec(number_key(number), value) + rest@,
     ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
@@ -312,10 +315,10 @@ impl Field for i64 {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Field for bool {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), truth(self))))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + number_spec(number_key(number), truth(self))))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_number(out, number * 8, if self { 1 } else { 0 }); }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Ok((value, rest)) ==> bytes@ == number_spec(number_key(number), truth(value)) + rest@,
     ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {
@@ -338,10 +341,10 @@ impl Field for bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const N: usize> Field for [u8; N] {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + bytes_spec(bytes_key(number), self@)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + bytes_spec(bytes_key(number), self@)))]
     fn put(self, out: &mut Vec<u8>, number: u8) { put_bytes(out, number * 8 + 2, &self); }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Ok((value, rest)) ==> bytes@ == bytes_spec(bytes_key(number), value@) + rest@,
     ))]
     fn take(bytes: &[u8], number: u8) -> Result<(Self, &[u8]), FieldError> {

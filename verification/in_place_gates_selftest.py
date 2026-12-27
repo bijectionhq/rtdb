@@ -81,6 +81,28 @@ class Gates(unittest.TestCase):
         self.write(RULE, bare.replace(f"{TYPE}\n", ""))
         self.assertEqual(self.completed(), [])
 
+    def test_primitive_impls_require_separate_solver_evidence(self):
+        self.write(RULE, "".join(f"""
+impl Field for {ty} {{
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self))]
+    fn read(self) -> Self {{ self }}
+}}
+""" for ty in ("u32", "u64")))
+        self.entry = {"impl_owners": {RULE: {"u32::read": "impl&%0", "u64::read": "impl&%1"}},
+                      "required": {"small::rule::impl&%0::read": RULE}}
+        (missing,) = self.gaps()
+        self.assertEqual(missing.name, "small::rule::impl&%1::read")
+        self.assertEqual(self.completed(), [])
+
+        bindings = self.entry["impl_owners"][RULE]
+        bindings["u64::read"] = "impl&%0"
+        with self.assertRaisesRegex(ValueError, "duplicate solver name"):
+            self.gaps()
+        bindings["u64::read"] = "impl&%1"
+        bindings["bool::read"] = "impl&%2"
+        with self.assertRaisesRegex(ValueError, "invalid impl binding"):
+            self.gaps()
+
     def test_a_method_stands_under_the_module_of_its_type(self):
         self.write(RULE, WHOLE + f"{gates.MODULE}\nmod step;\n")
         self.write(STEP, "impl Room {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]\n    fn yes() -> bool { true }\n}\n")

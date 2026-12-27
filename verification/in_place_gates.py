@@ -84,6 +84,19 @@ class Crate:
                     marked = "verifier::verify" in " ".join(text for _, text in attributes(source, at))
                     self.modules["::".join(above)] = (file, source.line(source.tokens[at].start), marked)
 
+        # Verus numbers trait impls on primitive and array types within their module.
+        # Each binding must identify one shipped method and require its own solver result.
+        self.impls = {}
+        for file, bindings in entry.get("impl_owners", {}).items():
+            keys = [method.key for method in self.files[file].functions()]
+            for key, impl in bindings.items():
+                if keys.count(key) != 1 or not re.fullmatch(r"impl&%[0-9]+", impl):
+                    raise ValueError(f"{file}: invalid impl binding {key} to {impl}")
+                path = "::".join(filter(None, (library, self.module(file), impl, key.rpartition("::")[2])))
+                if path in self.impls.values():
+                    raise ValueError(f"{file}: duplicate solver name {path}")
+                self.impls[file, key] = path
+
     def module(self, file: str) -> str:
         if file in self.homes:
             above, own = self.homes[file]
@@ -97,6 +110,9 @@ class Crate:
 
     def name(self, file: str, owner: str, function: str) -> str | None:
         """How Verus names the function: a method stands under the module that defines its type."""
+        key = f"{owner}::{function}" if owner else function
+        if (file, key) in self.impls:
+            return self.impls[file, key]
         homes = self.types.get(owner, set()) if owner else {file}
         if len(homes) > 1 and file not in homes:  # Namesakes: the one beside or directly below the file.
             dirs = {posixpath.dirname(file), file.removesuffix(".rs")}

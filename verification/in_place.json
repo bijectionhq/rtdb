@@ -40492,6 +40492,20 @@
       "left_out": {
         "rust/crates/fold-persisted/src/sections/fields.rs": 2
       },
+      "impl_owners": {
+        "rust/crates/fold-persisted/src/sections/fields.rs": {
+          "u64::put": "impl&%5",
+          "u64::take": "impl&%5",
+          "u32::put": "impl&%6",
+          "u32::take": "impl&%6",
+          "i64::put": "impl&%7",
+          "i64::take": "impl&%7",
+          "bool::put": "impl&%8",
+          "bool::take": "impl&%8",
+          "put": "impl&%9",
+          "take": "impl&%9"
+        }
+      },
       "required": {
         "rtdb_fold_persisted::catalog::pages::address::key": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
         "rtdb_fold_persisted::catalog::pages::address::listed": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
@@ -42182,6 +42196,16 @@
         "rtdb_fold_persisted::sections::catalog::head_wire::take_optional": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
         "rtdb_fold_persisted::sections::fields::ends": "rust/crates/fold-persisted/src/sections/fields.rs",
         "rtdb_fold_persisted::sections::fields::headed_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%5::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%5::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%6::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%6::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%7::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%7::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%8::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%8::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%9::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+        "rtdb_fold_persisted::sections::fields::impl&%9::take": "rust/crates/fold-persisted/src/sections/fields.rs",
         "rtdb_fold_persisted::sections::fields::last": "rust/crates/fold-persisted/src/sections/fields.rs",
         "rtdb_fold_persisted::sections::fields::last_rows": "rust/crates/fold-persisted/src/sections/fields.rs",
         "rtdb_fold_persisted::sections::fields::many_form": "rust/crates/fold-persisted/src/sections/fields.rs",

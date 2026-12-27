@@ -11,6 +11,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::field_keys": "verification/verus/section_fields/laws.rs",
+    "proof::laws::field_prefix": "verification/verus/section_fields/laws.rs",
+    "proof::fields::impl&%5::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%5::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%6::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%6::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%7::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%7::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%8::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%8::take": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%9::put": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::impl&%9::take": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::one_form": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::ends": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::last": "rust/crates/fold-persisted/src/sections/fields.rs",
@@ -71,6 +83,40 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "a_noncanonical_boolean_reads_as_true": {
+      "defect": "The decoder accepts two as a second encoding of true.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((1, rest)) => Ok((true, rest)),",
+          "replace": "Ok((1 | 2, rest)) => Ok((true, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_padding_byte_before_the_suffix": {
+      "defect": "A reader sees an extra byte before the next field.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_fields/laws.rs",
+          "find": "bytes.append(&mut tail);",
+          "replace": "bytes.push(0); bytes.append(&mut tail);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_fields/laws.rs",
+          "function": "field_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unknown_family_is_silent": {
       "defect": "A split can ignore a decision in an unrecognized record family.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/decided_through/newest.rs", "find": "!matches!(changes, Some(false))", "replace": "matches!(changes, Some(true))"}],
