@@ -17,7 +17,8 @@ pub(crate) const MIN_FRACTIONAL_PRECISION: i64 = 0;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_FRACTIONAL_PRECISION: i64 = 9;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const MAX_DECIMAL_PRECISION: i64 = 64;
+/// SQL type declarations allow wider decimals than the signed i128 coefficients of stored typed rows.
+pub(crate) const MAX_SQL_DECIMAL_PRECISION: i64 = 64;
 
 /// Validation outcome for an interval qualifier's `(start, end)` field pair.
 #[derive(Clone, Copy)]
@@ -306,12 +307,12 @@ pub(crate) fn interval_family_matches(target_year_month: bool, source_year_month
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Default <==> precision is None,
     precision matches Some(p) ==> {
-        &&& (p > MAX_DECIMAL_PRECISION ==> out is UnsupportedPrecision)
-        &&& (p <= MAX_DECIMAL_PRECISION && (
+        &&& (p > MAX_SQL_DECIMAL_PRECISION ==> out is UnsupportedPrecision)
+        &&& (p <= MAX_SQL_DECIMAL_PRECISION && (
             p < i32::MIN as i64
             || match scale { Some(s) => s < i32::MIN as i64 || s > i32::MAX as i64, None => false }
         ) ==> out is Overflow)
-        &&& (p <= MAX_DECIMAL_PRECISION && p >= i32::MIN as i64 && match scale { Some(s) => i32::MIN as i64 <= s && s <= i32::MAX as i64, None => true } ==> (
+        &&& (p <= MAX_SQL_DECIMAL_PRECISION && p >= i32::MIN as i64 && match scale { Some(s) => i32::MIN as i64 <= s && s <= i32::MAX as i64, None => true } ==> (
             out matches DecimalCastVerdict::Explicit { precision: ep, scale: es, bit_width }
             && ep as i64 == p
             && es as i64 == match scale { Some(s) => s, None => 0i64 }
@@ -327,7 +328,7 @@ pub(crate) fn decimal_cast_spec(
         Some(p) => p,
         None => return DecimalCastVerdict::Default,
     };
-    if p > MAX_DECIMAL_PRECISION {
+    if p > MAX_SQL_DECIMAL_PRECISION {
         return DecimalCastVerdict::UnsupportedPrecision;
     }
     if p < (i32::MIN as i64) {

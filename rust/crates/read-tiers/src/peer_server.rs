@@ -31,7 +31,8 @@ use rtdb_identity::{
 mod peer_wire_step;
 use peer_wire_step::{Answered, Asked, Stated};
 
-const MAX_KEY_BYTES: usize = 1024;
+/// Maximum object key accepted from a peer before allocating its request buffer.
+const MAX_PEER_KEY_BYTES: usize = 1024;
 const IDLE_PER_PEER: usize = 4;
 
 /// Who serves a cache in the zone now, and who may ask this process for one.
@@ -114,7 +115,7 @@ async fn request(
     maximum_bytes: usize,
 ) -> BlobResult<Option<Bytes>> {
     let key = key.as_str().as_bytes();
-    let key_length = peer_wire_step::key_length(key.len(), MAX_KEY_BYTES)
+    let key_length = peer_wire_step::key_length(key.len(), MAX_PEER_KEY_BYTES)
         .ok_or_else(|| Error::InvalidKey(String::from_utf8_lossy(key).into_owned()))?;
     let frame = peer_server_step::request_frame(
         peer_wire_step::request_bytes(key.len()), &key_length.to_be_bytes(), key,
@@ -149,10 +150,10 @@ async fn next_request(stream: &mut MemberChannel<Cache>) -> BlobResult<Option<u3
 }
 
 async fn read_request(stream: &mut MemberChannel<Cache>, key_length: u32) -> BlobResult<(ObjectKey, Range<u64>)> {
-    if !peer_wire_step::key_fits(key_length, MAX_KEY_BYTES) {
+    if !peer_wire_step::key_fits(key_length, MAX_PEER_KEY_BYTES) {
         return Err(Error::Task("A peer cache request named an oversized key".into()));
     }
-    let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;
+    let key = read_stated(stream, key_length, MAX_PEER_KEY_BYTES).await.map_err(wire_error)?;
     let start = stream.read_u64().await.map_err(wire_error)?;
     let end = stream.read_u64().await.map_err(wire_error)?;
     let key = String::from_utf8(key)

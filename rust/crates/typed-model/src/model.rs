@@ -41,10 +41,8 @@ pub const WRITTEN_BASIS: &str = "_rtdb_written_basis";
 pub const MAX_COLUMNS: usize = 1024;
 /// The most indexes one table declares.
 pub const MAX_INDEXES: usize = 64;
-/// The longest vector a vector column holds.
-pub const MAX_VECTOR_DIMS: u16 = 4096;
 /// The longest `_id`, place or unit, in bytes.
-pub const MAX_KEY_BYTES: usize = 1024;
+pub use model_step::MAX_KEY_BYTES;
 /// The cap on ordinary row units and, independently, on exact wrapping generations.
 pub const MAX_ROW_UNITS: usize = 64;
 /// The most terms one filter holds, counting every node.
@@ -443,7 +441,7 @@ impl ColumnType {
     /// Whether this type can be declared, including all nested fields.
     pub fn valid(&self) -> bool {
         match self {
-            Self::Vector { dims } => model_step::vector_dims_valid(*dims),
+            Self::Vector { dims } => model_step::vector_dims_valid(*dims, rtdb_index::projection::MAX_DIMENSIONS),
             Self::Decimal { precision, scale } => decimal_digits(u32::from(*precision), u32::from(*scale)).is_some(),
             Self::List(item) => item.valid(),
             Self::Struct(fields) => Self::valid_struct_fields(fields),

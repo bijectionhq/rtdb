@@ -6,8 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) const MAX_DIMENSIONS: u32 = 4096;
 /// The most rows that a claim bounds a search by. A claim holds the number in one byte.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_BOUND: usize = 128;
@@ -23,10 +21,10 @@ pub(super) fn vector_column(columns: usize, unnamed: bool, reserved: bool) -> bo
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(count) ==> count as int == value as int,
-    out is Some <==> 1 <= value <= MAX_DIMENSIONS,
+    out is Some <==> 1 <= value <= maximum,
 ))]
-pub(super) fn dimension_count(value: i128) -> Option<u32> {
-    if 1 <= value && value <= MAX_DIMENSIONS as i128 { Some(value as u32) } else { None }
+pub(super) fn dimension_count(value: i128, maximum: u16) -> Option<u32> {
+    if 1 <= value && value <= maximum as i128 { Some(value as u32) } else { None }
 }
 
 /// Whether a recall lies above 0 and not above 1, by the bits of the double. A negative one has its highest bit, and an

@@ -15,7 +15,8 @@ pub const MINIMUM_REGION_BYTES: u64 = 4 * 1024;
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const RECORD_HEADER_BYTES: usize = 32;
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
-pub const MAX_KEY_BYTES: usize = 4096;
+/// Local records and tombstones can name longer keys than the peer protocol admits.
+pub const MAX_CACHE_RECORD_KEY_BYTES: usize = 4096;
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub const CHECKSUM_BYTES: u64 = 4;
 
@@ -148,13 +149,13 @@ pub fn block_storage_len(length: u64, block_bytes: u64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(fits =>
     ensures
         fits == (
-            key_length <= MAX_KEY_BYTES
+            key_length <= MAX_CACHE_RECORD_KEY_BYTES
             && ((RECORD_HEADER_BYTES + key_length) as u64) <= maximum_bytes
             && (block_storage matches Some(blocks) && blocks <= maximum_bytes - ((RECORD_HEADER_BYTES + key_length) as u64))
         ),
 ))]
 pub fn keep_fits_cache(key_length: usize, block_storage: Option<u64>, maximum_bytes: u64) -> bool {
-    if key_length > MAX_KEY_BYTES {
+    if key_length > MAX_CACHE_RECORD_KEY_BYTES {
         return false;
     }
     let header_bytes = (RECORD_HEADER_BYTES + key_length) as u64;
@@ -219,22 +220,22 @@ pub fn stage_capacity_next(current: u64, length: u64, maximum_bytes: u64) -> Opt
     }
 }
 
-/// Whether a tombstone record key length is within `(0, MAX_KEY_BYTES]`.
+/// Whether a tombstone record key length is within `(0, MAX_CACHE_RECORD_KEY_BYTES]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
-        valid == (key_len > 0 && key_len <= MAX_KEY_BYTES),
+        valid == (key_len > 0 && key_len <= MAX_CACHE_RECORD_KEY_BYTES),
 ))]
 pub fn valid_tombstone_key_len(key_len: usize) -> bool {
-    key_len > 0 && key_len <= MAX_KEY_BYTES
+    key_len > 0 && key_len <= MAX_CACHE_RECORD_KEY_BYTES
 }
 
 /// Whether an invalidation key is admitted for tombstone persistence.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures
-        admitted == (key_len <= MAX_KEY_BYTES),
+        admitted == (key_len <= MAX_CACHE_RECORD_KEY_BYTES),
 ))]
 pub fn invalidate_key_admitted(key_len: usize) -> bool {
-    key_len <= MAX_KEY_BYTES
+    key_len <= MAX_CACHE_RECORD_KEY_BYTES
 }
 
 /// Whether a recovered region record header has valid sequence, key length, and block size.
@@ -243,7 +244,7 @@ pub fn invalidate_key_admitted(key_len: usize) -> bool {
         valid == (
             seq != u64::MAX
             && key_len > 0
-            && key_len <= MAX_KEY_BYTES
+            && key_len <= MAX_CACHE_RECORD_KEY_BYTES
             && block_bytes > 0
             && block_bytes <= MAXIMUM_REGION_BYTES / 4
         ),
@@ -251,7 +252,7 @@ pub fn invalidate_key_admitted(key_len: usize) -> bool {
 pub fn valid_recovered_header(seq: u64, key_len: usize, block_bytes: u64) -> bool {
     seq != u64::MAX
         && key_len > 0
-        && key_len <= MAX_KEY_BYTES
+        && key_len <= MAX_CACHE_RECORD_KEY_BYTES
         && block_bytes > 0
         && block_bytes <= MAXIMUM_REGION_BYTES / 4
 }

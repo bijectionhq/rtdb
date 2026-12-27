@@ -15,8 +15,6 @@ use vstd::prelude::*;
 pub const MAX_COLUMNS: usize = 1024;
 /// Maximum declared indexes per typed table (matches `model::MAX_INDEXES`).
 pub const MAX_INDEXES: usize = 64;
-/// Maximum vector dimensions per vector column (matches `model::MAX_VECTOR_DIMS`).
-pub const MAX_VECTOR_DIMS: u16 = 4096;
 /// Maximum byte length of `_id`, `_place`, or a row unit (matches `model::MAX_KEY_BYTES`).
 pub const MAX_KEY_BYTES: usize = 1024;
 /// Maximum stored geometry WKB length in bytes (matches `model::MAX_GEOMETRY_BYTES`).
@@ -71,12 +69,12 @@ pub fn geometry_bytes_within_limit(len: usize) -> bool {
     len <= MAX_GEOMETRY_BYTES
 }
 
-/// Checks whether declared vector dimensions are in `1..=MAX_VECTOR_DIMS`.
+/// Checks whether declared vector dimensions are in `1..=maximum`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (dims >= 1u16 && dims <= MAX_VECTOR_DIMS),
+    ensures out <==> (dims >= 1u16 && dims <= maximum),
 ))]
-pub fn vector_dims_valid(dims: u16) -> bool {
-    dims >= 1 && dims <= MAX_VECTOR_DIMS
+pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {
+    dims >= 1 && dims <= maximum
 }
 
 /// Checks whether a column definition can hold a stored scope label key.

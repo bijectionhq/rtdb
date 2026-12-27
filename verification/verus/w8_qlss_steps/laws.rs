@@ -100,7 +100,7 @@ fn types_interval_and_comparison_matrix_hold(precision: i64, scale: i64) {
     assert(diff_iv is DifferentUnitIntervals && dt_dt is Incompatible);
     match dec {
         types_step::DecimalCastVerdict::Explicit { precision: ep, bit_width, .. } => {
-            assert(ep <= types_step::MAX_DECIMAL_PRECISION as i32);
+            assert(ep <= types_step::MAX_SQL_DECIMAL_PRECISION as i32);
             assert(bit_width == 128u16 || bit_width == 256u16);
         }
         _ => {}

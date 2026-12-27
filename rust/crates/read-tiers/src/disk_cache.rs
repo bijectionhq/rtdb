@@ -31,7 +31,7 @@ use tokio::{
 
 use crate::cache_step::outlives;
 use crate::disk_cache_step::{
-    CHECKSUM_BYTES, EvictAction, MAX_KEY_BYTES, MAXIMUM_REGION_BYTES, RECORD_HEADER_BYTES,
+    CHECKSUM_BYTES, EvictAction, MAX_CACHE_RECORD_KEY_BYTES, MAXIMUM_REGION_BYTES, RECORD_HEADER_BYTES,
     advance_recovered_seq, block_storage_len, cached_range_bounds, evict_step, fit_geometry,
     invalidate_key_admitted, keep_buffered_matches, keep_fits_cache, open_capacity_valid,
     record_block_offset, recovered_entry_replaces, should_seal_active, stage_capacity_next,
@@ -913,7 +913,7 @@ fn block_storage_bytes(length: u64, block_bytes: u64) -> Option<u64> {
 
 fn record_header(key: &ObjectKey, seq: u64, length: u64, block_bytes: u64) -> Result<Vec<u8>> {
     let key_bytes = key.as_str().as_bytes();
-    if key_bytes.len() > MAX_KEY_BYTES {
+    if key_bytes.len() > MAX_CACHE_RECORD_KEY_BYTES {
         return Err(Error::InvalidKey(key.to_string()));
     }
     let mut header = Vec::with_capacity(RECORD_HEADER_BYTES + key_bytes.len());

@@ -168,12 +168,12 @@
       ]
     },
     "w10_disk_cache_keep_fits_ignores_key_limit": {
-      "defect": "keep_fits_cache allows keys over MAX_KEY_BYTES.",
+      "defect": "keep_fits_cache allows keys over MAX_CACHE_RECORD_KEY_BYTES.",
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
-          "find": "    if key_length > MAX_KEY_BYTES {\n        return false;\n    }",
-          "replace": "    if key_length > MAX_KEY_BYTES + 1 {\n        return false;\n    }"
+          "find": "    if key_length > MAX_CACHE_RECORD_KEY_BYTES {\n        return false;\n    }",
+          "replace": "    if key_length > MAX_CACHE_RECORD_KEY_BYTES + 1 {\n        return false;\n    }"
         }
       ],
       "expect": [
@@ -240,8 +240,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
-          "find": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len > 0 && key_len <= MAX_KEY_BYTES\n}",
-          "replace": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len <= MAX_KEY_BYTES\n}"
+          "find": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len > 0 && key_len <= MAX_CACHE_RECORD_KEY_BYTES\n}",
+          "replace": "pub fn valid_tombstone_key_len(key_len: usize) -> bool {\n    key_len <= MAX_CACHE_RECORD_KEY_BYTES\n}"
         }
       ],
       "expect": [
@@ -253,12 +253,12 @@
       ]
     },
     "w10_disk_cache_invalidate_key_strict_lt": {
-      "defect": "invalidate_key_admitted rejects exact MAX_KEY_BYTES.",
+      "defect": "invalidate_key_admitted rejects exact MAX_CACHE_RECORD_KEY_BYTES.",
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
-          "find": "pub fn invalidate_key_admitted(key_len: usize) -> bool {\n    key_len <= MAX_KEY_BYTES\n}",
-          "replace": "pub fn invalidate_key_admitted(key_len: usize) -> bool {\n    key_len < MAX_KEY_BYTES\n}"
+          "find": "pub fn invalidate_key_admitted(key_len: usize) -> bool {\n    key_len <= MAX_CACHE_RECORD_KEY_BYTES\n}",
+          "replace": "pub fn invalidate_key_admitted(key_len: usize) -> bool {\n    key_len < MAX_CACHE_RECORD_KEY_BYTES\n}"
         }
       ],
       "expect": [

@@ -238,8 +238,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/model/model_step.rs",
-          "find": "pub fn vector_dims_valid(dims: u16) -> bool {\n    dims >= 1 && dims <= MAX_VECTOR_DIMS\n}",
-          "replace": "pub fn vector_dims_valid(dims: u16) -> bool {\n    dims <= MAX_VECTOR_DIMS\n}"
+          "find": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims >= 1 && dims <= maximum\n}",
+          "replace": "pub fn vector_dims_valid(dims: u16, maximum: u16) -> bool {\n    dims <= maximum\n}"
         }
       ],
       "expect": [

@@ -697,7 +697,7 @@ mod tests {
         assert!(!ty.admits(&Value::List(vec![Value::Int64(1), Value::Null])));
         assert!(validate_column_array(&ty, &lists).is_err());
         assert!(arrow_value_at(&ty, &lists, 2).is_err());
-        for width in [0, i32::from(crate::model::MAX_VECTOR_DIMS) + 1] {
+        for width in [0, i32::from(rtdb_index::projection::MAX_DIMENSIONS) + 1] {
             let item = Arc::new(Field::new("item", DataType::Float32, false));
             assert!(column_type_from_field(&Field::new("v", DataType::FixedSizeList(item, width), true)).is_err());
         }

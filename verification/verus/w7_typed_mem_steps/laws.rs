@@ -93,7 +93,7 @@ fn assigned_time_cannot_advance_physical_expiry(lower: i64, ordered: i64) {
 /// Model validation rejects out-of-range valid-time modes, enforces non-empty bounded
 /// row keys, forbids removing a table lifetime, and forbids binding grouped kept totals.
 fn model_validation_and_evolution_invariants_hold(
-    raw_mode: i32, dims: u16, id_len: usize, place_len: usize,
+    raw_mode: i32, dims: u16, maximum: u16, id_len: usize, place_len: usize,
 ) {
     let bad_mode = model_step::valid_mode_from_i32(3);
     let period = model_step::valid_mode_from_bool(true);
@@ -105,8 +105,8 @@ fn model_validation_and_evolution_invariants_hold(
     assert(drop_life is LifetimeRemoved);
     assert(kept_bound is GroupedKeptTotalCannotBind);
     assert(!null_struct);
-    if model_step::vector_dims_valid(dims) {
-        assert(1u16 <= dims && dims <= model_step::MAX_VECTOR_DIMS);
+    if model_step::vector_dims_valid(dims, maximum) {
+        assert(1u16 <= dims && dims <= maximum);
     }
     if model_step::row_key_sizes_valid(id_len, place_len) {
         assert(id_len > 0 && place_len > 0);

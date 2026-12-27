@@ -38,14 +38,14 @@ impl Chosen {
     }
 }
 
-fn definition(message: &'static str) -> Anomaly {
+fn definition(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::vector::DEFINITION, message)
 }
 
 fn dimensions_of(value: &Value) -> Result<u32> {
     numeric::integer(value)
-        .and_then(vector_step::dimension_count)
-        .ok_or_else(|| definition("Vector dimensions must be between 1 and 4096"))
+        .and_then(|value| vector_step::dimension_count(value, rtdb_index::projection::MAX_DIMENSIONS))
+        .ok_or_else(|| definition(format!("Vector dimensions must be between 1 and {}", rtdb_index::projection::MAX_DIMENSIONS)))
 }
 
 fn method_of(value: &Value) -> Result<Method> {
@@ -178,4 +178,12 @@ mod tests {
             rtdb_format::errors::INVALID_VECTOR_PARTITION,
         );
     }
+}
+
+#[test]
+fn vector_dimensions_follow_the_projection_limit() {
+    let maximum = rtdb_index::projection::MAX_DIMENSIONS;
+    assert_eq!(vector_step::dimension_count(0, maximum), None);
+    assert_eq!(vector_step::dimension_count(maximum.into(), maximum), Some(maximum.into()));
+    assert_eq!(vector_step::dimension_count(i128::from(maximum) + 1, maximum), None);
 }
