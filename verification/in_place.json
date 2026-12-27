@@ -89572,6 +89572,12 @@
         "rtdb_schema_vocab::system_column::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs"
       },
       "controls": {
+        "a_kind_excludes_hyphens_instead_of_dots": {
+          "function": "rtdb_schema_vocab::index_declaration::names::a_kind_is_one_component",
+          "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+          "find": "name[at] != 46,",
+          "replace": "name[at] != 45,"
+        },
         "a_kind_may_begin_with_a_digit": {
           "function": "rtdb_schema_vocab::index_declaration::names::names_kind",
           "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",

@@ -96,6 +96,11 @@
     "proof::laws::the_redacted_leg_is_last": "verification/verus/w16_c10_steps/laws.rs"
   },
   "controls": {
+    "kind_excludes_hyphens_instead_of_dots": {
+      "defect": "The storage component law excludes a legal hyphen in place of a dot.",
+      "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "name[at] != 46,", "replace": "name[at] != 45,"}],
+      "expect": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "function": "a_kind_is_one_component", "category": "postcondition not satisfied"}]
+    },
     "kind_accepts_separator": {
       "defect": "A derived kind may escape its storage component.",
       "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "byte == b'-' || byte == b'_'", "replace": "byte == b'-' || byte == b'/'"}],
