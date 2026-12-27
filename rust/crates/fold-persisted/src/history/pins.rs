@@ -318,11 +318,11 @@ mod tests {
             class: PinClass::Read, account: None,
             settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence: Timestamp(10) }),
         };
-        assert_eq!(judge(pin, None, false, at_least(9)), Placing::Judged);
-        assert_eq!(judge(pin, None, false, at_least(10)), Placing::Settles(request));
-        assert_eq!(judge(pin, Some(pin), false, at_least(10)), Placing::Judged);
-        assert_eq!(judge(pin, None, false, at_least(20)), Placing::Nothing);
-        assert_eq!(judge(pin, None, true, at_least(20)), Placing::Fenced(request));
+        assert_eq!(judge(pin, None, false, at_least(Timestamp(9))), Placing::Judged);
+        assert_eq!(judge(pin, None, false, at_least(Timestamp(10))), Placing::Settles(request));
+        assert_eq!(judge(pin, Some(pin), false, at_least(Timestamp(10))), Placing::Judged);
+        assert_eq!(judge(pin, None, false, at_least(Timestamp(20))), Placing::Nothing);
+        assert_eq!(judge(pin, None, true, at_least(Timestamp(20))), Placing::Fenced(request));
     }
 
     #[test]
