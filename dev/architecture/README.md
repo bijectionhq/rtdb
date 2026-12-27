@@ -264,7 +264,9 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+
+`rtdb-cell-evidence` defines the create-only record of a destroyed keeper store and the register key used by the operator and keeper release readers.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
@@ -669,7 +671,8 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 - `rtdb-cli`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`. It reaches a cell through `rtdb_deploy::operator`, and never a cell crate, the adapter server or the network.
+- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
+  It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
 - `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
@@ -680,7 +683,9 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## Upward test dependencies
 
-No upward test dependency exists.
+| Test crate | Dependency | Purpose |
+| --- | --- | --- |
+| `rtdb-fold-persisted` | `rtdb-file-rewrite` | The row group test uses the production page patcher to erase one of two rows. |
 
 ## Forbidden edges
 

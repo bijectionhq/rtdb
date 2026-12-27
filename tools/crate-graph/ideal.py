@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound trust',
-    'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'collection erasure file-rewrite maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
@@ -47,7 +47,7 @@ BACKENDS = set(BANDS['Provider leaves'].split())
 ROOTS = {'Assembly', 'Artifacts'}
 TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
-UPWARD_TEST_USES = set()
+UPWARD_TEST_USES = {('rtdb-fold-persisted', 'rtdb-file-rewrite')}
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api'}
@@ -96,7 +96,8 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
     'identity-aws': 'blob identity net outbound',
-    'log': 'blob scratch store',  # In-process keepers write to a temporary directory.
+    'cell-evidence': 'store',
+    'log': 'blob cell-evidence scratch store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
     'store': 'blob',
@@ -160,7 +161,7 @@ EXCLUSIVE_MODULES = {
 MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate that holds the evidence names it.'
 # What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
 # that owns it, and the wire contract that it prints.
-CLI_USES = {'adapter-api', 'deploy', 'effects', 'host', 'iam', 'value'}
+CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed', 'value'}
@@ -312,7 +313,7 @@ def permits(src_crate, dst_crate, kind):
                 or kind == 'dev' and dst_crate == 'logkeeper-keeper')
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'rtdb-effects', 'logkeeper-contract', 'logkeeper-keeper'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-keeper'})
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]

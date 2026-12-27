@@ -70,6 +70,8 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.check_doc(ideal.TARGET.read_text(), ideal.read_allow(ideal.ALLOW)), [])
         self.assertEqual(ideal.MAP['rtdb-database'], 'Database serving')
         self.assertIn('rtdb-recovery-proof', third_party.purity.PURE)
+        self.assertTrue(ideal.permits('rtdb-fold-persisted', 'rtdb-file-rewrite', 'dev'))
+        self.assertFalse(ideal.permits('rtdb-fold-persisted', 'rtdb-file-rewrite', 'normal'))
         self.assertNotIn('rtdb-file-rewrite', third_party.purity.PURE)
         self.assertIn('rtdb-file-rewrite', third_party.purity.DECIDING)
         self.assertEqual(ideal.MAP['rtdb-telemetry'], 'Operations')
@@ -92,7 +94,7 @@ class Architecture(unittest.TestCase):
                     self.assertFalse(ideal.permits(leaf, owner, 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
-        for name in ('adapter-api', 'deploy', 'host', 'iam'):
+        for name in ('adapter-api', 'cell-evidence', 'deploy', 'host', 'iam'):
             self.assertTrue(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
         for name in ('adapter-server', 'cell', 'cell-records', 'engine', 'head-look', 'identity', 'net', 'wire'):
             self.assertFalse(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
@@ -345,6 +347,9 @@ class Architecture(unittest.TestCase):
     def test_document_lists_every_forbidden_edge_with_its_reason(self):
         doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
                for number, (band, crates) in enumerate(ideal.BANDS.items(), 1)]
+        doc.append('## Upward test dependencies')
+        doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
+                   for src, dst in sorted(ideal.UPWARD_TEST_USES))
         doc += [QUARANTINE, CUSTODY]
         doc.append('## Forbidden edges')
         rows = {pair: f'| `{pair[0]}` | `{pair[1]}` | {reason} |' for pair, reason in ideal.FORBIDDEN.items()}
