@@ -663,7 +663,9 @@ rust/crates/adapter-api/src/typed/append.rs	unique_tuples	shell	append_w41_step:
 rust/crates/adapter-api/src/typed/append.rs	upkeep_shape	shell	exhaustive table of what ends rows or waits for them; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	refuses a mutation without an operation and runs the four tables of shapes
+rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Projects the row action and wire claims for admit_delivery and changes_step::event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_invalidation	shell	Requires the registered witness, explicit row obligation and decoded cut before passing told_through coverage to notice_admitted.
+rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Streams each group into Window::admit, checks each range with range_agrees and passes the encoded size to within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	check_group	shell	may_be_split decides; asks the three shapes of each event
 rust/crates/adapter-api/src/typed/changes.rs	check_layout	shell	columns_complete decides; compares the type of each column
 rust/crates/adapter-api/src/typed/changes.rs	check_receipt	shell	receipt_stands decides
@@ -691,6 +693,7 @@ rust/crates/adapter-api/src/typed/changes.rs	fill_columns	shell	states a null fo
 rust/crates/adapter-api/src/typed/changes.rs	fits	shell	compares an image with the demand and the address
 rust/crates/adapter-api/src/typed/changes.rs	from_wire	shell	checks each group, counts the references and decodes each group
 rust/crates/adapter-api/src/typed/changes.rs	from_wire_untyped	shell	passes the page on without its tables
+rust/crates/adapter-api/src/typed/changes.rs	group_entries	shell	Carries the prior event and group time between calls to fragment_address, receipt_time and writer_delivery.
 rust/crates/adapter-api/src/typed/changes.rs	intern	shell	gives each image one place, by its address and then by its value; an interest reads one stream
 rust/crates/adapter-api/src/typed/changes.rs	invalid	shell	gives the refusal
 rust/crates/adapter-api/src/typed/changes.rs	kind	shell	maps each event to its kind
@@ -698,6 +701,7 @@ rust/crates/adapter-api/src/typed/changes.rs	left_out	shell	maps each statement;
 rust/crates/adapter-api/src/typed/changes.rs	left_out_to_wire	shell	maps each statement to its wire form
 rust/crates/adapter-api/src/typed/changes.rs	matches_projection	shell	compares the columns with the demand
 rust/crates/adapter-api/src/typed/changes.rs	named_later_shape	shell	naming_stands decides
+rust/crates/adapter-api/src/typed/changes.rs	page_order	shell	Compares the echoed cursor and decodes fixed-width positions under the may_name_events rule.
 rust/crates/adapter-api/src/typed/changes.rs	place_images	shell	moves each reference; image_place decides
 rust/crates/adapter-api/src/typed/changes.rs	precedes	shell	Passes the compared writer keys and both interests to the certificate event_follows decision.
 rust/crates/adapter-api/src/typed/changes.rs	read_page	shell	checks each group, counts the references, refuses an image without one and decodes each group
@@ -710,6 +714,7 @@ rust/crates/adapter-api/src/typed/changes.rs	row_parts	shell	maps each action to
 rust/crates/adapter-api/src/typed/changes.rs	take	shell	take_image decides who takes the image
 rust/crates/adapter-api/src/typed/changes.rs	to_wire	shell	encodes each event, then the images, then moves the references
 rust/crates/adapter-api/src/typed/changes.rs	transition_shape	shell	transition_stands decides
+rust/crates/adapter-api/src/typed/changes.rs	writer_delivery	shell	Supplies the writer key, page database match, commit and interest to page_delivery.
 rust/crates/adapter-api/src/typed/changes/keyed.rs	hash_range	shell	KeyHashRange::new decides; a missing start is refused
 rust/crates/adapter-api/src/typed/changes/keyed.rs	keyed_rows	shell	place_stands of the verified keyed_step decides; reads each field once
 rust/crates/adapter-api/src/typed/changes/keyed.rs	loss_reason	shell	maps each reason by its own name; an unknown one is refused

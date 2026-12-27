@@ -179,6 +179,25 @@ pub(super) fn notice_admitted(
     !drains || covered
 }
 
+/// A point erase must identify its row. All events must name a table and carry consistent claims.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (table && (!point_erase || id > 0) && transition && replacement && naming),
+))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.eventEvidence
+pub(super) fn event_evidence(
+    table: bool, point_erase: bool, id: usize, transition: bool, replacement: bool, naming: bool,
+) -> bool {
+    if !table || (point_erase && id == 0) { return false; }
+    transition && replacement && naming
+}
+
+/// A range cannot advance past a partial commit or lag the admitted prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (marked == complete)))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.rangeAgrees
+pub(super) fn range_agrees(marked: u64, complete: u64) -> bool {
+    marked == complete
+}
+
 /// A repeated delivery coordinate cannot change any part of the row address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_interest && same_key ==> same_table && same_place && same_id),

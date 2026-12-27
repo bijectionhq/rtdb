@@ -5,6 +5,8 @@
         "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
+        "rtdb_adapter_api::typed::changes::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+        "rtdb_adapter_api::typed::changes::changes_step::range_agrees": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -3353,6 +3355,20 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "11 => Some(Access::Total),",
           "replace": "11 => Some(Access::Ordered),"
+        },
+        "point_erase_without_row": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::event_evidence",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "if !table || (point_erase && id == 0)",
+          "replace": "if !table",
+          "defect": "An erase of a single row omits its row id."
+        },
+        "range_claims_partial_commit": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::range_agrees",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "    marked == complete\n",
+          "replace": "    marked >= complete\n",
+          "defect": "A range claims delivery through a commit still being paged."
         },
         "zero_retirement_opener": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",

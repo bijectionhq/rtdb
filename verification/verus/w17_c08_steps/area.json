@@ -25,6 +25,8 @@
     "proof::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::notice_admitted": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::range_agrees": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::fragment_address": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_time": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::laws::fragments_keep_group_time": "verification/verus/w17_c08_steps/laws.rs",
@@ -95,6 +97,40 @@
       "defect": "A notice releases while the named commit still has undisclosed fragments.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"    !drains || covered\n}","replace":"    drains || covered\n}"}],
       "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"notice_admitted","category":"postcondition not satisfied"}]
+    },
+    "point_erase_without_row": {
+      "defect": "An erase of a single row omits its row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "if !table || (point_erase && id == 0)",
+          "replace": "if !table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "event_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "range_claims_partial_commit": {
+      "defect": "A range claims delivery through a commit still being paged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "    marked == complete\n",
+          "replace": "    marked >= complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "range_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fragment_changes_place": {
       "defect": "A second fragment points to another place.",

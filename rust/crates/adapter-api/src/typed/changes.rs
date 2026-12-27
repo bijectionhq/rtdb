@@ -8,7 +8,8 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}};
 
 use bytes::Bytes;
 use rtdb_typed_model::{
-    changes::{ChangeAction, ChangeGroup, ChangeTransition, LeftOut, Replaced, RowChange},
+    changes::{ChangeAction, ChangeGroup, ChangeLimits, ChangeTransition, LeftOut, Replaced, RowChange,
+        page::{InvalidPage, Order, may_name_events, partly_shown, within_limits}},
     interest::{ChangeProjection, Selection}, model::{Defined, Row, TableDef, TableName, Value},
 };
 use rtdb_value::coord::{Cut, Version};
@@ -185,67 +186,90 @@ pub fn admit_invalidation(
     )
 }
 
-/// Check the cursor, ordering, receipt fragments and bounds before a client
-/// decodes images or a server publishes the page. Interest authority, seal
-/// verification and the hard framed transport limit belong to the caller.
-pub fn admit_page(
-    page: &proto::RowChangePage, window: rtdb_typed_model::changes::page::Window,
-    after_event: Option<&proto::ChangeEventPosition>, limits: Option<rtdb_typed_model::changes::ChangeLimits>,
-) -> Result<rtdb_typed_model::changes::page::Admitted, rtdb_typed_model::changes::page::InvalidPage> {
-    use rtdb_typed_model::changes::page::{may_name_events, partly_shown, within_limits, InvalidPage, Order};
-    let cut = page.through.as_ref().ok_or(InvalidPage::Window)?;
-    let through = cut.position.ok_or(InvalidPage::Window)?;
+type Delivery = ([u8; 32], u64);
+
+fn page_order(
+    page: &proto::RowChangePage, after_event: Option<&proto::ChangeEventPosition>, limits: Option<ChangeLimits>,
+) -> Result<Order<Delivery>, InvalidPage> {
     if page.after_event.as_ref() != after_event || !may_name_events(limits.is_some(), after_event.is_some(), page.through_event.is_some()) {
         return Err(InvalidPage::Continuation);
     }
-    let position = |cursor: &proto::ChangeEventPosition| -> Result<([u8; 32], u64), InvalidPage> {
+    let position = |cursor: &proto::ChangeEventPosition| -> Result<Delivery, InvalidPage> {
         Ok((cursor.event_key.as_ref().try_into().map_err(|_| InvalidPage::Continuation)?, cursor.interest))
     };
-    let order = match limits {
+    Ok(match limits {
         Some(limits) => Order::Positioned {
             after: after_event.map(position).transpose()?,
             end: page.through_event.as_ref().map(position).transpose()?, events: limits.events,
         },
         None => Order::Whole,
-    };
+    })
+}
+
+fn admit_event(event: &proto::RowEvent, partial: bool, positioned: bool) -> Result<(), InvalidPage> {
+    let action = row_action(event.event.as_ref().ok_or(InvalidPage::Group)?);
+    action.admit_delivery(positioned, event.writer_receipt.is_some(), false, (&event.place, &event.id), event.before.len())?;
+    if !changes_step::event_evidence(
+        event.table.is_some(), matches!(event.event, Some(proto::row_event::Event::Erased(_))), event.id.len(),
+        transition_shape(event, partial), replaced_shape(event), named_later_shape(event),
+    ) {
+        return Err(InvalidPage::PartialEvidence);
+    }
+    Ok(())
+}
+
+fn group_entries<'a>(
+    group: &'a proto::RowChangeGroup, cut: &'a proto::Cut, through: u64,
+    at: u64, partial: bool, limits: Option<ChangeLimits>,
+) -> impl ExactSizeIterator<Item = Result<Option<Delivery>, InvalidPage>> + 'a {
+    let mut writer_time = None;
+    let mut previous = None::<&proto::RowEvent>;
+    group.events.iter().map(move |event| {
+        admit_event(event, partial, limits.is_some())?;
+        let interest = event.interest.ok_or(InvalidPage::Receipt)?;
+        let Some(receipt) = &event.writer_receipt else { return Ok(None); };
+        if limits.is_some() && let Some(prior) = previous.replace(event)
+            && !changes_step::fragment_address(
+                prior.interest == event.interest,
+                prior.writer_receipt.as_ref().is_some_and(|writer| writer.event_key == receipt.event_key),
+                prior.table == event.table, prior.place == event.place, prior.id == event.id,
+            )
+        {
+            return Err(InvalidPage::Receipt);
+        }
+        let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
+        writer_time = Some(changes_step::receipt_time(
+            writer_time, commit.time_micros, at, through, cut.time_micros,
+        ).ok_or(InvalidPage::Receipt)?);
+        let delivery = writer_delivery(receipt, commit, cut, at, interest)?;
+        Ok(limits.map(|_| delivery))
+    })
+}
+
+fn writer_delivery(
+    receipt: &proto::ChangeWriterReceipt, commit: &proto::Cut, cut: &proto::Cut, at: u64, interest: u64,
+) -> Result<Delivery, InvalidPage> {
+    changes_step::page_delivery(
+        receipt.event_key.as_ref().try_into().ok(), commit.database_id == cut.database_id, commit.position, at, interest,
+    ).ok_or(InvalidPage::Receipt)
+}
+
+/// Check the cursor, ordering, receipt fragments and bounds before a client
+/// decodes images or a server publishes the page. Interest authority, seal
+/// verification and the hard framed transport limit belong to the caller.
+pub fn admit_page(
+    page: &proto::RowChangePage, window: rtdb_typed_model::changes::page::Window,
+    after_event: Option<&proto::ChangeEventPosition>, limits: Option<ChangeLimits>,
+) -> Result<rtdb_typed_model::changes::page::Admitted, rtdb_typed_model::changes::page::InvalidPage> {
+    let cut = page.through.as_ref().ok_or(InvalidPage::Window)?;
+    let through = cut.position.ok_or(InvalidPage::Window)?;
+    let order = page_order(page, after_event, limits)?;
     let admitted = window.admit(page.after, through, order, page.groups.iter().map(|group| {
         let at = group.at.ok_or(InvalidPage::Group)?;
         let partial = partly_shown(after_event.is_some(), page.after, page.through_event.is_some(), through, at);
-        let mut writer_time = None;
-        let mut previous = None::<&proto::RowEvent>;
-        Ok((at, group.events.iter().map(move |event| {
-            let action = row_action(event.event.as_ref().ok_or(InvalidPage::Group)?);
-            action.admit_delivery(limits.is_some(), event.writer_receipt.is_some(),
-                false,
-                (&event.place, &event.id), event.before.len())?;
-            if event.table.is_none() || (matches!(event.event, Some(proto::row_event::Event::Erased(_))) && event.id.is_empty()) {
-                return Err(InvalidPage::PartialEvidence);
-            }
-            if !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event) {
-                return Err(InvalidPage::PartialEvidence);
-            }
-            let interest = event.interest.ok_or(InvalidPage::Receipt)?;
-            let Some(receipt) = &event.writer_receipt else { return Ok(None); };
-            if limits.is_some() && let Some(prior) = previous.replace(event)
-                && !changes_step::fragment_address(
-                    prior.interest == event.interest,
-                    prior.writer_receipt.as_ref().is_some_and(|writer| writer.event_key == receipt.event_key),
-                    prior.table == event.table, prior.place == event.place, prior.id == event.id,
-                )
-            {
-                return Err(InvalidPage::Receipt);
-            }
-            let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
-            writer_time = Some(changes_step::receipt_time(
-                writer_time, commit.time_micros, at, through, cut.time_micros,
-            ).ok_or(InvalidPage::Receipt)?);
-            let delivery = changes_step::page_delivery(
-                receipt.event_key.as_ref().try_into().ok(), commit.database_id == cut.database_id, commit.position, at, interest,
-            ).ok_or(InvalidPage::Receipt)?;
-            Ok(limits.map(|_| delivery))
-        })))
+        Ok((at, group_entries(group, cut, through, at, partial, limits)))
     }))?;
-    if page.range_completeness.iter().any(|mark| mark.complete_through != admitted.complete_through) {
+    if page.range_completeness.iter().any(|mark| !changes_step::range_agrees(mark.complete_through, admitted.complete_through)) {
         return Err(InvalidPage::PartialEvidence);
     }
     if let Some(limits) = limits && !within_limits(
@@ -804,6 +828,14 @@ mod tests {
         };
         let read = |page: &proto::RowChangePage| admit_page(page, window, None, Some(limits));
         assert_eq!(read(&page).unwrap().deliveries, 1);
+        let mut marked = page.clone();
+        marked.range_completeness.push(proto::ChangeRangeCompleteness { complete_through: 4, ..Default::default() });
+        assert!(read(&marked).is_ok());
+        marked.range_completeness[0].complete_through = 3;
+        assert_eq!(read(&marked), Err(InvalidPage::PartialEvidence));
+        let mut unnamed = page.clone();
+        unnamed.groups[0].events[0].table = None;
+        assert_eq!(read(&unnamed), Err(InvalidPage::PartialEvidence));
         let mut displaced = page.clone();
         displaced.groups[0].events[1].id = Bytes::from_static(b"b");
         assert_eq!(read(&displaced), Err(InvalidPage::Receipt));

@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_point_erase_can_omit_its_row",
+    "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "find": "table && (!point_erase || id > 0) && transition",
+    "replace": "table && transition",
+    "theorem": "link_event_evidence"
+  },
+  {
+    "name": "a_range_can_claim_the_next_commit",
+    "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "find": "out == (marked == complete)",
+    "replace": "out == (marked >= complete)",
+    "theorem": "link_range_agrees"
+  },
+  {
     "name": "a_group_rewinds_after_the_cursor",
     "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (after_cursor && !backwards)",

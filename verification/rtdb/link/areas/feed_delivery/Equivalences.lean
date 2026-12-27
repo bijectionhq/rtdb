@@ -160,6 +160,20 @@ theorem link_moves_on (after through : Nat) (inside same : Bool) :
     moves_on after through inside same ↔ FeedPage.movesOn after through inside same := by
   cases inside <;> cases same <;> simp [moves_on, FeedPage.movesOn]
 
+theorem link_event_evidence (table pointErase : Bool) (idBytes : Nat) (transition replacement naming : Bool) :
+    event_evidence table pointErase idBytes transition replacement naming ↔
+      FeedPage.eventEvidence table pointErase idBytes transition replacement naming := by
+  cases pointErase <;> simp [event_evidence, FeedPage.eventEvidence, and_assoc]
+
+theorem link_range_agrees (marked complete : Nat) :
+    range_agrees marked complete ↔ FeedPage.rangeAgrees marked complete := by
+  simp [range_agrees, FeedPage.rangeAgrees]
+
+#print axioms link_event_evidence
+#print axioms link_range_agrees
+#print axioms FeedPage.point_erase_names_row
+#print axioms FeedPage.partial_range_excludes_endpoint
+
 theorem link_receipt_admitted (afterCursor backwards : Bool) :
     receipt_admitted afterCursor backwards ↔ FeedPage.receiptAdmitted afterCursor backwards := by
   cases afterCursor <;> cases backwards <;> simp [receipt_admitted, FeedPage.receiptAdmitted]

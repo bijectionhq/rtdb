@@ -41,6 +41,24 @@ open RTDB.Read.Changes RTDB.Read.WholeAnswer
 /-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
 def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
 
+/-- Erasing a single row differs from erasing a range, whose start can be empty. -/
+def eventEvidence (table pointErase : Bool) (idBytes : Nat) (transition replacement naming : Bool) : Prop :=
+  table = true ∧ (pointErase = false ∨ 0 < idBytes) ∧
+    transition = true ∧ replacement = true ∧ naming = true
+
+/-- Each selected range states exactly the whole-commit prefix of this page. -/
+def rangeAgrees (marked complete : Nat) : Prop := marked = complete
+
+theorem point_erase_names_row {table transition replacement naming : Bool} {idBytes : Nat}
+    (h : eventEvidence table true idBytes transition replacement naming) :
+    table = true ∧ 0 < idBytes := by
+  exact ⟨h.1, h.2.1.resolve_left (by decide)⟩
+
+theorem partial_range_excludes_endpoint {marked complete through : Nat}
+    (h : rangeAgrees marked complete) (partialEnd : complete < through) : marked < through := by
+  unfold rangeAgrees at h
+  exact h.symm ▸ partialEnd
+
 /-- Key order restarts at each group, while the cursor is exclusive across the page. -/
 def receiptAdmitted (afterCursor backwards : Bool) : Prop :=
   afterCursor = true ∧ backwards = false
