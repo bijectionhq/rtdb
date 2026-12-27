@@ -8856,6 +8856,7 @@ rust/crates/trust/src/access_step.rs	lifecycle_access	verus	keep	r-w10-system	on
 rust/crates/trust/src/actor.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
 rust/crates/trust/src/actor/layout.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: an audience and every digest of an actor hash one identity by one byte string	design	active
 rust/crates/trust/src/admin.rs	root_change	verus	keep	r-w10-system	a rule that was replaced signs no further change, and a root that stands can be rotated [rtdb-trust]	design	active
+rust/crates/trust/src/authorization.rs	capability_admission	verus	keep	eg-w8-access	Directory page and per-birth admission from one capability root observation [spec/trust.allium]	inferred	active
 rust/crates/trust/src/authorization/decision.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
 rust/crates/trust/src/capability.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
 rust/crates/trust/src/capability.rs	capability_narrowing	verus	keep	r-w10-system	what a capability admits, each link of its chain admits: no wider database, range, right, access or time (CAPABILITY-1..3) [spec/trust.allium]	design	active

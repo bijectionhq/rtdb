@@ -1,5 +1,8 @@
 {
   "summary": "Exact database capability admission and stream-local root advancement, with strict leaf expiry.",
+  "caller_sources": [
+    "rust/crates/trust/src/authorization.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -8,6 +11,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::deadline_birth_admitted": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::authorize": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::advance": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::root_live": "rust/crates/trust/src/authorization/decision.rs",
@@ -25,6 +30,57 @@
     "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs"
   },
   "controls": {
+    "deadline_accepts_unnamed_birth": {
+      "defect": "A deadline page accepts a birth with no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    readable && key_len != 0\n",
+          "replace": "    readable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "deadline_birth_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_ignores_cell": {
+      "defect": "A directory page uses the observation of a foreign cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    if !same_cell { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "directory_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_skips_deadline_birth_admitted": {
+      "defect": "One unreadable birth no longer prevents a deadline page.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "same_pool && unrestricted && read && births_readable,\n        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,",
+          "replace": "same_pool && unrestricted && read,\n        DirectoryFacts::Route { pool_allowed, key_len, readable } => pool_allowed && key_len != 0 && readable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "directory_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "use_foreign_pool": {
       "defect": "A database in a different pool is admitted.",
       "mutate": [

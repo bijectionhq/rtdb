@@ -33600,6 +33600,7 @@ rust/crates/trust/src/admin.rs	rotate	shell	publishes RootSet::rotate and settle
 rust/crates/trust/src/admin.rs	successor	shell	wraps a transitioned Result value with the held register tag
 rust/crates/trust/src/authorization.rs	advance	shell	re-reads observed roots and delegates advancement to verified decision::advance
 rust/crates/trust/src/authorization.rs	authorize	shell	delegates export and database admission to verified decision::export_admitted and decision::authorize
+rust/crates/trust/src/authorization.rs	authorize_directory_page	shell	projects page and observation facts, checks each listed birth with decision::deadline_birth_admitted and wraps decision::directory_admitted
 rust/crates/trust/src/authorization.rs	authorize_footprint	shell	requires whole-label coverage and delegates ReadFootprint to authorize
 rust/crates/trust/src/authorization.rs	authorize_member_page	shell	delegates member id and expiry check to verified decision::member_page_admitted
 rust/crates/trust/src/authorization.rs	bind_copy_actor	shell	checks actor realm membership and delegates to verified decision::copy_actor_bound
