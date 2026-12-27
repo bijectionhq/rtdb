@@ -846,7 +846,7 @@ The table says what is registered. A run record says what passed.
 | [`arrow_tail`](../verus/arrow_tail/area.json) | 3 | 3 | `rust/crates/ipc/src/arrow_tail.rs` |
 | [`ask_step`](../verus/ask_step/area.json) | 6 | 5 | `rust/crates/cell/src/peer/ask_step.rs` |
 | [`asked_history`](../verus/asked_history/area.json) | 5 | 3 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/asked.rs` |
-| [`asked_pass`](../verus/asked_pass/area.json) | 6 | 6 | `rust/crates/cell/src/agent/pass_step.rs` |
+| [`asked_pass`](../verus/asked_pass/area.json) | 7 | 7 | `rust/crates/cell/src/agent/pass_step.rs` |
 | [`attach_run`](../verus/attach_run/area.json) | 8 | 15 | `rust/crates/cell/src/lifecycle/desk/attach_run.rs` |
 | [`attach_turns`](../verus/attach_turns/area.json) | 5 | 5 | `rust/crates/cell/src/control/balancer/attach_turns.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`attachment_access`](../verus/attachment_access/area.json) | 14 | 12 | `rust/crates/attachment/src/access.rs`, `rust/crates/attachment/src/tenant_access.rs`, `rust/crates/database/src/serving/role.rs` |
@@ -1244,7 +1244,7 @@ The table says what is registered. A run record says what passed.
 | [`header_image`](../verus/header_image/area.json) | 46 | 42 | `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/layout.rs`, `rust/crates/frame-evidence/src/frame_header/opening.rs`, `rust/crates/frame-evidence/src/frame_header/refusal.rs`, `rust/crates/frame-evidence/src/frame_header/wire.rs` |
 | [`held_copies`](../verus/held_copies/area.json) | 17 | 11 | `rust/crates/fold-persisted/src/history/held_copies_step.rs` |
 | [`held_copies_order`](../verus/held_copies_order/area.json) | 5 | 10 | `rust/crates/tx/src/transact/decide/held_copies/order.rs` |
-| [`held_seat`](../verus/held_seat/area.json) | 9 | 8 | `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/cell/src/residency/held_step.rs` |
+| [`held_seat`](../verus/held_seat/area.json) | 10 | 9 | `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/cell/src/residency/held_step.rs` |
 | [`held_tail`](../verus/held_tail/area.json) | 8 | 11 | `rust/crates/log/src/ended/tail_step.rs` |
 | [`held_windows`](../verus/held_windows/area.json) | 7 | 6 | `rust/crates/typed-engine/src/read/held_windows.rs` |
 | [`history_directory`](../verus/history_directory/area.json) | 19 | 11 | `rust/crates/format/src/entity_history/directory.rs` |

@@ -18,7 +18,8 @@
     "proof::pass_step::left_when": "rust/crates/cell/src/agent/pass_step.rs",
     "proof::pass_step::fires": "rust/crates/cell/src/agent/pass_step.rs",
     "proof::laws::a_due_goes_on_a_whole_pass_only": "verification/verus/asked_pass/laws.rs",
-    "proof::laws::a_receipt_is_waited_for": "verification/verus/asked_pass/laws.rs"
+    "proof::laws::a_receipt_is_waited_for": "verification/verus/asked_pass/laws.rs",
+    "proof::pass_step::failed_pass": "rust/crates/cell/src/agent/pass_step.rs"
   },
   "controls": {
     "a_second_pass_begins": {
@@ -119,6 +120,23 @@
         {
           "file": "rust/crates/cell/src/agent/pass_step.rs",
           "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_unretained_failure": {
+      "defect": "Reports a continuing turn when nobody retained it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "find": "if kept { Ok(Left::GoesOn) } else { Err(error) }",
+          "replace": "Ok(Left::GoesOn)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/pass_step.rs",
+          "function": "failed_pass",
           "category": "postcondition not satisfied"
         }
       ]

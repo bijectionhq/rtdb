@@ -16,7 +16,8 @@
     "proof::laws::a_park_must_finish_before_a_withdrawal_is_followed": "verification/verus/held_seat/laws.rs",
     "proof::laws::a_request_checks_the_observed_head_and_the_current_holding": "verification/verus/held_seat/laws.rs",
     "proof::laws::a_released_seat_never_answers": "verification/verus/held_seat/laws.rs",
-    "proof::laws::an_answer_is_final": "verification/verus/held_seat/laws.rs"
+    "proof::laws::an_answer_is_final": "verification/verus/held_seat/laws.rs",
+    "proof::residency_step::parking_due": "rust/crates/cell/src/agent/residency_step.rs"
   },
   "controls": {
     "cell_parking_follows_withdrawal": {
@@ -135,6 +136,23 @@
         {
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_without_deadline": {
+      "defect": "Treats the absence of an idle deadline as immediately due.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "find": "Some(nanos) => nanos <= 0,\n        None => false,",
+          "replace": "Some(nanos) => nanos <= 0,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/residency_step.rs",
+          "function": "parking_due",
           "category": "postcondition not satisfied"
         }
       ]
