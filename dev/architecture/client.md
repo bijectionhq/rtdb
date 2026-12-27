@@ -469,10 +469,24 @@ A test can sever, delay and heal one client link, stop or restart a keeper, cras
 The paused runtime advances the client, node and keeper clocks together.
 See `rust/crates/testkit/tests/hosted.rs` for a two-node example.
 
+## Work on admitted inputs
+
+`rtdb_client_api::operators` composes query properties, plans from declarations, merges aggregate fragments and maintains joins, windows and rankings.
+The caller supplies admitted rows and charges their working state through `operators::workspace`.
+Join ordering reads no snapshot statistics.
+An explanation reports the access class and exactness of a choice, with no measured work.
+Its detail is diagnostic text that the caller can remove with `redacted()`.
+The `changes` module exposes page assembly limits and refusals, and combines overlapping interests within a commit.
+
+`rtdb_client_api::publication` supplies guarded observations, bounded history and maintained reductions.
+The caller owns release authority and custody of external copies.
+The source tip and its dependency set stay with that owner.
+
 ## What may depend on what
 
-`rtdb-client-api` is a wire contract. It depends on the Arrow arrays and on `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-model` and `rtdb-value`, and links no query execution.
-Another repository links none of `rtdb-frame-evidence` and `rtdb-history` ([internal crates](README.md#internal-crates)).
+`rtdb-client-api` belongs to the query engine band because its passive operators use `rtdb-typed-engine`.
+It also uses Arrow arrays, Foundation and `rtdb-typed-model`.
+Consumers use this facade for the contracts of [internal crates](README.md#internal-crates).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.
 `rtdb-embedded` and `rtdb-ffi` never link `rtdb-client`, `tonic` or `hyper`, directly or through another crate; `tools/crate-graph/ideal.py` refuses each.

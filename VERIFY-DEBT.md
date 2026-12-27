@@ -12168,3 +12168,12 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-dr-recovery recovery_object_copies_are_bound_to_the_exact_bucket_and_locator`, `cargo test --locked -p rtdb-dr-recovery certificate_retry_reseals_the_first_regions_signed_winner_under_the_partner_generation`, `cargo test --locked -p rtdb-unit-store recovery_reads`, `cargo test --locked -p rtdb-writer pipeline::restore` and `cargo test --locked -p rtdb-cell due_store`.
   Refresh both locks in the owning lane and check normal, test-support and test-fixtures consumers of the changed manifests and writer ports.
   Confirm deterministic replay and refusal before each regional create, including the partner copy and staging key draws.
+
+- **feat(client-api): expose passive query and publication operators (unverified)**
+  Run `cargo test --locked -p rtdb-client-api --test passive` and `cargo test --locked -p rtdb-client-api --lib operators::planning`.
+  Run `python3 -I -B tools/crate-graph/ideal.py --self-test`, `python3 -I -B tools/crate-graph/ideal.py --check` and `python3 -I -B tools/crate-graph/error_codes.py --check` against the edited lock and consumer inventory.
+  Check the client, embedded, simulation and FFI consumers and reconcile the verification inventory for the new planning code.
+  With the landed RTDB revision pinned in Bijection, run `cargo check --locked -p store_client -p store_publication -p store_conformance --all-targets` there and check the Store Verus imports.
+  Bijection `625e755e8b1` also names retired `model::{SPAN, WRITTEN_COLUMN, PLACE}` and `submit::{SubmitSite, Branch, BoundDisposition}`.
+  Cut those callers over to the current key prefix, declared columns and single submission decision.
+  Reconcile `TableDef.primary_key` in place of `domain`, the spatial join relation, and callers assuming `BoundCrossing.site` or `PutRow.bound_debits`.

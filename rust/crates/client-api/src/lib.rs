@@ -3,25 +3,32 @@
 //! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
 //! A handle is bound to one database and one authority when it is made, so no call names either.
 //! [`AnalyticalReader`] answers the rows of a table as Arrow, and every [`Database`] implements it as well.
-//! [`archive`] is what a custodian of copies asks beside it, and [`evidence`] is what a client has verified.
+//! [`operators`] work on admitted inputs, [`publication`] describes guarded copies, and [`evidence`] records what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod analytics;
+pub mod changes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod client_api_step;
 mod decision;
 pub mod evidence;
 mod feed;
 mod interests;
+pub mod operators;
+pub mod publication;
 mod read;
 pub mod schema;
 mod view;
 
 use async_trait::async_trait;
-pub use rtdb_typed_model::{changes, fence, filter, interest, model, query, submit};
-pub use rtdb_typed_model::{read::AdapterRow, recorded_answer::AnswerObservation, view::{ViewContent, ViewDef, ViewKind}};
+pub use rtdb_typed_model::{
+    fence, filter, instant, interest, model, query, series_buckets, series_frames, series_query, series_resample, submit,
+    read::{AdapterOrigin, AdapterRow, Described, ExactFallback},
+    recorded_answer::AnswerObservation,
+    view::{ViewContent, ViewDef, ViewKind},
+};
 pub use rtdb_domain::{scope, table_versions, typed_tables};
 pub use rtdb_value::{hash::Digest, key_range::KeyRange};
 pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};

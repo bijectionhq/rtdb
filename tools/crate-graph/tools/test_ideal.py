@@ -183,7 +183,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
         self.assertEqual(ideal.MAP['rtdb-typed-engine'], 'Query engine')
         self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-typed-engine', 'normal'))
-        for name in ('client-api', 'erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
+        for name in ('erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
@@ -209,10 +209,19 @@ class Architecture(unittest.TestCase):
             self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
         for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded', 'rtdb-typed-memory'):
             self.assertFalse(ideal.permits('rtdb-client', name, 'normal'), name)
-        self.assertEqual(ideal.MAP['rtdb-client-api'], 'Data models and wire contracts')
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-client-api', 'normal'))
         for name in ('rtdb-embedded', 'rtdb-ffi'):
             self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)
+
+    def test_client_operators_do_not_open_the_typed_engine_to_sql_or_storage(self):
+        facade = 'rtdb-client-api'
+        self.assertEqual(ideal.MAP[facade], 'Query engine')
+        for name in ('budget', 'typed-model', 'typed-engine'):
+            self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
+        for name in ('query', 'sql', 'store', 'database', 'writer', 'typed-memory', 'client', 'wire'):
+            self.assertFalse(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
+        for name in ('typed-model', 'typed-engine', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
+            self.assertFalse(ideal.permits(f'rtdb-{name}', facade, 'normal'), name)
 
     def test_coverage_guidance_is_only_for_tests(self):
         for name in ('host', 'typed-memory', 'sim', 'ffi'):
@@ -286,11 +295,10 @@ class Architecture(unittest.TestCase):
 
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
-        rows = [f'{name}\t{repo}\tpinned' for name, repo in sorted(ideal.INTERNAL_DEBT)]
-        self.assertEqual(ideal.check_internal(target, '\n'.join(['# comment', *rows, 'rtdb-typed-model\tanother\tpinned'])), [])
-        self.assertEqual(len(ideal.check_internal(target, '\n'.join([*rows, 'rtdb-history\tanother\tpinned']))), 1)
-        self.assertEqual(len(ideal.check_internal(target, '\n'.join(rows[1:]))), 1)
-        self.assertEqual(len(ideal.check_internal('', '\n'.join(rows))), len(ideal.INTERNAL))
+        self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
+        for name in ('budget', 'frame-evidence', 'history', 'typed-engine', 'typed-memory', 'typed-model'):
+            self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
+        self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 
     def test_the_c_library_is_a_leaf_that_takes_no_server_crate(self):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):

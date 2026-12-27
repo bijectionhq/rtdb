@@ -18,11 +18,11 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
-    'Data models and wire contracts': 'client-api pg-codec tx-contract typed-model wire',
+    'Data models and wire contracts': 'pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted',
-    'Query engine': 'eval lang plan query '
+    'Query engine': 'client-api eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
     'Database serving': 'database adapter-feeds typed-memory embedded',
@@ -48,9 +48,9 @@ TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = {('rtdb-fold-persisted', 'rtdb-file-rewrite')}
 PLUGINS = {'sql-indexes'}
-# The typed engine executes typed queries over its own storage port. No crate of SQL takes it.
-TYPED_ENGINE = {'typed-engine'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_ENGINE
+# SQL and session take neither the typed engine nor its public client facade.
+TYPED_QUERY = {'client-api', 'typed-engine'}
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_QUERY
 PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
@@ -95,7 +95,7 @@ USES = {
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'client-api': 'typed-model',  # Typed requests and replies.
+    'client-api': 'typed-model typed-engine',  # Typed contracts and passive operators over admitted inputs.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
@@ -146,7 +146,7 @@ USES = {
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
     'adapter-services': 'pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
-    'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
+    'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc-flight': 'grpc',
@@ -174,13 +174,9 @@ CLI_USES = {'adapter-api', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
-# Foundation crates that own the storage model. Another repository reaches a pin or a replication cursor through
-# `rtdb-client-api`, and names none of them.
-INTERNAL = {'rtdb-frame-evidence', 'rtdb-history', 'rtdb-typed-memory'}
-# The consumers in `external-consumers` that still do, until they move to the facade. A row that is gone there goes here too.
-INTERNAL_DEBT = {
-    ('rtdb-history', 'bijectionhq/bijection'),
-    ('rtdb-typed-memory', 'bijectionhq/bijection'),
+# Consumers name storage evidence and passive operators through the public client facade.
+INTERNAL = {
+    'rtdb-budget', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -387,7 +383,7 @@ def permits(src_crate, dst_crate, kind):
         return src in EXCLUSIVE[dst]
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
-    if src == 'typed-memory':
+    if src in {'client-api', 'typed-memory'}:
         return target == 'Foundation' or dst in USES[src]
     if dst in BACKENDS:
         return source in ROOTS
@@ -408,7 +404,7 @@ def permits(src_crate, dst_crate, kind):
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
     if src == 'session':
-        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_ENGINE
+        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_QUERY
     if src == 'grpc-flight':
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:
@@ -764,8 +760,7 @@ def check_internal(target, consumers):
     used = {row for row in rows if row[0] in INTERNAL}
     problems = [f'internal {name} differs between {TARGET.name} and ideal.py' for name in sorted(INTERNAL ^ listed)]
     problems += [f'{repo} uses {name}, which is internal to RTDB: use the public RTDB client or embedded API'
-                 for name, repo in sorted(used - INTERNAL_DEBT)]
-    problems += [f'{repo} no longer uses {name}: remove it from INTERNAL_DEBT' for name, repo in sorted(INTERNAL_DEBT - used)]
+                 for name, repo in sorted(used)]
     return problems
 
 

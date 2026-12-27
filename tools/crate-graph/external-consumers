@@ -2,18 +2,11 @@
 # Crate, consuming repository, and usage are tab-separated.
 # To refresh the Bijection rows, fetch origin in the Bijection clone and run
 # git show origin/main:Cargo.toml | grep '^rtdb-.*bijectionhq/rtdb' there.
-rtdb-adapter-api	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-client	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-client-api	bijectionhq/bijection	Public database interface, passive operators and guarded publication contracts.
 rtdb-conformance	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-crypto	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-domain	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-embedded	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-typed-memory	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-geometry	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml. `value/bindings` there turns on the feature `bindings`, from which `tools/semantics` generates its TypeScript contract.
-rtdb-history	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-index	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-testkit	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-text	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-trust	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-typed-engine	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-typed-model	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-value	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-wire	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
