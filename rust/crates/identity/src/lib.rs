@@ -15,6 +15,8 @@
 //!   hostname, and a [`NodePool::Ingress`] certificate names the cell's client DNS wildcard.
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
+//! - [`cell_authority::CellAuthority`] tells a client of the cell which writers and
+//!   keepers its CAs certify, from the CAs alone.
 //! - Process keys implement the signing port in `rtdb-crypto`.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -22,6 +24,7 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+pub mod cell_authority;
 mod certificate;
 #[allow(clippy::expect_used, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;

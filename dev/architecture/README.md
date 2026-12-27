@@ -231,6 +231,7 @@ Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
+Its `cell_authority` is what a client uses to verify which writers and keepers a cell's CAs certify, over Logkeeper's own certificate reader.
 It also owns the Logkeeper subject codec and reserved keeper pool.
 `rtdb-identity-aws` implements AWS attestation, Private CA issuance and the signed function URL client.
 It also owns the process's AWS composition (`network::Aws`): one environment snapshot, a closed credential-source selection acquired once before any service client exists, and per-service origin scopes issued as `rtdb_outbound::AwsScope`.

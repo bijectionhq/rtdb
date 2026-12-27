@@ -216,6 +216,12 @@ It accepts a signature under a retired CA only if its stated time is no later th
 Logkeeper's `CaEvidenceVerifier` judges both sets and refuses at the start a retirement in the future or before the CA's own `notBefore`, a CA named twice and one whose key is still live.
 No signature binds the stated time, so the list does not protect against a leaked key: write access to the registers and buckets does.
 When no configured CA certifies the signer of refused evidence, the process log names the CA once and says that a retired CA belongs in the retired list and never back in the trust bundle.
+`rtdb_identity::cell_authority::CellAuthority` is the same judgement for a client of a cell, which has no deployment to read.
+It takes two PEM lists: today's CAs, and every CA that certified evidence the cell still retains.
+The first alone judges a reply of this moment, and the second judges retained evidence.
+A second list that omits one of today's CAs is refused.
+It is Logkeeper's `EvidenceVerifier` over `CaIdentityVerifier`, so a client passes it to `WriterSegment::decode_history` and to `rtdb_adapter_api::evidence`, and reads no `urn:logkeeper:` name itself.
+The client knows no time of retirement, so unlike a node it accepts a former CA for any time that the signer states.
 Keepers judge predecessor evidence and their pool's directory under their bundle and a list of retired CAs, which RTDB's keeper module does not set ([why](logkeeper-verifier-split.md)).
 
 ### Store network admission

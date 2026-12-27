@@ -897,6 +897,22 @@ rule AStatedEndIsNoPermissionToDelete {
         asker.deletes implies stated.accepted and own_look.ended and own_look.version == stated.version and own_look.position == stated.position
 }
 
+rule ClientJudgesWriterAndKeeperByTheCellsCas {
+    -- A client of a cell configures today's CAs and every CA that certified evidence the cell still retains (rtdb_identity::cell_authority::CellAuthority).
+    -- Today's CAs alone certify the signer of a reply of this moment.
+    -- Any CA of the second list certifies the signer of retained evidence, at the time that the evidence states.
+    -- The second list contains each of today's CAs, and a pair of lists that says otherwise is refused.
+    -- A writer signs with its client certificate and a keeper with its server certificate, and neither passes for the other.
+    -- The names come from the certificate that a CA certified, and none from the evidence.
+    -- The client knows no time at which a CA was retired, so who holds the key of a former CA can date evidence back.
+    when: ClientJudgesEvidence(evidence, authority)
+    requires: evidence.signature.verifies
+
+    ensures:
+        evidence.accepted implies evidence.ca in authority.ever
+        evidence.accepted and not evidence.retained implies evidence.ca in authority.now
+}
+
 rule RetainedEvidenceOutlivesItsCa {
     -- The deployment's trust anchors decide who may connect, and they certify evidence of any time.
     -- A retired CA certifies the signer of retained evidence whose stated time is no later than the retirement, and no connection of a peer, a keeper, an operator or a client.

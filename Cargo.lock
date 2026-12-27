@@ -4769,6 +4769,8 @@ dependencies = [
  "async-trait",
  "aws-lc-rs",
  "bijection-effects",
+ "logkeeper-contract",
+ "logkeeper-net",
  "parking_lot",
  "rcgen",
  "rtdb-budget",
